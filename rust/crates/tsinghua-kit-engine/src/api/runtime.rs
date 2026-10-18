@@ -2703,7 +2703,9 @@ const SEMESTER_SCHEDULE_CACHE_MAX_STALE_AGE: Duration = Duration::from_secs(365 
 // Runtime overview caches use an account-bound envelope instead of the legacy
 // generic CampusOverview payload.  The version bump intentionally invalidates
 // old files that do not carry owner and academic-stage evidence.
-const CAMPUS_OVERVIEW_CACHE_SCHEMA_VERSION: u32 = 3;
+// Version 4 retains all open assignments and their course labels. Older
+// five-item previews cannot prove that a future calendar week has no deadlines.
+const CAMPUS_OVERVIEW_CACHE_SCHEMA_VERSION: u32 = 4;
 const CAMPUS_OVERVIEW_CACHE_SERVICE: &str = "overview-v3";
 const CAMPUS_OVERVIEW_CACHE_MAX_AGE: Duration = Duration::from_secs(15 * 60);
 // The overview is keyed by a wall-clock day and contains time-sensitive

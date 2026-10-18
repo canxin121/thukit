@@ -259,7 +259,6 @@ impl CampusDataSource for FixtureCampusService {
             .cloned()
             .collect::<Vec<_>>();
         sort_todos(&mut upcoming_todos);
-        upcoming_todos.truncate(5);
 
         let next_schedule = data
             .schedule

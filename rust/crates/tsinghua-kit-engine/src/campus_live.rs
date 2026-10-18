@@ -682,7 +682,8 @@ impl CampusLiveDataSource {
             .filter(|todo| !todo.status.is_closed())
             .collect::<Vec<_>>();
         sort_todos(&mut upcoming_todos);
-        upcoming_todos.truncate(5);
+        // Consumers choose their preview size. Keep every verified open
+        // assignment so later deadlines remain available to the calendar.
 
         let next_schedule = schedule
             .into_iter()

@@ -765,7 +765,7 @@ impl LearnTodoSource {
                 });
             }
             for record in course_records {
-                match map_homework_record(record, domain_course_id) {
+                match map_homework_record(record, domain_course_id, course.title()) {
                     Some(todo) => todos.push(todo),
                     None => failures.push(CampusTodoProviderFailure {
                         course_id: domain_course_id,
@@ -941,7 +941,11 @@ fn consistent_homework_records(
     (unique, conflicts.len())
 }
 
-fn map_homework_record(record: LearnHomeworkRecord, course_id: Uuid) -> Option<TodoItem> {
+fn map_homework_record(
+    record: LearnHomeworkRecord,
+    course_id: Uuid,
+    course_title: Option<&str>,
+) -> Option<TodoItem> {
     let identity = record
         .student_id
         .as_deref()
@@ -978,7 +982,7 @@ fn map_homework_record(record: LearnHomeworkRecord, course_id: Uuid) -> Option<T
     Some(TodoItem {
         id: stable_uuid("learn-homework", identity),
         title: title.to_owned(),
-        description: None,
+        description: course_title.map(|title| format!("课程：{}", title.trim())),
         status,
         priority: priority_for(record.due_at, status),
         due_at: record.due_at.or(record.late_due_at),
@@ -1559,6 +1563,7 @@ mod tests {
                 bucket: HomeworkBucket::Pending,
             },
             stable_uuid("learn-course", "30240512"),
+            None,
         )
         .expect("todo maps");
         assert_eq!(todo.status, TodoStatus::Pending);
@@ -1586,6 +1591,7 @@ mod tests {
                 bucket: HomeworkBucket::Pending,
             },
             stable_uuid("learn-course", "30240512"),
+            None,
         )
         .expect("due date is a sufficient remote timestamp");
 
