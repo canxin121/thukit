@@ -420,17 +420,25 @@ pub(super) fn workspace(
 }
 
 pub(super) async fn load(runtime: &mut CampusRuntime) -> Result<ScheduleWorkspaceDto, String> {
-    runtime.load_semester_schedule().await?;
+    load_with_policy(runtime, RuntimeReadPolicy::PreferFreshCache).await
+}
+
+pub(super) async fn load_with_policy(
+    runtime: &mut CampusRuntime,
+    policy: RuntimeReadPolicy,
+) -> Result<ScheduleWorkspaceDto, String> {
+    runtime.load_semester_schedule_with_policy(policy).await?;
     let expected_semester = runtime.semester.clone();
     let stage = runtime.stage;
     let dates = (runtime.semester_first_day, runtime.semester_last_day);
-    let error = match runtime.load_learn_courses().await {
+    let error = match runtime.load_learn_courses_with_policy(policy).await {
         Ok(list)
             if list.semester == expected_semester && list.stage == academic_stage_name(stage) =>
         {
             list.error
         }
         Ok(_) => Some("网络学堂与课表学期不同，请重新加载后关联".into()),
+        Err(_) if policy == RuntimeReadPolicy::CacheOnly => None,
         Err(error) => Some(public_error(error)),
     };
     // The calendar owns this workspace's term; a different Learn term must

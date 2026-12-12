@@ -357,6 +357,36 @@ fn record_portal_dependent_cases_blocked(
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RuntimeReadPolicy {
+    CacheOnly,
+    PreferFreshCache,
+    Refresh,
+}
+
+impl From<RuntimeReadPolicy> for ReadPolicy {
+    fn from(value: RuntimeReadPolicy) -> Self {
+        match value {
+            RuntimeReadPolicy::CacheOnly => Self::CacheOnly,
+            RuntimeReadPolicy::PreferFreshCache => Self::PreferFreshCache,
+            RuntimeReadPolicy::Refresh => Self::Refresh,
+        }
+    }
+}
+
+impl TryFrom<ReadPolicy> for RuntimeReadPolicy {
+    type Error = &'static str;
+
+    fn try_from(value: ReadPolicy) -> Result<Self, Self::Error> {
+        match value {
+            ReadPolicy::CacheOnly => Ok(Self::CacheOnly),
+            ReadPolicy::PreferFreshCache => Ok(Self::PreferFreshCache),
+            ReadPolicy::Refresh => Ok(Self::Refresh),
+            _ => Err("unsupported ReadPolicy for RuntimeReadPolicy"),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BackendSecondFactorPlan {
     SubmitWechat(String),
@@ -5844,10 +5874,23 @@ impl CampusRuntime {
     /// result is cached by account, semester, and academic stage so changing
     /// weeks in Flutter never issues another day-sized request.
     pub async fn load_semester_schedule(&mut self) -> Result<CampusSemesterScheduleDto, String> {
+        self.load_semester_schedule_with_policy(RuntimeReadPolicy::PreferFreshCache)
+            .await
+    }
+
+    pub async fn load_semester_schedule_with_policy(
+        &mut self,
+        policy: RuntimeReadPolicy,
+    ) -> Result<CampusSemesterScheduleDto, String> {
         crate::telemetry::observe("registrar", "load_semester_schedule", async {
-            self.allow_live_operation()?;
+            if policy != RuntimeReadPolicy::CacheOnly {
+                self.allow_live_operation()?;
+            }
             let mut user = match self.cache_user_for_read()? {
                 Some(user) => user,
+                None if policy == RuntimeReadPolicy::CacheOnly => {
+                    return Err("暂无本地缓存".to_owned());
+                }
                 None => self.ensure_identity_user_for_live_read().await?,
             };
             self.apply_reference_academic_stage(&user);
@@ -5958,21 +6001,29 @@ impl CampusRuntime {
                             );
                         }
                     }
-                    if schedule_cache_is_fresh(&candidate.payload.generated_at) {
-                        let ready = SemesterScheduleSnapshot {
+                    let fresh = schedule_cache_is_fresh(&candidate.payload.generated_at);
+                    let usable = fresh || schedule_cache_is_usable(&candidate.payload.generated_at);
+                    if usable
+                        && (policy == RuntimeReadPolicy::CacheOnly
+                            || (fresh && policy != RuntimeReadPolicy::Refresh))
+                    {
+                        let snapshot = SemesterScheduleSnapshot {
                             payload: candidate.payload,
                             source: "cache",
-                            status: "ready",
+                            status: if fresh { "ready" } else { "stale" },
                             error: None,
                         };
-                        self.semester_schedule_snapshot = Some(ready.clone());
+                        self.semester_schedule_snapshot = Some(snapshot.clone());
                         self.last_error = None;
-                        return self.map_semester_schedule_snapshot(&ready);
+                        return self.map_semester_schedule_snapshot(&snapshot);
                     }
-                    if schedule_cache_is_usable(&candidate.payload.generated_at) {
+                    if policy != RuntimeReadPolicy::Refresh && usable {
                         stale_cache = Some(Self::cache_snapshot(candidate.payload));
                     }
                 }
+            }
+            if policy == RuntimeReadPolicy::CacheOnly {
+                return Err("暂无本地缓存".to_owned());
             }
 
             // A stale, fully validated calendar is useful when the current
@@ -6218,7 +6269,15 @@ impl CampusRuntime {
     pub async fn load_schedule_workspace(
         &mut self,
     ) -> Result<super::schedule::ScheduleWorkspaceDto, String> {
-        schedule_editor::load(self).await
+        self.load_schedule_workspace_with_policy(RuntimeReadPolicy::PreferFreshCache)
+            .await
+    }
+
+    pub async fn load_schedule_workspace_with_policy(
+        &mut self,
+        policy: RuntimeReadPolicy,
+    ) -> Result<super::schedule::ScheduleWorkspaceDto, String> {
+        schedule_editor::load_with_policy(self, policy).await
     }
 
     pub fn save_schedule_event(
@@ -6372,10 +6431,23 @@ impl CampusRuntime {
     /// Loads the configured user's read-only Registrar grade report through
     /// the authenticated Rust session and maps it to a safe bridge DTO.
     pub async fn load_grades(&mut self) -> Result<CampusGradeReportDto, String> {
+        self.load_grades_with_policy(RuntimeReadPolicy::PreferFreshCache)
+            .await
+    }
+
+    pub async fn load_grades_with_policy(
+        &mut self,
+        policy: RuntimeReadPolicy,
+    ) -> Result<CampusGradeReportDto, String> {
         crate::telemetry::observe("registrar", "load_grades", async {
-            self.allow_live_operation()?;
+            if policy != RuntimeReadPolicy::CacheOnly {
+                self.allow_live_operation()?;
+            }
             let mut user = match self.cache_user_for_read()? {
                 Some(user) => user,
+                None if policy == RuntimeReadPolicy::CacheOnly => {
+                    return Err("暂无本地缓存".to_owned());
+                }
                 None => self.ensure_identity_user_for_live_read().await?,
             };
             self.apply_reference_academic_stage(&user);
@@ -6439,18 +6511,32 @@ impl CampusRuntime {
             // performs a live request and the cache only helps after an
             // outage.  The source/status envelope keeps this explicit to the
             // bridge and UI.
-            if let Some(payload) = cached.as_ref().filter(|payload| {
-                cache_is_fresh(&payload.generated_at, REGISTRAR_GRADES_CACHE_MAX_AGE)
-            }) {
-                self.last_error = None;
-                let cache_note = payload
-                    .courses
-                    .is_empty()
-                    .then(|| String::from("当前显示已验证的空成绩缓存，未发起实时请求"));
-                return Ok(map_grade_cache_payload(
-                    payload, "cache", "ready", cache_note,
-                ));
+            if let Some(payload) = cached.as_ref() {
+                let fresh = cache_is_fresh(&payload.generated_at, REGISTRAR_GRADES_CACHE_MAX_AGE);
+                if policy == RuntimeReadPolicy::CacheOnly
+                    || (fresh && policy != RuntimeReadPolicy::Refresh)
+                {
+                    self.last_error = None;
+                    let cache_note = payload
+                        .courses
+                        .is_empty()
+                        .then(|| String::from("当前显示已验证的空成绩缓存，未发起实时请求"));
+                    return Ok(map_grade_cache_payload(
+                        payload,
+                        "cache",
+                        if fresh { "ready" } else { "stale" },
+                        cache_note,
+                    ));
+                }
             }
+            if policy == RuntimeReadPolicy::CacheOnly {
+                return Err("暂无本地缓存".to_owned());
+            }
+            let cached = if policy == RuntimeReadPolicy::Refresh {
+                None
+            } else {
+                cached
+            };
 
             let fallback = |payload: &RegistrarGradesCachePayload| {
                 map_grade_cache_payload(
@@ -6667,17 +6753,30 @@ impl CampusRuntime {
     /// The course identifier is validated by the Learn announcement adapter;
     /// no INFO news fallback or empty-success conversion is allowed.
     pub async fn load_learn_courses(&mut self) -> Result<LearnCourseListDto, String> {
-        self.read_learn_courses(true).await
+        self.load_learn_courses_with_policy(RuntimeReadPolicy::PreferFreshCache)
+            .await
+    }
+
+    pub async fn load_learn_courses_with_policy(
+        &mut self,
+        policy: RuntimeReadPolicy,
+    ) -> Result<LearnCourseListDto, String> {
+        self.read_learn_courses(policy).await
     }
 
     async fn read_learn_courses(
         &mut self,
-        allow_cached_display: bool,
+        policy: RuntimeReadPolicy,
     ) -> Result<LearnCourseListDto, String> {
         crate::telemetry::observe("learn", "load_learn_courses", async {
-            self.allow_live_operation()?;
+            if policy != RuntimeReadPolicy::CacheOnly {
+                self.allow_live_operation()?;
+            }
             let mut user = match self.cache_user_for_read()? {
                 Some(user) => user,
+                None if policy == RuntimeReadPolicy::CacheOnly => {
+                    return Err("暂无本地缓存".to_owned());
+                }
                 None => self.ensure_identity_user_for_live_read().await?,
             };
             self.apply_reference_academic_stage(&user);
@@ -6687,7 +6786,7 @@ impl CampusRuntime {
             // first academic handoff; an ambiguous username or an explicit
             // selection still requires the stage-specific Registrar proof.
             let mut stale_cache: Option<LearnCourseListCachePayload> = None;
-            if allow_cached_display && self.stage_context_available_for_cache() {
+            if policy != RuntimeReadPolicy::Refresh && self.stage_context_available_for_cache() {
                 let configured_semester = self.semester_config.trim();
 
                 // `auto` does not yet know the semester-derived course-cache
@@ -6761,13 +6860,21 @@ impl CampusRuntime {
                             ) =>
                         {
                             let payload = envelope.payload;
-                            if learn_cache_is_fresh(&payload.generated_at) {
+                            let fresh = learn_cache_is_fresh(&payload.generated_at);
+                            let usable = fresh || learn_course_cache_is_usable(&payload.generated_at);
+                            if usable
+                                && (policy == RuntimeReadPolicy::CacheOnly
+                                    || (fresh && policy != RuntimeReadPolicy::Refresh))
+                            {
                                 self.last_error = None;
                                 return Ok(self.map_learn_course_list_cache(
-                                    &payload, "cache", "ready", None,
+                                    &payload,
+                                    "cache",
+                                    if fresh { "ready" } else { "stale" },
+                                    None,
                                 ));
                             }
-                            if learn_course_cache_is_usable(&payload.generated_at) {
+                            if usable {
                                 stale_cache = Some(payload);
                             }
                         }
@@ -6782,6 +6889,9 @@ impl CampusRuntime {
                         }
                     }
                 }
+            }
+            if policy == RuntimeReadPolicy::CacheOnly {
+                return Err("暂无本地缓存".to_owned());
             }
 
             // Do not turn an expired Identity into an unsolicited live Learn
@@ -7149,8 +7259,22 @@ impl CampusRuntime {
         &mut self,
         course_id: String,
     ) -> Result<LearnAnnouncementListDto, String> {
+        self.load_learn_announcement_list_with_policy(
+            course_id,
+            RuntimeReadPolicy::PreferFreshCache,
+        )
+        .await
+    }
+
+    pub async fn load_learn_announcement_list_with_policy(
+        &mut self,
+        course_id: String,
+        policy: RuntimeReadPolicy,
+    ) -> Result<LearnAnnouncementListDto, String> {
         crate::telemetry::observe("learn", "load_learn_announcements", async {
-            self.allow_live_operation()?;
+            if policy != RuntimeReadPolicy::CacheOnly {
+                self.allow_live_operation()?;
+            }
             let course_id = course_id.trim().to_owned();
             if course_id.is_empty() || course_id.chars().any(char::is_control) {
                 return self.fail("网络学堂课程 ID 无效");
@@ -7158,6 +7282,9 @@ impl CampusRuntime {
 
             let mut user = match self.cache_user_for_read()? {
                 Some(user) => user,
+                None if policy == RuntimeReadPolicy::CacheOnly => {
+                    return Err("暂无本地缓存".to_owned());
+                }
                 None => self.ensure_identity_user_for_live_read().await?,
             };
             self.apply_reference_academic_stage(&user);
@@ -7229,14 +7356,25 @@ impl CampusRuntime {
                         // current date or from the caller's course id.
                         self.semester = payload.semester.clone();
                     }
-                    if learn_announcement_cache_is_fresh(&payload.generated_at) {
+                    let fresh = learn_announcement_cache_is_fresh(&payload.generated_at);
+                    if policy == RuntimeReadPolicy::CacheOnly
+                        || (fresh && policy != RuntimeReadPolicy::Refresh)
+                    {
                         self.last_error = None;
                         return Ok(map_learn_announcement_cache(
-                            &payload, "cache", "ready", None,
+                            &payload,
+                            "cache",
+                            if fresh { "ready" } else { "stale" },
+                            None,
                         ));
                     }
-                    stale_cache = Some(payload);
+                    if policy != RuntimeReadPolicy::Refresh {
+                        stale_cache = Some(payload);
+                    }
                 }
+            }
+            if policy == RuntimeReadPolicy::CacheOnly {
+                return Err("暂无本地缓存".to_owned());
             }
 
             if !self.service_session_is_proven(ServiceId::Identity) {
@@ -7524,14 +7662,29 @@ impl CampusRuntime {
         start_date: String,
         end_date: String,
     ) -> Result<CampusExamReportDto, String> {
+        self.load_exams_with_policy(start_date, end_date, RuntimeReadPolicy::PreferFreshCache)
+            .await
+    }
+
+    pub async fn load_exams_with_policy(
+        &mut self,
+        start_date: String,
+        end_date: String,
+        policy: RuntimeReadPolicy,
+    ) -> Result<CampusExamReportDto, String> {
         crate::telemetry::observe("registrar", "load_exams", async {
-            self.allow_live_operation()?;
+            if policy != RuntimeReadPolicy::CacheOnly {
+                self.allow_live_operation()?;
+            }
             if !start_date.trim().is_empty() || !end_date.trim().is_empty() {
                 return self.fail("考试页面没有已确认的日期筛选语义，请使用空日期读取完整页面");
             }
 
             let mut user = match self.cache_user_for_read()? {
                 Some(user) => user,
+                None if policy == RuntimeReadPolicy::CacheOnly => {
+                    return Err("暂无本地缓存".to_owned());
+                }
                 None => self.ensure_identity_user_for_live_read().await?,
             };
             self.apply_reference_academic_stage(&user);
@@ -7570,12 +7723,28 @@ impl CampusRuntime {
             });
             let cached =
                 cached.filter(|payload| registrar_exams_cache_is_usable(&payload.generated_at));
-            if let Some(payload) = cached.as_ref().filter(|payload| {
-                cache_is_fresh(&payload.generated_at, REGISTRAR_EXAMS_CACHE_MAX_AGE)
-            }) {
-                self.last_error = None;
-                return Ok(map_exam_cache_payload(payload, "cache", "ready", None));
+            if let Some(payload) = cached.as_ref() {
+                let fresh = cache_is_fresh(&payload.generated_at, REGISTRAR_EXAMS_CACHE_MAX_AGE);
+                if policy == RuntimeReadPolicy::CacheOnly
+                    || (fresh && policy != RuntimeReadPolicy::Refresh)
+                {
+                    self.last_error = None;
+                    return Ok(map_exam_cache_payload(
+                        payload,
+                        "cache",
+                        if fresh { "ready" } else { "stale" },
+                        None,
+                    ));
+                }
             }
+            if policy == RuntimeReadPolicy::CacheOnly {
+                return Err("暂无本地缓存".to_owned());
+            }
+            let cached = if policy == RuntimeReadPolicy::Refresh {
+                None
+            } else {
+                cached
+            };
             let fallback = |payload: &RegistrarExamsCachePayload| {
                 map_exam_cache_payload(
                     payload,
@@ -8547,14 +8716,26 @@ impl CampusRuntime {
         source_id: Option<String>,
         channel_id: Option<String>,
     ) -> Result<InfoNewsPageDto, String> {
-        self.load_info_news_with_policy(
+        self.load_info_news_with_policy_api(
             page,
             page_size,
             source_id,
             channel_id,
-            ReadPolicy::PreferFreshCache,
+            RuntimeReadPolicy::PreferFreshCache,
         )
         .await
+    }
+
+    pub async fn load_info_news_with_policy_api(
+        &mut self,
+        page: u32,
+        page_size: u32,
+        source_id: Option<String>,
+        channel_id: Option<String>,
+        policy: RuntimeReadPolicy,
+    ) -> Result<InfoNewsPageDto, String> {
+        self.load_info_news_with_policy(page, page_size, source_id, channel_id, policy.into())
+            .await
     }
 
     pub(crate) async fn load_info_news_with_policy(
@@ -9614,10 +9795,23 @@ impl CampusRuntime {
     pub async fn load_library_area_tree_result(
         &mut self,
     ) -> Result<LibraryAreaTreeResultDto, String> {
+        self.load_library_area_tree_result_with_policy(RuntimeReadPolicy::PreferFreshCache)
+            .await
+    }
+
+    pub async fn load_library_area_tree_result_with_policy(
+        &mut self,
+        policy: RuntimeReadPolicy,
+    ) -> Result<LibraryAreaTreeResultDto, String> {
         crate::telemetry::observe("library", "load_library_area_tree_result", async {
-            self.allow_live_operation()?;
+            if policy != RuntimeReadPolicy::CacheOnly {
+                self.allow_live_operation()?;
+            }
             let mut user = match self.cache_user_for_read()? {
                 Some(user) => user,
+                None if policy == RuntimeReadPolicy::CacheOnly => {
+                    return Err("暂无本地缓存".to_owned());
+                }
                 None => self.ensure_identity_user_for_live_read().await?,
             };
             let cache = JsonFileCache::<LibraryAreaTreeCachePayload>::new(
@@ -9634,14 +9828,22 @@ impl CampusRuntime {
                     ) && library_area_cache_is_usable(&envelope.payload.generated_at) =>
                 {
                     let payload = envelope.payload;
-                    if library_area_cache_is_fresh(&payload.generated_at) {
+                    let fresh = library_area_cache_is_fresh(&payload.generated_at);
+                    if policy == RuntimeReadPolicy::CacheOnly
+                        || (fresh && policy != RuntimeReadPolicy::Refresh)
+                    {
                         self.remember_library_section_ids(&payload.areas);
                         self.last_error = None;
                         return Ok(map_library_area_cache_payload(
-                            &payload, "cache", "ready", None,
+                            &payload,
+                            "cache",
+                            if fresh { "ready" } else { "stale" },
+                            None,
                         ));
                     }
-                    stale_cache = Some(payload);
+                    if policy != RuntimeReadPolicy::Refresh {
+                        stale_cache = Some(payload);
+                    }
                 }
                 Ok(Some(_)) | Ok(None) => {}
                 Err(error) => {
@@ -9652,6 +9854,9 @@ impl CampusRuntime {
                         error = %error
                     );
                 }
+            }
+            if policy == RuntimeReadPolicy::CacheOnly {
+                return Err("暂无本地缓存".to_owned());
             }
 
             if !self.service_session_is_proven(ServiceId::Identity) {
@@ -10461,10 +10666,23 @@ impl CampusRuntime {
     pub async fn load_classroom_buildings_result(
         &mut self,
     ) -> Result<ClassroomBuildingsResultDto, String> {
+        self.load_classroom_buildings_result_with_policy(RuntimeReadPolicy::PreferFreshCache)
+            .await
+    }
+
+    pub async fn load_classroom_buildings_result_with_policy(
+        &mut self,
+        policy: RuntimeReadPolicy,
+    ) -> Result<ClassroomBuildingsResultDto, String> {
         crate::telemetry::observe("classroom", "load_classroom_buildings_result", async {
-            self.allow_live_operation()?;
+            if policy != RuntimeReadPolicy::CacheOnly {
+                self.allow_live_operation()?;
+            }
             let mut user = match self.cache_user_for_read()? {
                 Some(user) => user,
+                None if policy == RuntimeReadPolicy::CacheOnly => {
+                    return Err("暂无本地缓存".to_owned());
+                }
                 None => self.ensure_identity_user_for_live_read().await?,
             };
             let cache = JsonFileCache::<ClassroomBuildingCachePayload>::new(
@@ -10481,14 +10699,22 @@ impl CampusRuntime {
                     ) && classroom_building_cache_is_usable(&envelope.payload.generated_at) =>
                 {
                     let payload = envelope.payload;
-                    if classroom_building_cache_is_fresh(&payload.generated_at) {
+                    let fresh = classroom_building_cache_is_fresh(&payload.generated_at);
+                    if policy == RuntimeReadPolicy::CacheOnly
+                        || (fresh && policy != RuntimeReadPolicy::Refresh)
+                    {
                         self.classroom_cached_directory = Some(payload.buildings.clone());
                         self.last_error = None;
                         return Ok(map_classroom_building_cache_payload(
-                            &payload, "cache", "ready", None,
+                            &payload,
+                            "cache",
+                            if fresh { "ready" } else { "stale" },
+                            None,
                         ));
                     }
-                    stale_cache = Some(payload);
+                    if policy != RuntimeReadPolicy::Refresh {
+                        stale_cache = Some(payload);
+                    }
                 }
                 Ok(Some(_)) | Ok(None) => {}
                 Err(error) => {
@@ -10499,6 +10725,9 @@ impl CampusRuntime {
                         error = %error
                     );
                 }
+            }
+            if policy == RuntimeReadPolicy::CacheOnly {
+                return Err("暂无本地缓存".to_owned());
             }
 
             if !self.service_session_is_proven(ServiceId::Identity) {
@@ -10753,10 +10982,23 @@ impl CampusRuntime {
     pub async fn load_electricity_remainder_result(
         &mut self,
     ) -> Result<ElectricityRemainderResultDto, String> {
+        self.load_electricity_remainder_result_with_policy(RuntimeReadPolicy::PreferFreshCache)
+            .await
+    }
+
+    pub async fn load_electricity_remainder_result_with_policy(
+        &mut self,
+        policy: RuntimeReadPolicy,
+    ) -> Result<ElectricityRemainderResultDto, String> {
         crate::telemetry::observe("electricity", "load_electricity_remainder_result", async {
-            self.allow_live_operation()?;
+            if policy != RuntimeReadPolicy::CacheOnly {
+                self.allow_live_operation()?;
+            }
             let mut user = match self.cache_user_for_read()? {
                 Some(user) => user,
+                None if policy == RuntimeReadPolicy::CacheOnly => {
+                    return Err("暂无本地缓存".to_owned());
+                }
                 None => self.ensure_identity_user_for_live_read().await?,
             };
             let cache = JsonFileCache::<ElectricityRemainderCachePayload>::new(
@@ -10775,13 +11017,21 @@ impl CampusRuntime {
                     ) =>
                 {
                     let payload = envelope.payload;
-                    if electricity_remainder_cache_is_fresh(&payload.generated_at) {
+                    let fresh = electricity_remainder_cache_is_fresh(&payload.generated_at);
+                    if policy == RuntimeReadPolicy::CacheOnly
+                        || (fresh && policy != RuntimeReadPolicy::Refresh)
+                    {
                         self.last_error = None;
                         return Ok(map_electricity_remainder_cache_payload(
-                            &payload, "cache", "ready", None,
+                            &payload,
+                            "cache",
+                            if fresh { "ready" } else { "stale" },
+                            None,
                         ));
                     }
-                    stale_cache = Some(payload);
+                    if policy != RuntimeReadPolicy::Refresh {
+                        stale_cache = Some(payload);
+                    }
                 }
                 Ok(Some(_)) | Ok(None) => {}
                 Err(error) => {
@@ -10792,6 +11042,12 @@ impl CampusRuntime {
                         error = %error
                     );
                 }
+            }
+            if policy == RuntimeReadPolicy::CacheOnly {
+                return Err("暂无本地缓存".to_owned());
+            }
+            if policy == RuntimeReadPolicy::Refresh {
+                self.electricity_remainder_prefetch = None;
             }
 
             let return_stale = |runtime: &mut Self,
@@ -11011,13 +11267,28 @@ impl CampusRuntime {
     pub async fn load_electricity_payment_history_result(
         &mut self,
     ) -> Result<ElectricityPaymentHistoryResultDto, String> {
+        self.load_electricity_payment_history_result_with_policy(
+            RuntimeReadPolicy::PreferFreshCache,
+        )
+        .await
+    }
+
+    pub async fn load_electricity_payment_history_result_with_policy(
+        &mut self,
+        policy: RuntimeReadPolicy,
+    ) -> Result<ElectricityPaymentHistoryResultDto, String> {
         crate::telemetry::observe(
             "electricity",
             "load_electricity_payment_history_result",
             async {
-                self.allow_live_operation()?;
+                if policy != RuntimeReadPolicy::CacheOnly {
+                    self.allow_live_operation()?;
+                }
                 let mut user = match self.cache_user_for_read()? {
                     Some(user) => user,
+                    None if policy == RuntimeReadPolicy::CacheOnly => {
+                        return Err("暂无本地缓存".to_owned());
+                    }
                     None => self.ensure_identity_user_for_live_read().await?,
                 };
                 let cache = JsonFileCache::<ElectricityPaymentHistoryCachePayload>::new(
@@ -11036,13 +11307,21 @@ impl CampusRuntime {
                         ) =>
                     {
                         let payload = envelope.payload;
-                        if electricity_history_cache_is_fresh(&payload.generated_at) {
+                        let fresh = electricity_history_cache_is_fresh(&payload.generated_at);
+                        if policy == RuntimeReadPolicy::CacheOnly
+                            || (fresh && policy != RuntimeReadPolicy::Refresh)
+                        {
                             self.last_error = None;
                             return Ok(map_electricity_history_cache_payload(
-                                &payload, "cache", "ready", None,
+                                &payload,
+                                "cache",
+                                if fresh { "ready" } else { "stale" },
+                                None,
                             ));
                         }
-                        stale_cache = Some(payload);
+                        if policy != RuntimeReadPolicy::Refresh {
+                            stale_cache = Some(payload);
+                        }
                     }
                     Ok(Some(_)) | Ok(None) => {}
                     Err(error) => {
@@ -11053,6 +11332,9 @@ impl CampusRuntime {
                             error = %error
                         );
                     }
+                }
+                if policy == RuntimeReadPolicy::CacheOnly {
+                    return Err("暂无本地缓存".to_owned());
                 }
 
                 if !self.service_session_is_proven(ServiceId::Identity) {
@@ -11479,10 +11761,23 @@ impl CampusRuntime {
     pub async fn load_campus_card_account_result(
         &mut self,
     ) -> Result<CampusCardAccountResultDto, String> {
+        self.load_campus_card_account_result_with_policy(RuntimeReadPolicy::PreferFreshCache)
+            .await
+    }
+
+    pub async fn load_campus_card_account_result_with_policy(
+        &mut self,
+        policy: RuntimeReadPolicy,
+    ) -> Result<CampusCardAccountResultDto, String> {
         crate::telemetry::observe("campus_card", "load_campus_card_account_result", async {
-            self.allow_live_operation()?;
+            if policy != RuntimeReadPolicy::CacheOnly {
+                self.allow_live_operation()?;
+            }
             let mut user = match self.cache_user_for_read()? {
                 Some(user) => user,
+                None if policy == RuntimeReadPolicy::CacheOnly => {
+                    return Err("暂无本地缓存".to_owned());
+                }
                 None if !self.service_session_is_proven(ServiceId::Identity) => {
                     return self.fail("校园卡服务会话未建立");
                 }
@@ -11502,13 +11797,21 @@ impl CampusRuntime {
                     ) && campus_card_account_cache_is_usable(&envelope.payload.generated_at) =>
                 {
                     let payload = envelope.payload;
-                    if campus_card_account_cache_is_fresh(&payload.generated_at) {
+                    let fresh = campus_card_account_cache_is_fresh(&payload.generated_at);
+                    if policy == RuntimeReadPolicy::CacheOnly
+                        || (fresh && policy != RuntimeReadPolicy::Refresh)
+                    {
                         self.last_error = None;
                         return Ok(map_campus_card_account_cache_payload(
-                            &payload, "cache", "ready", None,
+                            &payload,
+                            "cache",
+                            if fresh { "ready" } else { "stale" },
+                            None,
                         ));
                     }
-                    stale_cache = Some(payload);
+                    if policy != RuntimeReadPolicy::Refresh {
+                        stale_cache = Some(payload);
+                    }
                 }
                 Ok(Some(_)) | Ok(None) => {}
                 Err(error) => {
@@ -11519,6 +11822,9 @@ impl CampusRuntime {
                         error = %error
                     );
                 }
+            }
+            if policy == RuntimeReadPolicy::CacheOnly {
+                return Err("暂无本地缓存".to_owned());
             }
 
             // Cache metadata can identify the account to display, but it can
@@ -11766,13 +12072,34 @@ impl CampusRuntime {
         end_date: String,
         transaction_type: String,
     ) -> Result<CampusCardTransactionsResultDto, String> {
+        self.load_campus_card_transactions_result_with_policy(
+            start_date,
+            end_date,
+            transaction_type,
+            RuntimeReadPolicy::PreferFreshCache,
+        )
+        .await
+    }
+
+    pub async fn load_campus_card_transactions_result_with_policy(
+        &mut self,
+        start_date: String,
+        end_date: String,
+        transaction_type: String,
+        policy: RuntimeReadPolicy,
+    ) -> Result<CampusCardTransactionsResultDto, String> {
         crate::telemetry::observe(
             "campus_card",
             "load_campus_card_transactions_result",
             async {
-                self.allow_live_operation()?;
+                if policy != RuntimeReadPolicy::CacheOnly {
+                    self.allow_live_operation()?;
+                }
                 let mut user = match self.cache_user_for_read()? {
                     Some(user) => user,
+                    None if policy == RuntimeReadPolicy::CacheOnly => {
+                        return Err("暂无本地缓存".to_owned());
+                    }
                     None => self.ensure_identity_user_for_live_read().await?,
                 };
                 let transaction_type = parse_campus_card_transaction_type(&transaction_type)?;
@@ -11814,13 +12141,21 @@ impl CampusRuntime {
                         ) =>
                     {
                         let payload = envelope.payload;
-                        if campus_card_transaction_cache_is_fresh(&payload.generated_at) {
+                        let fresh = campus_card_transaction_cache_is_fresh(&payload.generated_at);
+                        if policy == RuntimeReadPolicy::CacheOnly
+                            || (fresh && policy != RuntimeReadPolicy::Refresh)
+                        {
                             self.last_error = None;
                             return Ok(map_campus_card_transactions_cache_payload(
-                                &payload, "cache", "ready", None,
+                                &payload,
+                                "cache",
+                                if fresh { "ready" } else { "stale" },
+                                None,
                             ));
                         }
-                        stale_cache = Some(payload);
+                        if policy != RuntimeReadPolicy::Refresh {
+                            stale_cache = Some(payload);
+                        }
                     }
                     Ok(Some(_)) | Ok(None) => {}
                     Err(error) => {
@@ -11831,6 +12166,9 @@ impl CampusRuntime {
                             error = %error
                         );
                     }
+                }
+                if policy == RuntimeReadPolicy::CacheOnly {
+                    return Err("暂无本地缓存".to_owned());
                 }
 
                 if !self.service_session_is_proven(ServiceId::Identity) {

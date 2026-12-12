@@ -112,7 +112,7 @@ impl CampusRuntime {
     pub(super) async fn capture_validation_learn_courses(
         &mut self,
     ) -> Result<LearnValidationEvidence, String> {
-        let result = self.read_learn_courses(false).await?;
+        let result = self.read_learn_courses(RuntimeReadPolicy::Refresh).await?;
         require_live_validation_result(&result.source, &result.status)?;
         if !self.service_session_is_proven(ServiceId::Identity)
             || !self.service_session_is_proven(ServiceId::Learn)
