@@ -44,9 +44,6 @@ fn usage() {
         "环境变量登录（明确授权才运行）：\n  --credentials-env --yes  从 THYOU_USERNAME / THYOU_PASSWORD 读取本轮凭证\n  --trust-device           另行授权登记当前终端设备；已信任设备通常不需要\n  --allow-target-password  另行授权校园卡目标表单使用一次密码\n需要验证码或其他交互时停止，不自动发码；环境变量不会传给构建工具。\n"
     );
     println!(
-        "离线凭证生命周期回归：./backend-check.command --lifecycle [--plan|--status|--current]\n该模式不登录、不读取 App 凭证；下面的真实验收不替代生命周期回归。\n"
-    );
-    println!(
         "TsinghuaKit 终端真实只读验收\n\n用法：cargo run --manifest-path rust/Cargo.toml --features terminal-check --bin tsinghua-kit-check -- [选项]\n  --plan              只显示测试计划，不登录\n  --status            显示最近一轮脱敏报告，不登录\n  --case NAME         仅测试指定项（可重复，自动包含依赖）\n  --graduate          学号无法按 Reference 规则判断时优先研究生；有效数字学号按第 5 位自动判断\n  --network-only      只检查网络自助、校园网及必要认证依赖\n  --include-usereg    复验时补入网络自助未通过/未选择项\n  --skip-usereg       本轮不做网络自助交互，明确记为未验证\n  --log FILTER        info/debug/trace 或 debug,http=trace,auth=info\n  --output DIR        私有日志/报告根目录，默认 .local/backend-check\n\n每次手动确认后建立新的内存会话；本轮每项最多一次，不恢复 Cookie。\n默认交互验收会询问网络自助账号、密码与图片验证码。\n验证码方式由真实挑战提供，发送必须再次由你确认。校园网分别检查请求出口和本机 IPv4；不会自动登录校园网或断开设备。\n"
     );
     println!(

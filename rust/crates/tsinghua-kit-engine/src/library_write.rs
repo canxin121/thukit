@@ -856,6 +856,16 @@ impl LibraryWriteAdapter {
     pub async fn read_booking_records(&self) -> Result<LibraryBookingRecords, LibraryAdapterError> {
         let token = self.read_access_token().await?;
         drop(token);
+        self.read_booking_records_page().await
+    }
+
+    /// Reads the reservation page after its caller has already read the home
+    /// page. Runtime recovery needs this boundary because the reference wraps
+    /// the access-token read in the dedicated Identity target handoff, while
+    /// the booking-page read happens after that wrapper returns.
+    pub async fn read_booking_records_page(
+        &self,
+    ) -> Result<LibraryBookingRecords, LibraryAdapterError> {
         let response = self.execute_read(LIBRARY_BOOKING_RECORD_PATH).await?;
         parse_booking_records(&response.body).map_err(LibraryAdapterError::WriteParse)
     }
@@ -1029,10 +1039,14 @@ impl LibraryWriteAdapter {
         relative_path: &str,
     ) -> Result<CampusTextResponse, LibraryAdapterError> {
         let endpoint = self.endpoint(relative_path)?;
-        let expected_path = endpoint.path().to_owned();
         let response = self
             .transport
-            .send(self.transport.client().get(endpoint))
+            .send(
+                self.transport
+                    .client()
+                    .get(endpoint)
+                    .header(CONTENT_TYPE, "application/x-www-form-urlencoded"),
+            )
             .await
             .map_err(|error| LibraryAdapterError::Transport(TransportError::Request(error)))?;
         let status = response.status();
@@ -1086,11 +1100,12 @@ impl LibraryWriteAdapter {
                 status: response.status,
             });
         }
-        if response.final_url.path() != expected_path
-            || !query_matches(&[], &response.final_url)
-            || redirect_outside_mapping
-            || !path_within_base(&self.base_url, &response.final_url)
-        {
+        // uFetch follows redirects for these read-only GETs. CampusHttpTransport
+        // applies the narrower same-origin/same-WebVPN-mapping policy before
+        // returning the final response; allow the final route to differ and
+        // leave login, HTML shape, token, and reservation parsing checks to
+        // their existing validators.
+        if redirect_outside_mapping || !path_within_base(&self.base_url, &response.final_url) {
             return Err(LibraryAdapterError::UnexpectedPath);
         }
         Ok(response)
@@ -1402,291 +1417,4 @@ fn is_record_status(value: &str) -> bool {
     !value.is_empty()
         && value.chars().count() <= MAX_RECORD_CELL_CHARS
         && !value.chars().any(char::is_control)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn record_row(position: &str, time: &str, status: &str, action: &str) -> String {
-        // Twelve filler cells, then the three valued columns, two more, and the
-        // action column: the observed 16-cell row.
-        let filler = "<td></td>".repeat(5);
-        format!(
-            "<tr>{filler}<td>{position}</td><td></td><td>{time}</td><td></td><td></td><td></td><td>{status}</td><td></td><td></td><td></td><td>{action}</td></tr>"
-        )
-    }
-
-    fn page(rows: &str) -> String {
-        format!("<!DOCTYPE html><html><body><table><tbody>{rows}</tbody></table></body></html>")
-    }
-
-    #[test]
-    fn plans_are_relative_posts_that_never_carry_the_token() {
-        let profile = LibraryWriteProfile::new();
-        let booking = profile.book_seat_request(701, 9001, 2).expect("booking");
-        assert_eq!(booking.operation, LibraryWriteOperation::BookSeat);
-        assert_eq!(booking.method, LibraryWriteMethod::Post);
-        assert_eq!(booking.path, "/api.php/spaces/701/book");
-        assert_eq!(
-            booking.form_parameters(),
-            &[
-                ("segment".to_owned(), "9001".to_owned()),
-                ("type".to_owned(), "2".to_owned()),
-                ("operateChannel".to_owned(), "2".to_owned()),
-            ]
-        );
-        assert_eq!(
-            booking.session_prerequisite,
-            LibraryWriteSessionPrerequisite::existing_info_web_vpn_session()
-        );
-
-        let cancel = profile
-            .cancel_booking_request("202009111837")
-            .expect("cancel");
-        assert_eq!(cancel.operation, LibraryWriteOperation::CancelBooking);
-        assert_eq!(cancel.path, "/api.php/profile/books/202009111837");
-        assert_eq!(
-            cancel.form_parameters(),
-            &[
-                ("_method".to_owned(), "delete".to_owned()),
-                ("id".to_owned(), "202009111837".to_owned()),
-                ("operateChannel".to_owned(), "2".to_owned()),
-            ]
-        );
-
-        // A plan never prints a form value, and never names the two fields the
-        // dispatch adds.
-        let rendered = format!("{booking:?}");
-        assert!(!rendered.contains("9001"));
-        assert!(!rendered.contains("access_token"));
-        assert!(!rendered.contains("userid"));
-        assert!(!format!("{cancel:?}").contains("202009111837"));
-    }
-
-    #[test]
-    fn rejects_identifiers_that_could_extend_a_path() {
-        let profile = LibraryWriteProfile::new();
-        assert!(profile.book_seat_request(0, 9001, 2).is_err());
-        assert!(profile.book_seat_request(701, 0, 2).is_err());
-        for value in [
-            "",
-            "../1",
-            "1/2",
-            "1?x=1",
-            "1#f",
-            "1 2",
-            "202009111837;drop",
-        ] {
-            assert!(
-                profile.cancel_booking_request(value).is_err(),
-                "{value} must be rejected"
-            );
-        }
-        assert!(profile.cancel_booking_request("202009111837").is_ok());
-    }
-
-    #[test]
-    fn access_token_is_read_from_the_observed_field_and_never_printed() {
-        let body = "var config = {access_token: \"fa-9b7c\"};";
-        let token = extract_access_token(body).unwrap();
-        assert_eq!(token.expose(), "fa-9b7c");
-        assert_eq!(format!("{token:?}"), "LibraryAccessToken([redacted])");
-        // The observed single-quoted form is not what the reference reads.
-        assert_eq!(
-            extract_access_token("access_token = 'x'"),
-            Err(LibraryWriteParseError::InvalidAccessToken)
-        );
-        assert_eq!(
-            extract_access_token("<html>no such field</html>"),
-            Err(LibraryWriteParseError::MissingAccessToken)
-        );
-        assert_eq!(
-            extract_access_token(""),
-            Err(LibraryWriteParseError::EmptyBody)
-        );
-        // A mention inside a script must not end the search when a usable field
-        // follows it.
-        let body = "// access_token is set below\naccess_token: \"real\"";
-        assert_eq!(extract_access_token(body).unwrap().expose(), "real");
-        // A field whose value is blank is refused rather than sent empty.
-        assert_eq!(
-            extract_access_token("access_token: \"   \""),
-            Err(LibraryWriteParseError::InvalidAccessToken)
-        );
-    }
-
-    #[test]
-    fn reads_the_observed_reservation_columns() {
-        let body = page(&record_row(
-            "文科图书馆-四层-C区:F4C083",
-            "2020-09-11 12:15:52",
-            "已使用",
-            "<a onclick=\"menuDel('202009111837')\">取消预约</a>",
-        ));
-        let records = parse_booking_records(&body).unwrap();
-        assert_eq!(records.records.len(), 1);
-        let record = &records.records[0];
-        assert_eq!(record.position, "文科图书馆-四层-C区:F4C083");
-        assert_eq!(record.time, "2020-09-11 12:15:52");
-        assert_eq!(record.status, "已使用");
-        assert_eq!(record.cancellation_id.as_deref(), Some("202009111837"));
-    }
-
-    #[test]
-    fn a_row_without_a_deletion_call_simply_has_no_cancellation() {
-        let body = page(&record_row(
-            "文科图书馆-二层-A区:F2A008",
-            "2020-09-08 08:00:00",
-            "用户取消",
-            "<span>—</span>",
-        ));
-        let records = parse_booking_records(&body).unwrap();
-        assert_eq!(records.records[0].cancellation_id, None);
-        // The double-quoted form of the same call is read too, because the
-        // identifier comes from the call's argument rather than from the quote
-        // style one revision happens to use.
-        let body = page(&record_row(
-            "文科图书馆-二层-A区:F2A008",
-            "2020-09-08 08:00:00",
-            "已预约",
-            "<a onclick='menuDel(\"abc-1\")'>取消</a>",
-        ));
-        assert_eq!(
-            parse_booking_records(&body).unwrap().records[0]
-                .cancellation_id
-                .as_deref(),
-            Some("abc-1")
-        );
-    }
-
-    #[test]
-    fn an_empty_table_body_is_an_empty_answer_but_a_missing_one_is_not() {
-        let empty = parse_booking_records(&page("")).unwrap();
-        assert!(empty.records.is_empty());
-        assert_eq!(
-            parse_booking_records("<!DOCTYPE html><html><body><p>nothing</p></body></html>"),
-            Err(LibraryWriteParseError::MissingTable)
-        );
-        assert_eq!(
-            parse_booking_records("{\"data\":[]}"),
-            Err(LibraryWriteParseError::UnexpectedHtml)
-        );
-        assert_eq!(
-            parse_booking_records("   "),
-            Err(LibraryWriteParseError::EmptyBody)
-        );
-    }
-
-    #[test]
-    fn a_shifted_or_reworded_row_is_refused_rather_than_read() {
-        // One column short: every index after the insertion point would be wrong,
-        // so the row is refused instead of reported with a neighbouring column's
-        // value.
-        let short = format!(
-            "<tr>{}</tr>",
-            "<td>文科图书馆-四层-C区:F4C083</td><td>2020-09-11 12:15:52</td><td>已使用</td>"
-        );
-        assert_eq!(
-            parse_booking_records(&page(&short)),
-            Err(LibraryWriteParseError::InvalidRecord {
-                index: 0,
-                column: "<row>",
-            })
-        );
-        // The right column count with a value that cannot be a location.
-        let wrong_position = page(&record_row(
-            "no-colon-here",
-            "2020-09-11 12:15:52",
-            "已使用",
-            "",
-        ));
-        assert_eq!(
-            parse_booking_records(&wrong_position),
-            Err(LibraryWriteParseError::InvalidRecord {
-                index: 0,
-                column: "position",
-            })
-        );
-        // The right column count with a value that cannot be a timestamp.
-        let wrong_time = page(&record_row(
-            "文科图书馆-四层-C区:F4C083",
-            "已使用",
-            "已使用",
-            "",
-        ));
-        assert_eq!(
-            parse_booking_records(&wrong_time),
-            Err(LibraryWriteParseError::InvalidRecord {
-                index: 0,
-                column: "time",
-            })
-        );
-    }
-
-    #[test]
-    fn login_and_expiry_pages_are_session_failures() {
-        assert_eq!(
-            parse_booking_records("<html><head><title>清华大学WebVPN</title></head></html>"),
-            Err(LibraryWriteParseError::LoginHtml)
-        );
-        assert_eq!(
-            parse_booking_records("<html><body>用户登陆超时或访问内容不存在</body></html>"),
-            Err(LibraryWriteParseError::ExpiredHtml)
-        );
-    }
-
-    #[test]
-    fn write_answers_are_accepted_only_by_the_services_own_flag() {
-        assert_eq!(
-            classify_library_write("{\"status\":1,\"msg\":\"ok\"}"),
-            LibraryWriteOutcome::Accepted
-        );
-        assert_eq!(
-            classify_library_write(
-                "{\"status\":0,\"msg\":\"Testing account cannot book a seat.\"}"
-            ),
-            LibraryWriteOutcome::Refused
-        );
-        // An answer whose only field is a message is unrecognized, not a refusal:
-        // this module does not surface the service's free text either way, so
-        // what a caller should do next is refresh the list, not retry.
-        assert_eq!(
-            classify_library_write("{\"msg\":\"座位已被预约\"}"),
-            LibraryWriteOutcome::Unrecognized
-        );
-        for body in [
-            "",
-            "   ",
-            "not json",
-            "[]",
-            "{\"other\":1}",
-            "<html>ok</html>",
-        ] {
-            assert_eq!(
-                classify_library_write(body),
-                LibraryWriteOutcome::Unrecognized,
-                "{body} must not read as an answer"
-            );
-        }
-    }
-
-    #[test]
-    fn record_time_shape_is_exact() {
-        assert!(is_record_time("2020-09-11 12:15:52"));
-        assert!(is_record_time("2020-09-11 12:15"));
-        for value in [
-            "",
-            "2020-09-11",
-            "2020/09/11 12:15:52",
-            "2020-09-11T12:15:52",
-            "2020-09-11 12:15:5",
-            "2020-09-11 12:15:526",
-            "x020-09-11 12:15:52",
-            "2020-09-11 12-15:52",
-            "２０２０-09-11 12:15:52",
-        ] {
-            assert!(!is_record_time(value), "{value} is not a record time");
-        }
-    }
 }

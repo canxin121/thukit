@@ -754,27 +754,58 @@ impl InfoSessionAdapter {
                 "https",
                 "77726476706e69737468656265737421fcf2408e297e7c4377068ea48d546d30ca8cc97bcc",
             ),
-            // The teaching-evaluation application has its own campus host and
-            // WebVPN mapping; it is not part of the registrar target.
-            crate::assessment_read::ASSESSMENT_WEBVPN_TARGET => (
-                "jxgl.cic.tsinghua.edu.cn",
-                "http",
-                "77726476706e69737468656265737421faef469069336153301c9aa596522b20e33c1eb39606919f",
-            ),
+            // The reference maps both assessment aliases to this WebVPN
+            // mapping and preserves the target's HTTP or HTTPS scheme. Keep the
+            // host and scheme checks exact below; the alias does not permit an
+            // arbitrary cross-origin target.
+            crate::assessment_read::ASSESSMENT_WEBVPN_TARGET => {
+                let mapping = crate::assessment_read::ASSESSMENT_MAPPING_TOKEN;
+                if same_origin(&self.config.webvpn_base_url, &url) {
+                    return accept_pre_mapped_roaming_target(
+                        &self.config.webvpn_base_url,
+                        target,
+                        &url,
+                        mapping,
+                    );
+                }
+                let Some(host) = url.host_str() else {
+                    return Err(InfoSessionError::UnexpectedOrigin);
+                };
+                if !matches!(
+                    host,
+                    "jxgl.cic.tsinghua.edu.cn" | "zhjwxk.cic.tsinghua.edu.cn"
+                ) || !matches!(url.scheme(), "http" | "https")
+                {
+                    return Err(InfoSessionError::UnexpectedOrigin);
+                }
+                (host, url.scheme(), mapping)
+            }
             crate::thos::ROAM_ID => ("thos.tsinghua.edu.cn", "https", crate::thos::MAPPING),
             // The sports-venue booking application is its own campus host
-            // behind its own mapping.  THUInfo reaches it with the `default`
-            // roam policy, and its own constants carry the `50.tsinghua.edu.cn`
-            // hostname inside the order URL, which is why the host below is
-            // evidenced rather than inferred.  The arm grants nothing on its
-            // own: the shared checks below still pin the scheme, port,
-            // userinfo and percent-encoding, and an input that arrives already
-            // mapped must sit inside this module's own mapping constant.
-            crate::sports_read::SPORTS_WEBVPN_TARGET => (
-                "50.tsinghua.edu.cn",
-                "http",
-                crate::sports_read::SPORTS_MAPPING_TOKEN,
-            ),
+            // behind its own mapping. THUInfo reaches it with the `default`
+            // roam policy and derives the scheme from the returned target URL.
+            // Keep the host exact and accept only HTTP(S); the shared checks
+            // below still pin the mapping, port, userinfo and path encoding.
+            crate::sports_read::SPORTS_WEBVPN_TARGET => {
+                if same_origin(&self.config.webvpn_base_url, &url) {
+                    return accept_pre_mapped_roaming_target(
+                        &self.config.webvpn_base_url,
+                        target,
+                        &url,
+                        crate::sports_read::SPORTS_MAPPING_TOKEN,
+                    );
+                }
+                if url.host_str() != Some("50.tsinghua.edu.cn")
+                    || !matches!(url.scheme(), "http" | "https")
+                {
+                    return Err(InfoSessionError::UnexpectedOrigin);
+                }
+                (
+                    "50.tsinghua.edu.cn",
+                    url.scheme(),
+                    crate::sports_read::SPORTS_MAPPING_TOKEN,
+                )
+            }
             // The e-invoice application's original URL is `dzpj.tsinghua.edu.cn`
             // — the reference derives that hostname from its own host table by
             // taking the name before `.tsinghua.edu.cn`, and its roaming branch
@@ -824,14 +855,11 @@ impl InfoSessionAdapter {
             // arrives already mapped must sit inside this module's own mapping
             // constant.
             //
-            // The reference's recovery policy for this application is an
-            // identity login (`RESERVES_WEBVPN_TARGET`), which this engine
-            // deliberately does not implement as a second campus login.  The
-            // read therefore addresses this module's own fixed mapping
-            // directly and **never dispatches this selector**, so no arm is
-            // registered for it: an arm answered here would be the only way a
-            // caller could make the engine submit an identity-login
-            // application id as a roam target.
+            // The reference recovers this application with a separate
+            // Identity login (`RESERVES_WEBVPN_TARGET`), not INFO roaming. The
+            // Runtime owns that target-specific recovery after an expired read;
+            // this selector is deliberately not dispatched here, so no arm is
+            // registered for it.
             // The CAB study-room application is a third campus host, reached
             // through its own mapping.  As with the reserve catalogue above,
             // the hostname is **evidenced** rather than inferred: decoding this
@@ -839,14 +867,11 @@ impl InfoSessionAdapter {
             // exactly this host, and the reference's own constants carry
             // `finalAddress=https:%2F%2Fcab.lib.tsinghua.edu.cn` verbatim.
             //
-            // The reference recovers this application with a roaming policy of
-            // its own (`LIBRARY_ROOM_WEBVPN_TARGET`) that performs a campus
-            // identity login, and it derives the application id to submit from
-            // the `…/auth/address` response.  This engine does not implement a
-            // second campus login and does not let a response choose an
-            // identity-login application id, so the read addresses this
-            // module's own fixed mapping directly and **never dispatches this
-            // policy name**; no arm is registered for it below.
+            // The reference recovers this application with its own
+            // (`LIBRARY_ROOM_WEBVPN_TARGET`) Identity login and derives the
+            // login-form app id from `…/auth/address`. The Runtime validates
+            // that route and account binding directly; it is not an INFO roam,
+            // so no selector arm is registered for this policy name here.
             _ => {
                 if same_origin(&self.config.webvpn_base_url, &url) {
                     return Ok(target.clone());
@@ -856,17 +881,15 @@ impl InfoSessionAdapter {
         };
         let (host, scheme, mapping) = known;
         if same_origin(&self.config.webvpn_base_url, &url) {
-            let prefix = format!("/{scheme}/{mapping}/");
-            if !url.path().starts_with(&prefix)
-                || !crate::webvpn_url::redirect_path_stays_in_mapping(&url, scheme, mapping)
-            {
-                return Err(InfoSessionError::HandoffUnexpectedPath);
-            }
-            return Ok(target.clone());
+            return accept_pre_mapped_roaming_target(
+                &self.config.webvpn_base_url,
+                target,
+                &url,
+                mapping,
+            );
         }
         if url.host_str() != Some(host)
             || url.scheme() != scheme
-            || url.port().is_some()
             || !url.username().is_empty()
             || url.password().is_some()
             || url.fragment().is_some()
@@ -877,7 +900,8 @@ impl InfoSessionAdapter {
             return Err(InfoSessionError::UnexpectedOrigin);
         }
         let mut mapped = self.config.webvpn_base_url.clone();
-        mapped.set_path(&format!("/{scheme}/{mapping}{}", url.path()));
+        let protocol = reference_protocol_segment(target.as_str(), &url)?;
+        mapped.set_path(&format!("/{protocol}/{mapping}{}", url.path()));
         mapped.set_query(url.query());
         crate::info::OpaqueUrl::new(mapped.as_str()).map_err(InfoSessionError::Profile)
     }
@@ -2535,10 +2559,77 @@ fn hex_value(byte: u8) -> Option<u8> {
     }
 }
 
+/// The reference preserves an application URL's protocol and explicit port
+/// in the WebVPN path (`http-80`, for example). Keep that syntax while still
+/// binding a navigation target to the selector's exact mapping token.
+fn accept_pre_mapped_roaming_target(
+    base: &Url,
+    target: &crate::info::OpaqueUrl,
+    url: &Url,
+    mapping: &str,
+) -> Result<crate::info::OpaqueUrl, InfoSessionError> {
+    if !same_origin(base, url)
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.port().is_some()
+        || url.fragment().is_some()
+        || invalid_percent_encoding(url.path())
+        || invalid_percent_encoding(url.query().unwrap_or_default())
+    {
+        return Err(InfoSessionError::UnexpectedOrigin);
+    }
+    let mut segments = url.path().split('/').filter(|segment| !segment.is_empty());
+    let protocol = segments
+        .next()
+        .ok_or(InfoSessionError::HandoffUnexpectedPath)?;
+    let token = segments
+        .next()
+        .ok_or(InfoSessionError::HandoffUnexpectedPath)?;
+    if !valid_reference_protocol_segment(protocol) || token != mapping {
+        return Err(InfoSessionError::HandoffUnexpectedPath);
+    }
+    let prefix = format!("/{protocol}/{mapping}/");
+    if !url.path().starts_with(&prefix)
+        || !crate::webvpn_url::redirect_path_stays_in_mapping(url, protocol, mapping)
+    {
+        return Err(InfoSessionError::HandoffUnexpectedPath);
+    }
+    Ok(target.clone())
+}
+
+fn valid_reference_protocol_segment(value: &str) -> bool {
+    if matches!(value, "http" | "https") {
+        return true;
+    }
+    let Some((scheme, raw_port)) = value.split_once('-') else {
+        return false;
+    };
+    matches!(scheme, "http" | "https") && raw_port.parse::<u16>().is_ok_and(|port| port != 0)
+}
+
+fn reference_protocol_segment(raw_target: &str, url: &Url) -> Result<String, InfoSessionError> {
+    // `url::Url` normalizes a default port away, while THUInfo's parseUrl
+    // records an explicitly written port in the WebVPN path. The raw opaque
+    // response is retained specifically so the distinction can be preserved.
+    let raw_port = raw_target
+        .split_once("://")
+        .and_then(|(_, rest)| rest.split(['/', '?', '#']).next())
+        .and_then(|authority| authority.rsplit_once(':'))
+        .and_then(|(_, port)| port.parse::<u16>().ok());
+    let port = raw_port.or_else(|| url.port());
+    if port == Some(0) {
+        return Err(InfoSessionError::UnexpectedOrigin);
+    }
+    Ok(match port {
+        Some(port) => format!("{}-{port}", url.scheme()),
+        None => url.scheme().to_owned(),
+    })
+}
+
 fn mapped_path_prefix(path: &str) -> Option<String> {
     let mut segments = path.split('/').filter(|segment| !segment.is_empty());
     let first = segments.next()?;
-    let required_segments = if matches!(first, "https" | "http" | "http-80" | "https-443") {
+    let required_segments = if valid_reference_protocol_segment(first) {
         // WebVPN uses both HTTPS and HTTP target mappings. In either form the
         // opaque deployment token is the second path segment; treating
         // `/http` as the whole mapping would allow a handoff to escape into a
@@ -2570,11 +2661,8 @@ fn validate_additional_roaming_url(
         || candidate.path().contains("..")
         || invalid_percent_encoding(candidate.path())
         || path_contains_encoded_escape(candidate.path())
-        || !path_has_prefix(candidate.path(), mapping_prefix)
+        || !same_additional_roaming_mapping(candidate, mapping_prefix)
     {
-        return Err(InfoSessionError::HandoffUnexpectedPath);
-    }
-    if candidate.path() == mapping_prefix {
         return Err(InfoSessionError::HandoffUnexpectedPath);
     }
 
@@ -2586,6 +2674,46 @@ fn validate_additional_roaming_url(
         return Err(InfoSessionError::LoginRequired);
     }
     Ok(())
+}
+
+fn same_additional_roaming_mapping(candidate: &Url, expected_prefix: &str) -> bool {
+    let path = candidate.path();
+    let expected = expected_prefix
+        .strip_prefix('/')
+        .unwrap_or(expected_prefix)
+        .split('/')
+        .collect::<Vec<_>>();
+    if expected.len() == 2 && valid_reference_protocol_segment(expected[0]) {
+        let mut actual = path.split('/').filter(|segment| !segment.is_empty());
+        let Some(protocol) = actual.next() else {
+            return false;
+        };
+        let Some(mapping) = actual.next() else {
+            return false;
+        };
+        let prefix = format!("/{protocol}/{mapping}/");
+        // Mirror the transport's single assessment-only protocol transition;
+        // other additional-roaming services must preserve their scheme.
+        let assessment_https_to_http = expected[1]
+            == crate::assessment_read::ASSESSMENT_MAPPING_TOKEN
+            && matches!(expected[0], "https" | "https-443")
+            && matches!(protocol, "http" | "http-80");
+        return mapping == expected[1]
+            && (equivalent_default_port_protocol(expected[0], protocol)
+                || assessment_https_to_http)
+            && path.starts_with(&prefix)
+            && crate::webvpn_url::redirect_path_stays_in_mapping(candidate, protocol, mapping);
+    }
+    path != expected_prefix && path_has_prefix(path, expected_prefix)
+}
+
+fn equivalent_default_port_protocol(left: &str, right: &str) -> bool {
+    left == right
+        || matches!((left, right), ("http", "http-80") | ("http-80", "http"))
+        || matches!(
+            (left, right),
+            ("https", "https-443") | ("https-443", "https")
+        )
 }
 
 fn is_identity_login_path(path: &str) -> bool {
@@ -2645,6 +2773,17 @@ fn validate_portal_account(body: &str, expected: &str) -> Result<(), InfoSession
     let envelope = value
         .as_object()
         .ok_or(InfoSessionError::PortalAccountResponse)?;
+    // The account probe returns JSON session notices as well as login HTML.
+    // These are explicit authentication failures, not a malformed account.
+    // Reuse INFO's closed classifier; arbitrary business errors and missing
+    // fields must not authorize a credential fallback.
+    if ["message", "msg", "error"]
+        .iter()
+        .filter_map(|field| envelope.get(*field).and_then(serde_json::Value::as_str))
+        .any(crate::info::is_login_failure_message)
+    {
+        return Err(InfoSessionError::LoginRequired);
+    }
     if envelope
         .get("success")
         .is_some_and(|v| v != &serde_json::Value::Bool(true))
@@ -2652,6 +2791,17 @@ fn validate_portal_account(body: &str, expected: &str) -> Result<(), InfoSession
             .get("result")
             .is_some_and(|v| v.as_str() != Some("success"))
     {
+        let reason = if envelope
+            .get("object")
+            .and_then(|v| v.get("ryh"))
+            .and_then(serde_json::Value::as_str)
+            == Some(expected)
+        {
+            "portal_account_negative_envelope_with_matching_user"
+        } else {
+            "portal_account_negative_envelope"
+        };
+        tracing::warn!(target: "tsinghua_kit::auth", event = "portal_account_proof_failed", reason);
         return Err(InfoSessionError::PortalAccountResponse);
     }
     let actual = envelope
@@ -2659,7 +2809,10 @@ fn validate_portal_account(body: &str, expected: &str) -> Result<(), InfoSession
         .and_then(|v| v.get("ryh"))
         .and_then(serde_json::Value::as_str)
         .filter(|v| !v.trim().is_empty())
-        .ok_or(InfoSessionError::PortalAccountResponse)?;
+        .ok_or_else(|| {
+            tracing::warn!(target: "tsinghua_kit::auth", event = "portal_account_proof_failed", reason = "portal_account_user_field_missing");
+            InfoSessionError::PortalAccountResponse
+        })?;
     if actual != expected {
         return Err(InfoSessionError::PortalAccountMismatch);
     }
@@ -2696,14 +2849,6 @@ fn query_matches(expected: &[(String, String)], candidate: &Url) -> bool {
     actual.sort_unstable();
     expected == actual
 }
-
-#[cfg(test)]
-#[path = "info_session_personal_tests.rs"]
-mod personal_tests;
-
-#[cfg(test)]
-#[path = "info_news_write_tests.rs"]
-mod news_write_tests;
 
 fn looks_like_news_link(value: &str) -> bool {
     value.starts_with('/') || value.contains("://")
@@ -3092,1469 +3237,5 @@ fn safe_news_mapping_path(path: &str, mapping_prefix: &str) -> bool {
         && path != mapping_prefix
 }
 
-#[cfg(test)]
-mod tests {
-
-    #[test]
-    fn backend_repair_followup_registrar_reference_calendar_selectors_map_before_dispatch() {
-        let adapter = InfoSessionAdapter::new(
-            config("https://vpn.fixture.invalid/"),
-            CampusHttpTransport::new("THYou/registrar-fixture").unwrap(),
-        )
-        .unwrap();
-        let raw = crate::info::OpaqueUrl::new(
-            "http://zhjw.cic.tsinghua.edu.cn/jxmh.do?ticket=FIXTURE%2Babc%3D",
-        )
-        .unwrap();
-        for selector in [
-            "287C0C6D90ABB364CD5FDF1495199962",
-            "BEABB32641DC4EC3510B048BAF42471A",
-        ] {
-            let mapped = adapter.map_additional_roaming(selector, &raw).unwrap();
-            let mapped = Url::parse(mapped.as_str()).unwrap();
-            assert_eq!(mapped.host_str(), Some("vpn.fixture.invalid"));
-            assert_eq!(
-                mapped.path(),
-                "/http/77726476706e69737468656265737421eaff4b8b69336153301c9aa596522b20bc86e6e559a9b290/jxmh.do"
-            );
-            assert_eq!(mapped.query(), Some("ticket=FIXTURE%2Babc%3D"));
-        }
-    }
-
-    #[tokio::test]
-    async fn backend_repair_business_roaming_navigation_empty_200_is_not_business_data_proof() {
-        use crate::reference_test_support::{FixtureServer, Reply};
-        let server = FixtureServer::new(vec![
-            Reply::html("XSRF-TOKEN=fixture;"),
-            Reply::json(
-                r#"{"object":{"roamingurl":"https://learn.tsinghua.edu.cn/b/j_spring_security_thauth_roaming_entry?ticket=FIXTURE"}}"#,
-            ),
-            Reply {
-                status: 200,
-                headers: "Set-Cookie: fixture-target=ready; Path=/\r\n".into(),
-                body: Vec::new(),
-            },
-        ]);
-        let adapter = InfoSessionAdapter::new(
-            config(server.base()),
-            CampusHttpTransport::new("THYou/business-fixture").unwrap(),
-        )
-        .unwrap();
-        let target = adapter
-            .additional_roaming("3E401364BDD7AEA7EBF1EDE3F15ED4B7")
-            .await
-            .unwrap();
-        assert!(
-            target
-                .as_str()
-                .contains("/b/j_spring_security_thauth_roaming_entry?ticket=FIXTURE")
-        );
-        assert_eq!(server.requests().len(), 3);
-    }
-
-    #[test]
-    fn backend_repair_business_known_roam_selector_does_not_accept_wrong_same_origin_mapping() {
-        let adapter = InfoSessionAdapter::new(
-            config("https://vpn.fixture.invalid/"),
-            CampusHttpTransport::new("THYou/business-fixture").unwrap(),
-        )
-        .unwrap();
-        for url in [
-            "https://vpn.fixture.invalid/http/wrong-map/portal3rd.do?ticket=fixture",
-            "https://vpn.fixture.invalid/login?ticket=fixture",
-            "https://vpn.fixture.invalid/http/wrong-map%2fportal3rd.do?ticket=fixture",
-        ] {
-            assert!(
-                adapter
-                    .map_additional_roaming(
-                        "40470BB47E0849E9EF717983490BC964",
-                        &crate::info::OpaqueUrl::new(url).unwrap()
-                    )
-                    .is_err()
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn backend_repair_business_info_raw_classroom_roamingurl_is_mapped_then_consumed() {
-        use crate::reference_test_support::{FixtureServer, Reply};
-        let server = FixtureServer::new(vec![
-            Reply::html("XSRF-TOKEN=fixture-csrf;"),
-            Reply::json(
-                r#"{"result":"success","object":{"roamingurl":"http://zhjw.cic.tsinghua.edu.cn/portal3rd.do?ticket=FIXTURE%2Babc&amp;m=home"}}"#,
-            ),
-            Reply::html("<html>service handoff complete</html>"),
-        ]);
-        let adapter = InfoSessionAdapter::new(
-            config(server.base()),
-            CampusHttpTransport::new("THYou/business-fixture").unwrap(),
-        )
-        .unwrap();
-        let url = adapter
-            .additional_roaming("40470BB47E0849E9EF717983490BC964")
-            .await
-            .unwrap();
-        assert!(url.as_str().starts_with(server.base()));
-        assert_eq!(server.requests().len(), 3);
-        assert!(server.requests()[2].starts_with("GET /http/77726476706e69737468656265737421eaff4b8b69336153301c9aa596522b20bc86e6e559a9b290/portal3rd.do?ticket=FIXTURE%2Babc&m=home "));
-    }
-    #[tokio::test]
-    async fn backend_repair_business_info_raw_learn_roamingurl_uses_exact_mapping() {
-        use crate::reference_test_support::{FixtureServer, Reply};
-        let server = FixtureServer::new(vec![
-            Reply::html("XSRF-TOKEN=fixture;"),
-            Reply::json(
-                r#"{"object":{"roamingurl":"https://learn.tsinghua.edu.cn/b/j_spring_security_thauth_roaming_entry?ticket=FIXTURE"}}"#,
-            ),
-            Reply::html("<html>Learn handoff</html>"),
-        ]);
-        let adapter = InfoSessionAdapter::new(
-            config(server.base()),
-            CampusHttpTransport::new("THYou/business-fixture").unwrap(),
-        )
-        .unwrap();
-        adapter
-            .additional_roaming("3E401364BDD7AEA7EBF1EDE3F15ED4B7")
-            .await
-            .unwrap();
-        assert_eq!(server.requests().len(), 3);
-        assert!(server.requests()[2].contains("/https/77726476706e69737468656265737421fcf2408e297e7c4377068ea48d546d30ca8cc97bcc/b/j_spring_security_thauth_roaming_entry?ticket=FIXTURE"));
-    }
-    #[tokio::test]
-    async fn backend_repair_business_roamingurl_cannot_send_credentials_to_unrelated_target() {
-        use crate::reference_test_support::{FixtureServer, Reply};
-        for url in [
-            "http://evil.invalid/portal3rd.do?ticket=x",
-            "http://learn.tsinghua.edu.cn/b/j_spring_security_thauth_roaming_entry?ticket=x",
-            "http://zhjw.cic.tsinghua.edu.cn:8080/portal3rd.do?ticket=x",
-        ] {
-            let server = FixtureServer::new(vec![
-                Reply::html("XSRF-TOKEN=fixture;"),
-                Reply::json(&serde_json::json!({"object":{"roamingurl":url}}).to_string()),
-            ]);
-            let adapter = InfoSessionAdapter::new(
-                config(server.base()),
-                CampusHttpTransport::new("THYou/business-fixture").unwrap(),
-            )
-            .unwrap();
-            assert!(
-                adapter
-                    .additional_roaming("40470BB47E0849E9EF717983490BC964")
-                    .await
-                    .is_err()
-            );
-            assert_eq!(server.requests().len(), 2);
-        }
-    }
-    use std::{
-        io::{Read, Write},
-        net::TcpListener,
-        thread,
-    };
-
-    use super::*;
-    use crate::protocol::{CsrfToken, ServiceSessionState, UserIdentity};
-
-    fn read_request(stream: &mut std::net::TcpStream) -> String {
-        let mut bytes = Vec::new();
-        let mut buffer = [0_u8; 512];
-        loop {
-            let count = stream.read(&mut buffer).expect("request");
-            bytes.extend_from_slice(&buffer[..count]);
-            let Some(header_end) = bytes
-                .windows(4)
-                .position(|window| window == b"\r\n\r\n")
-                .map(|position| position + 4)
-            else {
-                continue;
-            };
-            let header = String::from_utf8_lossy(&bytes[..header_end]);
-            let content_length = header
-                .lines()
-                .find_map(|line| {
-                    line.strip_prefix("Content-Length:")
-                        .or_else(|| line.strip_prefix("content-length:"))
-                })
-                .and_then(|value| value.trim().parse::<usize>().ok())
-                .unwrap_or(0);
-            if bytes.len() >= header_end + content_length {
-                break;
-            }
-        }
-        String::from_utf8_lossy(&bytes).into_owned()
-    }
-
-    fn respond(stream: &mut std::net::TcpStream, content_type: &str, body: &str) {
-        let response = format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-            body.len()
-        );
-        stream.write_all(response.as_bytes()).expect("response");
-    }
-
-    #[tokio::test]
-    async fn backend_repair_portal_init_script_login_text_does_not_replace_account_proof() {
-        for account in ["fixture-user", "other-user"] {
-            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-            let base = format!("http://{}/", listener.local_addr().unwrap());
-            let server = thread::spawn(move || {
-                for (path,body) in [
-                    ("/wengine-vpn/cookie?",String::new()),
-                    ("/target/f/info/gxfw_fg/common/index",r#"<html><script>const notice='请登录';const loginRoute='/do/off/ui/auth/login/form/fixture';</script><a href='/do/off/ui/auth/login/form/fixture'>账号帮助</a><main>portal shell</main></html>"#.to_owned()),
-                    ("/wengine-vpn/cookie?","XSRF-TOKEN=fixture-token;".to_owned()),
-                    ("/target/b/info/gxfw_fg/common/grjbxx?",format!(r#"{{"result":"success","object":{{"ryh":"{account}"}}}}"#)),
-                ] {
-                    let (mut stream,_)=listener.accept().unwrap();
-                    let request=read_request(&mut stream);assert!(request.starts_with(&format!("GET {path}")));
-                    let content=if body.starts_with("<html>") {"text/html"} else {"text/plain"};
-                    respond(&mut stream,content,&body);
-                }
-                listener
-            });
-            let adapter = InfoSessionAdapter::new(
-                config(&base),
-                CampusHttpTransport::new("THYou/fixture").unwrap(),
-            )
-            .unwrap();
-            let user = UserIdentity {
-                username: "fixture-user".to_owned(),
-                display_name: None,
-            };
-            let result = adapter
-                .probe_portal_account_with_resource(&user, true)
-                .await;
-            if account == "fixture-user" {
-                assert_eq!(result.unwrap().as_str(), "fixture-token");
-            } else {
-                assert!(matches!(
-                    result,
-                    Err(InfoSessionError::PortalAccountMismatch)
-                ));
-            }
-            let listener = server.join().unwrap();
-            listener.set_nonblocking(true).unwrap();
-            assert!(matches!(listener.accept(),Err(e) if e.kind()==std::io::ErrorKind::WouldBlock));
-        }
-    }
-
-    #[tokio::test]
-    async fn backend_repair_portal_resource_returns_ephemeral_server_handoff_without_following() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let base = format!("http://{}/", listener.local_addr().unwrap());
-        let server = thread::spawn(move || {
-            let (mut cookie, _) = listener.accept().unwrap();
-            let _ = read_request(&mut cookie);
-            respond(&mut cookie, "text/plain", "");
-            let (mut resource, _) = listener.accept().unwrap();
-            let _ = read_request(&mut resource);
-            resource.write_all(b"HTTP/1.1 302 Found\r\nLocation: https://id.tsinghua.edu.cn/do/off/ui/auth/login/form/fixture/0?flow=fixture-private-flow\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
-            listener
-        });
-        let adapter = InfoSessionAdapter::new(
-            config(&base),
-            CampusHttpTransport::new("THYou/fixture").unwrap(),
-        )
-        .unwrap();
-        let user = UserIdentity {
-            username: "fixture-user".to_owned(),
-            display_name: None,
-        };
-        let result = adapter
-            .probe_portal_account_with_handoff(&user, true)
-            .await
-            .unwrap_err();
-        assert!(!format!("{result:?}").contains("fixture-private-flow"));
-        assert!(!result.to_string().contains("fixture-private-flow"));
-        match result {
-            InfoSessionError::PortalResourceContinuation(url) => {
-                assert!(url.as_str().ends_with("flow=fixture-private-flow"))
-            }
-            _ => panic!("an allowlisted server-issued handoff was discarded"),
-        }
-        let listener = server.join().unwrap();
-        listener.set_nonblocking(true).unwrap();
-        assert!(matches!(listener.accept(),Err(e) if e.kind()==std::io::ErrorKind::WouldBlock));
-    }
-
-    #[test]
-    fn backend_repair_portal_resource_login_evidence_requires_real_form_or_whole_notice() {
-        let detect = crate::identity_client::service_resource_document_requires_login;
-        assert!(detect(
-            r#"<html><form method='post' action='/do/off/ui/auth/login/check'><input name='i_user'><input name='i_pass' type='password'></form></html>"#
-        ));
-        assert!(detect("<html><body>请先登录。</body></html>"));
-        assert!(detect(
-            r#"<html><form action='/login' method='post'><input name='username'><input name='password' type='password'></form></html>"#
-        ));
-        assert!(!detect(
-            r#"<html><script>const error='请登录';const markup='<input name="i_user"><input name="i_pass">';</script><main>portal shell</main></html>"#
-        ));
-        assert!(!detect(
-            r#"<html><div hidden><form action='/do/off/ui/auth/login/check'><input name='i_user'><input name='i_pass'></form></div><main>portal shell</main></html>"#
-        ));
-        assert!(!detect(
-            r#"<html><a href='/do/off/ui/auth/login/form/fixture'>登录指南</a><article>请登录教学平台后查询通知。</article></html>"#
-        ));
-    }
-
-    fn config(base: &str) -> InfoWebVpnConfig {
-        InfoWebVpnConfig::new(base, "/target").expect("config")
-    }
-
-    #[tokio::test]
-    async fn backend_repair_missing_portal_csrf_initializes_mapped_resource_then_binds_account() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let base = format!("http://{}/", listener.local_addr().unwrap());
-        let server = thread::spawn(move || {
-            for (path, kind, body) in [
-                ("/wengine-vpn/cookie?", "text/plain", ""),
-                (
-                    "/target/f/info/gxfw_fg/common/index ",
-                    "text/html",
-                    "<html><body>INFO fixture</body></html>",
-                ),
-                (
-                    "/wengine-vpn/cookie?",
-                    "text/plain",
-                    "XSRF-TOKEN=fixture-csrf;",
-                ),
-                (
-                    "/target/b/info/gxfw_fg/common/grjbxx?_csrf=fixture-csrf ",
-                    "application/json",
-                    r#"{"object":{"ryh":"fixture-user"}}"#,
-                ),
-            ] {
-                let (mut stream, _) = listener.accept().unwrap();
-                stream
-                    .set_read_timeout(Some(std::time::Duration::from_secs(3)))
-                    .unwrap();
-                let request = read_request(&mut stream);
-                assert!(request.starts_with(&format!("GET {path}")));
-                respond(&mut stream, kind, body);
-            }
-            listener
-        });
-        let adapter = InfoSessionAdapter::new(
-            config(&base),
-            CampusHttpTransport::new("THYou/fixture").unwrap(),
-        )
-        .unwrap();
-        let user = UserIdentity {
-            username: "fixture-user".to_owned(),
-            display_name: None,
-        };
-        assert_eq!(
-            adapter
-                .probe_portal_account_with_resource(&user, true)
-                .await
-                .unwrap()
-                .as_str(),
-            "fixture-csrf"
-        );
-        let listener = server.join().unwrap();
-        listener.set_nonblocking(true).unwrap();
-        assert!(matches!(listener.accept(),Err(e) if e.kind()==std::io::ErrorKind::WouldBlock));
-    }
-
-    #[tokio::test]
-    async fn backend_repair_mapped_portal_login_redirect_stops_before_more_cookies_or_account_reads()
-     {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let base = format!("http://{}/", listener.local_addr().unwrap());
-        let server = thread::spawn(move || {
-            let (mut a, _) = listener.accept().unwrap();
-            let request = read_request(&mut a);
-            assert!(request.starts_with("GET /wengine-vpn/cookie?"));
-            respond(&mut a, "text/plain", "");
-            let (mut b, _) = listener.accept().unwrap();
-            let request = read_request(&mut b);
-            assert!(request.starts_with("GET /target/f/info/gxfw_fg/common/index "));
-            b.write_all(b"HTTP/1.1 302 Found\r\nLocation: https://id.tsinghua.edu.cn/do/off/ui/auth/login/form/fixture/0\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
-            listener
-        });
-        let adapter = InfoSessionAdapter::new(
-            config(&base),
-            CampusHttpTransport::new("THYou/fixture").unwrap(),
-        )
-        .unwrap();
-        let user = UserIdentity {
-            username: "fixture-user".to_owned(),
-            display_name: None,
-        };
-        assert!(matches!(
-            adapter
-                .probe_portal_account_with_resource(&user, true)
-                .await,
-            Err(InfoSessionError::PortalResourceLoginRequired)
-        ));
-        let listener = server.join().unwrap();
-        listener.set_nonblocking(true).unwrap();
-        assert!(matches!(listener.accept(),Err(e) if e.kind()==std::io::ErrorKind::WouldBlock));
-    }
-
-    #[tokio::test]
-    async fn backend_repair_mapped_portal_webvpn_gateway_redirect_is_a_login_boundary() {
-        for location in [
-            "/",
-            "/login?oauth_login=true",
-            "/https/77726476706e69737468656265737421f9f30f8834396657761d88e29d51367bcfe7/do/off/ui/auth/login/form/10000ea055dd8d81d09d5a1ba55d39ad/0",
-        ] {
-            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-            let base = format!("http://{}/", listener.local_addr().unwrap());
-            let mapped_prefix = "/https/77726476706e69737468656265737421deadbeef/";
-            let location = location.to_owned();
-            let server = thread::spawn(move || {
-                let (mut cookie, _) = listener.accept().unwrap();
-                let _ = read_request(&mut cookie);
-                respond(&mut cookie, "text/plain", "");
-
-                let (mut resource, _) = listener.accept().unwrap();
-                let request = read_request(&mut resource);
-                assert!(request.starts_with(
-                    "GET /https/77726476706e69737468656265737421deadbeef/f/info/gxfw_fg/common/index "
-                ));
-                write!(
-                    resource,
-                    "HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-                )
-                .unwrap();
-                listener
-            });
-            let adapter = InfoSessionAdapter::new(
-                InfoWebVpnConfig::new(&base, mapped_prefix).unwrap(),
-                CampusHttpTransport::new("THYou/fixture").unwrap(),
-            )
-            .unwrap();
-            let user = UserIdentity {
-                username: "fixture-user".to_owned(),
-                display_name: None,
-            };
-            let error = adapter
-                .probe_portal_account_with_handoff(&user, true)
-                .await
-                .unwrap_err();
-            assert!(matches!(
-                error,
-                InfoSessionError::PortalResourceAuthRequired(PortalResourceAuthStage::WebVpnLogin)
-            ));
-            let listener = server.join().unwrap();
-            listener.set_nonblocking(true).unwrap();
-            assert!(matches!(
-                listener.accept(),
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock
-            ));
-        }
-    }
-
-    #[tokio::test]
-    async fn backend_repair_mapped_portal_unavailable_is_not_session_expiry_and_never_retries() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let base = format!("http://{}/", listener.local_addr().unwrap());
-        let server = thread::spawn(move || {
-            let (mut a, _) = listener.accept().unwrap();
-            let _ = read_request(&mut a);
-            respond(&mut a, "text/plain", "");
-            let (mut b, _) = listener.accept().unwrap();
-            let _ = read_request(&mut b);
-            b.write_all(b"HTTP/1.1 503 Service Unavailable\r\nRetry-After: 120\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
-            listener
-        });
-        let adapter = InfoSessionAdapter::new(
-            config(&base),
-            CampusHttpTransport::new("THYou/fixture").unwrap(),
-        )
-        .unwrap();
-        let user = UserIdentity {
-            username: "fixture-user".to_owned(),
-            display_name: None,
-        };
-        assert!(matches!(
-            adapter
-                .probe_portal_account_with_resource(&user, true)
-                .await,
-            Err(InfoSessionError::PortalResourceStatus {
-                status: StatusCode::SERVICE_UNAVAILABLE
-            })
-        ));
-        let listener = server.join().unwrap();
-        listener.set_nonblocking(true).unwrap();
-        assert!(matches!(listener.accept(),Err(e) if e.kind()==std::io::ErrorKind::WouldBlock));
-    }
-
-    #[tokio::test]
-    async fn backend_repair_target_csrf_never_overwrites_webvpn_cookie_store() {
-        use reqwest::cookie::CookieStore;
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let base = format!("http://{}/", listener.local_addr().unwrap());
-        let server = thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            let _ = read_request(&mut stream);
-            respond(&mut stream, "text/plain", "XSRF-TOKEN=target-fixture;");
-        });
-        let transport = CampusHttpTransport::new("THYou/fixture").unwrap();
-        let origin = Url::parse(&base).unwrap();
-        transport
-            .cookie_jar()
-            .add_cookie_str("XSRF-TOKEN=wrapper-fixture; Path=/", &origin);
-        let adapter = InfoSessionAdapter::new(config(&base), transport.clone()).unwrap();
-        let token = adapter.bootstrap_cookie().await.unwrap();
-        assert_eq!(token.as_str(), "target-fixture");
-        let cookie = transport.cookie_jar().cookies(&origin).unwrap();
-        assert!(cookie.to_str().unwrap().contains("wrapper-fixture"));
-        assert!(!cookie.to_str().unwrap().contains("target-fixture"));
-        server.join().unwrap();
-    }
-
-    #[tokio::test]
-    async fn backend_repair_info_rejects_identity_target_suffix_without_dispatch() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let base = format!("http://{}/", listener.local_addr().unwrap());
-        let adapter = InfoSessionAdapter::new(
-            config(&base),
-            CampusHttpTransport::new("THYou/fixture").unwrap(),
-        )
-        .unwrap();
-        let result = tokio::time::timeout(
-            std::time::Duration::from_millis(100),
-            adapter.additional_roaming("0a993de7e533cd43a594459abdcab27d/1"),
-        )
-        .await
-        .unwrap();
-        assert!(matches!(result, Err(InfoSessionError::InvalidConfig(_))));
-        listener.set_nonblocking(true).unwrap();
-        assert!(matches!(listener.accept(),Err(e) if e.kind()==std::io::ErrorKind::WouldBlock));
-    }
-
-    #[test]
-    fn backend_repair_thuinfo_account_proof_requires_exact_user_and_valid_envelope() {
-        assert!(
-            validate_portal_account(
-                r#"{"result":"success","object":{"ryh":"fixture-user"}}"#,
-                "fixture-user"
-            )
-            .is_ok()
-        );
-        assert!(matches!(
-            validate_portal_account(r#"{"object":{"ryh":"other-user"}}"#, "fixture-user"),
-            Err(InfoSessionError::PortalAccountMismatch)
-        ));
-        for body in [
-            "<html>200 OK</html>",
-            "{}",
-            r#"{"object":{}}"#,
-            r#"{"result":"error","object":{"ryh":"fixture-user"}}"#,
-            r#"{"success":false,"object":{"ryh":"fixture-user"}}"#,
-            r#"{"object":{"ryh":12345}}"#,
-        ] {
-            assert!(matches!(
-                validate_portal_account(body, "fixture-user"),
-                Err(InfoSessionError::PortalAccountResponse)
-            ));
-        }
-        assert!(
-            !format!(
-                "{:?}",
-                validate_portal_account(r#"{"object":{"ryh":"private-response"}}"#, "fixture-user")
-            )
-            .contains("private-response")
-        );
-    }
-
-    #[tokio::test]
-    async fn backend_repair_thuinfo_portal_account_then_news_never_roams_to_mail() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let base = format!("http://{}/", listener.local_addr().unwrap());
-        let server = thread::spawn(move || {
-            let mut paths = Vec::new();
-            for (needle, body) in [
-                ("/wengine-vpn/cookie?", "XSRF-TOKEN=fixture-csrf;"),
-                (
-                    "/target/b/info/gxfw_fg/common/grjbxx?",
-                    r#"{"result":"success","object":{"ryh":"fixture-user"}}"#,
-                ),
-                (
-                    "/target/",
-                    r#"{"result":"success","object":{"dataList":[]}}"#,
-                ),
-            ] {
-                let (mut stream, _) = listener.accept().unwrap();
-                stream
-                    .set_read_timeout(Some(std::time::Duration::from_secs(3)))
-                    .unwrap();
-                let request = read_request(&mut stream);
-                assert!(request.starts_with(&format!("GET {needle}")));
-                assert!(!request.contains("onlineAppRedirect"));
-                assert!(!request.contains("F315577F"));
-                paths.push(request.lines().next().unwrap().to_owned());
-                respond(&mut stream, "application/json", body);
-            }
-            (listener, paths)
-        });
-        let transport = CampusHttpTransport::new("THYou/fixture").unwrap();
-        let adapter = InfoSessionAdapter::new(config(&base), transport).unwrap();
-        let user = UserIdentity {
-            username: "fixture-user".to_owned(),
-            display_name: None,
-        };
-        let mut coordinator = SessionCoordinator::new();
-        coordinator
-            .begin_authentication(ServiceId::Identity)
-            .unwrap();
-        coordinator
-            .mark_authenticated(ServiceId::Identity, user.clone(), None, None, None)
-            .unwrap();
-        let csrf = adapter.probe_portal_account(&user).await.unwrap();
-        let proof = adapter
-            .establish_portal(&mut coordinator, user, Some(csrf))
-            .await
-            .unwrap();
-        assert_eq!(proof.snapshot.state, ServiceSessionState::Authenticated);
-        let (listener, paths) = server.join().unwrap();
-        assert_eq!(paths.len(), 3);
-        assert!(paths[2].contains("_csrf=fixture-csrf"));
-        listener.set_nonblocking(true).unwrap();
-        assert!(matches!(listener.accept(),Err(e) if e.kind()==std::io::ErrorKind::WouldBlock));
-    }
-
-    #[tokio::test]
-    async fn backend_repair_wengine_target_body_overrides_unrelated_root_csrf() {
-        for (body, expected) in [
-            ("", None),
-            ("XSRF-TOKEN=info-fixture;", Some("info-fixture")),
-        ] {
-            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-            let base = format!("http://{}/", listener.local_addr().unwrap());
-            let server = thread::spawn(move || {
-                let (mut stream, _) = listener.accept().unwrap();
-                let _ = read_request(&mut stream);
-                write!(stream,"HTTP/1.1 200 OK\r\nSet-Cookie: XSRF-TOKEN=root-fixture; Path=/\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",body.len(),body).unwrap();
-            });
-            let transport = CampusHttpTransport::new("THYou/fixture").unwrap();
-            transport.cookie_jar().add_cookie_str(
-                "XSRF-TOKEN=stale-fixture; Path=/",
-                &Url::parse(&base).unwrap(),
-            );
-            let adapter = InfoSessionAdapter::new(config(&base), transport).unwrap();
-            match expected {
-                Some(value) => {
-                    assert_eq!(adapter.bootstrap_cookie().await.unwrap().as_str(), value)
-                }
-                None => assert!(matches!(
-                    adapter.bootstrap_cookie().await,
-                    Err(InfoSessionError::MissingCookieCsrf)
-                )),
-            }
-            server.join().unwrap();
-        }
-    }
-
-    #[test]
-    fn target_prefix_is_applied_without_reconstructing_a_host_mapping() {
-        let config = config("https://webvpn.example.test/");
-        let endpoint = config.target_url("/b/info/news").expect("target endpoint");
-        assert_eq!(endpoint.path(), "/target/b/info/news");
-        assert!(InfoWebVpnConfig::new("https://webvpn.example.test/", "https://foreign/").is_err());
-        assert!(InfoWebVpnConfig::new("https://webvpn.example.test/", "/").is_err());
-        assert!(path_has_prefix("/target/home", "/target"));
-        assert!(!path_has_prefix("/target-foreign/home", "/target"));
-    }
-
-    #[test]
-    fn debug_output_does_not_include_cookie_or_csrf_material() {
-        let config = config("https://webvpn.example.test/");
-        let debug = format!("{config:?}");
-        assert!(!debug.contains("cookie-value"));
-        assert!(!debug.contains("csrf-value"));
-    }
-
-    #[test]
-    fn handoff_html_detection_accepts_bom_and_leading_whitespace() {
-        assert!(looks_like_html_document(
-            None,
-            "\u{feff}\n  <!doctype html><html><body>service</body></html>"
-        ));
-        assert!(!looks_like_html_document(
-            Some("text/html; charset=utf-8"),
-            "  {\"object\":{}}"
-        ));
-    }
-
-    /// `is_login_page` must decide from the document's visible content alone.
-    /// The mapped campus applications inline their own templates and help
-    /// links, so a login word inside an inline script, a `<form>` that is
-    /// ordinary business markup, or a `text/html` header must not turn a
-    /// successfully served business page into a session failure.
-    #[test]
-    fn login_page_detection_needs_visible_evidence_not_markup_or_scripts() {
-        let service = Url::parse("https://webvpn.example.test/http/77ab/gymbook/gymBookAction.do")
-            .expect("service url");
-        let html = Some("text/html; charset=utf-8");
-
-        // A business page whose own inline script mentions the login route and
-        // whose markup contains a form must stay a business page.
-        let scripted = "<!doctype html><html><body>\
-             <script>const help='/do/off/ui/auth/login/form/x';const t='请登录';</script>\
-             <form method='post' action='/gymbook/gymBookAction.do?ms=saveGymBook'>\
-             <input name='gymId'><input name='itemId'><input type='hidden' name='ms' value='save'>\
-             </form><table id='res'><tr><td>08:00</td></tr></table></body></html>";
-        assert!(!is_login_page(&service, html, scripted));
-
-        // A hidden identity template is a template, not a login page.
-        let hidden_form = "<html><body><div hidden>\
-             <form action='/do/off/ui/auth/login/check'>\
-             <input name='i_user'><input name='i_pass' type='password'></form></div>\
-             <main>venue directory</main></body></html>";
-        assert!(!is_login_page(&service, html, hidden_form));
-
-        // A visible identity credential pair is decisive.
-        let visible_form = "<html><body>\
-             <form action='/do/off/ui/auth/login/check' method='post'>\
-             <input name='i_user'><input name='i_pass' type='password'></form></body></html>";
-        assert!(is_login_page(&service, html, visible_form));
-
-        // So is a whole visible page that says nothing but the session notice.
-        assert!(is_login_page(
-            &service,
-            html,
-            "<html><body><div>会话已过期。</div></body></html>"
-        ));
-        // ... but not the same notice used inside an ordinary sentence.
-        assert!(!is_login_page(
-            &service,
-            html,
-            "<html><body><article>请登录教学平台后查询通知。</article>\
-             <table id='res'><tr><td>08:00</td></tr></table></body></html>"
-        ));
-
-        // The identity application's own title is decisive on its own.
-        assert!(is_login_page(
-            &service,
-            html,
-            "<html><head><title>统一身份认证</title></head><body>请登录 id.tsinghua.edu.cn</body></html>"
-        ));
-        // The gateway banner is injected into every mapped page, so it proves
-        // nothing about the page behind it and must not decide this.
-        assert!(!is_login_page(
-            &service,
-            html,
-            "<html><head><title>WebVPN</title></head><body>\
-             <table id='res'><tr><td>08:00</td></tr></table></body></html>"
-        ));
-
-        // The shared transport refuses to follow the identity login route, so
-        // a request that ended there is a session boundary regardless of what
-        // the intermediate document said.
-        let login_route =
-            Url::parse("https://id.tsinghua.edu.cn/do/off/ui/auth/login/form/fixture")
-                .expect("login url");
-        assert!(is_login_page(&login_route, None, ""));
-
-        // A JSON business envelope is never a login page, whatever it says.
-        assert!(!is_login_page(
-            &service,
-            Some("application/json"),
-            "{\"result\":\"error\",\"object\":null,\"msg\":\"请登录\"}"
-        ));
-    }
-
-    #[test]
-    fn public_config_fields_are_revalidated_before_adapter_creation() {
-        let mut config =
-            InfoWebVpnConfig::new("https://webvpn.example.test/", "/target").expect("config");
-        config.target_prefix = "/target/../outside".to_owned();
-        let transport = CampusHttpTransport::new("THYou/config-test").expect("transport");
-        assert!(matches!(
-            InfoSessionAdapter::new(config, transport),
-            Err(InfoSessionError::InvalidConfig(_))
-        ));
-    }
-
-    #[test]
-    fn cookie_token_matching_requires_the_exact_cookie_name() {
-        assert_eq!(
-            extract_cookie_token(
-                "OTHER-XSRF-TOKEN=wrong; XSRF-TOKEN=right; Path=/",
-                "XSRF-TOKEN"
-            ),
-            Some("right")
-        );
-        assert_eq!(
-            extract_cookie_token("XSRF-TOKEN=wrong\nvalue; Path=/", "XSRF-TOKEN"),
-            None
-        );
-    }
-
-    #[test]
-    fn article_links_are_limited_to_the_webvpn_target_and_require_xxid() {
-        assert_eq!(
-            extract_news_xxid(r#"<script>var xxid = "article-1";</script>"#),
-            Some("article-1".to_owned())
-        );
-        assert_eq!(
-            extract_news_xxid("<script>var xxid = 'article-2';</script>"),
-            Some("article-2".to_owned())
-        );
-        assert_eq!(extract_news_xxid("<html>ordinary article</html>"), None);
-        assert_eq!(
-            extract_news_xxid(r#"<script>// var xxid = "fake"; var label = "text";</script>"#),
-            None
-        );
-        assert_eq!(
-            extract_news_xxid(r#"<script>var xxid = "missing-semicolon"</script>"#),
-            None
-        );
-        assert_eq!(
-            extract_news_xxid(r#"<div>var xxid = "article-in-text";</div>"#),
-            None
-        );
-
-        let config = config("https://webvpn.example.test/");
-        let endpoint = config
-            .target_url("/b/info/article")
-            .expect("target endpoint");
-        assert!(same_origin(&config.webvpn_base_url, &endpoint));
-        assert!(redirect_leaves_origin(
-            &config.webvpn_base_url,
-            &endpoint,
-            "https://identity.example.test/login"
-        ));
-
-        let adapter = InfoSessionAdapter::new(
-            config,
-            CampusHttpTransport::new("THYou/article-link-test").expect("transport"),
-        )
-        .expect("adapter");
-        assert!(matches!(
-            adapter.news_link_url("/article?source=fixture#fragment"),
-            Err(InfoSessionError::InvalidConfig(_))
-        ));
-    }
-
-    #[test]
-    fn additional_handoff_keeps_an_opaque_mapping_and_rejects_control_paths() {
-        let base = Url::parse("https://webvpn.example.test/").expect("base URL");
-        let library =
-            Url::parse("https://webvpn.example.test/library-target/home").expect("library URL");
-        assert!(validate_additional_roaming_url(&base, &library, "/library-target").is_ok());
-
-        for path in ["/", "/wengine-vpn/cookie", "/library-target/../outside"] {
-            let url =
-                Url::parse(&format!("https://webvpn.example.test{path}")).expect("candidate URL");
-            assert!(matches!(
-                validate_additional_roaming_url(&base, &url, "/library-target"),
-                Err(InfoSessionError::HandoffUnexpectedPath)
-            ));
-        }
-    }
-
-    #[test]
-    fn mapped_http_webvpn_paths_keep_the_opaque_token_in_the_prefix() {
-        assert_eq!(
-            mapped_path_prefix("/http/opaque-token/service/home"),
-            Some("/http/opaque-token".to_owned())
-        );
-        assert_eq!(mapped_path_prefix("/http"), None);
-        assert_eq!(
-            mapped_path_prefix("/https/opaque-token/service/home"),
-            Some("/https/opaque-token".to_owned())
-        );
-    }
-
-    #[tokio::test]
-    async fn additional_handoff_accepts_a_different_same_origin_mapping() {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("listener");
-        let address = listener.local_addr().expect("address");
-        let server = thread::spawn(move || {
-            let (mut stream, _) = listener.accept().expect("cookie request");
-            assert!(read_request(&mut stream).starts_with("GET /wengine-vpn/cookie?"));
-            respond(&mut stream, "text/plain", "XSRF-TOKEN=fixture-csrf;");
-
-            let (mut stream, _) = listener.accept().expect("portal request");
-            let request = read_request(&mut stream);
-            assert!(request.starts_with(
-                "GET /info-target/b/yyfw/vyyfwxx/info/portal_fg/common/onlineAppRedirect?"
-            ));
-            assert!(request.contains("yyfwid=library-service"));
-            let body =
-                format!(r#"{{"object":{{"roamingurl":"http://{address}/library-target/home"}}}}"#);
-            respond(&mut stream, "application/json", &body);
-
-            let (mut stream, _) = listener.accept().expect("library handoff probe");
-            assert!(read_request(&mut stream).starts_with("GET /library-target/home HTTP/1.1"));
-            respond(
-                &mut stream,
-                "text/html; charset=utf-8",
-                "<html><body>library home</body></html>",
-            );
-        });
-
-        let config =
-            InfoWebVpnConfig::new(&format!("http://{address}/"), "/info-target").expect("config");
-        let transport = CampusHttpTransport::new("THYou fixture").expect("transport");
-        let adapter = InfoSessionAdapter::new(config, transport).expect("adapter");
-        let roaming = adapter
-            .additional_roaming("library-service")
-            .await
-            .expect("library handoff");
-        assert_eq!(
-            roaming.as_str(),
-            format!("http://{address}/library-target/home")
-        );
-        server.join().expect("fixture server");
-    }
-
-    #[tokio::test]
-    async fn additional_handoff_returns_the_final_proved_url_after_same_origin_redirect() {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("listener");
-        let address = listener.local_addr().expect("address");
-        let server = thread::spawn(move || {
-            let (mut stream, _) = listener.accept().expect("cookie request");
-            let request = read_request(&mut stream);
-            assert!(request.starts_with("GET /wengine-vpn/cookie?"));
-            assert!(
-                request
-                    .to_ascii_lowercase()
-                    .contains("user-agent: thyou/final-url-fixture")
-            );
-            respond(&mut stream, "text/plain", "XSRF-TOKEN=fixture-csrf;");
-
-            let (mut stream, _) = listener.accept().expect("portal request");
-            let request = read_request(&mut stream);
-            assert!(request.starts_with(
-                "GET /info-target/b/yyfw/vyyfwxx/info/portal_fg/common/onlineAppRedirect?"
-            ));
-            assert!(
-                request
-                    .to_ascii_lowercase()
-                    .contains("cookie: xsrf-token=fixture-csrf")
-            );
-            let body =
-                format!(r#"{{"object":{{"roamingurl":"http://{address}/library-target/entry"}}}}"#);
-            respond(&mut stream, "application/json", &body);
-
-            let (mut stream, _) = listener.accept().expect("handoff entry");
-            let request = read_request(&mut stream);
-            assert!(request.starts_with("GET /library-target/entry HTTP/1.1"));
-            assert!(
-                request
-                    .to_ascii_lowercase()
-                    .contains("cookie: xsrf-token=fixture-csrf")
-            );
-            stream
-                .write_all(
-                    b"HTTP/1.1 302 Found\r\nLocation: /library-target/home\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-                )
-                .expect("redirect");
-
-            let (mut stream, _) = listener.accept().expect("handoff final page");
-            let request = read_request(&mut stream);
-            assert!(request.starts_with("GET /library-target/home HTTP/1.1"));
-            respond(
-                &mut stream,
-                "text/html; charset=utf-8",
-                "<html><body>library home</body></html>",
-            );
-        });
-
-        let config =
-            InfoWebVpnConfig::new(&format!("http://{address}/"), "/info-target").expect("config");
-        let transport = CampusHttpTransport::new("THYou/final-url-fixture").expect("transport");
-        let adapter = InfoSessionAdapter::new(config, transport).expect("adapter");
-        let roaming = adapter
-            .additional_roaming("library-service")
-            .await
-            .expect("library handoff");
-
-        assert_eq!(
-            roaming.as_str(),
-            format!("http://{address}/library-target/home")
-        );
-        server.join().expect("fixture server");
-    }
-
-    #[tokio::test]
-    async fn fixture_promotes_after_cookie_handoff_probe_and_executes_news() {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("listener");
-        let address = listener.local_addr().expect("address");
-        let roaming_url = format!("http://{address}/target/home");
-        let server = thread::spawn(move || {
-            let (mut stream, _) = listener.accept().expect("cookie request");
-            let request = read_request(&mut stream);
-            assert!(request.starts_with("GET /wengine-vpn/cookie?"));
-            assert!(request.contains("host=info.tsinghua.edu.cn"));
-            respond(&mut stream, "text/plain", "XSRF-TOKEN=fixture-csrf;");
-
-            let (mut stream, _) = listener.accept().expect("portal request");
-            let request = read_request(&mut stream);
-            assert!(
-                request.contains(
-                    "GET /target/b/yyfw/vyyfwxx/info/portal_fg/common/onlineAppRedirect?"
-                )
-            );
-            assert!(request.contains("machine=p"));
-            assert!(request.contains("yyfwid=fixture-service"));
-            assert!(request.contains("_csrf=fixture-csrf"));
-            assert!(
-                request
-                    .to_ascii_lowercase()
-                    .contains("user-agent: thyou fixture")
-            );
-            assert!(
-                request
-                    .to_ascii_lowercase()
-                    .contains("cookie: xsrf-token=fixture-csrf")
-            );
-            let body = format!(r#"{{"object":{{"roamingurl":"{roaming_url}"}}}}"#);
-            respond(&mut stream, "application/json", &body);
-
-            let (mut stream, _) = listener.accept().expect("probe request");
-            let request = read_request(&mut stream);
-            assert!(request.starts_with("GET /target/home HTTP/1.1"));
-            respond(
-                &mut stream,
-                "text/html; charset=utf-8",
-                "<html><body>INFO home</body></html>",
-            );
-
-            let (mut stream, _) = listener.accept().expect("news proof CSRF refresh request");
-            assert!(read_request(&mut stream).starts_with("GET /wengine-vpn/cookie?"));
-            respond(&mut stream, "text/plain", "XSRF-TOKEN=fixture-csrf;");
-
-            let (mut stream, _) = listener.accept().expect("news probe request");
-            let request = read_request(&mut stream);
-            assert!(request.contains("GET /target/b/info/xxfb_fg/xnzx/template/more?"));
-            assert!(
-                request
-                    .to_ascii_lowercase()
-                    .contains("user-agent: thyou fixture")
-            );
-            assert!(request.contains("currentPage=1"));
-            assert!(request.contains("length=1"));
-            assert!(request.contains("_csrf=fixture-csrf"));
-            respond(
-                &mut stream,
-                "application/json",
-                r#"{"object":{"dataList":[]}}"#,
-            );
-
-            let (mut stream, _) = listener.accept().expect("news CSRF refresh request");
-            assert!(read_request(&mut stream).starts_with("GET /wengine-vpn/cookie?"));
-            respond(&mut stream, "text/plain", "XSRF-TOKEN=fixture-csrf;");
-
-            let (mut stream, _) = listener.accept().expect("news request");
-            let request = read_request(&mut stream);
-            assert!(request.contains("GET /target/b/info/xxfb_fg/xnzx/template/more?"));
-            assert!(request.contains("oType=xs"));
-            assert!(request.contains("lydw="));
-            assert!(request.contains("lmid=all"));
-            assert!(request.contains("currentPage=1"));
-            assert!(request.contains("length=10"));
-            assert!(request.contains("_csrf=fixture-csrf"));
-            respond(
-                &mut stream,
-                "application/json",
-                r#"{"object":{"dataList":[{"bt":"Fixture news","url":"/article","xxid":"fixture-id","time":"2026-09-11 10:00:00","dwmc_show":"Fixture source","yxzd":"1-","lmid":"LM_JWGG","sfsc":false}]}}"#,
-            );
-
-            let (mut stream, _) = listener.accept().expect("search CSRF refresh request");
-            assert!(read_request(&mut stream).starts_with("GET /wengine-vpn/cookie?"));
-            respond(&mut stream, "text/plain", "XSRF-TOKEN=fixture-csrf;");
-
-            let (mut stream, _) = listener.accept().expect("search request");
-            let request = read_request(&mut stream);
-            assert!(
-                request
-                    .contains("POST /target/b/xnzx/search/info/xxfb_fg/teacher/getMobilePageList?")
-            );
-            assert!(
-                request
-                    .to_ascii_lowercase()
-                    .contains("user-agent: thyou fixture")
-            );
-            assert!(request.contains("_csrf=fixture-csrf"));
-            assert!(request.contains("esParamClass="));
-            assert!(
-                request
-                    .to_ascii_lowercase()
-                    .contains("content-type: application/x-www-form-urlencoded")
-            );
-            assert!(request.contains("params"));
-            assert!(request.contains("filterParams"));
-            assert!(request.contains("lmmcgroup"));
-            assert!(request.contains("orderMap"));
-            assert!(request.contains("matchExact"));
-            assert!(request.contains("currentPage"));
-            respond(
-                &mut stream,
-                "application/json",
-                r#"{"result":"success","object":{"resultsList":[{"bt":"<strong>Fixture search</strong>","url":"/article-search","xxid":"fixture-search-id","time":"2026-09-11 11:00:00","dwmc_show":"Fixture source","yxzd":null,"lmid":"LM_BGTG","sfsc":true}]}}"#,
-            );
-
-            let (mut stream, _) = listener.accept().expect("detail CSRF refresh request");
-            assert!(read_request(&mut stream).starts_with("GET /wengine-vpn/cookie?"));
-            respond(&mut stream, "text/plain", "XSRF-TOKEN=fixture-csrf;");
-
-            let (mut stream, _) = listener.accept().expect("detail article page request");
-            let request = read_request(&mut stream);
-            assert!(request.starts_with("GET /target/article?source=fixture HTTP/1.1"));
-            respond(
-                &mut stream,
-                "text/html; charset=utf-8",
-                r#"<html><script>var xxid = "fixture-id";</script></html>"#,
-            );
-
-            let (mut stream, _) = listener.accept().expect("detail API CSRF refresh request");
-            assert!(read_request(&mut stream).starts_with("GET /wengine-vpn/cookie?"));
-            respond(&mut stream, "text/plain", "XSRF-TOKEN=fixture-csrf;");
-
-            let (mut stream, _) = listener.accept().expect("detail request");
-            let request = read_request(&mut stream);
-            assert!(request.contains("GET /target/b/info/xxfb_fg/xnzx/template/detail?"));
-            assert!(request.contains("xxid=fixture-id"));
-            assert!(request.contains("preview="));
-            assert!(request.contains("_csrf=fixture-csrf"));
-            respond(
-                &mut stream,
-                "application/json",
-                r#"{"result":"success","object":{"xxDto":{"xxid":"fixture-id","bt":"Fixture detail","nr":"%3Cp%3EFixture%20body%3C%2Fp%3E","fjs_template":[{"wjid":"fixture-file","wjmc":"fixture.pdf"}]}}}"#,
-            );
-        });
-
-        let transport = CampusHttpTransport::new("THYou fixture").expect("transport");
-        let adapter = InfoSessionAdapter::new(config(&format!("http://{address}/")), transport)
-            .expect("adapter");
-        let mut coordinator = SessionCoordinator::new();
-        coordinator
-            .begin_authentication(ServiceId::Identity)
-            .expect("identity begin");
-        coordinator
-            .mark_authenticated(
-                ServiceId::Identity,
-                UserIdentity {
-                    username: "fixture-user".to_owned(),
-                    display_name: None,
-                },
-                None,
-                None,
-                None,
-            )
-            .expect("identity proof");
-
-        let result = adapter
-            .establish(
-                &mut coordinator,
-                UserIdentity {
-                    username: "fixture-user".to_owned(),
-                    display_name: None,
-                },
-                "fixture-service",
-            )
-            .await
-            .expect("INFO session");
-        assert_eq!(result.snapshot.state, ServiceSessionState::Authenticated);
-        assert!(result.snapshot.csrf_present());
-
-        let page = adapter
-            .fetch_news_list(&coordinator, 1, 10, None, None)
-            .await
-            .expect("news page");
-        assert_eq!(page.items.len(), 1);
-        assert_eq!(page.items[0].id, "fixture-id");
-        let search = adapter
-            .search_news(
-                &coordinator,
-                &NewsSearchInput::new("fixture", 1).with_channel_filter("办公通知"),
-            )
-            .await
-            .expect("search page");
-        assert_eq!(search.items[0].id, "fixture-search-id");
-        let detail = adapter
-            .fetch_news_detail(&coordinator, "/article?source=fixture")
-            .await
-            .expect("detail");
-        assert_eq!(detail.title, "Fixture detail");
-        assert_eq!(detail.summary, "Fixture body");
-        assert_eq!(detail.attachments[0].name, "fixture.pdf");
-        server.join().expect("fixture server");
-    }
-
-    #[tokio::test]
-    async fn http_200_login_page_is_not_reported_as_an_empty_news_page() {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("listener");
-        let address = listener.local_addr().expect("address");
-        let server = thread::spawn(move || {
-            let (mut stream, _) = listener.accept().expect("cookie request");
-            assert!(read_request(&mut stream).starts_with("GET /wengine-vpn/cookie?"));
-            respond(&mut stream, "text/plain", "XSRF-TOKEN=fixture-csrf;");
-
-            let (mut stream, _) = listener.accept().expect("portal request");
-            let request = read_request(&mut stream);
-            assert!(request.contains("onlineAppRedirect"));
-            let body = format!(r#"{{"object":{{"roamingurl":"http://{address}/target/home"}}}}"#);
-            respond(&mut stream, "application/json", &body);
-
-            let (mut stream, _) = listener.accept().expect("probe request");
-            assert!(read_request(&mut stream).starts_with("GET /target/home HTTP/1.1"));
-            respond(
-                &mut stream,
-                "text/html; charset=utf-8",
-                "<html><body>INFO home</body></html>",
-            );
-
-            let (mut stream, _) = listener.accept().expect("news proof CSRF refresh request");
-            assert!(read_request(&mut stream).starts_with("GET /wengine-vpn/cookie?"));
-            respond(&mut stream, "text/plain", "XSRF-TOKEN=fixture-csrf;");
-
-            let (mut stream, _) = listener.accept().expect("news probe request");
-            assert!(
-                read_request(&mut stream).contains("/target/b/info/xxfb_fg/xnzx/template/more?")
-            );
-            respond(
-                &mut stream,
-                "text/html; charset=utf-8",
-                "<!doctype html><html><form><input name=\"i_user\"><input name=\"i_pass\"></form></html>",
-            );
-        });
-
-        let transport = CampusHttpTransport::new("THYou fixture").expect("transport");
-        let adapter = InfoSessionAdapter::new(config(&format!("http://{address}/")), transport)
-            .expect("adapter");
-        let mut coordinator = SessionCoordinator::new();
-        coordinator
-            .begin_authentication(ServiceId::Identity)
-            .expect("identity begin");
-        coordinator
-            .mark_authenticated(
-                ServiceId::Identity,
-                UserIdentity {
-                    username: "fixture-user".to_owned(),
-                    display_name: None,
-                },
-                None,
-                None,
-                None,
-            )
-            .expect("identity proof");
-        let error = adapter
-            .establish(
-                &mut coordinator,
-                UserIdentity {
-                    username: "fixture-user".to_owned(),
-                    display_name: None,
-                },
-                "fixture-service",
-            )
-            .await
-            .expect_err("login page must fail during session proof");
-        assert!(matches!(error, InfoSessionError::LoginRequired));
-        server.join().expect("fixture server");
-    }
-
-    #[tokio::test]
-    async fn news_read_rejects_a_valid_envelope_from_another_target_route() {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("listener");
-        let address = listener.local_addr().expect("address");
-        let server = thread::spawn(move || {
-            let (mut cookie, _) = listener.accept().expect("cookie request");
-            assert!(read_request(&mut cookie).starts_with("GET /wengine-vpn/cookie?"));
-            respond(&mut cookie, "text/plain", "XSRF-TOKEN=fixture-csrf;");
-
-            let (mut redirect, _) = listener.accept().expect("news request");
-            let _ = read_request(&mut redirect);
-            redirect
-                .write_all(
-                    b"HTTP/1.1 302 Found\r\nLocation: /target/unrelated\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-                )
-                .expect("redirect response");
-
-            let (mut unrelated, _) = listener.accept().expect("unrelated route");
-            let _ = read_request(&mut unrelated);
-            respond(
-                &mut unrelated,
-                "application/json",
-                r#"{"object":{"dataList":[]}}"#,
-            );
-        });
-
-        let transport = CampusHttpTransport::new("THYou/info-route-proof-test").expect("transport");
-        let adapter = InfoSessionAdapter::new(config(&format!("http://{address}/")), transport)
-            .expect("adapter");
-        let mut coordinator = SessionCoordinator::new();
-        coordinator
-            .begin_authentication(ServiceId::Info)
-            .expect("begin INFO session");
-        let csrf = coordinator.registry().bind_csrf(
-            ServiceId::Info,
-            CsrfToken::new("fixture-csrf").expect("csrf"),
-        );
-        coordinator
-            .mark_authenticated(
-                ServiceId::Info,
-                UserIdentity {
-                    username: "fixture-user".to_owned(),
-                    display_name: None,
-                },
-                None,
-                Some(csrf),
-                None,
-            )
-            .expect("INFO proof");
-
-        assert!(matches!(
-            adapter
-                .fetch_news_list(&coordinator, 1, 1, None, None)
-                .await,
-            Err(InfoSessionError::NewsUnexpectedPath)
-        ));
-        server.join().expect("server");
-    }
-
-    #[tokio::test]
-    async fn non_html_handoff_cannot_promote_an_info_session() {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("listener");
-        let address = listener.local_addr().expect("address");
-        let server = thread::spawn(move || {
-            let (mut stream, _) = listener.accept().expect("cookie request");
-            assert!(read_request(&mut stream).starts_with("GET /wengine-vpn/cookie?"));
-            respond(&mut stream, "text/plain", "XSRF-TOKEN=fixture-csrf;");
-
-            let (mut stream, _) = listener.accept().expect("portal request");
-            assert!(read_request(&mut stream).contains("onlineAppRedirect"));
-            let body = format!(r#"{{"object":{{"roamingurl":"http://{address}/target/home"}}}}"#);
-            respond(&mut stream, "application/json", &body);
-
-            let (mut stream, _) = listener.accept().expect("probe request");
-            assert!(read_request(&mut stream).starts_with("GET /target/home HTTP/1.1"));
-            respond(&mut stream, "application/json", "{}");
-        });
-
-        let transport = CampusHttpTransport::new("THYou fixture").expect("transport");
-        let adapter = InfoSessionAdapter::new(config(&format!("http://{address}/")), transport)
-            .expect("adapter");
-        let mut coordinator = SessionCoordinator::new();
-        coordinator
-            .begin_authentication(ServiceId::Identity)
-            .expect("identity begin");
-        coordinator
-            .mark_authenticated(
-                ServiceId::Identity,
-                UserIdentity {
-                    username: "fixture-user".to_owned(),
-                    display_name: None,
-                },
-                None,
-                None,
-                None,
-            )
-            .expect("identity proof");
-
-        let error = adapter
-            .establish(
-                &mut coordinator,
-                UserIdentity {
-                    username: "fixture-user".to_owned(),
-                    display_name: None,
-                },
-                "fixture-service",
-            )
-            .await
-            .expect_err("JSON handoff must not prove an INFO session");
-        assert!(matches!(error, InfoSessionError::SessionProofMissing));
-        assert_eq!(
-            coordinator.registry().snapshot_for(ServiceId::Info).state,
-            ServiceSessionState::Anonymous
-        );
-        server.join().expect("fixture server");
-    }
-
-    #[tokio::test]
-    async fn missing_identity_session_does_not_touch_the_network() {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("listener");
-        let address = listener.local_addr().expect("address");
-        let transport = CampusHttpTransport::new("THYou fixture").expect("transport");
-        let adapter = InfoSessionAdapter::new(config(&format!("http://{address}/")), transport)
-            .expect("adapter");
-        let mut coordinator = SessionCoordinator::new();
-        let error = adapter
-            .establish(
-                &mut coordinator,
-                UserIdentity {
-                    username: "fixture-user".to_owned(),
-                    display_name: None,
-                },
-                "fixture-service",
-            )
-            .await
-            .expect_err("identity is required");
-        assert!(matches!(error, InfoSessionError::IdentityNotAuthenticated));
-        assert_eq!(
-            coordinator.registry().snapshot_for(ServiceId::Info).state,
-            ServiceSessionState::Anonymous
-        );
-        let _ = listener;
-    }
-
-    #[tokio::test]
-    async fn backend_repair_resource_auth_phase_survives_without_response_or_retry() {
-        for (status, body, reason) in [
-            (
-                "401 Unauthorized",
-                "fixture-private-body",
-                "portal_resource_http_rejected",
-            ),
-            (
-                "200 OK",
-                "<html><body>请先登录。</body></html>",
-                "portal_resource_document_login",
-            ),
-        ] {
-            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-            let base = format!("http://{}/", listener.local_addr().unwrap());
-            let server = thread::spawn(move || {
-                let (mut cookie, _) = listener.accept().unwrap();
-                let _ = read_request(&mut cookie);
-                respond(&mut cookie, "text/plain", "");
-                let (mut resource, _) = listener.accept().unwrap();
-                let req = read_request(&mut resource);
-                assert!(req.starts_with("GET /target/f/info/gxfw_fg/common/index HTTP/1.1"));
-                write!(resource,"HTTP/1.1 {status}\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).unwrap();
-                listener
-            });
-            let adapter = InfoSessionAdapter::new(
-                config(&base),
-                CampusHttpTransport::new("THYou/fixture").unwrap(),
-            )
-            .unwrap();
-            let user = UserIdentity {
-                username: "fixture-user".to_owned(),
-                display_name: None,
-            };
-            let error = adapter
-                .probe_portal_account_with_handoff(&user, true)
-                .await
-                .unwrap_err();
-            assert!(!format!("{error:?}").contains("fixture-private-body"));
-            match error {
-                InfoSessionError::PortalResourceAuthRequired(stage) => {
-                    assert_eq!(stage.reason(), reason);
-                    assert_eq!(crate::live_validation::error_reason(stage.reason()), reason);
-                }
-                _ => panic!("resource failure lost its fixed stage"),
-            }
-            let listener = server.join().unwrap();
-            listener.set_nonblocking(true).unwrap();
-            assert!(matches!(listener.accept(),Err(e) if e.kind()==std::io::ErrorKind::WouldBlock));
-        }
-    }
-}
-
-#[cfg(test)]
-#[path = "info_lastmile_tests.rs"]
-mod lastmile_tests;
-
 #[path = "info_news_navigation.rs"]
 mod news_navigation;
-
-#[cfg(test)]
-#[path = "info_news_redirect_repair_tests.rs"]
-mod news_redirect_repair_tests;

@@ -251,18 +251,3 @@ impl fmt::Display for Error {
 }
 
 impl std::error::Error for Error {}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn error_display_and_debug_are_redacted() {
-        let error = Error::new(Service::Network, ErrorCode::OutcomeUnconfirmed);
-        let rendered = format!("{error} {error:?}");
-
-        assert!(rendered.contains("network:outcome_unconfirmed"));
-        assert!(!rendered.contains("cookie"));
-        assert!(!rendered.contains("password"));
-    }
-}

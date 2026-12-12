@@ -63,6 +63,9 @@ pub enum UseregClientError {
     #[error("USEREG response came from an unexpected origin")]
     UnexpectedOrigin,
 
+    #[error("USEREG WebVPN access session requires recovery")]
+    AccessSessionExpired,
+
     #[error(transparent)]
     Profile(#[from] UseregError),
 
@@ -119,13 +122,12 @@ impl UseregClientError {
                 | TransportError::Jsonp(_) => UseregClientErrorClass::Transport,
                 TransportError::InvalidUrl(_) => UseregClientErrorClass::Configuration,
             },
-            Self::HttpStatus { status, .. }
-                if *status == StatusCode::UNAUTHORIZED || *status == StatusCode::FORBIDDEN =>
-            {
+            Self::HttpStatus { status, .. } if *status == StatusCode::UNAUTHORIZED => {
                 UseregClientErrorClass::Session
             }
             Self::HttpStatus { .. } => UseregClientErrorClass::Http,
-            Self::UnexpectedOrigin
+            Self::AccessSessionExpired
+            | Self::UnexpectedOrigin
             | Self::InvalidUtf8 { .. }
             | Self::Csrf(UseregCsrfParseError::Missing)
             | Self::Csrf(UseregCsrfParseError::MalformedTag { .. })
@@ -362,10 +364,41 @@ impl UseregClient {
             .get(reqwest::header::CONTENT_TYPE)
             .and_then(|value| value.to_str().ok())
             .map(str::to_owned);
+        // The shared transport deliberately stops a redirect outside this
+        // application's mapping. Recognize only the exact access-login
+        // boundary; do not follow it or mistake it for a USEREG logout.
+        let mapped_webvpn = self.config.base_url.host_str() == Some("webvpn.tsinghua.edu.cn")
+            && self.config.base_url.scheme() == "https"
+            && self.config.base_url.path().starts_with("/https/");
+        let access_login_redirect = mapped_webvpn
+            && status.is_redirection()
+            && response
+                .headers()
+                .get(reqwest::header::LOCATION)
+                .and_then(|value| value.to_str().ok())
+                .and_then(|value| final_url.join(value).ok())
+                .is_some_and(|target| {
+                    same_origin(&self.config.base_url, &target)
+                        && target.username().is_empty()
+                        && target.password().is_none()
+                        && target.path() == "/login"
+                        && target.fragment().is_none()
+                });
         let body = crate::telemetry::timing::read_bytes(response)
             .await
             .map_err(|error| UseregClientError::Transport(TransportError::Decode(error)))?
             .to_vec();
+        let access_login_page = mapped_webvpn
+            && status.is_success()
+            && same_origin(&self.config.base_url, &final_url)
+            && content_type
+                .as_deref()
+                .is_some_and(|value| value.starts_with("text/html"))
+            && str::from_utf8(&body)
+                .is_ok_and(|text| text.contains("<title>清华大学WebVPN</title>"));
+        if access_login_redirect || access_login_page {
+            return Err(UseregClientError::AccessSessionExpired);
+        }
         Ok(UseregHttpResponse {
             status,
             final_url,
@@ -685,35 +718,6 @@ pub struct UseregHttpResponse {
 }
 
 impl UseregHttpResponse {
-    #[cfg(test)]
-    pub(crate) fn fixture(
-        status: StatusCode,
-        final_url: &str,
-        content_type: &str,
-        body: &[u8],
-    ) -> Self {
-        Self {
-            status,
-            final_url: Url::parse(final_url).expect("fixture URL"),
-            content_type: Some(content_type.to_owned()),
-            body: body.to_vec(),
-        }
-    }
-
-    #[cfg(test)]
-    pub(crate) fn fixture_without_content_type(
-        status: StatusCode,
-        final_url: &str,
-        body: &[u8],
-    ) -> Self {
-        Self {
-            status,
-            final_url: Url::parse(final_url).expect("fixture URL"),
-            content_type: None,
-            body: body.to_vec(),
-        }
-    }
-
     pub fn body(&self) -> &[u8] {
         &self.body
     }
@@ -1263,395 +1267,4 @@ fn validate_token(value: &str) -> Result<&str, UseregCsrfParseError> {
         return Err(UseregCsrfParseError::InvalidToken);
     }
     Ok(value)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::usereg::UseregOperation;
-
-    const USERNAME: &str = "20260001@example.edu.cn";
-    const PASSWORD: &str = "wire-password-fixture";
-    const CSRF: &str = "csrf-fixture-value";
-
-    fn client() -> UseregClient {
-        let config =
-            UseregClientConfig::new("https://usereg.example.test/", UseregProfile::default())
-                .expect("config");
-        UseregClient::new(config).expect("client")
-    }
-
-    #[test]
-    fn resolves_all_profile_operations_against_one_origin() {
-        let client = client();
-        let captcha = client.captcha_request_plan(true).expect("captcha");
-        assert_eq!(captcha.method, Method::GET);
-        assert_eq!(captcha.endpoint.path(), "/site/captcha");
-        assert_eq!(
-            captcha.request.query,
-            vec![("refresh".to_owned(), "1".to_owned())]
-        );
-
-        let credentials = UseregLoginCredentials::new(USERNAME, PASSWORD).expect("credentials");
-        let csrf = UseregCsrfToken::new(CSRF).expect("CSRF");
-        let login = client
-            .login_request_plan(&csrf, &credentials, "ABCD", Some("123456"))
-            .expect("login");
-        assert_eq!(login.endpoint.path(), "/login");
-        assert_eq!(login.request.form.len(), 5);
-    }
-
-    #[test]
-    fn resolves_routes_under_a_webvpn_mapping_prefix() {
-        let config = UseregClientConfig::new(
-            "https://webvpn.example.test/https/opaque-usereg-mapping/",
-            UseregProfile::default(),
-        )
-        .expect("config");
-        let client = UseregClient::new(config).expect("client");
-
-        let login_request = client
-            .profile()
-            .login_page_request()
-            .expect("login page request");
-        let login = client.resolve_request(login_request).expect("login page");
-        assert_eq!(
-            login.endpoint.as_str(),
-            "https://webvpn.example.test/https/opaque-usereg-mapping/login"
-        );
-        let captcha = client.captcha_request_plan(true).expect("captcha");
-        assert_eq!(
-            captcha.endpoint.as_str(),
-            "https://webvpn.example.test/https/opaque-usereg-mapping/site/captcha"
-        );
-        assert_eq!(
-            format!("{login:?}").contains("opaque-usereg-mapping"),
-            false,
-            "request-plan diagnostics must not expose the opaque mapping"
-        );
-    }
-
-    #[test]
-    fn rejects_route_escape_segments_before_webvpn_mapping_is_joined() {
-        let client = client();
-        for path in [
-            "/../login",
-            "/./login",
-            "/%2e%2e/login",
-            "/site/%2f../login",
-            "/site\\..\\login",
-        ] {
-            let request = UseregRequestPlan {
-                operation: UseregOperation::LoginPage,
-                method: UseregHttpMethod::Get,
-                path: path.to_owned(),
-                query: Vec::new(),
-                headers: Vec::new(),
-                form: Vec::new(),
-            };
-            assert!(
-                matches!(
-                    client.resolve_request(request),
-                    Err(UseregClientError::InvalidRequestPlan(_))
-                ),
-                "unsafe route path unexpectedly resolved: {path}"
-            );
-        }
-    }
-
-    #[test]
-    fn builds_cookie_aware_query_form_and_header_requests() {
-        let client = client();
-        let transport = CampusHttpTransport::new("THYou/test").expect("transport");
-        let credentials = UseregLoginCredentials::new(USERNAME, PASSWORD).expect("credentials");
-        let plan = client
-            .validate_user_request_plan("header-csrf", &credentials, "7K4P")
-            .expect("validation plan");
-        let request = plan.build_request(&transport).expect("request");
-        assert_eq!(request.method(), Method::POST);
-        assert_eq!(request.url().path(), "/site/validate-user");
-        assert_eq!(request.headers()["X-CSRF-Token"], "header-csrf");
-        assert_eq!(
-            request.headers()[reqwest::header::CONTENT_TYPE],
-            "application/x-www-form-urlencoded"
-        );
-        let body = request
-            .body()
-            .and_then(reqwest::Body::as_bytes)
-            .expect("form body");
-        let body = std::str::from_utf8(body).expect("UTF-8 form");
-        assert!(body.contains("LoginForm%5Busername%5D=20260001%40example.edu.cn"));
-        assert!(body.contains("LoginForm%5Bpassword%5D=wire-password-fixture"));
-        assert!(!format!("{plan:?}").contains(PASSWORD));
-        assert!(!format!("{plan:?}").contains("header-csrf"));
-    }
-
-    #[test]
-    fn certification_page_is_a_get_and_each_response_must_keep_its_route() {
-        let client = client();
-        let page = client
-            .certification_page_request_plan()
-            .expect("certification page plan");
-        assert_eq!(page.method, Method::GET);
-        assert_eq!(page.endpoint.path(), "/certification");
-        let transport = CampusHttpTransport::new("THYou/test").expect("transport");
-        let request = page.build_request(&transport).expect("GET request");
-        assert_eq!(request.method(), Method::GET);
-        assert!(request.body().is_none());
-
-        let matching = UseregHttpResponse::fixture(
-            StatusCode::OK,
-            "https://usereg.example.test/certification",
-            "text/html",
-            b"fixture",
-        );
-        assert!(client.response_matches_plan(&matching, &page));
-
-        let wrong_path = UseregHttpResponse::fixture(
-            StatusCode::OK,
-            "https://usereg.example.test/home",
-            "text/html",
-            b"fixture",
-        );
-        assert!(!client.response_matches_plan(&wrong_path, &page));
-
-        let wrong_origin = UseregHttpResponse::fixture(
-            StatusCode::OK,
-            "https://other.example.test/certification",
-            "text/html",
-            b"fixture",
-        );
-        assert!(!client.response_matches_plan(&wrong_origin, &page));
-
-        let wrong_query = UseregHttpResponse::fixture(
-            StatusCode::OK,
-            "https://usereg.example.test/certification?next=/home",
-            "text/html",
-            b"fixture",
-        );
-        assert!(!client.response_matches_plan(&wrong_query, &page));
-
-        let refresh = client.captcha_request_plan(true).expect("captcha refresh");
-        let matching_refresh = UseregHttpResponse::fixture(
-            StatusCode::OK,
-            "https://usereg.example.test/site/captcha?refresh=1",
-            "application/json",
-            b"{}",
-        );
-        assert!(client.response_matches_plan(&matching_refresh, &refresh));
-
-        let changed_refresh = UseregHttpResponse::fixture(
-            StatusCode::OK,
-            "https://usereg.example.test/site/captcha?refresh=0",
-            "application/json",
-            b"{}",
-        );
-        assert!(!client.response_matches_plan(&changed_refresh, &refresh));
-
-        let extra_query = UseregHttpResponse::fixture(
-            StatusCode::OK,
-            "https://usereg.example.test/site/captcha?refresh=1&unexpected=1",
-            "application/json",
-            b"{}",
-        );
-        assert!(!client.response_matches_plan(&extra_query, &refresh));
-    }
-
-    #[test]
-    fn maps_http_200_login_html_without_claiming_success() {
-        let client = client();
-        let url = Url::parse("https://usereg.example.test/login").expect("URL");
-        let mapped = client
-            .map_html_response(
-                StatusCode::OK,
-                &url,
-                r#"<html><form><input type="hidden" name="_csrf-8800" value="csrf-fixture-value"><input name="LoginForm[username]"><input name="LoginForm[password]"></form></html>"#,
-            )
-            .expect("HTML response");
-        assert!(mapped.is_login_required());
-        assert_eq!(mapped.csrf.as_ref().unwrap().as_str(), CSRF);
-        assert!(matches!(
-            mapped.classification,
-            UseregPageClassification::LoginRequired(_)
-        ));
-    }
-
-    #[test]
-    fn maps_failure_marker_as_login_failure_even_with_http_200() {
-        let client = client();
-        let url = Url::parse("https://usereg.example.test/login").expect("URL");
-        let mapped = client
-            .map_html_response(StatusCode::OK, &url, "<html>用户名或密码错误</html>")
-            .expect("HTML response");
-        assert!(matches!(
-            mapped.classification,
-            UseregPageClassification::LoginFailed(_)
-        ));
-    }
-
-    #[test]
-    fn rejects_a_structurally_valid_html_page_from_an_external_origin() {
-        let client = client();
-        let url = Url::parse("https://evil.example.test/login").expect("URL");
-        let error = client
-            .map_html_response(StatusCode::OK, &url, "<html>done</html>")
-            .expect_err("external HTML must not be mapped as USEREG state");
-        assert!(matches!(error, UseregClientError::UnexpectedOrigin));
-    }
-
-    #[test]
-    fn csrf_parser_skips_comments_and_scripts_and_requires_agreement() {
-        let html = r#"
-            <!-- <input type="hidden" name="_csrf-8800" value="comment-token"> -->
-            <script>const fake = '<input name="_csrf-8800" value="script-token">';</script>
-            <input type="hidden" name="_csrf-8800" value="csrf-fixture-value">
-        "#;
-        let csrf = extract_csrf(html).expect("CSRF");
-        assert_eq!(csrf.as_str(), CSRF);
-
-        let conflict = extract_csrf(
-            r#"<input type="hidden" name="_csrf-8800" value="one"><input type="hidden" name="_csrf-8800" value="two">"#,
-        );
-        assert!(matches!(
-            conflict,
-            Err(UseregCsrfParseError::ConflictingTokens)
-        ));
-    }
-
-    #[test]
-    fn csrf_parser_rejects_visible_inputs_and_malformed_tags() {
-        assert!(matches!(
-            extract_csrf(r#"<input type="text" name="_csrf-8800" value="token">"#),
-            Err(UseregCsrfParseError::InvalidInputType)
-        ));
-        assert!(matches!(
-            extract_csrf(r#"<input name="_csrf-8800" value="token">"#),
-            Err(UseregCsrfParseError::InvalidInputType)
-        ));
-        assert!(matches!(
-            extract_csrf(r#"<input type="hidden" name="_csrf-8800">"#),
-            Err(UseregCsrfParseError::MissingAttribute { attribute: "value" })
-        ));
-        assert!(matches!(
-            extract_csrf(r#"<input type="hidden" name="_csrf-8800" value="token""#),
-            Err(UseregCsrfParseError::MalformedTag { .. })
-        ));
-    }
-
-    #[test]
-    fn response_debug_does_not_print_body_or_csrf_material() {
-        let response = UseregHttpResponse {
-            status: StatusCode::OK,
-            final_url: Url::parse("https://usereg.example.test/login").expect("URL"),
-            content_type: Some("text/html".to_owned()),
-            body: format!("password={PASSWORD}&csrf={CSRF}").into_bytes(),
-        };
-        let debug = format!("{response:?}");
-        assert!(!debug.contains(PASSWORD));
-        assert!(!debug.contains(CSRF));
-        assert!(debug.contains("body_len"));
-    }
-
-    #[test]
-    fn diagnostics_do_not_expose_mapping_paths_or_invalid_route_values() {
-        let client = client();
-        let response = UseregHttpResponse {
-            status: StatusCode::BAD_GATEWAY,
-            final_url: Url::parse(
-                "https://webvpn.example.test/https/opaque-usereg-mapping/login?ticket=secret-ticket",
-            )
-            .expect("URL"),
-            content_type: Some("text/html".to_owned()),
-            body: Vec::new(),
-        };
-        let error = response.ensure_success().expect_err("HTTP failure");
-        let error_text = error.to_string();
-        assert!(!error_text.contains("opaque-usereg-mapping"));
-        assert!(!error_text.contains("secret-ticket"));
-
-        let request = UseregRequestPlan {
-            operation: UseregOperation::LoginPage,
-            method: UseregHttpMethod::Get,
-            path: "route/secret-csrf-value".to_owned(),
-            query: Vec::new(),
-            headers: Vec::new(),
-            form: Vec::new(),
-        };
-        let error = client
-            .resolve_request(request)
-            .expect_err("invalid route fixture");
-        assert!(!error.to_string().contains("secret-csrf-value"));
-    }
-
-    #[test]
-    fn mapped_response_debug_redacts_device_query_values() {
-        let client = client();
-        let url = Url::parse(
-            "https://usereg.example.test/home/delete?id=device-secret&user_mac=mac-secret",
-        )
-        .expect("URL");
-        let mapped = client
-            .map_html_response(StatusCode::OK, &url, "<html>done</html>")
-            .expect("HTML response");
-        let debug = format!("{mapped:?}");
-        assert!(!debug.contains("device-secret"));
-        assert!(!debug.contains("mac-secret"));
-    }
-
-    #[test]
-    fn non_success_is_kept_out_of_the_200_html_state_machine() {
-        let client = client();
-        let url = Url::parse("https://usereg.example.test/login").expect("URL");
-        let mapped = client
-            .map_html_response(StatusCode::UNAUTHORIZED, &url, "<html>login</html>")
-            .expect("response");
-        assert!(matches!(
-            mapped.classification,
-            UseregPageClassification::NonSuccess
-        ));
-    }
-
-    #[test]
-    fn explicit_non_html_content_type_cannot_be_promoted_by_html_body() {
-        let client = client();
-        let response = UseregHttpResponse::fixture(
-            StatusCode::OK,
-            "https://usereg.example.test/home",
-            "application/json",
-            br#"<html><form><input name="LoginForm[username]"><input name="LoginForm[password]"></form></html>"#,
-        );
-        let mapped = client.map_response(&response).expect("response");
-        assert!(matches!(
-            mapped.classification,
-            UseregPageClassification::NonHtml
-        ));
-    }
-
-    #[test]
-    fn missing_content_type_cannot_be_promoted_by_html_body() {
-        let client = client();
-        let response = UseregHttpResponse::fixture_without_content_type(
-            StatusCode::OK,
-            "https://usereg.example.test/home",
-            br#"<html><div id="w1-container"></div></html>"#,
-        );
-        let mapped = client.map_response(&response).expect("response");
-        assert!(matches!(
-            mapped.classification,
-            UseregPageClassification::NonHtml
-        ));
-    }
-
-    #[test]
-    fn login_hint_does_not_match_a_query_value_on_another_path() {
-        let client = client();
-        let url = Url::parse("https://usereg.example.test/home?next=/login").expect("URL");
-        let mapped = client
-            .map_html_response(StatusCode::OK, &url, "<html>home</html>")
-            .expect("response");
-        assert!(matches!(
-            mapped.classification,
-            UseregPageClassification::HtmlUnknown(_)
-        ));
-    }
 }

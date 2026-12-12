@@ -24,6 +24,11 @@ pub(super) struct RecoveryLifecycle {
     pub login_reason: Option<&'static str>,
     pub resume_retry_at: Option<std::time::Instant>,
     pub resume_failures: u32,
+    // A failed primary callback may already have installed valid cookies.
+    // This authorizes only a new account GET, never another credential POST.
+    pub identity_cookie_probe_pending: bool,
+    pub identity_cookie_probe_at: Option<std::time::Instant>,
+    pub identity_cookie_probe_waiters: HashSet<ServiceId>,
 }
 
 pub(super) fn transient_proof_failure(reason: &str) -> bool {
@@ -31,7 +36,7 @@ pub(super) fn transient_proof_failure(reason: &str) -> bool {
     // replay permission, and an unsafe dispatch witness overrides this list.
     matches!(
         reason,
-        "THYou 私有凭证库暂时不可用，请稍后重试"
+        "THUdo 私有凭证库暂时不可用，请稍后重试"
             | "portal_resume_network"
             | "portal_resume_cookie_http"
             | "portal_resume_account_http"
@@ -50,21 +55,6 @@ pub(super) fn transient_proof_failure(reason: &str) -> bool {
 impl CampusRuntime {
     pub(crate) fn set_credential_store_root(&mut self, root: std::path::PathBuf) {
         self.credential_store_root = root;
-    }
-
-    /// Moves the whole private persistence boundary to `root`.
-    ///
-    /// Session snapshots, account metadata and the opt-in credential records
-    /// are one recovery boundary: a host or fixture that redirects one of them
-    /// must move the other with it, or an explicitly saved credential becomes
-    /// unreachable from the account metadata that locates it. Production
-    /// installs the credential root separately through
-    /// [`Self::set_credential_store_root`] because the public SDK lets the
-    /// host choose it.
-    #[cfg(test)]
-    pub(crate) fn set_persistence_root(&mut self, root: std::path::PathBuf) {
-        self.credential_store_root = root.clone();
-        self.persistence_root = root;
     }
 
     pub(super) fn load_credential_for_current_authority(
@@ -202,7 +192,7 @@ impl CampusRuntime {
             }
             Err(crate::credential_store::CredentialStoreError::Backend) => {
                 self.recovery.target_credentials.remove(&target);
-                Err(self.record_error("THYou 私有凭证库暂时不可用，请稍后重试"))
+                Err(self.record_error("THUdo 私有凭证库暂时不可用，请稍后重试"))
             }
             _ => Err(self.require_identity_login("统一认证会话已过期，请重新登录")),
         }
@@ -236,6 +226,9 @@ impl CampusRuntime {
         result: &Result<(), String>,
         witness: crate::transport::ReplayFence,
     ) {
+        if result.is_err() && self.recovery.identity_cookie_probe_pending {
+            self.recovery.identity_cookie_probe_waiters.insert(service);
+        }
         if result.is_ok() && self.service_session_is_proven(service) {
             self.clear_automatic_refresh_state(service);
             if service != ServiceId::Identity {

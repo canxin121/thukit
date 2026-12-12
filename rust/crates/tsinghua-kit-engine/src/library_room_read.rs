@@ -12,28 +12,15 @@
 //! exactly.  The reference's own constants agree, carrying
 //! `finalAddress=https:%2F%2Fcab.lib.tsinghua.edu.cn` verbatim.
 //!
-//! # Why this module does not log in
+//! # Identity and account binding
 //!
-//! The reference reaches this application with a roaming policy of its own
-//! (`"cab"`) which, on a rejected read, performs an **identity login**: it fetches
-//! `ID_BASE_URL + <payload>` for a public key and posts credentials to the
-//! identity login endpoint before retrying.  Its payload is not even a constant —
-//! it is extracted from the `…/auth/address` response with
-//! `/\/login\/form\/(.+)$/`, so the application id that would be submitted would
-//! be chosen by a *response*.
-//!
-//! This engine does not implement a second campus login, and it must not accept a
-//! response-chosen identity-login app id on a credential-submitting request.  The
-//! read therefore addresses the application's own fixed WebVPN mapping directly:
-//! [`LIBRARY_ROOM_WEBVPN_TARGET`] is recorded for documentation only and is
-//! deliberately **not** registered as a roaming selector in
-//! `info_session::map_additional_roaming`; no INFO roam is dispatched for this
-//! read at all.  The adapter is built from this module's own mapping root
-//! ([`LIBRARY_ROOM_MAPPING_TOKEN`]), which is the same absolute mapping the
-//! reference's `LIBRARY_ROOM_BOOKING_*_URL` constants carry.  A read whose
-//! session has lapsed is reported as [`LibraryRoomAdapterError::SessionExpired`],
-//! so the existing INFO refresh path handles it exactly like the other
-//! INFO-hosted readers.
+//! The reference's `"cab"` recovery reads an Identity login route from CAB's
+//! `/ic-web/auth/address` response, completes that Identity login, and then
+//! confirms `userInfo.pid` against the signed-in account. The adapter exposes
+//! only those two fixed CAB endpoints for recovery. The Runtime validates the
+//! discovered route against the configured Identity origin and exact
+//! login-form path before it can submit credentials. A CAB response is never
+//! treated as an INFO roaming selector.
 //!
 //! # What is read, and what is not
 //!
@@ -74,7 +61,7 @@ use std::{
 use chrono::NaiveDate;
 use reqwest::{
     StatusCode, Url,
-    header::{ACCEPT, CONTENT_TYPE, LOCATION},
+    header::{CONTENT_TYPE, LOCATION},
 };
 use thiserror::Error;
 
@@ -93,23 +80,20 @@ pub(crate) const LIBRARY_ROOM_MAPPING_TOKEN: &str =
 /// `/https/<token>/…`.
 pub(crate) const LIBRARY_ROOM_MAPPING_SCHEME: &str = "https";
 
-/// The reference's roaming policy name for this application.
-///
-/// Using it would mean performing a campus identity login inside a read, with an
-/// application id taken from a response.  This engine does not do that, so the
-/// name is retained only so a future reader can see which recovery path was
-/// deliberately not implemented.  It is never dispatched and carries no request.
+/// The reference's policy name for this application. It remains a label in the
+/// fixed CAB request plan, but is never registered as an INFO roaming selector.
+/// The Runtime handles CAB's separate Identity route directly.
 pub const LIBRARY_ROOM_WEBVPN_TARGET: &str = "cab";
 
-/// The account-and-session probe the reference uses before a read, to decide
-/// whether to run its own identity login.
-///
-/// This module **never requests it**: that decision is exactly the second campus
-/// login this module does not perform, and the account binding here comes from
-/// the INFO/WebVPN session the transport already holds.  The path is recorded so
-/// a reader can see which probe was deliberately left out rather than merely
-/// forgotten, and it answers no request of its own.
+/// The account-and-session probe the reference uses before a read. The adapter
+/// parses its `pid` internally so Runtime can bind CAB to the active Identity
+/// account without projecting that identifier into a public DTO.
 pub const LIBRARY_ROOM_USER_INFO_PATH: &str = "/ic-web/auth/userInfo";
+
+/// CAB route that returns the next Identity login address for this application.
+pub const LIBRARY_ROOM_AUTH_ADDRESS_PATH: &str = "/ic-web/auth/address";
+
+const AUTH_ADDRESS_QUERY: &str = "finalAddress=https:%2F%2Fcab.lib.tsinghua.edu.cn&errPageUrl=https:%2F%2Fcab.lib.tsinghua.edu.cn%2F%23%2Ferror&manager=false&consoleType=16";
 
 /// The room-kind and device catalogue.
 pub const LIBRARY_ROOM_CATALOG_PATH: &str = "/ic-web/roomDevice/roomInfos";
@@ -158,12 +142,16 @@ pub enum LibraryRoomMethod {
 pub enum LibraryRoomOperation {
     ReadCatalog,
     ReadRecords,
+    ReadUserInfo,
+    DiscoverIdentityRoute,
 }
 
-/// A study-room read requires an already established INFO/WebVPN session.
+/// A study-room request uses the WebVPN transport attached to the active
+/// Identity Runtime.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LibraryRoomSessionPrerequisite {
     ExistingInfoWebVpnSession,
+    ExistingIdentitySession,
 }
 
 /// A transport-neutral request plan: path and query only, never an absolute
@@ -196,7 +184,7 @@ impl LibraryRoomProfile {
             path: LIBRARY_ROOM_CATALOG_PATH,
             query: None,
             webvpn_target: LIBRARY_ROOM_WEBVPN_TARGET,
-            session_prerequisite: LibraryRoomSessionPrerequisite::ExistingInfoWebVpnSession,
+            session_prerequisite: LibraryRoomSessionPrerequisite::ExistingIdentitySession,
         }
     }
 
@@ -220,9 +208,37 @@ impl LibraryRoomProfile {
                  &orderModel={RECORDS_ORDER_MODEL}&beginDate={begin}&endDate={end}"
             )),
             webvpn_target: LIBRARY_ROOM_WEBVPN_TARGET,
-            session_prerequisite: LibraryRoomSessionPrerequisite::ExistingInfoWebVpnSession,
+            session_prerequisite: LibraryRoomSessionPrerequisite::ExistingIdentitySession,
         })
     }
+
+    fn auth_address_request(self) -> LibraryRoomRequestPlan {
+        LibraryRoomRequestPlan {
+            operation: LibraryRoomOperation::DiscoverIdentityRoute,
+            method: LibraryRoomMethod::Get,
+            path: LIBRARY_ROOM_AUTH_ADDRESS_PATH,
+            query: Some(AUTH_ADDRESS_QUERY.to_owned()),
+            webvpn_target: LIBRARY_ROOM_WEBVPN_TARGET,
+            session_prerequisite: LibraryRoomSessionPrerequisite::ExistingIdentitySession,
+        }
+    }
+
+    fn user_info_request(self) -> LibraryRoomRequestPlan {
+        LibraryRoomRequestPlan {
+            operation: LibraryRoomOperation::ReadUserInfo,
+            method: LibraryRoomMethod::Get,
+            path: LIBRARY_ROOM_USER_INFO_PATH,
+            query: None,
+            webvpn_target: LIBRARY_ROOM_WEBVPN_TARGET,
+            session_prerequisite: LibraryRoomSessionPrerequisite::ExistingIdentitySession,
+        }
+    }
+}
+
+/// CAB's account id is kept inside the Runtime and compared with the active
+/// Identity username. It is never included in a public room DTO or diagnostic.
+pub(crate) struct LibraryRoomAccountInfo {
+    pub(crate) pid: String,
 }
 
 /// One reservable device inside a room kind.
@@ -367,7 +383,7 @@ pub enum LibraryRoomAdapterError {
     #[error("study-room response is larger than this domain will read")]
     UnexpectedDeployment,
 
-    #[error("study-room INFO/WebVPN session has expired or is not established")]
+    #[error("study-room CAB/WebVPN session has expired or is not established")]
     SessionExpired,
 
     #[error("study-room response could not be parsed: {0}")]
@@ -406,6 +422,21 @@ impl LibraryRoomAdapterError {
     pub fn is_session_expired(&self) -> bool {
         matches!(self, Self::SessionExpired)
             || matches!(self, Self::Parse(error) if error.is_session_expired())
+    }
+
+    /// A login page or expired response authorizes an Identity recovery for a
+    /// later room read. A nonzero service envelope is kept separate because
+    /// the reference only retries that state while checking `userInfo` in its
+    /// login guard; a catalogue or records refusal is a business answer.
+    pub(crate) fn requires_identity_recovery(&self) -> bool {
+        self.is_session_expired()
+    }
+
+    pub(crate) fn is_service_rejected(&self) -> bool {
+        matches!(
+            self,
+            Self::Parse(LibraryRoomParseError::ServiceRejected { .. })
+        )
     }
 }
 
@@ -567,6 +598,56 @@ impl LibraryRoomAdapter {
         })
     }
 
+    /// Returns CAB's next Identity address from its fixed `auth/address`
+    /// endpoint. The response string remains untrusted until the Runtime has
+    /// validated its origin and resulting Identity route.
+    pub(crate) async fn read_identity_address(&self) -> Result<String, LibraryRoomAdapterError> {
+        let body = self.get(&self.profile.auth_address_request()).await?;
+        let data = envelope(&body).map_err(map_parse_error)?;
+        let address = data.as_str().ok_or(LibraryRoomAdapterError::Parse(
+            LibraryRoomParseError::Malformed {
+                context: "identity address is not text",
+            },
+        ))?;
+        if address.is_empty()
+            || address.len() > 4096
+            || address
+                .chars()
+                .any(|character| character.is_control() || character.is_whitespace())
+        {
+            return Err(LibraryRoomAdapterError::Parse(
+                LibraryRoomParseError::Malformed {
+                    context: "identity address is invalid",
+                },
+            ));
+        }
+        Ok(address.to_owned())
+    }
+
+    /// Reads CAB's own account binding, as the reference does before trusting
+    /// the room catalogue or reservation history.
+    pub(crate) async fn read_account_info(
+        &self,
+    ) -> Result<LibraryRoomAccountInfo, LibraryRoomAdapterError> {
+        let body = self.get(&self.profile.user_info_request()).await?;
+        let data = envelope(&body).map_err(map_parse_error)?;
+        let pid = data
+            .as_object()
+            .and_then(|object| object.get("pid"))
+            .and_then(serde_json::Value::as_str)
+            .filter(|pid| {
+                !pid.is_empty() && pid.len() <= 128 && !pid.chars().any(char::is_control)
+            })
+            .ok_or(LibraryRoomAdapterError::Parse(
+                LibraryRoomParseError::Malformed {
+                    context: "account id is missing",
+                },
+            ))?;
+        Ok(LibraryRoomAccountInfo {
+            pid: pid.to_owned(),
+        })
+    }
+
     /// Reads the account's own reservations for one bounded window.
     ///
     /// The window is validated before any request: both dates must be calendar
@@ -620,7 +701,10 @@ impl LibraryRoomAdapter {
                 self.transport
                     .client()
                     .get(endpoint)
-                    .header(ACCEPT, "application/json"),
+                    // `thu-info-lib`'s shared `uFetch` helper sends this on
+                    // GET requests too; CAB uses that same helper for every
+                    // envelope endpoint.
+                    .header(CONTENT_TYPE, "application/x-www-form-urlencoded"),
             )
             .await
             .map_err(|error| LibraryRoomAdapterError::Transport(TransportError::Request(error)))?;
@@ -1089,16 +1173,21 @@ fn valid_relative_path(path: &str) -> bool {
 
 /// Validates a query this module built.
 ///
-/// The query is assembled from module constants plus two calendar dates, so the
-/// accepted alphabet is deliberately narrow: unreserved characters, `=`, `&` and
-/// nothing else.  A value that would need percent-encoding cannot appear in it,
-/// and the check says so rather than silently rewriting the query.
+/// The fixed CAB auth-address query also carries a percent-encoded service URL.
+/// Keep the accepted URL query alphabet explicit and reject malformed escapes
+/// rather than silently rewriting them.
 fn valid_query(query: &str) -> bool {
     !query.is_empty()
-        && query.len() <= 512
+        && query.len() <= 8192
         && query.bytes().all(|byte| {
-            byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~' | b'=' | b'&')
+            byte.is_ascii_alphanumeric()
+                || matches!(
+                    byte,
+                    b'-' | b'_' | b'.' | b'~' | b'!' | b'$' | b'&' | b'\'' | b'(' | b')'
+                        | b'*' | b'+' | b',' | b';' | b'=' | b':' | b'@' | b'/' | b'?' | b'%'
+                )
         })
+        && !invalid_percent_encoding(query)
 }
 
 fn invalid_percent_encoding(value: &str) -> bool {

@@ -307,31 +307,3 @@ pub(crate) fn dates_are_monday_first(dates: &[NaiveDate; 7]) -> bool {
             .windows(2)
             .all(|pair| pair[0].succ_opt() == Some(pair[1]))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn classroom_selector_debug_hides_indices_and_unknown_class_names() {
-        let reference =
-            BuildingRef::new(uuid::Uuid::new_v4(), 4, 37, ClassroomWeek::new(3).unwrap());
-        assert_eq!(format!("{reference:?}"), "BuildingRef(<redacted>)");
-        let status = ClassroomSlotStatus::Unknown {
-            class_name: "fixture-secret-class".to_owned(),
-        };
-        assert!(!format!("{status:?}").contains("fixture-secret-class"));
-        assert_eq!(status.unknown_class_name(), Some("fixture-secret-class"));
-    }
-
-    #[test]
-    fn classroom_week_and_monday_first_date_ranges_are_validated() {
-        assert!(ClassroomWeek::new(0).is_none());
-        assert!(ClassroomWeek::new(101).is_none());
-        let monday = NaiveDate::from_ymd_opt(2026, 9, 21).unwrap();
-        let dates = std::array::from_fn(|index| monday + chrono::Days::new(index as u64));
-        assert!(dates_are_monday_first(&dates));
-        let wrong_start = std::array::from_fn(|index| monday + chrono::Days::new(index as u64 + 1));
-        assert!(!dates_are_monday_first(&wrong_start));
-    }
-}

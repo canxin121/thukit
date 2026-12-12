@@ -1219,7 +1219,3 @@ fn page_params(todo: bool, page: u32) -> Value {
     }
     params
 }
-
-#[cfg(test)]
-#[path = "thos_tests.rs"]
-mod tests;

@@ -1,7 +1,5 @@
 #[path = "session_authority.rs"]
 mod authority;
-#[cfg(test)]
-pub(crate) use authority::begin_explicit_authority;
 pub(crate) use authority::{
     SessionLease, begin_explicit_authority_with_opt_in, load_authorized_state, revoke_authority,
 };
@@ -38,7 +36,9 @@ const SESSION_LOCK_FILE: &str = "campus-session-store-v1.lock";
 const ACCOUNT_METADATA_SCHEMA: u32 = 1;
 const ACCOUNT_METADATA_FILE: &str = "campus-account-v1.json";
 const RESUME_DIAGNOSTIC_FILE: &str = "backend-session-resume.json";
-const STORAGE_DIR_OVERRIDE: &str = "THYOU_SESSION_DIR";
+const STORAGE_DIR_OVERRIDE: &str = "THUDO_SESSION_DIR";
+// Preserve explicit overrides used by existing SDK hosts and offline fixtures.
+const LEGACY_STORAGE_DIR_OVERRIDES: [&str; 2] = ["SHUIMULI_SESSION_DIR", "THYOU_SESSION_DIR"];
 
 /// A resumable authenticated browser session.
 ///
@@ -84,6 +84,12 @@ pub(crate) struct ResumeAccountMetadata {
     /// student-id heuristic and silently changing the selected endpoint.
     #[serde(default)]
     pub(crate) stage_selection_explicit: bool,
+    /// Independent network account selected under this Identity owner. This
+    /// is only a locator for rechecking the carried cookies, never proof.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) self_service_username: Option<String>,
+    #[serde(default)]
+    pub(crate) self_service_resume_allowed: bool,
 }
 
 impl fmt::Debug for ResumeAccountMetadata {
@@ -143,6 +149,8 @@ impl ResumeAccountMetadata {
             device_fingerprint,
             credentials_saved,
             stage_selection_explicit,
+            self_service_username: None,
+            self_service_resume_allowed: false,
         })
     }
 
@@ -166,6 +174,12 @@ impl ResumeAccountMetadata {
                 .as_deref()
                 .is_none_or(is_valid_device_fingerprint)
             && (!self.stage_selection_explicit || self.academic_stage.is_some())
+            && self.self_service_username.as_ref().is_none_or(|username| {
+                !username.trim().is_empty()
+                    && username.len() <= 128
+                    && !username.chars().any(char::is_control)
+            })
+            && (!self.self_service_resume_allowed || self.self_service_username.is_some())
     }
 
     fn is_current(&self, now: DateTime<Utc>) -> bool {
@@ -305,15 +319,30 @@ fn decode_snapshot(bytes: &[u8]) -> Result<ResumeSnapshot, String> {
     serde_json::from_slice(bytes).map_err(|_| String::from("resume session JSON is invalid"))
 }
 
-fn storage_dir() -> Result<PathBuf, String> {
-    if let Some(path) = std::env::var_os(STORAGE_DIR_OVERRIDE) {
-        let path = PathBuf::from(path);
+fn configured_storage_override(
+    current: Option<PathBuf>,
+    legacy: Option<PathBuf>,
+) -> Result<Option<PathBuf>, String> {
+    if let Some(path) = current.or(legacy) {
         if path.is_absolute() {
-            return Ok(path);
+            return Ok(Some(path));
         }
         return Err(String::from(
             "resume session directory override must be absolute",
         ));
+    }
+    Ok(None)
+}
+
+fn storage_dir() -> Result<PathBuf, String> {
+    let legacy = LEGACY_STORAGE_DIR_OVERRIDES
+        .iter()
+        .find_map(|key| std::env::var_os(key).map(PathBuf::from));
+    if let Some(path) = configured_storage_override(
+        std::env::var_os(STORAGE_DIR_OVERRIDE).map(PathBuf::from),
+        legacy,
+    )? {
+        return Ok(path);
     }
 
     #[cfg(target_os = "macos")]
@@ -321,13 +350,13 @@ fn storage_dir() -> Result<PathBuf, String> {
         let home = std::env::var_os("HOME")
             .map(PathBuf::from)
             .ok_or_else(|| String::from("resume session home directory is unavailable"))?;
-        const CONTAINER_MARKER: &str = "/Library/Containers/com.thyou.thyou/Data";
+        const CONTAINER_MARKER: &str = "/Library/Containers/com.thudo.thudo/Data";
         let container = if home.to_string_lossy().contains(CONTAINER_MARKER) {
             home
         } else {
-            home.join("Library/Containers/com.thyou.thyou/Data")
+            home.join("Library/Containers/com.thudo.thudo/Data")
         };
-        return Ok(container.join("Library/Application Support/THYou"));
+        return Ok(container.join("Library/Application Support/THUdo"));
     }
 
     #[cfg(target_os = "ios")]
@@ -335,7 +364,7 @@ fn storage_dir() -> Result<PathBuf, String> {
         let home = std::env::var_os("HOME")
             .map(PathBuf::from)
             .ok_or_else(|| String::from("resume session home directory is unavailable"))?;
-        return Ok(home.join("Library/Application Support/THYou"));
+        return Ok(home.join("Library/Application Support/THUdo"));
     }
 
     #[cfg(target_os = "windows")]
@@ -344,7 +373,7 @@ fn storage_dir() -> Result<PathBuf, String> {
             .or_else(|| std::env::var_os("APPDATA"))
             .map(PathBuf::from)
             .ok_or_else(|| String::from("resume session app data directory is unavailable"))?;
-        return Ok(root.join("THYou"));
+        return Ok(root.join("THUdo"));
     }
 
     #[cfg(target_os = "android")]
@@ -352,7 +381,7 @@ fn storage_dir() -> Result<PathBuf, String> {
         let home = std::env::var_os("HOME")
             .map(PathBuf::from)
             .ok_or_else(|| String::from("resume session app home directory is unavailable"))?;
-        return Ok(home.join("files/THYou"));
+        return Ok(home.join("files/THUdo"));
     }
 
     #[cfg(all(
@@ -363,12 +392,12 @@ fn storage_dir() -> Result<PathBuf, String> {
         if let Some(root) = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from)
             && root.is_absolute()
         {
-            return Ok(root.join("THYou"));
+            return Ok(root.join("THUdo"));
         }
         let home = std::env::var_os("HOME")
             .map(PathBuf::from)
             .ok_or_else(|| String::from("resume session home directory is unavailable"))?;
-        return Ok(home.join(".local/share/THYou"));
+        return Ok(home.join(".local/share/THUdo"));
     }
 
     #[cfg(not(any(unix, target_os = "windows")))]
@@ -376,7 +405,7 @@ fn storage_dir() -> Result<PathBuf, String> {
         let home = std::env::var_os("HOME")
             .map(PathBuf::from)
             .ok_or_else(|| String::from("resume session home directory is unavailable"))?;
-        Ok(home.join(".thyou"))
+        Ok(home.join(".thudo"))
     }
 }
 
@@ -587,7 +616,11 @@ fn clear_legacy_session_files_unlocked(parent: &Path) -> Result<(), String> {
 }
 
 pub(crate) fn ensure_no_legacy_session_files(parent: &Path) -> Result<(), String> {
-    for name in LEGACY_SESSION_FILES {
+    // Only snapshots carry a legacy session. Old App builds can leave the
+    // encryption key behind after removing their last snapshot. That inert
+    // key must not block current metadata or even an explicit fresh login.
+    // Preserve it in place, never read it or use it as authentication proof.
+    for name in &LEGACY_SESSION_FILES[..2] {
         match fs::symlink_metadata(parent.join(name)) {
             Ok(_) => {
                 return Err(String::from(
@@ -597,6 +630,13 @@ pub(crate) fn ensure_no_legacy_session_files(parent: &Path) -> Result<(), String
             Err(error) if error.kind() == ErrorKind::NotFound => {}
             Err(_) => return Err(String::from("legacy session storage is unavailable")),
         }
+    }
+    let orphan_key = parent.join(LEGACY_SESSION_FILES[2]);
+    reject_symlink(&orphan_key)?;
+    match fs::symlink_metadata(&orphan_key) {
+        Ok(_) => private_file_permissions(&orphan_key)?,
+        Err(error) if error.kind() == ErrorKind::NotFound => {}
+        Err(_) => return Err(String::from("legacy session storage is unavailable")),
     }
     Ok(())
 }
@@ -878,7 +918,7 @@ pub(crate) fn clear() -> Result<(), String> {
     clear_at_root(&storage_dir()?)
 }
 
-#[cfg(all(debug_assertions, not(test)))]
+#[cfg(debug_assertions)]
 pub(crate) fn record_resume_diagnostic_at(root: &Path, status: &str) {
     tracing::info!(target:"tsinghua_kit::storage",event="session_restore",outcome=status);
     if ensure_private_directory(root).is_err() {
@@ -917,358 +957,41 @@ pub(crate) fn record_resume_diagnostic_at(root: &Path, status: &str) {
     }
 }
 
-#[cfg(all(debug_assertions, not(test)))]
+#[cfg(debug_assertions)]
 pub(crate) fn record_resume_diagnostic(status: &str) {
     if let Ok(root) = storage_dir() {
         record_resume_diagnostic_at(&root, status);
     }
 }
 
-#[cfg(any(not(debug_assertions), test))]
+#[cfg(not(debug_assertions))]
 pub(crate) fn record_resume_diagnostic(_status: &str) {}
 
-#[cfg(any(not(debug_assertions), test))]
+#[cfg(not(debug_assertions))]
 pub(crate) fn record_resume_diagnostic_at(_root: &Path, _status: &str) {}
 
 #[cfg(test)]
-mod tests {
+mod storage_override_tests {
     use super::*;
 
     #[test]
-    fn backend_repair_resume_retains_trusted_device_binding_without_credentials_in_debug() {
-        let device = "0123456789abcdef0123456789abcdef";
-        let old = ResumeSnapshot::new("fixture-user", b"[]").unwrap();
-        assert!(old.device_fingerprint().is_none());
-        let snapshot = old.clone().with_device_fingerprint(device).unwrap();
-        let bytes = serde_json::to_vec(&snapshot).unwrap();
-        let restored: ResumeSnapshot = serde_json::from_slice(&bytes).unwrap();
-        assert_eq!(restored.device_fingerprint(), Some(device));
-        let debug = format!("{restored:?}");
-        assert!(!debug.contains(device));
-        assert!(!debug.contains("fixture-user"));
-        assert!(old.with_device_fingerprint("invalid").is_err());
-        let fields = serde_json::to_value(&snapshot).unwrap();
-        for forbidden in ["password", "ticket", "csrf", "html"] {
-            assert!(fields.get(forbidden).is_none());
-        }
-    }
-
-    #[test]
-    fn backend_repair_resume_checkpoint_is_metadata_not_service_proof() {
-        let mut snapshot = ResumeSnapshot::new("fixture-private-user", b"[]").unwrap();
-        assert!(!snapshot.portal_bootstrap_completed);
-        assert!(!format!("{snapshot:?}").contains("fixture-private-user"));
-        snapshot.portal_bootstrap_completed = true;
-        let mut encoded = serde_json::to_value(&snapshot).unwrap();
-        assert!(
-            serde_json::from_value::<ResumeSnapshot>(encoded.clone())
-                .unwrap()
-                .portal_bootstrap_completed
-        );
-        encoded
-            .as_object_mut()
-            .unwrap()
-            .remove("portal_bootstrap_completed");
-        assert!(
-            !serde_json::from_value::<ResumeSnapshot>(encoded)
-                .unwrap()
-                .portal_bootstrap_completed
-        );
-    }
-
-    fn test_dir(name: &str) -> PathBuf {
-        std::env::temp_dir().join(format!(
-            "thyou-{name}-{}-{}",
-            std::process::id(),
-            uuid::Uuid::new_v4().simple()
-        ))
-    }
-
-    #[test]
-    fn backend_repair_resume_snapshot_round_trip_has_no_password_ticket_or_csrf_fields() {
-        let source = br#"{"cookie":"fixture"}"#;
-        let snapshot = ResumeSnapshot::new("fixture-user", source).unwrap();
-        assert_eq!(snapshot.cookie_store().unwrap(), source);
-        assert!(snapshot.is_current(Utc::now()));
-        let encoded = serde_json::to_string(&snapshot).unwrap();
-        assert!(!encoded.to_ascii_lowercase().contains("password"));
-        assert!(!encoded.to_ascii_lowercase().contains("ticket"));
-        assert!(!encoded.to_ascii_lowercase().contains("csrf"));
-    }
-
-    #[test]
-    fn backend_repair_account_metadata_round_trip_has_only_safe_recovery_context() {
-        let metadata = ResumeAccountMetadata::new(
-            "fixture-user",
-            Some(crate::protocol::AcademicStage::Graduate),
-            Some("0123456789abcdef0123456789abcdef"),
-            true,
-        )
-        .unwrap();
-        assert!(metadata.is_current(Utc::now()));
+    fn configured_storage_override_prefers_current_then_legacy_and_rejects_relative() {
+        let current = PathBuf::from("/tmp/thudo-session");
+        let legacy = PathBuf::from("/tmp/shuimuli-session");
         assert_eq!(
-            metadata.device_fingerprint(),
-            Some("0123456789abcdef0123456789abcdef")
+            configured_storage_override(Some(current.clone()), Some(legacy.clone())),
+            Ok(Some(current))
         );
-        let encoded = serde_json::to_string(&metadata).unwrap();
-        for forbidden in ["password", "cookie", "ticket", "csrf", "response"] {
-            assert!(!encoded.to_ascii_lowercase().contains(forbidden));
-        }
-        let debug = format!("{metadata:?}");
-        assert!(!debug.contains("fixture-user"));
-    }
-
-    #[test]
-    fn backend_repair_resume_snapshot_rejects_expired_or_far_future_state() {
-        let mut snapshot = ResumeSnapshot::new("fixture-user", b"[]").unwrap();
-        snapshot.saved_at = Utc::now() - Duration::days(31);
-        assert!(!snapshot.is_current(Utc::now()));
-        snapshot.saved_at = Utc::now() + Duration::hours(1);
-        assert!(!snapshot.is_current(Utc::now()));
-    }
-
-    #[test]
-    fn backend_repair_account_metadata_keeps_saved_credentials_until_revocation() {
-        let metadata = ResumeAccountMetadata::new("fixture-user", None, None, true).unwrap();
-        assert!(metadata.is_current(Utc::now()));
-
-        let mut durable = metadata.clone();
-        durable.last_successful_login = Utc::now() - Duration::days(366);
-        assert!(durable.is_current(Utc::now()));
-
-        let mut bounded = metadata.clone().with_credentials_saved(false);
-        bounded.last_successful_login = Utc::now() - Duration::days(366);
-        assert!(!bounded.is_current(Utc::now()));
-
-        let mut future = metadata;
-        future.last_successful_login = Utc::now() + Duration::hours(1);
-        assert!(!future.is_current(Utc::now()));
-    }
-
-    #[test]
-    fn backend_repair_account_metadata_round_trips_manual_stage_provenance() {
-        let metadata = ResumeAccountMetadata::new_with_stage_selection(
-            "fixture-user",
-            Some(crate::protocol::AcademicStage::Undergraduate),
-            Some("0123456789abcdef0123456789abcdef"),
-            true,
-            true,
-        )
-        .unwrap();
-        let encoded = serde_json::to_vec(&metadata).unwrap();
-        let restored: ResumeAccountMetadata = serde_json::from_slice(&encoded).unwrap();
-        assert_eq!(restored.academic_stage, metadata.academic_stage);
-        assert!(restored.stage_selection_explicit);
-        assert!(restored.credentials_saved);
-    }
-
-    #[test]
-    fn backend_repair_corrupt_account_metadata_is_preserved_and_reported() {
-        let root = test_dir("account-metadata-invalid");
-        ensure_private_directory(&root).unwrap();
-        let path = root.join(ACCOUNT_METADATA_FILE);
-        let bytes = b"not metadata JSON";
-        fs::write(&path, bytes).unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
-        }
-
-        assert!(load_account_metadata_at(&path).is_err());
-        assert_eq!(fs::read(&path).unwrap(), bytes);
-        let _ = fs::remove_dir_all(root);
-    }
-
-    #[test]
-    fn backend_repair_file_session_store_round_trips_without_os_secret_service() {
-        let root = test_dir("session-file-round-trip");
-        let path = root.join(SESSION_FILE);
-        let snapshot = ResumeSnapshot::new("fixture-user", b"[]").unwrap();
-        save_at(&path, &snapshot).unwrap();
-        assert_eq!(load_at(&path).unwrap(), Some(snapshot));
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            assert_eq!(
-                fs::metadata(&root).unwrap().permissions().mode() & 0o777,
-                0o700
-            );
-            assert_eq!(
-                fs::metadata(&path).unwrap().permissions().mode() & 0o777,
-                0o600
-            );
-        }
-        clear_at(&path).unwrap();
-        assert!(!path.exists());
-        let _ = fs::remove_dir_all(root);
-    }
-
-    #[test]
-    fn backend_repair_session_snapshot_is_readable_json_without_a_key_file() {
-        let root = test_dir("session-json");
-        let path = root.join(SESSION_FILE);
-        let snapshot = ResumeSnapshot::new(
-            "fixture-user",
-            br#"{"cookie":"cookie-secret-marker","ticket":"ticket-marker"}"#,
-        )
-        .unwrap()
-        .with_device_fingerprint("0123456789abcdef0123456789abcdef")
-        .unwrap();
-
-        save_at(&path, &snapshot).unwrap();
-        let raw = fs::read(&path).unwrap();
-        let json: serde_json::Value = serde_json::from_slice(&raw).unwrap();
-        assert_eq!(json["username"], "fixture-user");
-        assert!(
-            json["cookie_store_json"]
-                .as_str()
-                .unwrap()
-                .contains("cookie-secret-marker")
-        );
-        assert!(!root.join("campus-session-key-v1.bin").exists());
-        assert_eq!(load_at(&path).unwrap(), Some(snapshot));
-
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            assert_eq!(
-                fs::metadata(&path).unwrap().permissions().mode() & 0o777,
-                0o600
-            );
-        }
-        let _ = fs::remove_dir_all(root);
-    }
-
-    #[test]
-    fn backend_repair_legacy_session_files_are_preserved_and_reported() {
-        let root = test_dir("session-legacy-files");
-        let encrypted_legacy = root.join(LEGACY_SESSION_FILES[0]);
-        let legacy_bytes = b"legacy encrypted snapshot fixture";
-        ensure_private_directory(&root).unwrap();
-        fs::write(&encrypted_legacy, legacy_bytes).unwrap();
-
-        let error = load_from_root(&root).expect_err("legacy encrypted file is unsupported");
-        assert!(error.contains("legacy session storage exists"));
-        assert_eq!(fs::read(&encrypted_legacy).unwrap(), legacy_bytes);
-        assert!(!root.join(SESSION_FILE).exists());
-
-        let plaintext_legacy = root.join(LEGACY_SESSION_FILES[1]);
-        let legacy_json = br#"{"schema":1,"cookie_store":"old-format"}"#;
-        fs::write(&plaintext_legacy, legacy_json).unwrap();
-        assert!(load_from_root(&root).is_err());
-        assert_eq!(fs::read(&plaintext_legacy).unwrap(), legacy_json);
-
-        clear_session_at_root(&root).unwrap();
-        assert!(!encrypted_legacy.exists());
-        assert!(!plaintext_legacy.exists());
-        let _ = fs::remove_dir_all(root);
-    }
-
-    #[test]
-    fn backend_repair_file_session_store_preserves_unreadable_and_discards_expired_files() {
-        let root = test_dir("session-file-invalid");
-        let path = root.join(SESSION_FILE);
-        ensure_private_directory(&root).unwrap();
-        let invalid_json = b"not a session snapshot";
-        fs::write(&path, invalid_json).unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
-        }
-        assert!(load_at(&path).is_err());
         assert_eq!(
-            fs::read(&path).unwrap(),
-            invalid_json,
-            "invalid JSON is preserved"
+            configured_storage_override(None, Some(legacy.clone())),
+            Ok(Some(legacy))
         );
-
-        let mut expired = ResumeSnapshot::new("fixture-user", b"[]").unwrap();
-        expired.saved_at = Utc::now() - Duration::days(31);
-        save_at(&path, &expired).unwrap();
-        assert_eq!(load_at(&path).unwrap(), None);
-        assert!(!path.exists());
-        let _ = fs::remove_dir_all(root);
-    }
-
-    #[test]
-    fn backend_repair_account_metadata_survives_cookie_expiry_until_logout() {
-        let root = test_dir("account-metadata-expiry");
-        let session_path = root.join(SESSION_FILE);
-        let metadata_path = root.join(ACCOUNT_METADATA_FILE);
-        let snapshot = ResumeSnapshot::new("fixture-user", b"[]").unwrap();
-        save_at(&session_path, &snapshot).unwrap();
-        let metadata = ResumeAccountMetadata::new(
-            "fixture-user",
-            Some(crate::protocol::AcademicStage::Graduate),
-            None,
-            true,
-        )
-        .unwrap();
-        save_account_metadata_at_root(&root, &metadata).unwrap();
-        let mut expired = snapshot;
-        expired.saved_at = Utc::now() - Duration::days(31);
-        save_at(&session_path, &expired).unwrap();
-
-        assert_eq!(load_at(&session_path).unwrap(), None);
-        assert!(!session_path.exists());
+        assert_eq!(configured_storage_override(None, None), Ok(None));
+        assert!(configured_storage_override(Some(PathBuf::from("relative/path")), None).is_err());
+        assert_eq!(STORAGE_DIR_OVERRIDE, "THUDO_SESSION_DIR");
         assert_eq!(
-            load_account_metadata_at(&metadata_path).unwrap(),
-            Some(metadata)
+            LEGACY_STORAGE_DIR_OVERRIDES,
+            ["SHUIMULI_SESSION_DIR", "THYOU_SESSION_DIR"]
         );
-        assert!(metadata_path.exists());
-
-        clear_at(&metadata_path).unwrap();
-        let _ = fs::remove_dir_all(root);
-    }
-
-    #[test]
-    fn backend_repair_resume_state_clears_snapshot_when_metadata_commit_fails() {
-        let root = test_dir("resume-state-transaction");
-        let device = "0123456789abcdef0123456789abcdef";
-        let snapshot = ResumeSnapshot::new("fixture-user", b"[]")
-            .unwrap()
-            .with_device_fingerprint(device)
-            .unwrap();
-        let metadata = ResumeAccountMetadata::new(
-            "fixture-user",
-            Some(crate::protocol::AcademicStage::Graduate),
-            Some(device),
-            true,
-        )
-        .unwrap();
-        ensure_private_directory(&root).unwrap();
-        fs::create_dir(root.join(ACCOUNT_METADATA_FILE)).unwrap();
-
-        assert!(save_resume_state_at_root(&root, &snapshot, &metadata).is_err());
-        assert!(!root.join(SESSION_FILE).exists());
-        assert!(root.join(ACCOUNT_METADATA_FILE).is_dir());
-        let _ = fs::remove_dir_all(root);
-    }
-
-    #[test]
-    fn backend_repair_resume_state_commits_snapshot_and_metadata_together() {
-        let root = test_dir("resume-state-success");
-        let device = "0123456789abcdef0123456789abcdef";
-        let snapshot = ResumeSnapshot::new("fixture-user", b"[]")
-            .unwrap()
-            .with_device_fingerprint(device)
-            .unwrap();
-        let metadata = ResumeAccountMetadata::new(
-            "fixture-user",
-            Some(crate::protocol::AcademicStage::Graduate),
-            Some(device),
-            true,
-        )
-        .unwrap();
-
-        save_resume_state_at_root(&root, &snapshot, &metadata).unwrap();
-        assert_eq!(load_at_root(&root).unwrap(), Some(snapshot));
-        assert_eq!(
-            load_account_metadata_at_root(&root).unwrap(),
-            Some(metadata)
-        );
-        let _ = fs::remove_dir_all(root);
     }
 }

@@ -2742,8 +2742,39 @@ name = "tsinghua_kit"
 version = "0.2.0-alpha.1"
 dependencies = [
  "chrono",
- "tokio",
  "tsinghua_kit_engine",
+ "zeroize",
+]
+
+[[package]]
+name = "tsinghua_kit_app_bridge"
+version = "0.2.0-alpha.1"
+dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "chrono",
+ "cookie_store",
+ "flutter_rust_bridge",
+ "fs2",
+ "hmac",
+ "libc",
+ "md-5",
+ "reqwest",
+ "ring",
+ "rpassword",
+ "rsa",
+ "scraper",
+ "serde",
+ "serde_json",
+ "sha1",
+ "sm2",
+ "sm3",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "tracing-appender",
+ "tracing-subscriber",
+ "uuid",
  "zeroize",
 ]
 

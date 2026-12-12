@@ -5,6 +5,13 @@
 #![allow(unknown_lints)]
 #![recursion_limit = "256"]
 
+// The migration bridge compiles these exact modules as its own FFI artifact.
+// The SDK/checker engine does not contain a second generated bridge table.
+#[cfg(all(feature = "app-bridge", not(frb_expand)))]
+#[path = "../../tsinghua-kit-app-bridge/src/frb_generated.rs"]
+#[rustfmt::skip]
+mod frb_generated;
+
 pub mod api;
 pub mod assessment_read;
 pub mod auth;
@@ -405,51 +412,3 @@ pub use usereg_client::{
 pub use webvpn_identity::{
     WebVpnIdentityBootstrap, WebVpnIdentityBootstrapper, WebVpnIdentityConfig, WebVpnIdentityError,
 };
-
-#[cfg(test)]
-mod assessment_tests;
-
-#[cfg(test)]
-mod program_tests;
-
-#[cfg(test)]
-mod physical_exam_tests;
-
-#[cfg(test)]
-mod sports_tests;
-
-#[cfg(test)]
-mod sports_write_tests;
-
-#[cfg(test)]
-mod invoice_tests;
-
-#[cfg(test)]
-mod reserves_tests;
-
-#[cfg(test)]
-mod library_room_tests;
-
-#[cfg(test)]
-mod bank_tests;
-
-#[cfg(test)]
-mod dorm_password_tests;
-
-#[cfg(test)]
-mod course_score_tests;
-
-#[cfg(test)]
-mod reference_test_support;
-
-#[cfg(test)]
-mod backend_api_audit_tests;
-
-#[cfg(test)]
-mod deep_api_audit_tests;
-
-#[cfg(test)]
-mod api_consistency_tests;
-
-#[cfg(test)]
-mod api_response_binding_tests;

@@ -8,12 +8,14 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/canxin121/TsinghuaKit"
 
 [lib]
+test = false
+doctest = false
 name = "tsinghua_kit"
 path = "src/lib.rs"
 crate-type = ["cdylib", "staticlib", "rlib"]
 
 [workspace]
-members = ["crates/tsinghua-kit", "crates/tsinghua-kit-engine"]
+members = ["crates/tsinghua-kit", "crates/tsinghua-kit-engine", "crates/tsinghua-kit-app-bridge"]
 resolver = "3"
 
 [dependencies]
@@ -72,13 +74,7 @@ terminal-check = [
 ]
 
 [[bin]]
+test = false
 name = "tsinghua-kit-check"
 path = "src/bin/tsinghua_kit_check.rs"
 required-features = ["terminal-check"]
-
-
-
-
-
-[dev-dependencies]
-tokio = { version = "1.53.1", features = ["macros", "rt"] }

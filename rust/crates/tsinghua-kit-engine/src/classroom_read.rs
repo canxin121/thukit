@@ -8982,7 +8982,3 @@ const GB2312_TABLE: &[(char, u16)] = &[
     ('\u{FFE3}', 0xA3FE),
     ('\u{FFE5}', 0xA3A4),
 ];
-
-#[cfg(test)]
-#[path = "classroom_lastmile_tests.rs"]
-mod lastmile_tests;

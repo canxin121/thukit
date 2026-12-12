@@ -82,6 +82,16 @@ pub mod error {
     pub use tsinghua_kit_engine::error::{Error, ErrorCode, Service};
 }
 
+/// Account-scoped dashboard and residence preferences.
+///
+/// These choices are stored with the owning Identity account and are not
+/// shared across accounts using the same app installation.
+pub mod experience {
+    pub use tsinghua_kit_engine::api::experience::{
+        DormitoryLocationPreferenceDto, ExperiencePreferencesDto, LaundryBuildingPreferenceDto,
+    };
+}
+
 /// Dorm-electricity remainder and payment-history reads, plus the dormitory
 /// account's own password reset.
 ///

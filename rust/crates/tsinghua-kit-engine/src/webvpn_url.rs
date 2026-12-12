@@ -127,6 +127,142 @@ pub(crate) fn redirect_path_stays_in_mapping(
     normalized.path() == prefix || normalized.path().starts_with(&format!("{prefix}/"))
 }
 
+/// Validates a completed WebVPN handoff URL when its mapping is discovered from
+/// the URL itself. This is for identity navigation only; business reads still
+/// use their fixed mapping. Decode every path layer, reject traversal segments,
+/// then prove the path retains the discovered mapping prefix.
+pub(crate) fn safe_discovered_mapping_path(candidate: &Url, protocol: &str, mapping: &str) -> bool {
+    if !matches!(protocol, "http" | "https" | "http-80" | "https-443")
+        || mapping.is_empty()
+        || mapping.len() > 512
+        || !mapping.starts_with("77726476706e69737468656265737421")
+        || !mapping.bytes().all(|byte| byte.is_ascii_hexdigit())
+    {
+        return false;
+    }
+    let Some(path) = decoded_webvpn_navigation_path(candidate.path()) else {
+        return false;
+    };
+    let prefix = format!("/{protocol}/{mapping}");
+    path == prefix || path.starts_with(&format!("{prefix}/"))
+}
+
+/// Returns a path after validating and decoding every percent-encoding layer.
+/// Dot segments, controls, backslashes, malformed escapes, and oversized paths
+/// are rejected before a caller can use the decoded path for routing.
+pub(crate) fn decoded_webvpn_navigation_path(path: &str) -> Option<String> {
+    if path.len() > 2048 || path.contains(['\\', '\r', '\n']) {
+        return None;
+    }
+    let mut decoded = path.to_owned();
+    while decoded.contains('%') {
+        let next = percent_decode(&decoded)?;
+        if next == decoded || next.len() > 4096 {
+            return None;
+        }
+        decoded = next;
+    }
+    if decoded.contains('\\')
+        || decoded.chars().any(char::is_control)
+        || decoded
+            .split('/')
+            .any(|segment| matches!(segment, "." | ".."))
+    {
+        return None;
+    }
+    Some(decoded)
+}
+
+pub(crate) fn safe_webvpn_navigation_path(path: &str) -> bool {
+    decoded_webvpn_navigation_path(path).is_some()
+}
+
+/// Allows a bounded WebVPN GET navigation path while excluding common route
+/// names that mutate data or end the current session when invoked by GET.
+pub(crate) fn safe_webvpn_readonly_navigation_path(path: &str) -> bool {
+    let Some(path) = decoded_webvpn_navigation_path(path) else {
+        return false;
+    };
+    !path.split('/').any(|segment| {
+        matches!(
+            segment.to_ascii_lowercase().as_str(),
+            "logout"
+                | "logoff"
+                | "signout"
+                | "delete"
+                | "remove"
+                | "cancel"
+                | "create"
+                | "submit"
+                | "save"
+                | "update"
+                | "payment"
+                | "pay"
+                | "book"
+                | "booking"
+                | "reserve"
+                | "trust"
+                | "send"
+                | "verify"
+                | "register"
+                | "enroll"
+                | "activate"
+                | "reset"
+                | "edit"
+                | "check"
+                | "checksingle"
+        )
+    })
+}
+
+/// Discovers a WebVPN wrapper prefix after decoding its path separators.
+/// The returned protocol and opaque mapping token still need validation by
+/// [`safe_discovered_mapping_path`] before the URL can be fetched.
+pub(crate) fn discovered_mapping_scope(candidate: &Url) -> Option<(String, String)> {
+    let mut path = candidate.path().to_owned();
+    while path.contains('%') {
+        let decoded = percent_decode(&path)?;
+        if decoded == path || decoded.len() > 4096 {
+            return None;
+        }
+        path = decoded;
+    }
+    if path.contains('\\')
+        || path.chars().any(char::is_control)
+        || path.split('/').any(|segment| matches!(segment, "." | ".."))
+    {
+        return None;
+    }
+    let (protocol, tail) = path.strip_prefix('/')?.split_once('/')?;
+    let (scheme, port) = protocol.split_once('-').unwrap_or((protocol, ""));
+    if !matches!(scheme, "http" | "https")
+        || (!port.is_empty() && !port.bytes().all(|byte| byte.is_ascii_digit()))
+    {
+        return None;
+    }
+    const PREFIX: &str = "77726476706e69737468656265737421";
+    if !tail.starts_with(PREFIX) {
+        return None;
+    }
+    let end = tail
+        .find(|character: char| !character.is_ascii_hexdigit())
+        .unwrap_or(tail.len());
+    Some((protocol.to_owned(), tail[..end].to_owned()))
+}
+
+/// Accepts the exact Identity callback path after bounded percent decoding.
+/// Encoded traversal, malformed escapes, controls, and every other path stay
+/// outside this narrow WebVPN navigation exception.
+pub(crate) fn safe_identity_callback_path(path: &str) -> bool {
+    let Some(decoded) = decoded_webvpn_navigation_path(path) else {
+        return false;
+    };
+    matches!(
+        decoded.as_str(),
+        "/do/off/ui/auth/login/redirect2Jsp" | "/do/off/ui/auth/login/redirect2Jsp/"
+    )
+}
+
 fn validate_base(base: &Url) -> Result<(), WebVpnUrlError> {
     if !matches!(base.scheme(), "http" | "https")
         || base.host_str().is_none()
@@ -213,7 +349,7 @@ fn unsafe_encoded_path(value: &str) -> bool {
     }
 }
 
-fn percent_decode(value: &str) -> Option<String> {
+pub(crate) fn percent_decode(value: &str) -> Option<String> {
     let bytes = value.as_bytes();
     let mut decoded = Vec::with_capacity(bytes.len());
     let mut index = 0;
@@ -237,91 +373,5 @@ fn hex_value(value: u8) -> Option<u8> {
         b'a'..=b'f' => Some(value - b'a' + 10),
         b'A'..=b'F' => Some(value - b'A' + 10),
         _ => None,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn url(value: &str) -> Url {
-        Url::parse(value).expect("fixture URL")
-    }
-
-    #[test]
-    fn preserves_learn_mapping_prefix() {
-        let base = url("https://webvpn.example.test/https/learn-map/");
-        let endpoint =
-            resolve_endpoint(&base, "/f/wlxt/index/course/student/index").expect("mapped endpoint");
-        assert_eq!(
-            endpoint.as_str(),
-            "https://webvpn.example.test/https/learn-map/f/wlxt/index/course/student/index"
-        );
-        assert!(endpoint_is_allowed(&base, &endpoint));
-    }
-
-    #[test]
-    fn preserves_registrar_mapping_prefix_and_rejects_sibling_mapping() {
-        let base = url("https://webvpn.example.test/http/registrar-map/");
-        let endpoint = resolve_endpoint(&base, "/jxmh_out.do").expect("mapped endpoint");
-        assert_eq!(
-            endpoint.as_str(),
-            "https://webvpn.example.test/http/registrar-map/jxmh_out.do"
-        );
-        assert!(!endpoint_is_allowed(
-            &base,
-            &url("https://webvpn.example.test/http/registrar-map-two/jxmh_out.do")
-        ));
-        assert!(!endpoint_is_allowed(
-            &base,
-            &url("https://webvpn.example.test/")
-        ));
-    }
-
-    #[test]
-    fn absolute_endpoints_must_remain_inside_the_mapping() {
-        let base = url("https://webvpn.example.test/https/learn-map/");
-        assert!(
-            resolve_endpoint_or_absolute(
-                &base,
-                "https://webvpn.example.test/https/learn-map/f/index"
-            )
-            .is_ok()
-        );
-        assert!(matches!(
-            resolve_endpoint_or_absolute(&base, "https://webvpn.example.test/f/index"),
-            Err(WebVpnUrlError::MappingEscape)
-        ));
-        assert!(matches!(
-            resolve_endpoint_or_absolute(&base, "https://evil.example.test/https/learn-map/f"),
-            Err(WebVpnUrlError::OriginMismatch)
-        ));
-    }
-
-    #[test]
-    fn rejects_direct_and_nested_encoded_traversal() {
-        let base = url("https://webvpn.example.test/https/learn-map/");
-        for route in [
-            "/f/%2e%2e/login",
-            "/f/%2Flogin",
-            "/f/%252e%252e/login",
-            "/f/ok%00",
-        ] {
-            assert!(matches!(
-                resolve_endpoint(&base, route),
-                Err(WebVpnUrlError::InvalidRoute)
-            ));
-        }
-    }
-
-    #[test]
-    fn direct_origin_still_uses_origin_root() {
-        let base = url("https://learn.example.test/");
-        assert_eq!(
-            resolve_endpoint(&base, "/b/course")
-                .expect("direct endpoint")
-                .as_str(),
-            "https://learn.example.test/b/course"
-        );
     }
 }

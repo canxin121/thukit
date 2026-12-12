@@ -4,29 +4,20 @@
 //! reached through the WebVPN mapping bound to [`RESERVES_MAPPING_TOKEN`].  The
 //! reference client talks to it with **absolute** WebVPN URLs, so this is a
 //! plain read inside a mapping the already-proven INFO/WebVPN session holds;
-//! there is no credential step of its own on this path.
-//!
-//! That detail decides this module's shape.  The reference's roaming recovery
-//! policy for this application is `"id"`, which performs a **campus identity
-//! login** (it fetches `…/auth/login/form/<app>` and posts credentials to the
-//! identity login endpoint) before retrying.  This engine does not implement a
-//! second campus login, and it does not need one: the identity cookie jar and
-//! the WebVPN hop are already shared through `CampusHttpTransport`.
-//! [`RESERVES_WEBVPN_TARGET`] is therefore recorded for documentation only and
-//! is deliberately **not** registered as a roaming selector in
-//! `info_session::map_additional_roaming`; no INFO roam is dispatched for this
-//! read at all.  The adapter is built directly from this module's own mapping
-//! root ([`RESERVES_MAPPING_TOKEN`]), which is the same absolute mapping the
-//! reference's `RESERVES_LIB_SEARCH` URL carries.  A read whose session has
-//! expired is reported as [`ReservesAdapterError::SessionExpired`], so the
-//! existing INFO refresh path handles it exactly like the other INFO-hosted
-//! readers.
+//! there is no credential step for a normal read. If the service explicitly
+//! reports an expired session, the Runtime may perform the reference's fixed
+//! Identity recovery route (`ID_BASE_URL + [`RESERVES_WEBVPN_TARGET`]) and
+//! retry this idempotent GET once. That Identity recovery is Runtime-owned; the
+//! adapter never submits credentials or dispatches the payload as an INFO
+//! roaming selector. The adapter is built directly from this module's own
+//! mapping root ([`RESERVES_MAPPING_TOKEN`]), which is the same absolute mapping
+//! the reference's `RESERVES_LIB_SEARCH` URL carries.
 //!
 //! Two reads are exposed:
 //!
 //! * [`ReservesAdapter::search`] — one page of matches for a caller-supplied
-//!   book name.  The name is encoded with the service's own private `%uXXXX`
-//!   scheme before it reaches the query string.
+//!   book name.  The name is encoded with the service's own private `%u`
+//!   code-unit scheme before it reaches the query string.
 //! * [`ReservesAdapter::detail`] — one book, addressed by an opaque
 //!   [`ReservesRef`] from the latest search.  The service's `bookId` never
 //!   leaves this module.
@@ -75,13 +66,12 @@ pub(crate) const RESERVES_MAPPING_TOKEN: &str =
 /// route as `/http/<token>/…`, so the mapping is an `http` one.
 pub(crate) const RESERVES_MAPPING_SCHEME: &str = "http";
 
-/// The reference's roaming recovery payload for this application.
+/// The reference's Identity recovery payload for this application.
 ///
 /// It is an **identity application id** (`ID_BASE_URL + payload`), not a WebVPN
-/// roam selector: using it would mean performing a campus identity login inside
-/// a read.  This engine does not do that, so the constant is retained only so a
-/// future reader can see which recovery path was deliberately not implemented.
-/// It is never dispatched, and it carries no request of its own.
+/// roam selector. The Runtime uses it only after the adapter classifies a
+/// read-only response as an expired session, then proves the expected mapping
+/// before retrying that read.
 pub const RESERVES_WEBVPN_TARGET: &str = "5bf6e5a699d63ff1cdb082836ebd50f9";
 
 /// The catalogue search endpoint behind the mapping above.
@@ -232,6 +222,7 @@ impl ReservesSearchRow {
 /// different adapter instance, from a superseded search, or beyond the range of
 /// the page it came from does not resolve at all.
 #[derive(Clone, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "ffi-bridge", flutter_rust_bridge::frb(opaque))]
 pub struct ReservesRef {
     pub(crate) adapter_binding: u64,
     pub(crate) generation: u64,
@@ -601,9 +592,9 @@ impl ReservesAdapter {
     /// Searches the catalogue for one book name.
     ///
     /// `book_name` is the caller's own text.  It is validated and then encoded
-    /// with the service's private `%uXXXX` scheme, so a value this module will
-    /// not send is reported as invalid input rather than becoming a service-side
-    /// query.
+    /// with the service's private `%u` code-unit scheme, so a value this module
+    /// will not send is reported as invalid input rather than becoming a
+    /// service-side query.
     pub async fn search(
         &self,
         book_name: &str,
@@ -623,14 +614,10 @@ impl ReservesAdapter {
             return Err(ReservesAdapterError::PageOutOfRange);
         }
         let encoded = encode_book_name(book_name)?;
-        // The reference's own first-page request carries no `page` parameter at
-        // all, so the first page is spelled exactly the way it is spelled there
-        // and only a later page adds the parameter.
-        let mut query = format!("bookName={encoded}");
-        if page > 1 {
-            query.push_str("&page=");
-            query.push_str(&page.to_string());
-        }
+        // The reference UI starts at page 1 and passes that value through to
+        // the search function, so its first-page request carries `page=1`.
+        let mut query = format!("bookName={encoded}&page=");
+        query.push_str(&page.to_string());
         let plan = self.profile.search_request();
         let response = self.execute(&plan, &query).await?;
         let body = self.accept_html(response).await?;
@@ -744,7 +731,7 @@ impl ReservesAdapter {
     /// Issues one request and applies every guard that must precede a parse.
     ///
     /// The query is placed verbatim rather than re-encoded, because this
-    /// service's own `%uXXXX` escapes are not percent-encodings and a
+    /// service's own `%u` code-unit escapes are not percent-encodings and a
     /// re-encoding step would change the bytes the service is asked to decode.
     /// [`valid_query`] is what constrains the value instead: only the module's
     /// own two escape spellings may reach the wire.
@@ -754,11 +741,14 @@ impl ReservesAdapter {
         query: &str,
     ) -> Result<ReservesResponse, ReservesAdapterError> {
         let endpoint = self.endpoint(plan, query)?;
-        let expected_path = endpoint.path().to_owned();
-        let expected_query = endpoint.query().map(str::to_owned);
         let response = self
             .transport
-            .send(self.transport.client().get(endpoint))
+            .send(
+                self.transport
+                    .client()
+                    .get(endpoint)
+                    .header(CONTENT_TYPE, "application/x-www-form-urlencoded"),
+            )
             .await
             .map_err(|error| ReservesAdapterError::Transport(TransportError::Request(error)))?;
         let status = response.status();
@@ -801,9 +791,13 @@ impl ReservesAdapter {
         }) {
             return Err(ReservesAdapterError::UnexpectedPath);
         }
-        if final_url.path() != expected_path
-            || final_url.query().map(str::to_owned) != expected_query
-            || final_url.fragment().is_some()
+        // The shared transport follows only bounded redirects that stay in
+        // this WebVPN mapping. The reference uFetch accepts the final page
+        // after those redirects, so do the same here and let the catalogue
+        // parser prove that it is still a reserves result. A redirect left
+        // pending by the transport, an origin change, or a mapping escape is
+        // still rejected above.
+        if final_url.fragment().is_some()
             || !path_within_base(&self.base_url, &final_url)
             || status.is_redirection()
         {
@@ -894,11 +888,11 @@ struct ReservesResponse {
 
 /// Encodes a book name with the service's own private escape scheme.
 ///
-/// The reference maps every UTF-16 code unit at or above 128 to `%uXXXX` with
-/// upper-case hex digits and leaves ASCII characters literal.  Reproducing the
-/// *code-unit* mapping rather than a byte encoding is deliberate: a character
-/// outside the BMP arrives as its two surrogate escapes, which is what this
-/// service's decoder was built for.
+/// The reference maps every UTF-16 code unit at or above 128 to `%u` followed
+/// by its unpadded upper-case hex digits and leaves ASCII characters literal.
+/// Reproducing the *code-unit* mapping rather than a byte encoding is deliberate:
+/// a character outside the BMP arrives as its two surrogate escapes, which is
+/// what this service's decoder was built for.
 ///
 /// A name that is empty, too long, or carries a control character is refused
 /// before any request.  Characters that would change the query's own structure
@@ -918,7 +912,7 @@ pub fn encode_book_name(book_name: &str) -> Result<String, ReservesAdapterError>
         if unit < 128 {
             encoded.push(char::from(unit as u8));
         } else {
-            encoded.push_str(&format!("%u{unit:04X}"));
+            encoded.push_str(&format!("%u{unit:X}"));
         }
     }
     Ok(encoded)
@@ -1314,9 +1308,9 @@ fn percent_encode_query_value(value: &str) -> String {
 
 /// Validates a query this module built.
 ///
-/// Only two escape spellings are allowed: the service's own `%uXXXX` and a
-/// well-formed `%XX`.  Anything else — including a bare `%` — is refused, so a
-/// value that skipped [`encode_book_name`] cannot reach the wire.
+/// Only two escape spellings are allowed: the service's own `%u` code-unit form
+/// and a well-formed `%XX`.  Anything else — including a bare `%` — is refused,
+/// so a value that skipped [`encode_book_name`] cannot reach the wire.
 fn valid_query(query: &str) -> bool {
     if query.is_empty() || query.chars().any(char::is_control) {
         return false;
@@ -1329,13 +1323,15 @@ fn valid_query(query: &str) -> bool {
             continue;
         }
         if bytes.get(index + 1) == Some(&b'u') {
-            let Some(hex) = bytes.get(index + 2..index + 6) else {
-                return false;
-            };
-            if !hex.iter().all(u8::is_ascii_hexdigit) {
+            let start = index + 2;
+            let mut end = start;
+            while end < bytes.len() && end - start < 4 && bytes[end].is_ascii_hexdigit() {
+                end += 1;
+            }
+            if !(2..=4).contains(&(end - start)) {
                 return false;
             }
-            index += 6;
+            index = end;
             continue;
         }
         if index + 2 >= bytes.len()
@@ -1358,7 +1354,11 @@ fn is_html_content_type(content_type: Option<&str>) -> bool {
 
 fn looks_like_login_url(url: &Url) -> bool {
     let path = url.path().to_ascii_lowercase();
-    path == "/login"
+    // WebVPN redirects a mapping-level login to its same-origin root shell.
+    // The transport only follows that route for the fixed reserves GETs, so
+    // classify it before the adapter's mapping-path guard.
+    path == "/"
+        || path == "/login"
         || path.ends_with("/login")
         || path.contains("/login/")
         || path.contains("/do/off/ui/auth/login")

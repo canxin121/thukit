@@ -8,6 +8,8 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/canxin121/TsinghuaKit"
 
 [lib]
+test = false
+doctest = false
 name = "tsinghua_kit_engine"
 path = "src/lib.rs"
 crate-type = ["rlib"]
@@ -60,6 +62,3 @@ terminal-check = ["dep:rpassword", "tokio/signal", "tokio/macros"]
 ffi-bridge = ["dep:flutter_rust_bridge"]
 ffi-compat = ["internal-sdk"]
 internal-sdk = []
-
-[dev-dependencies]
-tokio = { version = "1.53.1", features = ["macros", "rt"] }

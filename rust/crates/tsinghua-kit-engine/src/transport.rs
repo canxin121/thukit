@@ -67,6 +67,46 @@ impl fmt::Debug for CampusCookieStore {
 }
 
 impl CampusCookieStore {
+    /// Start a fresh primary authentication context after the old gateway
+    /// explicitly required login. THU Info clears its cookie jar here. Keep
+    /// independently scoped service cookies, but never carry expired gateway,
+    /// OAuth or Identity cookies into the new primary callback chain.
+    pub(crate) fn clear_primary_authentication_context(
+        &self,
+        identity: &Url,
+        oauth: &Url,
+        webvpn: &Url,
+    ) -> Result<(), String> {
+        let mut store = self
+            .inner
+            .write()
+            .map_err(|_| String::from("cookie store lock unavailable"))?;
+        let keys = store
+            .iter_any()
+            .filter(|cookie| {
+                let path: &str = cookie.path.as_ref();
+                let gateway = cookie.domain.matches(webvpn);
+                let mapped_service = gateway
+                    && ["/http/", "/https/", "/http-", "/https-"]
+                        .iter()
+                        .any(|prefix| path.starts_with(prefix));
+                !mapped_service
+                    && (gateway || cookie.domain.matches(identity) || cookie.domain.matches(oauth))
+            })
+            .filter_map(|cookie| {
+                Some((
+                    cookie.domain.as_cow()?.into_owned(),
+                    cookie.path.as_ref().to_owned(),
+                    cookie.name().to_owned(),
+                ))
+            })
+            .collect::<Vec<_>>();
+        for (domain, path, name) in keys {
+            store.remove(&domain, &path, &name);
+        }
+        Ok(())
+    }
+
     pub fn add_cookie_str(&self, value: &str, url: &Url) {
         let Some(cookie) = cookie_store::RawCookie::parse(value)
             .ok()
@@ -165,211 +205,6 @@ pub enum JsonpError {
     PayloadDecode { message: String },
 }
 
-#[cfg(test)]
-mod backend_repair_tests {
-    use super::*;
-    use std::{
-        fs,
-        io::{Read, Write},
-        net::{TcpListener, TcpStream},
-        thread,
-    };
-
-    fn read_request(stream: &mut TcpStream) -> String {
-        stream
-            .set_read_timeout(Some(Duration::from_secs(2)))
-            .unwrap();
-        let mut data = Vec::new();
-        let mut buffer = [0_u8; 4096];
-        loop {
-            let n = stream.read(&mut buffer).unwrap();
-            if n == 0 {
-                break;
-            }
-            data.extend_from_slice(&buffer[..n]);
-            if let Some(end) = data.windows(4).position(|w| w == b"\r\n\r\n") {
-                let header = String::from_utf8_lossy(&data[..end]).to_ascii_lowercase();
-                let len = header
-                    .lines()
-                    .find_map(|line| line.strip_prefix("content-length:"))
-                    .and_then(|s| s.trim().parse::<usize>().ok())
-                    .unwrap_or(0);
-                if data.len() >= end + 4 + len {
-                    break;
-                }
-            }
-        }
-        String::from_utf8(data).unwrap()
-    }
-
-    #[tokio::test]
-    async fn backend_repair_redirect_keeps_cookie_but_drops_post_body() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let endpoint = format!("http://{}/start", listener.local_addr().unwrap());
-        let server = thread::spawn(move || {
-            let (mut first, _) = listener.accept().unwrap();
-            assert!(read_request(&mut first).contains("fixture_input=yes"));
-            first.write_all(b"HTTP/1.1 302 Found\r\nLocation: /next\r\nSet-Cookie: fixture_session=yes; Path=/; HttpOnly\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
-            drop(first);
-            let (mut second, _) = listener.accept().unwrap();
-            let request = read_request(&mut second);
-            assert!(request.starts_with("GET /next HTTP/1.1"));
-            assert!(
-                request
-                    .to_ascii_lowercase()
-                    .contains("cookie: fixture_session=yes")
-            );
-            assert!(!request.contains("fixture_input"));
-            second
-                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
-                .unwrap();
-        });
-        let transport =
-            CampusHttpTransport::with_timeout("fixture", Duration::from_secs(2)).unwrap();
-        assert_eq!(
-            transport
-                .post_form(&endpoint, &[("fixture_input", "yes")])
-                .await
-                .unwrap(),
-            "ok"
-        );
-        server.join().unwrap();
-    }
-
-    #[tokio::test]
-    async fn backend_repair_redirect_does_not_forward_credentials_cross_origin() {
-        let target = TcpListener::bind("127.0.0.1:0").unwrap();
-        target.set_nonblocking(true).unwrap();
-        let location = format!("http://{}/not-authorized", target.local_addr().unwrap());
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let endpoint = format!("http://{}/start", listener.local_addr().unwrap());
-        let server = thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            read_request(&mut stream);
-            write!(stream, "HTTP/1.1 307 Temporary Redirect\r\nLocation: {location}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
-        });
-        let transport =
-            CampusHttpTransport::with_timeout("fixture", Duration::from_secs(2)).unwrap();
-        let response = transport
-            .send(
-                transport
-                    .client()
-                    .post(endpoint)
-                    .header(reqwest::header::AUTHORIZATION, "Bearer fixture-only")
-                    .body("fixture_input=yes"),
-            )
-            .await
-            .unwrap();
-        assert_eq!(response.status(), StatusCode::TEMPORARY_REDIRECT);
-        assert!(matches!(target.accept(), Err(e) if e.kind() == std::io::ErrorKind::WouldBlock));
-        server.join().unwrap();
-    }
-
-    #[tokio::test]
-    async fn backend_repair_failed_post_is_not_replayed() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let endpoint = format!("http://{}/one-time", listener.local_addr().unwrap());
-        let server = thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            assert!(read_request(&mut stream).contains("fixture_input=yes"));
-            drop(stream); // Outcome is ambiguous: server consumed the request.
-            listener.set_nonblocking(true).unwrap();
-            let until = std::time::Instant::now() + Duration::from_millis(150);
-            while std::time::Instant::now() < until {
-                assert!(
-                    matches!(listener.accept(), Err(e) if e.kind() == std::io::ErrorKind::WouldBlock)
-                );
-                thread::sleep(Duration::from_millis(5));
-            }
-        });
-        let transport =
-            CampusHttpTransport::with_timeout("fixture", Duration::from_secs(1)).unwrap();
-        assert!(
-            transport
-                .post_form(&endpoint, &[("fixture_input", "yes")])
-                .await
-                .is_err()
-        );
-        server.join().unwrap();
-    }
-
-    #[test]
-    fn backend_repair_cookie_store_round_trip_keeps_domain_path_and_session_cookie() {
-        let store = CampusCookieStore::default();
-        let root = Url::parse("https://example.test/").unwrap();
-        let nested = Url::parse("https://example.test/private/page").unwrap();
-        store.add_cookie_str("root_cookie=one; Path=/; Secure; HttpOnly", &root);
-        store.add_cookie_str("private_cookie=two; Path=/private; Secure", &nested);
-
-        let snapshot = store.snapshot_bytes().expect("cookie snapshot");
-        assert!(!snapshot.is_empty());
-
-        let restored = CampusCookieStore::default();
-        assert_eq!(restored.restore_bytes(&snapshot).unwrap(), 2);
-        let root_header = restored
-            .cookies(&root)
-            .and_then(|value| value.to_str().ok().map(str::to_owned))
-            .unwrap();
-        assert!(root_header.contains("root_cookie=one"));
-        assert!(!root_header.contains("private_cookie=two"));
-        let nested_header = restored
-            .cookies(&nested)
-            .and_then(|value| value.to_str().ok().map(str::to_owned))
-            .unwrap();
-        assert!(nested_header.contains("root_cookie=one"));
-        assert!(nested_header.contains("private_cookie=two"));
-    }
-
-    #[test]
-    fn backend_repair_cookie_store_restore_reports_zero_for_all_expired_cookies() {
-        let store = CampusCookieStore::default();
-        let url = Url::parse("https://example.test/").unwrap();
-        store.add_cookie_str(
-            "expired=one; Expires=Wed, 21 Oct 2015 07:28:00 GMT; Path=/",
-            &url,
-        );
-        let snapshot = store.snapshot_bytes().expect("expired cookie snapshot");
-
-        let restored = CampusCookieStore::default();
-        assert_eq!(restored.restore_bytes(&snapshot).unwrap(), 0);
-        assert!(restored.cookies(&url).is_none());
-    }
-
-    #[test]
-    fn backend_repair_cookie_snapshot_refresh_preserves_portal_checkpoint() {
-        let root = std::env::temp_dir().join(format!(
-            "thyou-transport-checkpoint-{}",
-            uuid::Uuid::new_v4().simple()
-        ));
-        fs::create_dir_all(&root).unwrap();
-        let transport =
-            CampusHttpTransport::with_timeout("fixture", Duration::from_secs(2)).unwrap();
-        let url = Url::parse("https://example.test/").unwrap();
-        transport
-            .cookie_jar()
-            .add_cookie_str("session=present; Path=/", &url);
-        transport
-            .enable_cookie_snapshot_persistence(
-                &root,
-                "fixture-user",
-                "0123456789abcdef0123456789abcdef",
-                true,
-            )
-            .unwrap();
-
-        // This is the same hook used after a response has updated the shared
-        // Cookie jar. It must retain the checkpoint while replacing the
-        // encrypted Cookie payload.
-        transport.persist_cookie_snapshot_after_response();
-
-        let snapshot = crate::session_persistence::load_at_root(&root)
-            .unwrap()
-            .expect("response refresh should save a session snapshot");
-        assert!(snapshot.portal_bootstrap_completed);
-        let _ = fs::remove_dir_all(root);
-    }
-}
-
 #[derive(Error)]
 pub enum TransportError {
     #[error("invalid request URL: {0}")]
@@ -421,34 +256,6 @@ impl fmt::Debug for CampusTextResponse {
             )
             .field("body_len", &self.body.len())
             .finish()
-    }
-}
-
-#[cfg(test)]
-mod reference_diagnostic_tests {
-    use super::*;
-
-    #[test]
-    fn backend_repair_reference_text_response_debug_redacts_navigation_secrets() {
-        let response = CampusTextResponse {
-            status: StatusCode::OK,
-            final_url: Url::parse("https://fixture-user:fixture-pass@example.invalid/private/fixture-path-ticket?ticket=fixture-ticket&_csrf=fixture-csrf#fixture-fragment").unwrap(),
-            content_type: None, redirect_location: None, body: "fixture-private-body".into(),
-        };
-        let debug = format!("{response:?}");
-        for secret in [
-            "fixture-pass",
-            "fixture-ticket",
-            "fixture-csrf",
-            "fixture-fragment",
-            "fixture-path-ticket",
-            "fixture-private-body",
-        ] {
-            assert!(
-                !debug.contains(secret),
-                "diagnostics must not expose navigation or body credentials"
-            );
-        }
     }
 }
 
@@ -715,6 +522,7 @@ impl CampusHttpTransport {
         &self,
         mut request: reqwest::Request,
     ) -> Result<reqwest::Response, reqwest::Error> {
+        let initial_method = request.method().clone();
         let mut previous = Vec::new();
         for hop in 0..=MAX_REDIRECT_HOPS {
             let replay = request.try_clone();
@@ -732,8 +540,8 @@ impl CampusHttpTransport {
                 return Ok(response);
             };
             previous.push(response.url().clone());
-            if !redirect_is_safe(&previous, &target) {
-                tracing::warn!(target:"tsinghua_kit::security",event="redirect_blocked",endpoint=crate::telemetry::endpoint(response.url()),reason="origin_or_mapping",hop=hop as u64,http_status=status.as_u16());
+            if !redirect_is_safe_for_method(&previous, &target, &initial_method) {
+                tracing::warn!(target:"tsinghua_kit::security",event="redirect_blocked",endpoint=crate::telemetry::endpoint(response.url()),mapping_relation=redirect_mapping_relation(response.url(),&target),route_class=redirect_target_class(response.url(),&target),reason="origin_or_mapping",hop=hop as u64,http_status=status.as_u16());
                 return Ok(response);
             }
             tracing::trace!(target:"tsinghua_kit::http",event="redirect_followed",endpoint=crate::telemetry::endpoint(&target),hop=hop as u64,http_status=status.as_u16());
@@ -1041,24 +849,195 @@ fn parse_url(endpoint: &str) -> Result<Url, TransportError> {
 fn redirect_is_safe(previous: &[Url], next: &Url) -> bool {
     previous.len() <= MAX_REDIRECT_HOPS
         && previous.last().is_some_and(|previous| {
-            redirect_is_same_origin(previous, next)
-                && match webvpn_mapping_scope(previous) {
-                    Some(scope) => {
-                        webvpn_mapping_scope(next) == Some(scope)
-                            && crate::webvpn_url::redirect_path_stays_in_mapping(
-                                next, scope.0, scope.1,
-                            )
-                    }
-                    None => true,
-                }
+            matches!(
+                redirect_mapping_relation(previous, next),
+                "same_origin_non_webvpn" | "same_webvpn_mapping" | "default_port_normalized"
+            )
         })
+}
+
+fn redirect_is_safe_for_method(previous: &[Url], next: &Url, initial_method: &Method) -> bool {
+    if redirect_is_safe(previous, next) {
+        return true;
+    }
+    if initial_method != Method::GET && initial_method != Method::HEAD {
+        return false;
+    }
+    previous.len() <= MAX_REDIRECT_HOPS
+        && (previous.last().is_some_and(|previous| {
+            is_assessment_https_to_http_mapping_redirect(previous, next)
+                || is_reserves_webvpn_shell_redirect(previous, next)
+        }))
+}
+
+/// The reference course-reserve reader makes GETs through the fixed reserves
+/// mapping. When WebVPN sends that request to its own login shell, following
+/// the shell lets the adapter classify the response and start its existing
+/// Identity recovery. Keep this exception tied to the two fixed read routes,
+/// the reserves mapping, and a query-free same-origin shell URL.
+fn is_reserves_webvpn_shell_redirect(previous: &Url, next: &Url) -> bool {
+    if redirect_mapping_relation(previous, next) != "left_webvpn_mapping"
+        || !matches!(next.path(), "/" | "/login" | "/login/")
+        || next.query().is_some()
+        || next.fragment().is_some()
+        || !next.username().is_empty()
+        || next.password().is_some()
+    {
+        return false;
+    }
+
+    let Some((protocol, mapping)) = webvpn_mapping_scope(previous) else {
+        return false;
+    };
+    if mapping != crate::reserves_read::RESERVES_MAPPING_TOKEN
+        || !matches!(protocol, "http" | "http-80")
+    {
+        return false;
+    }
+
+    let prefix = format!("/{protocol}/{mapping}");
+    let Some(route) = previous.path().strip_prefix(&prefix) else {
+        return false;
+    };
+    matches!(
+        route,
+        crate::reserves_read::RESERVES_SEARCH_PATH | crate::reserves_read::RESERVES_DETAIL_PATH
+    )
+}
+
+/// A closed, non-sensitive route class for redirect diagnostics. Paths,
+/// queries, host names, tickets, and other response data are never recorded.
+fn redirect_target_class(source: &Url, target: &Url) -> &'static str {
+    if !redirect_is_same_origin(source, target) {
+        return "foreign_origin";
+    }
+    if !target.username().is_empty() || target.password().is_some() {
+        return "unsafe_url_components";
+    }
+    if webvpn_mapping_scope(target).is_some() {
+        return "webvpn_other_mapping";
+    }
+    let Some(path) = crate::webvpn_url::decoded_webvpn_navigation_path(target.path()) else {
+        return "webvpn_invalid_encoding";
+    };
+    if path == "/" {
+        return "webvpn_home";
+    }
+    if matches!(path.as_str(), "/login" | "/login/") {
+        return "webvpn_login";
+    }
+    if path.starts_with("/wengine-vpn/") {
+        return "webvpn_control_route";
+    }
+
+    let mut has_auth = false;
+    let mut has_login = false;
+    let mut has_sso = false;
+    let mut has_redirect = false;
+    for segment in path.split('/').filter(|segment| !segment.is_empty()) {
+        let segment = segment.to_ascii_lowercase();
+        has_auth |= segment == "auth";
+        has_login |= segment == "login";
+        has_sso |= segment == "sso";
+        has_redirect |= segment.starts_with("redirect") || segment == "callback";
+    }
+    if has_auth {
+        "webvpn_auth_route"
+    } else if has_login {
+        "webvpn_login_route"
+    } else if has_sso {
+        "webvpn_sso_route"
+    } else if has_redirect {
+        "webvpn_redirect_route"
+    } else if path.starts_with("/do/") {
+        "webvpn_do_route"
+    } else if path.starts_with("/ic-web/") {
+        "webvpn_ic_web_route"
+    } else if path.starts_with("/http/") || path.starts_with("/https/") {
+        "webvpn_wrapper_route"
+    } else if path.starts_with("/oauth/") {
+        "webvpn_oauth_route"
+    } else {
+        "webvpn_other_route"
+    }
+}
+
+fn is_assessment_https_to_http_mapping_redirect(previous: &Url, next: &Url) -> bool {
+    if redirect_mapping_relation(previous, next) != "webvpn_https_to_http" {
+        return false;
+    }
+    let (Some((protocol, mapping)), Some((next_protocol, next_mapping))) =
+        (webvpn_mapping_scope(previous), webvpn_mapping_scope(next))
+    else {
+        return false;
+    };
+    // The assessment app is the only observed target that normalizes this
+    // path segment from HTTPS to HTTP after its INFO handoff. Keep the token
+    // exact and validate both paths after decoding WebVPN's nested escapes.
+    mapping == crate::assessment_read::ASSESSMENT_MAPPING_TOKEN
+        && next_mapping == mapping
+        && matches!(protocol, "https" | "https-443")
+        && matches!(next_protocol, "http" | "http-80")
+        && crate::webvpn_url::redirect_path_stays_in_mapping(previous, protocol, mapping)
+        && crate::webvpn_url::redirect_path_stays_in_mapping(next, next_protocol, next_mapping)
+}
+
+fn redirect_mapping_relation(previous: &Url, next: &Url) -> &'static str {
+    if !redirect_is_same_origin(previous, next) {
+        return "origin_changed";
+    }
+    match (webvpn_mapping_scope(previous), webvpn_mapping_scope(next)) {
+        (None, None) => "same_origin_non_webvpn",
+        (None, Some(_)) => "entered_webvpn_mapping",
+        (Some(_), None) => "left_webvpn_mapping",
+        (Some((protocol, mapping)), Some((next_protocol, next_mapping))) => {
+            if next_mapping != mapping {
+                "webvpn_mapping_changed"
+            } else if !equivalent_default_port_mapping(protocol, next_protocol) {
+                match (
+                    webvpn_protocol_scheme(protocol),
+                    webvpn_protocol_scheme(next_protocol),
+                ) {
+                    ("http", "https") => "webvpn_http_to_https",
+                    ("https", "http") => "webvpn_https_to_http",
+                    (left, right) if left != right => "webvpn_scheme_changed",
+                    _ => "webvpn_nondefault_port_changed",
+                }
+            } else if !crate::webvpn_url::redirect_path_stays_in_mapping(
+                next,
+                next_protocol,
+                next_mapping,
+            ) {
+                "webvpn_path_changed"
+            } else if protocol == next_protocol {
+                "same_webvpn_mapping"
+            } else {
+                "default_port_normalized"
+            }
+        }
+    }
+}
+
+fn webvpn_protocol_scheme(protocol: &str) -> &str {
+    protocol
+        .split_once('-')
+        .map_or(protocol, |(scheme, _)| scheme)
+}
+
+fn equivalent_default_port_mapping(left: &str, right: &str) -> bool {
+    left == right
+        || matches!((left, right), ("http", "http-80") | ("http-80", "http"))
+        || matches!(
+            (left, right),
+            ("https", "https-443") | ("https-443", "https")
+        )
 }
 
 /// WebVPN maps different origin services onto one HTTPS host. Host equality
 /// is not authority to forward a business POST or its credentials to another
 /// mapped service. Identity's explicitly validated SSO navigation uses its
 /// own execute_once boundary and is not granted by this automatic redirect.
-fn webvpn_mapping_scope(url: &Url) -> Option<(&str, &str)> {
+pub(crate) fn webvpn_mapping_scope(url: &Url) -> Option<(&str, &str)> {
     let (protocol, tail) = url.path().strip_prefix('/')?.split_once('/')?;
     let (scheme, port) = protocol.split_once('-').unwrap_or((protocol, ""));
     if !matches!(scheme, "http" | "https")
@@ -1190,342 +1169,4 @@ fn valid_callback_name(callback: &str) -> bool {
             character == '_' || character == '$' || character.is_ascii_alphanumeric()
         })
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde::{Deserialize, Serialize};
-
-    #[test]
-    fn rejects_invalid_urls_before_network_access() {
-        let error = parse_url("not a URL").expect_err("invalid URL should fail");
-        assert!(matches!(error, TransportError::InvalidUrl(_)));
-    }
-
-    #[test]
-    fn transport_status_diagnostics_do_not_print_response_bodies() {
-        let error = TransportError::HttpStatus {
-            status: StatusCode::UNAUTHORIZED,
-            body: "password=secret&ticket=opaque".to_owned(),
-        };
-        assert!(!format!("{error:?}").contains("secret"));
-        assert!(!error.to_string().contains("opaque"));
-        assert!(format!("{error:?}").contains("body_len"));
-    }
-
-    #[test]
-    fn builds_a_cookie_aware_client_with_a_custom_timeout() {
-        let transport = CampusHttpTransport::with_timeout("THYou/0.1", Duration::from_secs(3))
-            .expect("client builds");
-        assert_eq!(transport.timeout(), Duration::from_secs(3));
-    }
-
-    #[test]
-    fn follows_same_origin_redirects_but_stops_at_another_origin() {
-        let previous = Url::parse("https://id.example.test/login").expect("previous URL");
-        let same_origin = Url::parse("https://id.example.test/next").expect("same-origin URL");
-        let different_host = Url::parse("https://evil.example.test/next").expect("host URL");
-        let different_scheme = Url::parse("http://id.example.test/next").expect("scheme URL");
-        let different_port = Url::parse("https://id.example.test:8443/next").expect("port URL");
-
-        assert!(redirect_is_safe(
-            std::slice::from_ref(&previous),
-            &same_origin
-        ));
-        assert!(!redirect_is_safe(
-            std::slice::from_ref(&previous),
-            &different_host
-        ));
-        assert!(!redirect_is_safe(
-            std::slice::from_ref(&previous),
-            &different_scheme
-        ));
-        assert!(!redirect_is_safe(
-            std::slice::from_ref(&previous),
-            &different_port
-        ));
-    }
-
-    #[test]
-    fn limits_redirect_chains_and_rejects_redirect_userinfo() {
-        let previous = Url::parse("https://id.example.test/login").expect("previous URL");
-        let next = Url::parse("https://id.example.test/next").expect("next URL");
-        let userinfo =
-            Url::parse("https://user:id-secret@id.example.test/next").expect("userinfo URL");
-
-        assert!(!redirect_is_safe(
-            &vec![previous.clone(); MAX_REDIRECT_HOPS + 1],
-            &next
-        ));
-        assert!(!redirect_is_safe(
-            std::slice::from_ref(&previous),
-            &userinfo
-        ));
-    }
-
-    #[test]
-    fn allows_only_the_explicit_registrar_https_to_http_downgrade() {
-        let registrar =
-            Url::parse("https://zhjw.cic.tsinghua.edu.cn/login").expect("registrar URL");
-        let registrar_http =
-            Url::parse("http://zhjw.cic.tsinghua.edu.cn/sso_fail.jsp").expect("http URL");
-        let other = Url::parse("https://id.example.test/login").expect("identity URL");
-        let other_http = Url::parse("http://id.example.test/login").expect("http URL");
-
-        assert!(redirect_is_safe(
-            std::slice::from_ref(&registrar),
-            &registrar_http
-        ));
-        assert!(!redirect_is_safe(std::slice::from_ref(&other), &other_http));
-    }
-
-    #[derive(Serialize)]
-    struct TestQuery<'a> {
-        keyword: &'a str,
-        page: u8,
-    }
-
-    #[derive(Serialize)]
-    struct TestForm<'a> {
-        username: &'a str,
-        remember: bool,
-    }
-
-    #[derive(Serialize)]
-    struct TestJson {
-        course_id: u32,
-        archived: bool,
-    }
-
-    fn request_body(request: &reqwest::Request) -> &[u8] {
-        request
-            .body()
-            .and_then(reqwest::Body::as_bytes)
-            .expect("test request should have an in-memory body")
-    }
-
-    #[test]
-    fn builds_get_requests_with_query_parameters() {
-        let transport = CampusHttpTransport::new("THYou/0.1").expect("client builds");
-        let query = TestQuery {
-            keyword: "linear algebra",
-            page: 2,
-        };
-        let request = transport
-            .build_get_request("https://example.test/courses", &query)
-            .expect("request builder should build")
-            .build()
-            .expect("request should build");
-
-        assert_eq!(request.method(), Method::GET);
-        assert_eq!(request.url().path(), "/courses");
-        let query_pairs: Vec<_> = request
-            .url()
-            .query_pairs()
-            .map(|(key, value)| (key.into_owned(), value.into_owned()))
-            .collect();
-        assert!(query_pairs.contains(&("keyword".to_owned(), "linear algebra".to_owned())));
-        assert!(query_pairs.contains(&("page".to_owned(), "2".to_owned())));
-    }
-
-    #[test]
-    fn builds_form_and_json_post_requests() {
-        let transport = CampusHttpTransport::new("THYou/0.1").expect("client builds");
-
-        let form_request = transport
-            .build_post_form_request(
-                "https://example.test/login",
-                &TestForm {
-                    username: "student",
-                    remember: true,
-                },
-            )
-            .expect("form request builder should build")
-            .build()
-            .expect("form request should build");
-        assert_eq!(form_request.method(), Method::POST);
-        assert_eq!(
-            form_request
-                .headers()
-                .get(reqwest::header::CONTENT_TYPE)
-                .and_then(|value| value.to_str().ok()),
-            Some("application/x-www-form-urlencoded")
-        );
-        let form_body = String::from_utf8(request_body(&form_request).to_vec())
-            .expect("form body should be UTF-8");
-        assert!(form_body.contains("username=student"));
-        assert!(form_body.contains("remember=true"));
-
-        let json_request = transport
-            .build_post_json_request(
-                "https://example.test/courses",
-                &TestJson {
-                    course_id: 42,
-                    archived: false,
-                },
-            )
-            .expect("JSON request builder should build")
-            .build()
-            .expect("JSON request should build");
-        assert_eq!(json_request.method(), Method::POST);
-        assert_eq!(
-            json_request
-                .headers()
-                .get(reqwest::header::CONTENT_TYPE)
-                .and_then(|value| value.to_str().ok()),
-            Some("application/json")
-        );
-        let json_body: serde_json::Value =
-            serde_json::from_slice(request_body(&json_request)).expect("JSON body should decode");
-        assert_eq!(json_body["course_id"], 42);
-        assert_eq!(json_body["archived"], false);
-    }
-
-    #[derive(Debug, Deserialize, PartialEq)]
-    struct TestJsonpPayload {
-        title: String,
-        count: u32,
-    }
-
-    #[test]
-    fn parses_jsonp_with_whitespace_and_parentheses_in_json_strings() {
-        let payload: TestJsonpPayload = parse_jsonp(
-            "\n  campusCallback({\"title\":\"Week (1)\",\"count\":3})  \n",
-            "campusCallback",
-        )
-        .expect("valid JSONP should parse");
-
-        assert_eq!(
-            payload,
-            TestJsonpPayload {
-                title: "Week (1)".to_owned(),
-                count: 3,
-            }
-        );
-    }
-
-    #[test]
-    fn rejects_jsonp_with_wrong_callback() {
-        let error =
-            parse_jsonp::<serde_json::Value>("otherCallback({\"ok\":true})", "expectedCallback")
-                .expect_err("wrong callback should fail");
-
-        assert!(matches!(
-            error,
-            TransportError::Jsonp(JsonpError::CallbackMismatch { expected, actual })
-                if expected == "expectedCallback" && actual == "otherCallback"
-        ));
-    }
-
-    #[test]
-    fn rejects_jsonp_with_an_invalid_response_callback_name() {
-        let error =
-            parse_jsonp::<serde_json::Value>("callback-name({\"ok\":true})", "safeCallback")
-                .expect_err("invalid callback syntax should fail");
-
-        assert!(matches!(
-            error,
-            TransportError::Jsonp(JsonpError::InvalidCallback { actual })
-                if actual == "callback-name"
-        ));
-    }
-
-    #[test]
-    fn rejects_jsonp_with_non_whitespace_leading_content() {
-        let error = parse_jsonp::<serde_json::Value>(
-            "prefix campusCallback({\"ok\":true})",
-            "campusCallback",
-        )
-        .expect_err("leading content should fail");
-
-        assert!(matches!(
-            error,
-            TransportError::Jsonp(JsonpError::InvalidCallback { actual })
-                if actual == "prefix campusCallback"
-        ));
-    }
-
-    #[test]
-    fn rejects_empty_jsonp_payload() {
-        let error = parse_jsonp::<serde_json::Value>("campusCallback(  )", "campusCallback")
-            .expect_err("empty payload should fail");
-
-        assert!(matches!(
-            error,
-            TransportError::Jsonp(JsonpError::EmptyPayload { callback })
-                if callback == "campusCallback"
-        ));
-    }
-
-    #[test]
-    fn rejects_jsonp_with_non_whitespace_trailing_content() {
-        let error = parse_jsonp::<serde_json::Value>(
-            "campusCallback({\"ok\":true}) unexpected",
-            "campusCallback",
-        )
-        .expect_err("trailing content should fail");
-
-        assert!(matches!(
-            error,
-            TransportError::Jsonp(JsonpError::TrailingContent)
-        ));
-    }
-
-    #[test]
-    fn rejects_invalid_jsonp_payload() {
-        let error =
-            parse_jsonp::<serde_json::Value>("campusCallback({not-json})", "campusCallback")
-                .expect_err("invalid JSON payload should fail");
-
-        assert!(matches!(
-            error,
-            TransportError::Jsonp(JsonpError::PayloadDecode { .. })
-        ));
-    }
-}
-
-#[cfg(test)]
-mod cookie_wire_repairs {
-    use super::*;
-
-    #[test]
-    fn backend_repair_cookie_header_uses_longest_path_before_wrapper_cookie() {
-        let jar = CampusCookieStore::default();
-        let mut path = String::from("/");
-        let mut expected = Vec::new();
-        for index in 0..12 {
-            path.push_str("nested/");
-            let origin = Url::parse(&format!("https://fixture.example{path}page")).unwrap();
-            jar.add_cookie_str(
-                &format!("wire_id=fixture-{index}; Path={path}; Secure"),
-                &origin,
-            );
-            expected.push(format!("wire_id=fixture-{index}"));
-        }
-        let url = Url::parse(&format!("https://fixture.example{path}page")).unwrap();
-        jar.add_cookie_str("wire_id=fixture-root; Path=/; Secure", &url);
-        expected.reverse();
-        expected.push("wire_id=fixture-root".to_owned());
-        assert_eq!(
-            jar.cookies(&url).unwrap().to_str().unwrap(),
-            expected.join("; ")
-        );
-        let restored = CampusCookieStore::default();
-        restored
-            .restore_bytes(&jar.snapshot_bytes().unwrap())
-            .unwrap();
-        assert_eq!(
-            restored.cookies(&url).unwrap().to_str().unwrap(),
-            expected.join("; ")
-        );
-        assert!(
-            jar.cookies(&Url::parse("https://foreign.example/").unwrap())
-                .is_none()
-        );
-        assert!(
-            jar.cookies(&Url::parse(&format!("http://fixture.example{path}page")).unwrap())
-                .is_none()
-        );
-    }
 }

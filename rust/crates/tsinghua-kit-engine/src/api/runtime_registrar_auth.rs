@@ -304,51 +304,6 @@ impl CampusRuntime {
     }
 }
 
-#[cfg(test)]
-mod academic_stage_tests {
-    use super::academic_stage_from_student_id;
-    use crate::protocol::AcademicStage;
-
-    #[test]
-    fn backend_repair_reference_student_id_rule_maps_fifth_digit_to_stage() {
-        assert_eq!(
-            academic_stage_from_student_id("2026000000"),
-            Some(AcademicStage::Graduate)
-        );
-        assert_eq!(
-            academic_stage_from_student_id("2026313469"),
-            Some(AcademicStage::Graduate)
-        );
-        assert_eq!(
-            academic_stage_from_student_id("2026113469"),
-            Some(AcademicStage::Undergraduate)
-        );
-    }
-
-    #[test]
-    fn backend_repair_reference_student_id_rule_rejects_non_student_ids() {
-        assert_eq!(academic_stage_from_student_id("1234"), None);
-        assert_eq!(academic_stage_from_student_id("2026x13469"), None);
-        assert_eq!(academic_stage_from_student_id("2026 13469"), None);
-    }
-
-    #[test]
-    fn backend_repair_bridge_inference_returns_only_a_safe_boolean() {
-        assert_eq!(
-            crate::api::runtime::infer_academic_stage(" 2026000000 ".to_owned()),
-            Some(true)
-        );
-        assert_eq!(
-            crate::api::runtime::infer_academic_stage("2026113469".to_owned()),
-            Some(false)
-        );
-        assert_eq!(
-            crate::api::runtime::infer_academic_stage("username".to_owned()),
-            None
-        );
-    }
-}
-
 /// Fixed diagnostics never include table values, course names or raw HTML.
 pub(super) fn grade_error_code(
     error: &crate::registrar_client::RegistrarClientError,

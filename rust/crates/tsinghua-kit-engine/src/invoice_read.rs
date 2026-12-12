@@ -225,6 +225,7 @@ pub struct InvoiceRow {
 /// different adapter instance, from a superseded list, or beyond the range of
 /// the list it came from does not resolve at all.
 #[derive(Clone, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "ffi-bridge", flutter_rust_bridge::frb(opaque))]
 pub struct InvoiceRef {
     pub(crate) adapter_binding: u64,
     pub(crate) generation: u64,
@@ -828,7 +829,7 @@ impl InvoiceAdapter {
         {
             return Err(InvoiceAdapterError::UnexpectedPath);
         }
-        if status != StatusCode::OK {
+        if status != StatusCode::OK && status != StatusCode::CREATED {
             return Err(InvoiceAdapterError::HttpStatus { status });
         }
         Ok(InvoiceResponse {

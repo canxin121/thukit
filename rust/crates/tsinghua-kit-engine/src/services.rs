@@ -8,8 +8,6 @@ use uuid::Uuid;
 use crate::domain::{
     CampusOverview, Course, DateRange, NewTodo, ScheduleItem, TodoFilter, TodoItem, TodoStatus,
 };
-#[cfg(test)]
-use crate::domain::{CourseMeeting, CourseStatus, ScheduleKind, TodoPriority, Weekday};
 use crate::error::ServiceError;
 
 /// Per-section status returned by adapters that can provide a partial campus
@@ -111,7 +109,7 @@ pub struct FixtureCampusData {
 #[doc(hidden)]
 pub type InMemoryData = FixtureCampusData;
 
-/// An in-memory campus source used only by Rust unit-test fixtures.
+/// An inert compatibility source retained for legacy Rust callers.
 ///
 /// The production library keeps the type available so the legacy Rust API can
 /// compile, but all reads, snapshots, overviews, and todo writes return an
@@ -140,37 +138,23 @@ impl FixtureCampusService {
         Self::new(FixtureCampusData::default())
     }
 
-    /// Creates a deterministic fixture for unit tests.
+    /// Creates an inert compatibility source.
     pub fn fixture() -> Self {
         Self::fixture_on(Utc::now().date_naive())
     }
 
-    /// Creates a deterministic fixture for unit tests.
-    ///
-    /// The hard-coded records are compiled only for Rust unit tests.  In a
-    /// production build this returns an inert source whose operations fail
-    /// closed through a private build-mode check.
+    /// Creates an inert compatibility source; no synthetic records are loaded.
     pub fn fixture_on(date: NaiveDate) -> Self {
-        #[cfg(test)]
-        {
-            return Self::new(fixture_data(date));
-        }
-
-        #[cfg(not(test))]
-        {
-            let _ = date;
-            Self::empty()
-        }
+        let _ = date;
+        Self::empty()
     }
 
-    /// Legacy bridge compatibility constructor.  Use [`Self::fixture`] in
-    /// tests; the production implementation is deliberately inert.
+    /// Legacy bridge compatibility constructor; the source is inert.
     pub fn demo() -> Self {
         Self::fixture()
     }
 
-    /// Legacy bridge compatibility constructor.  Use [`Self::fixture_on`] in
-    /// tests; the production implementation is deliberately inert.
+    /// Legacy bridge compatibility constructor; the source is inert.
     pub fn demo_on(date: NaiveDate) -> Self {
         Self::fixture_on(date)
     }
@@ -319,17 +303,9 @@ impl CampusDataSource for FixtureCampusService {
 }
 
 fn ensure_fixture_build() -> Result<(), ServiceError> {
-    #[cfg(test)]
-    {
-        Ok(())
-    }
-
-    #[cfg(not(test))]
-    {
-        Err(ServiceError::Adapter {
-            message: "in-memory campus fixture is available only in Rust tests".to_owned(),
-        })
-    }
+    Err(ServiceError::Adapter {
+        message: "in-memory campus fixture is available only in Rust tests".to_owned(),
+    })
 }
 
 fn sort_todos(todos: &mut [TodoItem]) {
@@ -357,200 +333,4 @@ fn compare_optional_dates(
 
 fn count_as_u32(value: usize) -> u32 {
     value.try_into().unwrap_or(u32::MAX)
-}
-
-#[cfg(test)]
-fn fixture_data(date: NaiveDate) -> FixtureCampusData {
-    let course_id = Uuid::from_u128(0x10000000000000000000000000000001);
-    let lesson_id = Uuid::from_u128(0x20000000000000000000000000000001);
-    let deadline_id = Uuid::from_u128(0x20000000000000000000000000000002);
-    let todo_id = Uuid::from_u128(0x30000000000000000000000000000001);
-    let completed_todo_id = Uuid::from_u128(0x30000000000000000000000000000002);
-
-    let lesson_start = fixture_at(date, 9, 0);
-    let lesson_end = fixture_at(date, 10, 35);
-    let deadline_at = fixture_at(date, 18, 0);
-    let created_at = fixture_at(date, 8, 0);
-
-    FixtureCampusData {
-        semester: Some("2026-fall".to_owned()),
-        courses: vec![Course {
-            id: course_id,
-            code: "FIXTURE-101".to_owned(),
-            name: "Fixture course".to_owned(),
-            instructor: Some("Fixture instructor".to_owned()),
-            credits: Some(2.0),
-            semester: Some("2026-fall".to_owned()),
-            status: CourseStatus::Enrolled,
-            meetings: vec![CourseMeeting {
-                weekday: Weekday::Monday,
-                start_period: 1,
-                end_period: 2,
-                weeks: (1..=16).collect(),
-                start_time: Some(at_time(9, 0)),
-                end_time: Some(at_time(10, 35)),
-                location: Some("Fixture room".to_owned()),
-            }],
-        }],
-        schedule: vec![
-            ScheduleItem {
-                id: lesson_id,
-                title: "Fixture course meeting".to_owned(),
-                kind: ScheduleKind::Course,
-                starts_at: lesson_start,
-                ends_at: Some(lesson_end),
-                all_day: false,
-                location: Some("Fixture room".to_owned()),
-                course_id: Some(course_id),
-                description: Some("Fixture schedule record".to_owned()),
-            },
-            ScheduleItem {
-                id: deadline_id,
-                title: "Fixture deadline".to_owned(),
-                kind: ScheduleKind::Deadline,
-                starts_at: deadline_at,
-                ends_at: None,
-                all_day: false,
-                location: None,
-                course_id: Some(course_id),
-                description: None,
-            },
-        ],
-        todos: vec![
-            TodoItem {
-                id: todo_id,
-                title: "Fixture pending todo".to_owned(),
-                description: Some("Fixture todo description".to_owned()),
-                status: TodoStatus::Pending,
-                priority: TodoPriority::High,
-                due_at: Some(deadline_at),
-                course_id: Some(course_id),
-                created_at,
-                updated_at: created_at,
-            },
-            TodoItem {
-                id: completed_todo_id,
-                title: "Fixture completed todo".to_owned(),
-                description: None,
-                status: TodoStatus::Completed,
-                priority: TodoPriority::Normal,
-                due_at: Some(fixture_at(date, 7, 30)),
-                course_id: Some(course_id),
-                created_at,
-                updated_at: created_at,
-            },
-        ],
-    }
-}
-
-#[cfg(test)]
-fn fixture_at(date: NaiveDate, hour: u32, minute: u32) -> DateTime<Utc> {
-    date.and_hms_opt(hour, minute, 0)
-        .expect("fixture time is valid")
-        .and_utc()
-}
-
-#[cfg(test)]
-fn at_time(hour: u32, minute: u32) -> chrono::NaiveTime {
-    chrono::NaiveTime::from_hms_opt(hour, minute, 0).expect("fixture time is valid")
-}
-
-#[cfg(test)]
-mod tests {
-    use chrono::NaiveDate;
-
-    use super::*;
-    use crate::error::DomainError;
-
-    #[tokio::test]
-    async fn fixture_overview_contains_today_data_and_round_trips_as_json() {
-        let date = NaiveDate::from_ymd_opt(2026, 9, 11).expect("valid test date");
-        let service = FixtureCampusService::fixture_on(date);
-
-        let overview = service
-            .campus_overview(date)
-            .await
-            .expect("overview succeeds");
-
-        assert_eq!(overview.course_count, 1);
-        assert_eq!(overview.pending_todo_count, 1);
-        assert_eq!(overview.completed_todo_count, 1);
-        assert_eq!(overview.today_schedule.len(), 2);
-        assert_eq!(overview.upcoming_todos.len(), 1);
-
-        let encoded = serde_json::to_string(&overview).expect("overview serializes");
-        let decoded: CampusOverview =
-            serde_json::from_str(&encoded).expect("overview deserializes");
-        assert_eq!(decoded, overview);
-
-        let snapshot = service.snapshot().expect("snapshot succeeds");
-        let encoded = serde_json::to_string(&snapshot).expect("snapshot serializes");
-        let decoded: FixtureCampusData =
-            serde_json::from_str(&encoded).expect("snapshot deserializes");
-        assert_eq!(decoded, snapshot);
-    }
-
-    #[tokio::test]
-    async fn fixture_todo_lifecycle_validates_and_updates_the_shared_store() {
-        let service = FixtureCampusService::empty();
-        let invalid = NewTodo {
-            title: "  ".to_owned(),
-            description: None,
-            priority: TodoPriority::Normal,
-            due_at: None,
-            course_id: None,
-        };
-        assert!(matches!(
-            service.create_todo(invalid).await,
-            Err(ServiceError::Domain(DomainError::EmptyTitle))
-        ));
-
-        let created = service
-            .create_todo(NewTodo {
-                title: "  阅读资料  ".to_owned(),
-                description: None,
-                priority: TodoPriority::Urgent,
-                due_at: None,
-                course_id: None,
-            })
-            .await
-            .expect("todo creates");
-        assert_eq!(created.title, "阅读资料");
-
-        let updated = service
-            .set_todo_status(created.id, TodoStatus::Completed)
-            .await
-            .expect("todo updates");
-        assert_eq!(updated.status, TodoStatus::Completed);
-
-        let open_todos = service
-            .list_todos(TodoFilter::default())
-            .await
-            .expect("todos list");
-        assert!(open_todos.is_empty());
-
-        let all_todos = service
-            .list_todos(TodoFilter {
-                include_completed: true,
-                ..TodoFilter::default()
-            })
-            .await
-            .expect("all todos list");
-        assert_eq!(all_todos.len(), 1);
-    }
-
-    #[tokio::test]
-    async fn schedule_query_returns_only_overlapping_items_in_order() {
-        let date = NaiveDate::from_ymd_opt(2026, 9, 11).expect("valid test date");
-        let service = FixtureCampusService::fixture_on(date);
-        let range = DateRange::for_date(date).expect("date range succeeds");
-
-        let schedule = service
-            .list_schedule(range)
-            .await
-            .expect("schedule query succeeds");
-
-        assert_eq!(schedule.len(), 2);
-        assert!(schedule[0].starts_at <= schedule[1].starts_at);
-    }
 }

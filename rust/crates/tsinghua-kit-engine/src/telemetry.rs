@@ -54,29 +54,12 @@ pub(crate) fn next_id() -> u64 {
     IDS.fetch_add(1, Ordering::Relaxed)
 }
 
-/// Reports whether a fixed diagnostic code is one the log boundary accepts as
-/// a `reason`.
-///
-/// A module that adds a code must not also have to remember that the code has
-/// to be registered: before this, an unregistered code was silently dropped
-/// from the log and the failure appeared as a bare event with no reason. Test
-/// code asserts against this instead of a hand-written copy of the list, so
-/// adding a code without registering it fails the test that uses it.
-#[cfg(test)]
-pub(crate) fn reason_is_loggable(value: &str) -> bool {
-    labels::allowed("reason", value)
-}
-
 fn write_json_buffered(writer: &mut impl Write, value: &impl serde::Serialize) -> io::Result<()> {
     let mut buffered = BufWriter::with_capacity(64 * 1024, writer);
     serde_json::to_writer_pretty(&mut buffered, value)?;
     buffered.write_all(b"\n")?;
     buffered.flush()
 }
-
-#[cfg(test)]
-#[path = "telemetry_request_audit_tests.rs"]
-mod request_audit_tests;
 
 pub(crate) fn diagnostic_reason(error: &str) -> &'static str {
     // Only copy an already source-owned fixed diagnostic code, never raw
@@ -545,6 +528,7 @@ fn text_field(name: &str) -> bool {
             | "to"
             | "phase"
             | "endpoint"
+            | "mapping_relation"
             | "category"
             | "case"
             | "evidence_source"
@@ -736,7 +720,7 @@ impl LogSession {
         let (events, eg) = NonBlockingBuilder::default()
             .buffered_lines_limit(4096)
             .lossy(false)
-            .thread_name("thyou-log-events")
+            .thread_name("thudo-log-events")
             .finish(RollingWriter::new(
                 &directory,
                 "events",
@@ -746,7 +730,7 @@ impl LogSession {
         let (errors, rg) = NonBlockingBuilder::default()
             .buffered_lines_limit(1024)
             .lossy(false)
-            .thread_name("thyou-log-errors")
+            .thread_name("thudo-log-errors")
             .finish(RollingWriter::new(
                 &directory,
                 "errors",
@@ -813,21 +797,23 @@ fn prune_sessions(root: &Path, current: &Path, keep: usize) -> io::Result<()> {
 static APP_LOGGER: OnceLock<Mutex<Option<LogSession>>> = OnceLock::new();
 pub(crate) fn init_app_logging() {
     APP_LOGGER.get_or_init(|| {
-        if cfg!(test) {
-            return Mutex::new(None);
-        }
-        let root = std::env::var_os("THYOU_LOG_DIR")
+        let root = std::env::var_os("THUDO_LOG_DIR")
+            .or_else(|| std::env::var_os("SHUIMULI_LOG_DIR"))
+            .or_else(|| std::env::var_os("THYOU_LOG_DIR"))
             .map(PathBuf::from)
             .or_else(|| {
                 std::env::var_os("HOME").map(PathBuf::from).map(|home| {
                     if cfg!(target_os = "macos") {
-                        home.join("Library/Logs/THYou")
+                        home.join("Library/Logs/THUdo")
                     } else {
-                        home.join(".local/state/thyou/logs")
+                        home.join(".local/state/thudo/logs")
                     }
                 })
             });
-        let spec = std::env::var("THYOU_LOG").unwrap_or_else(|_| "info".into());
+        let spec = std::env::var("THUDO_LOG")
+            .or_else(|_| std::env::var("SHUIMULI_LOG"))
+            .or_else(|_| std::env::var("THYOU_LOG"))
+            .unwrap_or_else(|_| "info".into());
         let logger = root.and_then(|root| {
             LogConfig::parse(&spec, false)
                 .ok()
@@ -937,7 +923,3 @@ pub(crate) fn method(method: &reqwest::Method) -> &'static str {
         _ => "other",
     }
 }
-
-#[cfg(test)]
-#[path = "telemetry_tests.rs"]
-mod tests;

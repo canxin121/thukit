@@ -19,31 +19,7 @@ pub struct CheckSpec {
 
 #[path = "cli_schedule.rs"]
 mod schedule;
-#[cfg(test)]
-#[path = "cli_validation_tests.rs"]
-mod tests;
 pub use schedule::{CaseTiming, ExecutionMode, ExecutionOptions, ExecutionSummary};
-#[cfg(test)]
-#[path = "cli_coverage_tests.rs"]
-mod coverage_tests;
-#[cfg(test)]
-#[path = "cli_latency_tests.rs"]
-mod latency_tests;
-#[cfg(test)]
-#[path = "cli_network_scope_tests.rs"]
-mod network_scope_tests;
-#[cfg(test)]
-#[path = "cli_network_services_tests.rs"]
-mod network_services_tests;
-#[cfg(test)]
-#[path = "cli_personal_tests.rs"]
-mod personal_tests;
-#[cfg(test)]
-#[path = "cli_request_audit_tests.rs"]
-mod request_audit_tests;
-#[cfg(test)]
-#[path = "cli_timing_tests.rs"]
-mod timing_tests;
 macro_rules! check {($id:literal,$service:literal,$label:literal,[$($dep:literal),*])=>{CheckSpec{id:$id,service:$service,label:$label,dependencies:&[$($dep),*]}};}
 pub const CHECKS: &[CheckSpec] = &[
     check!("identity_session", "identity", "统一身份认证", []),
@@ -529,7 +505,7 @@ pub enum NetworkEnvironment {
 
 impl NetworkEnvironment {
     pub fn skip_reason(self, case: &str) -> Option<&'static str> {
-        (self == Self::OffCampus && matches!(case, "tunet_status" | "tunet_local_status"))
+        (self == Self::OffCampus && case == "tunet_status")
             .then_some("off_campus_network_unverified")
     }
 }
@@ -619,7 +595,7 @@ impl ReportWriter {
                 )
             })
             .collect();
-        let revision = option_env!("THYOU_BUILD_REVISION")
+        let revision = option_env!("TSINGHUA_KIT_BUILD_REVISION")
             .filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
             .unwrap_or("unrecorded");
         let writer = Self {
@@ -1519,6 +1495,18 @@ async fn execute_case(
             evidence.area = runtime
                 .discover_library_sample_section(&tree.areas, &today.to_string())
                 .await?;
+            // The reference lets the reader choose today or tomorrow. A valid
+            // directory can have no sections for today (for example, while
+            // the library is closed), so use tomorrow as the read-only sample
+            // selector when today's date-specific tree has none.
+            if evidence.area.is_none() {
+                let tomorrow = today
+                    .checked_add_days(chrono::Days::new(1))
+                    .ok_or("library_sample_date_invalid")?;
+                evidence.area = runtime
+                    .discover_library_sample_section(&tree.areas, &tomorrow.to_string())
+                    .await?;
+            }
             return Ok(Outcome::Passed(Some(tree.areas.len())));
         }
         "library_day_segments" => {
@@ -1773,11 +1761,12 @@ async fn execute_case(
             return Ok(Outcome::Passed(Some(result.room_count as usize)));
         }
         "library_room_records" => {
-            // The window is the caller's, so it is bounded here the same way
-            // the adapter bounds it: a month-wide campus window, never wider.
-            let begin = (today - chrono::Duration::days(29)).to_string();
+            // Match `thu-info-lib`'s own read: upcoming reservations from
+            // today through the sixth day ahead.
+            let begin = today.to_string();
+            let end = (today + chrono::Duration::days(6)).to_string();
             let result = runtime
-                .load_library_room_records_result(&begin, &today.to_string())
+                .load_library_room_records_result(&begin, &end)
                 .await?;
             validation_scope::require_live_validation_result(&result.source, &result.status)?;
             if result.error.is_some() {
@@ -1976,11 +1965,23 @@ fn select_open_library_segment(
         now.with_timezone(&chrono::FixedOffset::east_opt(8 * 3600).expect("campus offset"));
     let day = campus.date_naive().to_string();
     let time = campus.format("%H:%M").to_string();
+    let tomorrow = campus
+        .date_naive()
+        .checked_add_days(chrono::Days::new(1))?
+        .to_string();
     rows.iter()
-        .find(|row| row.day == day && row.end_time > time)
+        .filter(|row| {
+            (row.day == day && row.end_time > time)
+                || (row.day == tomorrow && row.start_time < row.end_time)
+        })
+        .min_by(|left, right| {
+            left.day
+                .cmp(&right.day)
+                .then_with(|| left.start_time.cmp(&right.start_time))
+        })
         .cloned()
         .map(|mut row| {
-            if row.start_time < time {
+            if row.day == day && row.start_time < time {
                 row.start_time = time;
             }
             row

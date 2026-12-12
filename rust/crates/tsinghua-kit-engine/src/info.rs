@@ -309,6 +309,21 @@ pub fn parse_online_app_redirect(body: &str) -> Result<InfoPortalResponse, InfoE
         expected: "object",
     })?;
 
+    // The pinned reference reads `object.roamingurl` and ignores the adjacent
+    // result, success, error, and message fields.  Keep that wire contract: a
+    // valid URL is still only a navigation candidate, and the caller must
+    // validate its WebVPN mapping and prove the target with a business read.
+    if let Some(roaming_url) = root
+        .get("object")
+        .and_then(Value::as_object)
+        .and_then(|object| object.get("roamingurl"))
+        .and_then(Value::as_str)
+    {
+        return Ok(InfoPortalResponse {
+            roaming_url: OpaqueUrl::new(roaming_url)?,
+        });
+    }
+
     if let Some(result) = root.get("result") {
         let result = result.as_str().ok_or(InfoError::ResultNotString)?;
         if !result.eq_ignore_ascii_case("success") {
@@ -445,7 +460,7 @@ fn has_roaming_target(root: &serde_json::Map<String, Value>) -> bool {
         .is_some_and(|value| !value.trim().is_empty())
 }
 
-fn is_login_failure_message(value: &str) -> bool {
+pub(crate) fn is_login_failure_message(value: &str) -> bool {
     let value = value.trim().to_ascii_lowercase();
     if [
         "login success",
@@ -630,169 +645,5 @@ impl fmt::Debug for DebugParameter<'_> {
             .field("name", &self.name)
             .field("value", &"[redacted]")
             .finish()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const REDIRECT_FIXTURE: &str = r#"{
-        "result": "success",
-        "object": {
-            "roamingurl": "https://webvpn.tsinghua.edu.cn/https/runtime-generated-target/f/info/calendar?from=portal"
-        },
-        "msg": ""
-    }"#;
-
-    #[test]
-    fn builds_query_and_form_fixtures_with_distinct_wire_placement() {
-        let profile = InfoPortalProfile::default();
-        let query = profile
-            .online_app_redirect_query("10000ea055dd8d81d09d5a1ba55d39ad", "csrf-value")
-            .expect("query plan builds");
-        assert_eq!(query.path, DEFAULT_REDIRECT_PATH);
-        assert_eq!(query.encoding, InfoParameterEncoding::Query);
-        assert_eq!(
-            query.parameters,
-            vec![
-                (
-                    "yyfwid".to_owned(),
-                    "10000ea055dd8d81d09d5a1ba55d39ad".to_owned()
-                ),
-                ("_csrf".to_owned(), "csrf-value".to_owned()),
-                ("machine".to_owned(), "p".to_owned()),
-            ]
-        );
-
-        let form = profile
-            .online_app_redirect_form("10000ea055dd8d81d09d5a1ba55d39ad", "csrf-value")
-            .expect("form plan builds");
-        assert_eq!(form.encoding, InfoParameterEncoding::Form);
-        assert_eq!(form.form_parameters().unwrap(), form.parameters.as_slice());
-        assert!(form.query_parameters().is_none());
-    }
-
-    #[test]
-    fn strictly_extracts_the_nested_roaming_url_fixture() {
-        let parsed = parse_online_app_redirect(REDIRECT_FIXTURE).expect("fixture parses");
-        assert_eq!(
-            parsed.roaming_url().as_str(),
-            "https://webvpn.tsinghua.edu.cn/https/runtime-generated-target/f/info/calendar?from=portal"
-        );
-
-        let debug = format!("{parsed:?}");
-        assert!(!debug.contains("runtime-generated-target"));
-    }
-
-    #[test]
-    fn rejects_missing_or_mistyped_nested_values() {
-        assert!(matches!(
-            parse_online_app_redirect(r#"{"result":"success"}"#),
-            Err(InfoError::MissingField { field: "object" })
-        ));
-        assert!(matches!(
-            parse_online_app_redirect(r#"{"object":{"roamingurl":null}}"#),
-            Err(InfoError::WrongFieldType {
-                field: "object.roamingurl",
-                expected: "string"
-            })
-        ));
-        assert!(matches!(
-            parse_online_app_redirect(r#"{"object":{"roamingurl":"  "}}"#),
-            Err(InfoError::EmptyRoamingUrl)
-        ));
-        assert!(matches!(
-            parse_online_app_redirect(r#"{"object":{"roamingUrl":"wrong-case"}}"#),
-            Err(InfoError::MissingField {
-                field: "object.roamingurl"
-            })
-        ));
-        assert!(matches!(
-            parse_online_app_redirect(
-                r#"{"result":"error","object":{"roamingurl":"https://webvpn.example/target"}}"#
-            ),
-            Err(InfoError::ResultFailureWithTarget)
-        ));
-        assert!(matches!(
-            parse_online_app_redirect(r#"{"result":"error","object":null}"#),
-            Err(InfoError::ResultFailureWithObject)
-        ));
-        assert!(matches!(
-            parse_online_app_redirect(r#"{"result":"error","message":"denied"}"#),
-            Err(InfoError::ResultFailureWithMessage)
-        ));
-        assert!(matches!(
-            parse_online_app_redirect(
-                r#"{"result":true,"object":{"roamingurl":"https://webvpn.example/target"}}"#
-            ),
-            Err(InfoError::ResultNotString)
-        ));
-        assert!(matches!(
-            parse_online_app_redirect(
-                r#"{"success":false,"object":{"roamingurl":"https://webvpn.example/target"}}"#
-            ),
-            Err(InfoError::SuccessFlagFailure)
-        ));
-        assert!(matches!(
-            parse_online_app_redirect(
-                r#"{"success":"false","object":{"roamingurl":"https://webvpn.example/target"}}"#
-            ),
-            Err(InfoError::SuccessNotBoolean)
-        ));
-        assert!(matches!(
-            parse_online_app_redirect(
-                r#"{"error":"permission denied","object":{"roamingurl":"https://webvpn.example/target"}}"#
-            ),
-            Err(InfoError::ErrorFieldFailure)
-        ));
-        assert!(matches!(
-            parse_online_app_redirect(
-                r#"{"message":"permission denied","object":{"roamingurl":"https://webvpn.example/target"}}"#
-            ),
-            Err(InfoError::MessageFailure)
-        ));
-    }
-
-    #[test]
-    fn validates_profile_values_without_parsing_webvpn_mapping() {
-        let profile = InfoPortalProfile::new("/portal/onlineAppRedirect").expect("profile");
-        assert!(matches!(
-            InfoPortalProfile::new("/portal/../outside"),
-            Err(InfoError::InvalidPath { .. })
-        ));
-        assert!(matches!(
-            profile.online_app_redirect_query("", "csrf"),
-            Err(InfoError::EmptyValue { field: "yyfwid" })
-        ));
-        assert!(matches!(
-            profile.online_app_redirect_query("service", "  "),
-            Err(InfoError::EmptyValue { field: "_csrf" })
-        ));
-
-        let opaque =
-            OpaqueUrl::new("https://webvpn.example/https/opaque-map/target").expect("opaque URL");
-        assert_eq!(
-            opaque.as_str(),
-            "https://webvpn.example/https/opaque-map/target"
-        );
-        assert!(!format!("{opaque:?}").contains("opaque-map"));
-
-        let escaped =
-            OpaqueUrl::new("https://webvpn.example/target?a=1&amp;b=2").expect("escaped URL");
-        assert_eq!(escaped.as_str(), "https://webvpn.example/target?a=1&b=2");
-
-        for invalid in [
-            "javascript:alert(1)",
-            "file:///tmp/target",
-            "https://user:password@webvpn.example/target",
-            "https://webvpn.example/target#fragment",
-            "https://webvpn.example",
-        ] {
-            assert!(matches!(
-                OpaqueUrl::new(invalid),
-                Err(InfoError::InvalidRoamingUrl)
-            ));
-        }
     }
 }

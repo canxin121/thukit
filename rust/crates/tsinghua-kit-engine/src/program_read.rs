@@ -602,7 +602,12 @@ impl ProgramAdapter {
         let expected_path = endpoint.path().to_owned();
         let response = self
             .transport
-            .send(self.transport.client().get(endpoint))
+            .send(
+                self.transport
+                    .client()
+                    .get(endpoint)
+                    .header(CONTENT_TYPE, "application/x-www-form-urlencoded"),
+            )
             .await
             .map_err(|error| ProgramAdapterError::Transport(TransportError::Request(error)))?;
         let status = response.status();
@@ -655,7 +660,7 @@ impl ProgramAdapter {
         if matches!(page_class, PageClass::Login | PageClass::Expired) {
             return Err(ProgramAdapterError::SessionExpired);
         }
-        if status != StatusCode::OK {
+        if status != StatusCode::OK && status != StatusCode::CREATED {
             return Err(ProgramAdapterError::HttpStatus { status });
         }
         if final_url.path() != expected_path

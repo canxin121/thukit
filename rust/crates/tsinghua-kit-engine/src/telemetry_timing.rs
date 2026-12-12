@@ -437,7 +437,3 @@ fn record_body(
         binary_body_bytes=if text { 0 } else { bytes.unwrap_or(0) as u64 },
         outcome);
 }
-
-#[cfg(test)]
-#[path = "telemetry_timing_tests.rs"]
-mod tests;

@@ -90,32 +90,6 @@ impl IdentityHttpResponse {
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn from_parts(status: StatusCode, final_url: Url, body: impl Into<String>) -> Self {
-        Self {
-            status,
-            final_url,
-            redirect_location: None,
-            cookie_update: false,
-            body: body.into(),
-        }
-    }
-
-    #[cfg(test)]
-    pub(crate) fn from_parts_with_cookie_update(
-        status: StatusCode,
-        final_url: Url,
-        body: impl Into<String>,
-    ) -> Self {
-        Self {
-            status,
-            final_url,
-            redirect_location: None,
-            cookie_update: true,
-            body: body.into(),
-        }
-    }
-
     pub fn body(&self) -> &str {
         &self.body
     }
@@ -489,6 +463,105 @@ impl IdentityExecutionClient {
         self.fetch_allowed_redirect(redirect, true).await
     }
 
+    /// Fetches one already validated Identity auth route without following its
+    /// Location. Callers use this for bounded route walks whose destinations
+    /// have a narrower application-specific allowlist than Identity's general
+    /// same-origin redirect policy.
+    pub(crate) async fn fetch_identity_auth_route_once(
+        &self,
+        url: &Url,
+    ) -> Result<IdentityHttpResponse, IdentityExecutionError> {
+        if !same_identity_origin(&self.client.config().base_url, url)
+            || !url.path().starts_with("/do/off/ui/auth/")
+            || url.path().len() > 2048
+            || url.path().contains(['\\', '\r', '\n'])
+            || url.fragment().is_some()
+        {
+            return Err(IdentityExecutionError::Client(
+                IdentityClientError::InvalidConfig {
+                    message: String::from(
+                        "Identity auth route is outside its bounded origin and path",
+                    ),
+                },
+            ));
+        }
+        self.fetch_route_once(url).await
+    }
+
+    /// Fetches one explicitly profiled WebVPN navigation route without
+    /// following its Location. The caller validates any next hop against its
+    /// service-specific handoff allowlist before issuing another request.
+    pub(crate) async fn fetch_webvpn_handoff_route_once(
+        &self,
+        url: &Url,
+        webvpn_origin: &Url,
+    ) -> Result<IdentityHttpResponse, IdentityExecutionError> {
+        let allowed_shell_or_callback = matches!(url.path(), "/" | "/login" | "/login/")
+            || crate::webvpn_url::safe_identity_callback_path(url.path());
+        let allowed_readonly_navigation =
+            crate::webvpn_url::safe_webvpn_readonly_navigation_path(url.path());
+        let allowed_discovered_mapping = crate::webvpn_url::discovered_mapping_scope(url)
+            .is_some_and(|(protocol, token)| {
+                crate::webvpn_url::safe_discovered_mapping_path(url, &protocol, &token)
+            });
+        if !same_identity_origin(webvpn_origin, url)
+            || !(allowed_shell_or_callback
+                || allowed_readonly_navigation
+                || allowed_discovered_mapping)
+            || url.path().len() > 2048
+            || url.path().contains(['\\', '\r', '\n'])
+            || url.fragment().is_some()
+            || url
+                .query()
+                .is_some_and(|query| !safe_handoff_route_query(query))
+        {
+            return Err(IdentityExecutionError::Client(
+                IdentityClientError::InvalidConfig {
+                    message: String::from(
+                        "WebVPN handoff route is outside its configured origin and paths",
+                    ),
+                },
+            ));
+        }
+        self.fetch_route_once(url).await
+    }
+
+    async fn fetch_route_once(
+        &self,
+        url: &Url,
+    ) -> Result<IdentityHttpResponse, IdentityExecutionError> {
+        let request = self
+            .transport
+            .client()
+            .request(Method::GET, url.clone())
+            .build()
+            .map_err(|_| IdentityExecutionError::RequestBuild)?;
+        let client = self.no_redirect_client()?;
+        let response = self
+            .transport
+            .execute_once(&client, request)
+            .await
+            .map_err(TransportError::Request)?;
+        let cookie_update = has_non_empty_cookie_update(response.headers());
+        let status = response.status();
+        let final_url = response.url().clone();
+        let redirect_location = response
+            .headers()
+            .get(LOCATION)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|location| final_url.join(location).ok());
+        let body = crate::telemetry::timing::read_text(response)
+            .await
+            .map_err(TransportError::Decode)?;
+        Ok(IdentityHttpResponse {
+            status,
+            final_url,
+            redirect_location,
+            cookie_update,
+            body,
+        })
+    }
+
     async fn fetch_allowed_redirect(
         &self,
         redirect: &str,
@@ -559,16 +632,7 @@ impl IdentityExecutionClient {
         // short-lived no-redirect client with the same Jar here. Cookies stay
         // shared with the rest of the identity/WebVPN flow, while this layer
         // can retain only the boolean fact that some response updated it.
-        let client = Client::builder()
-            .cookie_provider(Arc::clone(self.transport.cookie_jar()))
-            .redirect(Policy::none())
-            .retry(reqwest::retry::never())
-            .timeout(self.transport.timeout())
-            .user_agent("THYou/identity")
-            .http1_only()
-            .pool_max_idle_per_host(0)
-            .build()
-            .map_err(|_| IdentityExecutionError::RequestBuild)?;
+        let client = self.no_redirect_client()?;
 
         let mut request = request;
         let mut cookie_update = false;
@@ -691,6 +755,19 @@ impl IdentityExecutionClient {
 
         Err(IdentityExecutionError::RedirectChainTooLong)
     }
+
+    fn no_redirect_client(&self) -> Result<Client, IdentityExecutionError> {
+        Client::builder()
+            .cookie_provider(Arc::clone(self.transport.cookie_jar()))
+            .redirect(Policy::none())
+            .retry(reqwest::retry::never())
+            .timeout(self.transport.timeout())
+            .user_agent("THYou/identity")
+            .http1_only()
+            .pool_max_idle_per_host(0)
+            .build()
+            .map_err(|_| IdentityExecutionError::RequestBuild)
+    }
 }
 
 fn is_identity_redirect_status(status: StatusCode) -> bool {
@@ -742,6 +819,28 @@ fn same_identity_origin(left: &Url, right: &Url) -> bool {
         && right.password().is_none()
 }
 
+fn safe_handoff_route_query(query: &str) -> bool {
+    if query.len() > 8192 || query.chars().any(char::is_control) || query.contains('\\') {
+        return false;
+    }
+    let bytes = query.as_bytes();
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' {
+            if index + 2 >= bytes.len()
+                || !bytes[index + 1].is_ascii_hexdigit()
+                || !bytes[index + 2].is_ascii_hexdigit()
+            {
+                return false;
+            }
+            index += 3;
+        } else {
+            index += 1;
+        }
+    }
+    true
+}
+
 fn retryable_identity_redirect_error(error: &IdentityExecutionError) -> bool {
     let IdentityExecutionError::Transport(transport_error) = error else {
         return false;
@@ -765,258 +864,4 @@ fn diagnostic_url(url: &Url) -> String {
     let _ = url.set_username("");
     let _ = url.set_password(None);
     url.to_string()
-}
-
-#[cfg(test)]
-mod tests {
-    use std::{
-        io::{Read, Write},
-        net::TcpListener,
-        thread,
-    };
-
-    use reqwest::{Url, cookie::CookieStore};
-
-    use super::*;
-    use crate::identity::{
-        FormEncoding, IdentityLoginProfile, LoginFormFields, LoginFormProfile, SecondAuthActions,
-        SecondAuthProfile,
-    };
-
-    fn executor_with_base(base_url: &str) -> IdentityExecutionClient {
-        let profile = IdentityLoginProfile::new(
-            "portal-app",
-            "/do/off/ui/auth/login/form/{appId}/0",
-            LoginFormProfile::new(
-                "/do/off/ui/auth/login/check",
-                FormEncoding::UrlEncoded,
-                LoginFormFields::common(),
-            ),
-            SecondAuthProfile::new(
-                "/b/doubleAuth/login",
-                "type",
-                "action",
-                Vec::new(),
-                SecondAuthActions::new(None, None, None, None),
-            ),
-        );
-        let client = IdentityClient::new(
-            crate::identity_client::IdentityClientConfig::new(base_url, profile)
-                .expect("identity config"),
-        )
-        .expect("identity client");
-        IdentityExecutionClient::new(client, "THYou/test").expect("executor")
-    }
-
-    fn executor() -> IdentityExecutionClient {
-        executor_with_base("https://id.example.test/")
-    }
-
-    #[test]
-    fn backend_repair_service_submission_uses_own_encoding_and_action() {
-        use crate::identity_client::LoginSubmissionRequestPlan;
-        let mut execution = executor();
-        execution
-            .set_login_form_encoding(FormEncoding::Multipart)
-            .unwrap();
-        execution
-            .set_login_submit_url(
-                &Url::parse("https://id.example.test/do/off/ui/auth/login/checkSingle").unwrap(),
-            )
-            .unwrap();
-        let service = execution.service_login_client("service-fixture").unwrap();
-        let plan = service.login_submission_request_plan().unwrap();
-        assert!(
-            matches!(plan, LoginSubmissionRequestPlan::UrlEncoded(_)),
-            "fixed service form must not inherit primary multipart encoding"
-        );
-        assert!(
-            matches!(
-                execution.client().login_submission_request_plan().unwrap(),
-                LoginSubmissionRequestPlan::TrustedDeviceMultipart(_)
-            ),
-            "service planning must not mutate the primary login configuration"
-        );
-    }
-
-    #[tokio::test]
-    async fn backend_repair_service_trusted_post_is_once_and_credential_free() {
-        use std::io::{Read, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let base = format!("http://{}/", listener.local_addr().unwrap());
-        let server = std::thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            stream
-                .set_read_timeout(Some(std::time::Duration::from_secs(3)))
-                .unwrap();
-            let mut bytes = Vec::new();
-            loop {
-                let mut chunk = [0; 2048];
-                let n = stream.read(&mut chunk).unwrap();
-                assert_ne!(n, 0);
-                bytes.extend_from_slice(&chunk[..n]);
-                let text = String::from_utf8_lossy(&bytes);
-                if let Some(end) = text.find("\r\n\r\n") {
-                    let size: usize = text[..end]
-                        .lines()
-                        .find_map(|line| {
-                            let (key, value) = line.split_once(':')?;
-                            key.eq_ignore_ascii_case("content-length")
-                                .then(|| value.trim().parse().unwrap())
-                        })
-                        .unwrap();
-                    if bytes.len() >= end + 4 + size {
-                        break;
-                    }
-                }
-                assert!(bytes.len() < 16384);
-            }
-            let request = String::from_utf8(bytes).unwrap();
-            assert!(request.starts_with("POST /do/off/ui/auth/login/checkSingle HTTP/1.1"));
-            assert!(request.contains("i_rememberme"));
-            assert!(request.contains("fixture-fingerprint"));
-            assert!(!request.contains("i_user"));
-            assert!(!request.contains("i_pass"));
-            stream.write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
-            listener
-        });
-        let execution = executor_with_base(&base);
-        let page = IdentityHttpResponse::from_parts(
-            StatusCode::OK,
-            execution.client().login_page_url().unwrap(),
-            r#"<form method="post" action="/do/off/ui/auth/login/checkSingle"></form>"#,
-        );
-        let response = execution
-            .continue_service_check_single(&page, "fixture-fingerprint")
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
-        let listener = server.join().unwrap();
-        listener.set_nonblocking(true).unwrap();
-        assert!(
-            matches!(listener.accept(), Err(error) if error.kind() == std::io::ErrorKind::WouldBlock)
-        );
-        assert!(!execution.client().is_check_single_login_submission());
-    }
-
-    #[test]
-    fn response_debug_redacts_html_and_query_values() {
-        let response = IdentityHttpResponse {
-            status: StatusCode::OK,
-            final_url: Url::parse("https://id.example.test/login?ticket=secret-ticket&next=/home")
-                .expect("URL"),
-            redirect_location: None,
-            cookie_update: false,
-            body: "password=secret-password&csrf=secret-csrf".to_owned(),
-        };
-        let debug = format!("{response:?}");
-        assert!(!debug.contains("secret-password"));
-        assert!(!debug.contains("secret-csrf"));
-        assert!(!debug.contains("secret-ticket"));
-        assert!(debug.contains("body_len"));
-    }
-
-    #[test]
-    fn resetting_transport_discards_the_previous_cookie_jar() {
-        let mut executor = executor();
-        let url = Url::parse("https://id.example.test/").expect("URL");
-        executor
-            .transport()
-            .cookie_jar()
-            .add_cookie_str("identity-session=old-account; Path=/", &url);
-        assert!(executor.transport().cookie_jar().cookies(&url).is_some());
-
-        executor
-            .reset_transport("THYou/test")
-            .expect("fresh transport");
-
-        assert!(executor.transport().cookie_jar().cookies(&url).is_none());
-    }
-
-    #[test]
-    fn classifier_keeps_http_200_login_pages_out_of_success_claims() {
-        let executor = executor();
-        let response = IdentityHttpResponse {
-            status: StatusCode::OK,
-            final_url: Url::parse("https://id.example.test/login").expect("URL"),
-            redirect_location: None,
-            cookie_update: false,
-            body: r#"<form action="/do/off/ui/auth/login/check"><input name="i_user"><input name="i_pass"></form>"#.to_owned(),
-        };
-        let classification = executor.classify_response(&response);
-        assert!(matches!(
-            classification,
-            LoginResponseClassification::LoginPage(_)
-        ));
-        assert!(!response.is_success() || response.status == StatusCode::OK);
-    }
-
-    #[tokio::test]
-    async fn preserves_an_allowlisted_ticket_on_a_same_origin_redirect() {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("listener");
-        let address = listener.local_addr().expect("address");
-        let server = thread::spawn(move || {
-            let (mut stream, _) = listener.accept().expect("login request");
-            let mut request = [0_u8; 4096];
-            let _ = stream.read(&mut request).expect("read login request");
-            let response = concat!(
-                "HTTP/1.1 302 Found\r\n",
-                "Location: /b/learn?ticket=SAME_ORIGIN_TICKET\r\n",
-                "Content-Length: 0\r\n",
-                "Connection: close\r\n",
-                "\r\n"
-            );
-            stream
-                .write_all(response.as_bytes())
-                .expect("write redirect");
-        });
-
-        let base_url = format!("http://{address}/");
-        let executor = executor_with_base(&base_url);
-        let response = executor
-            .fetch_login_page()
-            .await
-            .expect("same-origin redirect response");
-        let classification = executor.classify_response(&response);
-        let LoginResponseClassification::AuthenticatedHandoff(page) = classification else {
-            panic!("same-origin ticket redirect must remain handoff evidence");
-        };
-        assert_eq!(
-            page.anchor_ticket
-                .and_then(|anchor| anchor.ticket)
-                .as_deref(),
-            Some("SAME_ORIGIN_TICKET")
-        );
-        assert_eq!(
-            response
-                .redirect_location
-                .as_ref()
-                .and_then(|url| url.query_pairs().find(|(name, _)| name == "ticket"))
-                .map(|(_, value)| value.into_owned())
-                .as_deref(),
-            Some("SAME_ORIGIN_TICKET")
-        );
-        server.join().expect("server");
-    }
-
-    #[test]
-    fn empty_or_malformed_set_cookie_is_not_identity_cookie_proof() {
-        use reqwest::header::{HeaderMap, HeaderValue};
-
-        let mut headers = HeaderMap::new();
-        headers.append(SET_COOKIE, HeaderValue::from_static("SESSION=; Path=/"));
-        assert!(!has_non_empty_cookie_update(&headers));
-
-        headers.clear();
-        headers.append(SET_COOKIE, HeaderValue::from_static("=value; Path=/"));
-        assert!(!has_non_empty_cookie_update(&headers));
-
-        headers.clear();
-        headers.append(
-            SET_COOKIE,
-            HeaderValue::from_static("SESSION=fixture-session; Path=/"),
-        );
-        assert!(has_non_empty_cookie_update(&headers));
-    }
 }

@@ -1,0 +1,701 @@
+use super::*;
+use crate::api::schedule::{ScheduleCourseLinkDto, ScheduleEditDto, ScheduleWorkspaceDto};
+use chrono::{Datelike, TimeZone};
+use std::collections::BTreeMap;
+
+#[cfg_attr(feature = "ffi-bridge", flutter_rust_bridge::frb(ignore))]
+#[derive(Clone, Serialize, Deserialize)]
+struct LocalRecord {
+    event: CampusScheduleDto,
+    group: String,
+    series: String,
+    removed: bool,
+}
+
+#[cfg_attr(feature = "ffi-bridge", flutter_rust_bridge::frb(ignore))]
+#[derive(Default, Serialize, Deserialize)]
+struct LocalSchedule {
+    owner: String,
+    semester: String,
+    stage: String,
+    records: BTreeMap<String, LocalRecord>,
+    links: BTreeMap<String, Option<String>>,
+}
+
+fn local_time(value: &str) -> Result<DateTime<chrono::FixedOffset>, String> {
+    DateTime::parse_from_rfc3339(value)
+        .map(|date| date.with_timezone(&chrono::FixedOffset::east_opt(8 * 3600).unwrap()))
+        .map_err(|_| "上课时间格式无效".into())
+}
+
+fn normalized(value: &str) -> String {
+    value
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+fn group(event: &CampusScheduleDto) -> String {
+    event.course_id.clone().unwrap_or_else(|| {
+        format!(
+            "{}:{}:{}",
+            event.kind,
+            normalized(&event.title),
+            normalized(event.description.as_deref().unwrap_or(""))
+        )
+    })
+}
+
+fn record(event: &CampusScheduleDto) -> LocalRecord {
+    let key = group(event);
+    let series = local_time(&event.starts_at)
+        .map(|time| {
+            format!(
+                "{key}:{}:{}:{}",
+                time.weekday().number_from_monday(),
+                time.time(),
+                event
+                    .ends_at
+                    .as_deref()
+                    .and_then(|v| local_time(v).ok())
+                    .map(|t| t.time())
+                    .unwrap_or(time.time())
+            )
+        })
+        .unwrap_or_else(|_| event.id.clone());
+    LocalRecord {
+        event: event.clone(),
+        group: key,
+        series,
+        removed: false,
+    }
+}
+
+fn all_records(
+    report: &CampusSemesterScheduleDto,
+    state: &LocalSchedule,
+) -> BTreeMap<String, LocalRecord> {
+    let mut rows: BTreeMap<_, _> = report
+        .events
+        .iter()
+        .map(|event| (event.id.clone(), record(event)))
+        .collect();
+    rows.extend(state.records.clone());
+    rows
+}
+
+fn safe_text(value: &str, max: usize) -> bool {
+    value.chars().count() <= max && !value.chars().any(char::is_control)
+}
+
+fn validate_event(
+    event: &CampusScheduleDto,
+    report: &CampusSemesterScheduleDto,
+) -> Result<(), String> {
+    validate_stored_event(event, report)?;
+    let start = local_time(&event.starts_at)?;
+    let end = local_time(event.ends_at.as_deref().ok_or("请填写结束时间")?)?;
+    if end.date_naive() != start.date_naive() {
+        return Err("结束时间须晚于开始时间，且在同一天".into());
+    }
+    if start.date_naive().to_string() < report.first_day {
+        return Err("上课日期须在当前学期内".into());
+    }
+    Ok(())
+}
+
+fn validate_stored_event(
+    event: &CampusScheduleDto,
+    report: &CampusSemesterScheduleDto,
+) -> Result<(), String> {
+    if event.title.trim().is_empty()
+        || !safe_text(&event.title, 160)
+        || !safe_text(&event.id, 200)
+        || event.location.as_ref().is_some_and(|v| !safe_text(v, 200))
+        || event
+            .description
+            .as_ref()
+            .is_some_and(|v| !safe_text(v, 2000))
+    {
+        return Err("课程名称、地点或备注无效".into());
+    }
+    let start = local_time(&event.starts_at)?;
+    let end = local_time(event.ends_at.as_deref().ok_or("请填写结束时间")?)?;
+    if end <= start {
+        return Err("结束时间须晚于开始时间，且在同一天".into());
+    }
+    let first =
+        NaiveDate::parse_from_str(&report.first_day, "%Y-%m-%d").map_err(|_| "学期日期无效")?;
+    let last =
+        NaiveDate::parse_from_str(&report.last_day, "%Y-%m-%d").map_err(|_| "学期日期无效")?;
+    if end.date_naive() < first || start.date_naive() > last {
+        return Err("上课日期须在当前学期内".into());
+    }
+    Ok(())
+}
+
+fn storage(
+    runtime: &CampusRuntime,
+    report: &CampusSemesterScheduleDto,
+) -> Result<(JsonFileCache<LocalSchedule>, LocalSchedule), String> {
+    let user = runtime.cache_user_for_read()?.ok_or("登录后编辑个人课表")?;
+    let owner = cache_account_scope(&user.username);
+    let key = serde_json::to_string(&(
+        "personal-schedule-v1",
+        &owner,
+        &report.semester,
+        &report.stage,
+    ))
+    .map_err(|_| "课表存储无法初始化")?;
+    let cache = JsonFileCache::new(
+        account_cache_path(&runtime.cache_path, &key),
+        1,
+        "personal-schedule",
+    );
+    let state: LocalSchedule = cache
+        .read_preserving_invalid()
+        .map_err(|_| "本地课表读取失败，请检查存储后重试")?
+        .map(|v| v.payload)
+        .unwrap_or_else(|| LocalSchedule {
+            owner: owner.clone(),
+            semester: report.semester.clone(),
+            stage: report.stage.clone(),
+            ..Default::default()
+        });
+    if state.owner != owner || state.semester != report.semester || state.stage != report.stage {
+        return Err("本地课表账号或学期不匹配".into());
+    }
+    if state.records.len() > 6000 || state.links.len() > 1000 {
+        return Err("本地课表记录过多".into());
+    }
+    for (id, row) in &state.records {
+        if id != &row.event.id || !safe_text(&row.group, 3000) || !safe_text(&row.series, 3500) {
+            return Err("本地课表记录无效".into());
+        }
+        validate_stored_event(&row.event, report)?;
+    }
+    Ok((cache, state))
+}
+
+fn save(cache: &JsonFileCache<LocalSchedule>, state: &LocalSchedule) -> Result<(), String> {
+    if state.records.len() > 6000 || state.links.len() > 1000 {
+        return Err("本地课表记录过多，请先删除不需要的安排".into());
+    }
+    if serde_json::to_vec(state).map_err(|_| "课表无法保存")?.len() > 1_900_000 {
+        return Err("本地课表内容过多，请缩短备注后再保存".into());
+    }
+    cache
+        .write(state)
+        .map_err(|_| "课表保存失败，请检查本地存储后重试".into())
+}
+
+pub(super) fn apply(
+    runtime: &CampusRuntime,
+    mut report: CampusSemesterScheduleDto,
+) -> Result<CampusSemesterScheduleDto, String> {
+    let (_, state) = storage(runtime, &report)?;
+    let known_courses = courses(runtime, &report);
+    report.events = all_records(&report, &state)
+        .into_values()
+        .filter(|r| !r.removed)
+        .map(|r| display_event(&r, &state, &known_courses))
+        .collect();
+    report
+        .events
+        .sort_by_key(|e| (local_time(&e.starts_at).ok(), e.id.clone()));
+    Ok(report)
+}
+
+fn raw_report(runtime: &CampusRuntime) -> Result<CampusSemesterScheduleDto, String> {
+    let snapshot = runtime
+        .semester_schedule_snapshot
+        .as_ref()
+        .ok_or("请先加载当前学期课表")?;
+    let user = runtime.cache_user_for_read()?.ok_or("登录后编辑个人课表")?;
+    if snapshot.payload.account_scope != cache_account_scope(&user.username)
+        || snapshot.payload.semester != runtime.semester
+        || snapshot.payload.stage != runtime.stage
+    {
+        return Err("课表账号或学期已变化，请重新加载".into());
+    }
+    runtime.map_semester_schedule_snapshot_raw(snapshot)
+}
+
+fn courses(runtime: &CampusRuntime, report: &CampusSemesterScheduleDto) -> Vec<LearnCourseDto> {
+    let Ok(Some(user)) = runtime.cache_user_for_read() else {
+        return vec![];
+    };
+    let cache = JsonFileCache::<LearnCourseListCachePayload>::new(
+        learn_course_list_cache_path(
+            &runtime.cache_path,
+            &user.username,
+            &report.semester,
+            runtime.stage,
+        ),
+        LEARN_CACHE_SCHEMA_VERSION,
+        LEARN_COURSE_LIST_CACHE_SERVICE,
+    );
+    match cache.read() {
+        Ok(Some(value))
+            if learn_course_list_cache_payload_is_valid(
+                &value.payload,
+                &user.username,
+                &report.semester,
+                runtime.stage,
+            ) && learn_course_cache_is_usable(&value.payload.generated_at) =>
+        {
+            value.payload.courses
+        }
+        _ => runtime
+            .learn_course_records
+            .as_ref()
+            .map(|records| {
+                records
+                    .iter()
+                    .filter_map(|record| map_learn_course(record, &report.semester))
+                    .filter(|course| course.semester.as_deref() == Some(report.semester.as_str()))
+                    .collect()
+            })
+            .unwrap_or_default(),
+    }
+}
+
+fn matched(
+    row: &LocalRecord,
+    state: &LocalSchedule,
+    courses: &[LearnCourseDto],
+) -> (Option<String>, &'static str, Vec<String>) {
+    if let Some(selected) = state.links.get(&row.group) {
+        return match selected {
+            None => (None, "detached", vec![]),
+            Some(id) if courses.iter().any(|c| &c.course_id == id) => {
+                (Some(id.clone()), "manual", vec![])
+            }
+            _ => (None, "unmatched", vec![]),
+        };
+    }
+    // Graduate Registrar frequently omits category/courseCode and therefore
+    // maps a class to a generic event. A unique current-term Learn title is
+    // still evidence for that association; named holidays remain unmatched.
+    if !["course", "event"].contains(&row.event.kind.as_str()) {
+        return (None, "unmatched", vec![]);
+    }
+    let code_matches: Vec<_> = courses
+        .iter()
+        .filter(|course| {
+            [
+                course.course_id.as_str(),
+                course.course_code.as_deref().unwrap_or(""),
+            ]
+            .iter()
+            .any(|code| {
+                !code.is_empty()
+                    && row.event.course_id.as_ref().is_some_and(|id| {
+                        id == *code
+                            || *id
+                                == crate::learn_todos::stable_uuid("learn-course", code).to_string()
+                    })
+            })
+        })
+        .collect();
+    let mut candidates: Vec<_> = if code_matches.is_empty() {
+        courses
+            .iter()
+            .filter(|c| normalized(&c.title) == normalized(&row.event.title))
+            .collect()
+    } else {
+        code_matches.clone()
+    };
+    if candidates.len() > 1 {
+        let teacher = normalized(row.event.description.as_deref().unwrap_or(""));
+        let narrowed: Vec<_> = candidates
+            .iter()
+            .copied()
+            .filter(|c| {
+                c.instructor.as_ref().is_some_and(|name| {
+                    !normalized(name).is_empty() && teacher.contains(&normalized(name))
+                })
+            })
+            .collect();
+        if !narrowed.is_empty() {
+            candidates = narrowed;
+        }
+    }
+    let ids = candidates.iter().map(|c| c.course_id.clone()).collect();
+    if candidates.len() == 1 {
+        (
+            Some(candidates[0].course_id.clone()),
+            if code_matches.is_empty() {
+                "auto_title"
+            } else {
+                "auto_code"
+            },
+            ids,
+        )
+    } else {
+        (
+            None,
+            if candidates.is_empty() {
+                "unmatched"
+            } else {
+                "ambiguous"
+            },
+            ids,
+        )
+    }
+}
+
+fn display_event(
+    row: &LocalRecord,
+    state: &LocalSchedule,
+    courses: &[LearnCourseDto],
+) -> CampusScheduleDto {
+    let mut event = row.event.clone();
+    if event.kind == "event" && matched(row, state, courses).0.is_some() {
+        event.kind = "course".into();
+    }
+    event
+}
+
+pub(super) fn workspace(
+    runtime: &CampusRuntime,
+    course_error: Option<String>,
+) -> Result<ScheduleWorkspaceDto, String> {
+    let raw = raw_report(runtime)?;
+    let (_, state) = storage(runtime, &raw)?;
+    let rows = all_records(&raw, &state);
+    let courses = courses(runtime, &raw);
+    let schedule = apply(runtime, raw)?;
+    let links = rows
+        .values()
+        .filter(|r| !r.removed)
+        .map(|row| {
+            let (course_id, method, candidate_ids) = matched(row, &state, &courses);
+            ScheduleCourseLinkDto {
+                event_id: row.event.id.clone(),
+                course_id,
+                method: method.into(),
+                candidate_ids,
+                locally_edited: state.records.contains_key(&row.event.id),
+                series_count: rows
+                    .values()
+                    .filter(|other| !other.removed && other.series == row.series)
+                    .count() as u32,
+            }
+        })
+        .collect();
+    let times: Vec<_> = schedule
+        .events
+        .iter()
+        .filter_map(|e| {
+            Some((
+                &e.id,
+                local_time(&e.starts_at).ok()?,
+                local_time(e.ends_at.as_deref()?).ok()?,
+            ))
+        })
+        .collect();
+    let mut conflict_ids = std::collections::BTreeSet::new();
+    for (i, (id, start, end)) in times.iter().enumerate() {
+        for (other_id, other_start, other_end) in times.iter().skip(i + 1) {
+            if start < other_end && other_start < end {
+                conflict_ids.insert((*id).clone());
+                conflict_ids.insert((*other_id).clone());
+            }
+        }
+    }
+    Ok(ScheduleWorkspaceDto {
+        schedule,
+        courses,
+        links,
+        removed_events: rows
+            .into_values()
+            .filter(|r| r.removed)
+            .map(|r| r.event)
+            .collect(),
+        conflict_ids: conflict_ids.into_iter().collect(),
+        course_error,
+    })
+}
+
+pub(super) async fn load(runtime: &mut CampusRuntime) -> Result<ScheduleWorkspaceDto, String> {
+    runtime.load_semester_schedule().await?;
+    let expected_semester = runtime.semester.clone();
+    let stage = runtime.stage;
+    let dates = (runtime.semester_first_day, runtime.semester_last_day);
+    let error = match runtime.load_learn_courses().await {
+        Ok(list)
+            if list.semester == expected_semester && list.stage == academic_stage_name(stage) =>
+        {
+            list.error
+        }
+        Ok(_) => Some("网络学堂与课表学期不同，请重新加载后关联".into()),
+        Err(error) => Some(public_error(error)),
+    };
+    // The calendar owns this workspace's term; a different Learn term must
+    // never make the following personal edits write into another semester.
+    runtime.semester = expected_semester;
+    runtime.stage = stage;
+    runtime.semester_first_day = dates.0;
+    runtime.semester_last_day = dates.1;
+    workspace(runtime, error)
+}
+
+pub(super) fn edit(
+    runtime: &CampusRuntime,
+    input: ScheduleEditDto,
+) -> Result<ScheduleWorkspaceDto, String> {
+    let raw = raw_report(runtime)?;
+    let (cache, mut state) = storage(runtime, &raw)?;
+    if !["single", "series"].contains(&input.scope.as_str()) {
+        return Err("请选择仅本次或整个重复安排".into());
+    }
+    let start = local_time(&input.starts_at)?;
+    let end = local_time(&input.ends_at)?;
+    let clean = |v: Option<String>| v.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
+    let template = CampusScheduleDto {
+        id: Uuid::new_v4().to_string(),
+        title: input.title.trim().to_owned(),
+        kind: "course".into(),
+        starts_at: start.to_rfc3339(),
+        ends_at: Some(end.to_rfc3339()),
+        all_day: false,
+        location: clean(input.location),
+        course_id: None,
+        description: clean(input.description),
+    };
+    validate_event(&template, &raw)?;
+    let rows = all_records(&raw, &state);
+    if let Some(id) = input.event_id {
+        let selected = rows
+            .get(&id)
+            .filter(|r| !r.removed)
+            .ok_or("该上课安排已变化，请重新加载")?;
+        let duration = end - start;
+        for row in rows.values().filter(|r| {
+            !r.removed
+                && (r.event.id == id || (input.scope == "series" && r.series == selected.series))
+        }) {
+            let mut updated = row.clone();
+            updated.event.title = template.title.clone();
+            updated.event.location = template.location.clone();
+            updated.event.description = template.description.clone();
+            let previous = local_time(&row.event.starts_at)?;
+            let moved_start = if input.scope == "series" {
+                let monday = previous.date_naive()
+                    - chrono::Duration::days(i64::from(previous.weekday().num_days_from_monday()));
+                let day = monday
+                    + chrono::Duration::days(i64::from(start.weekday().num_days_from_monday()));
+                start
+                    .timezone()
+                    .from_local_datetime(&day.and_time(start.time()))
+                    .unwrap()
+            } else {
+                start
+            };
+            updated.event.starts_at = moved_start.to_rfc3339();
+            updated.event.ends_at = Some((moved_start + duration).to_rfc3339());
+            validate_event(&updated.event, &raw)?;
+            state.records.insert(updated.event.id.clone(), updated);
+        }
+    } else {
+        let group = format!("local:{}", Uuid::new_v4());
+        if let Some(id) = input.course_id {
+            if !courses(runtime, &raw).iter().any(|c| c.course_id == id) {
+                return Err("请从当前学期网络学堂课程中选择".into());
+            }
+            state.links.insert(group.clone(), Some(id));
+        }
+        let dates = if input.repeat_weeks.is_empty() {
+            vec![start.date_naive()]
+        } else {
+            let first = NaiveDate::parse_from_str(&raw.first_day, "%Y-%m-%d")
+                .map_err(|_| "学期日期无效")?;
+            let mut weeks = input.repeat_weeks;
+            weeks.sort_unstable();
+            weeks.dedup();
+            if weeks.iter().any(|week| *week < 1 || *week > raw.week_count) {
+                return Err("重复周次须在当前学期内".into());
+            }
+            weeks
+                .into_iter()
+                .map(|week| {
+                    first
+                        + chrono::Duration::days(i64::from(
+                            (week - 1) * 7 + start.weekday().num_days_from_monday(),
+                        ))
+                })
+                .collect()
+        };
+        for day in dates {
+            let mut event = template.clone();
+            event.id = format!("local:{}", Uuid::new_v4());
+            event.starts_at = start
+                .timezone()
+                .from_local_datetime(&day.and_time(start.time()))
+                .unwrap()
+                .to_rfc3339();
+            event.ends_at = Some(
+                start
+                    .timezone()
+                    .from_local_datetime(&day.and_time(end.time()))
+                    .unwrap()
+                    .to_rfc3339(),
+            );
+            validate_event(&event, &raw)?;
+            state.records.insert(
+                event.id.clone(),
+                LocalRecord {
+                    event,
+                    group: group.clone(),
+                    series: group.clone(),
+                    removed: false,
+                },
+            );
+        }
+    }
+    save(&cache, &state)?;
+    workspace(runtime, None)
+}
+
+pub(super) fn action(
+    runtime: &CampusRuntime,
+    event_id: String,
+    scope: String,
+    action: String,
+) -> Result<ScheduleWorkspaceDto, String> {
+    let raw = raw_report(runtime)?;
+    let (cache, mut state) = storage(runtime, &raw)?;
+    if !["single", "series"].contains(&scope.as_str())
+        || !["delete", "restore", "reset"].contains(&action.as_str())
+    {
+        return Err("课表操作无效".into());
+    }
+    let rows = all_records(&raw, &state);
+    let selected = rows.get(&event_id).ok_or("该安排不存在，请重新加载")?;
+    for row in rows
+        .values()
+        .filter(|r| r.event.id == event_id || (scope == "series" && r.series == selected.series))
+    {
+        if action == "reset" {
+            state.records.remove(&row.event.id);
+        } else {
+            let mut updated = row.clone();
+            updated.removed = action == "delete";
+            state.records.insert(updated.event.id.clone(), updated);
+        }
+    }
+    save(&cache, &state)?;
+    workspace(runtime, None)
+}
+
+pub(super) fn link(
+    runtime: &CampusRuntime,
+    event_id: String,
+    course_id: Option<String>,
+    automatic: bool,
+) -> Result<ScheduleWorkspaceDto, String> {
+    let raw = raw_report(runtime)?;
+    let (cache, mut state) = storage(runtime, &raw)?;
+    let rows = all_records(&raw, &state);
+    let selected = rows.get(&event_id).ok_or("该安排不存在，请重新加载")?;
+    if automatic {
+        state.links.remove(&selected.group);
+    } else {
+        if course_id
+            .as_ref()
+            .is_some_and(|id| !courses(runtime, &raw).iter().any(|c| &c.course_id == id))
+        {
+            return Err("请从当前学期网络学堂课程中选择".into());
+        }
+        state.links.insert(selected.group.clone(), course_id);
+    }
+    save(&cache, &state)?;
+    workspace(runtime, None)
+}
+
+pub(super) fn overlay_overview(
+    runtime: &CampusRuntime,
+    mut facade: CampusOverviewFacadeDto,
+) -> Result<CampusOverviewFacadeDto, String> {
+    let Some(overview) = facade.overview.as_mut() else {
+        return Ok(facade);
+    };
+    let Some(semester) = overview.semester.as_ref() else {
+        return Ok(facade);
+    };
+    let Some(user) = runtime.cache_user_for_read()? else {
+        return Ok(facade);
+    };
+    let cache = JsonFileCache::<SemesterScheduleCachePayload>::new(
+        academic_schedule_cache_path(&runtime.cache_path, &user.username, semester, runtime.stage),
+        SEMESTER_SCHEDULE_CACHE_SCHEMA_VERSION,
+        SEMESTER_SCHEDULE_CACHE_SERVICE,
+    );
+    let snapshot = runtime
+        .semester_schedule_snapshot
+        .as_ref()
+        .filter(|s| {
+            s.payload.semester == *semester
+                && s.payload.account_scope == cache_account_scope(&user.username)
+        })
+        .cloned()
+        .or_else(|| {
+            cache
+                .read()
+                .ok()
+                .flatten()
+                .filter(|v| {
+                    v.payload.account_scope == cache_account_scope(&user.username)
+                        && v.payload.semester == *semester
+                        && v.payload.stage == runtime.stage
+                })
+                .map(|v| CampusRuntime::cache_snapshot(v.payload))
+        });
+    if let Some(snapshot) = snapshot {
+        let report = runtime.map_semester_schedule_snapshot_raw(&snapshot)?;
+        let (_, state) = storage(runtime, &report)?;
+        let known_courses = courses(runtime, &report);
+        // Keep a newer daily remote response while applying the same local
+        // edits as the semester board, even when its full cache is older.
+        let mut rows = all_records(&report, &state);
+        let date =
+            NaiveDate::parse_from_str(&overview.date, "%Y-%m-%d").map_err(|_| "概览日期无效")?;
+        if facade
+            .section_errors
+            .as_ref()
+            .is_none_or(|e| e.schedule.is_none())
+        {
+            rows.retain(|id, row| {
+                state.records.contains_key(id)
+                    || !local_time(&row.event.starts_at).is_ok_and(|t| t.date_naive() == date)
+            });
+        }
+        for event in &overview.today_schedule {
+            if !state.records.contains_key(&event.id) {
+                rows.insert(event.id.clone(), record(event));
+            }
+        }
+        overview.today_schedule = rows
+            .values()
+            .filter(|r| {
+                !r.removed && local_time(&r.event.starts_at).is_ok_and(|t| t.date_naive() == date)
+            })
+            .map(|r| display_event(r, &state, &known_courses))
+            .collect();
+        overview
+            .today_schedule
+            .sort_by_key(|e| local_time(&e.starts_at).ok());
+        let now = Utc::now();
+        overview.next_schedule = rows
+            .values()
+            .filter(|r| {
+                !r.removed
+                    && local_time(&r.event.starts_at).is_ok_and(|t| t.with_timezone(&Utc) > now)
+            })
+            .min_by_key(|r| local_time(&r.event.starts_at).ok())
+            .map(|r| display_event(r, &state, &known_courses));
+    }
+    Ok(facade)
+}

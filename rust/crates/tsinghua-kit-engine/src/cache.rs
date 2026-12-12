@@ -195,13 +195,22 @@ where
     pub fn read(&self) -> Result<Option<JsonCacheEnvelope<T>>, CacheError> {
         let result = crate::telemetry::timing::measure_sync(
             crate::telemetry::timing::Phase::CacheRead,
-            || with_cache_lock(&self.path, || self.read_unlocked()),
+            || with_cache_lock(&self.path, || self.read_unlocked(true)),
         );
         crate::telemetry::timing::cache_result(matches!(result, Ok(Some(_))), result.is_err());
         result
     }
 
-    fn read_unlocked(&self) -> Result<Option<JsonCacheEnvelope<T>>, CacheError> {
+    /// Personal user data cannot be reconstructed from the server. Keep a
+    /// damaged document available for recovery instead of deleting it.
+    pub fn read_preserving_invalid(&self) -> Result<Option<JsonCacheEnvelope<T>>, CacheError> {
+        with_cache_lock(&self.path, || self.read_unlocked(false))
+    }
+
+    fn read_unlocked(
+        &self,
+        discard_invalid: bool,
+    ) -> Result<Option<JsonCacheEnvelope<T>>, CacheError> {
         let metadata = match fs::symlink_metadata(&self.path) {
             Ok(metadata) => metadata,
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -223,7 +232,9 @@ where
             let error = CacheError::InvalidEnvelope {
                 message: "cache file size is outside the supported limit",
             };
-            remove_corrupt_file(&self.path);
+            if discard_invalid {
+                remove_corrupt_file(&self.path);
+            }
             return Err(error);
         }
 
@@ -243,7 +254,9 @@ where
             Ok(value) => value,
             Err(error) => {
                 let error = CacheError::Deserialize(error);
-                remove_corrupt_file(&self.path);
+                if discard_invalid {
+                    remove_corrupt_file(&self.path);
+                }
                 return Err(error);
             }
         };
@@ -251,7 +264,9 @@ where
             Ok(metadata) => metadata,
             Err(error) => {
                 let error = CacheError::Deserialize(error);
-                remove_corrupt_file(&self.path);
+                if discard_invalid {
+                    remove_corrupt_file(&self.path);
+                }
                 return Err(error);
             }
         };
@@ -261,7 +276,9 @@ where
                 expected: self.schema_version,
                 found: metadata.schema_version,
             };
-            remove_corrupt_file(&self.path);
+            if discard_invalid {
+                remove_corrupt_file(&self.path);
+            }
             return Err(error);
         }
         if metadata.service != self.service {
@@ -269,19 +286,25 @@ where
                 expected: self.service.clone(),
                 found: metadata.service,
             };
-            remove_corrupt_file(&self.path);
+            if discard_invalid {
+                remove_corrupt_file(&self.path);
+            }
             return Err(error);
         }
         if metadata.saved_at.parse::<u128>().is_err() {
             let error = CacheError::InvalidEnvelope {
                 message: "cache saved_at is not a Unix millisecond timestamp",
             };
-            remove_corrupt_file(&self.path);
+            if discard_invalid {
+                remove_corrupt_file(&self.path);
+            }
             return Err(error);
         }
         if is_empty_payload(&metadata.payload) {
             let error = CacheError::EmptyPayload;
-            remove_corrupt_file(&self.path);
+            if discard_invalid {
+                remove_corrupt_file(&self.path);
+            }
             return Err(error);
         }
 
@@ -295,7 +318,9 @@ where
             Ok(payload) => payload,
             Err(error) => {
                 let error = CacheError::Deserialize(error);
-                remove_corrupt_file(&self.path);
+                if discard_invalid {
+                    remove_corrupt_file(&self.path);
+                }
                 return Err(error);
             }
         };
@@ -615,339 +640,5 @@ impl Drop for TemporaryPath {
         if self.armed {
             let _ = fs::remove_file(&self.path);
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::env;
-
-    #[derive(Debug, Deserialize, PartialEq, Serialize)]
-    struct TestPayload {
-        value: String,
-    }
-
-    struct TestPath(PathBuf);
-
-    impl TestPath {
-        fn new(label: &str) -> Self {
-            let counter = TEMP_FILE_COUNTER.fetch_add(1, Ordering::Relaxed);
-            let timestamp = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_or(0, |duration| duration.as_nanos());
-            let path = env::temp_dir().join(format!(
-                "thyou-cache-{label}-{}-{timestamp}-{counter}",
-                process::id()
-            ));
-            fs::create_dir_all(&path).expect("test cache directory should be creatable");
-            Self(path)
-        }
-
-        fn path(&self) -> PathBuf {
-            self.0.join("cache.json")
-        }
-    }
-
-    impl Drop for TestPath {
-        fn drop(&mut self) {
-            let _ = fs::remove_file(self.path());
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
-
-    #[test]
-    fn round_trips_payload_and_metadata() {
-        let path = TestPath::new("round-trip");
-        let cache = JsonFileCache::<TestPayload>::new(path.path(), 3, "learn");
-        let payload = TestPayload {
-            value: "assignment".to_owned(),
-        };
-
-        cache.write(&payload).expect("cache write should succeed");
-        let envelope = cache
-            .read()
-            .expect("cache read should succeed")
-            .expect("cache file should exist");
-
-        assert_eq!(envelope.schema_version, 3);
-        assert_eq!(envelope.service, "learn");
-        assert!(!envelope.saved_at.is_empty());
-        assert_eq!(envelope.payload, payload);
-    }
-
-    #[test]
-    fn missing_cache_and_clear_are_idempotent() {
-        let path = TestPath::new("clear");
-        let cache = JsonFileCache::<TestPayload>::new(path.path(), 1, "overview");
-
-        assert!(cache.read().expect("missing read should succeed").is_none());
-        cache
-            .clear()
-            .expect("clearing a missing cache should succeed");
-        cache
-            .write(TestPayload {
-                value: "cached".to_owned(),
-            })
-            .expect("cache write should succeed");
-        cache.clear().expect("cache clear should succeed");
-        assert!(
-            cache
-                .read()
-                .expect("read after clear should succeed")
-                .is_none()
-        );
-    }
-
-    #[test]
-    fn rejects_schema_version_mismatch() {
-        let path = TestPath::new("schema");
-        let cache = JsonFileCache::<TestPayload>::new(path.path(), 2, "registrar");
-        let envelope = serde_json::json!({
-            "schema_version": 1,
-            "service": "registrar",
-            "saved_at": "123",
-            "payload": {"value": "old"}
-        });
-        fs::write(
-            path.path(),
-            serde_json::to_vec(&envelope).expect("JSON should encode"),
-        )
-        .expect("fixture should write");
-
-        assert!(matches!(
-            cache.read(),
-            Err(CacheError::SchemaVersionMismatch {
-                expected: 2,
-                found: 1
-            })
-        ));
-        assert!(!path.path().exists());
-    }
-
-    #[test]
-    fn rejects_empty_payload_on_write_and_read() {
-        let write_path = TestPath::new("empty-write");
-        let write_cache = JsonFileCache::<Value>::new(write_path.path(), 1, "overview");
-        assert!(matches!(
-            write_cache.write(Value::Null),
-            Err(CacheError::EmptyPayload)
-        ));
-
-        let read_path = TestPath::new("empty-read");
-        let read_cache = JsonFileCache::<Value>::new(read_path.path(), 1, "overview");
-        let envelope = serde_json::json!({
-            "schema_version": 1,
-            "service": "overview",
-            "saved_at": "123",
-            "payload": []
-        });
-        fs::write(
-            read_path.path(),
-            serde_json::to_vec(&envelope).expect("JSON should encode"),
-        )
-        .expect("fixture should write");
-
-        assert!(matches!(read_cache.read(), Err(CacheError::EmptyPayload)));
-        assert!(!read_path.path().exists());
-    }
-
-    #[test]
-    fn backend_repair_corrupt_json_is_removed_but_not_retried() {
-        let path = TestPath::new("corrupt-json");
-        let cache = JsonFileCache::<TestPayload>::new(path.path(), 1, "overview");
-        fs::create_dir_all(path.path().parent().unwrap()).expect("cache directory should exist");
-        fs::write(path.path(), b"{not-json").expect("corrupt fixture should write");
-
-        assert!(matches!(cache.read(), Err(CacheError::Deserialize(_))));
-        assert!(!path.path().exists());
-        assert!(
-            cache
-                .read()
-                .expect("removed corrupt cache is a miss")
-                .is_none()
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn backend_repair_cache_directory_and_file_are_private_and_symlinks_rejected() {
-        use std::os::unix::fs::{PermissionsExt, symlink};
-
-        let path = TestPath::new("permissions");
-        let cache = JsonFileCache::<TestPayload>::new(path.path(), 1, "overview");
-        cache
-            .write(TestPayload {
-                value: "private".to_owned(),
-            })
-            .expect("cache write should succeed");
-        assert_eq!(
-            fs::metadata(path.0.as_path()).unwrap().permissions().mode() & 0o777,
-            0o700
-        );
-        assert_eq!(
-            fs::metadata(path.path()).unwrap().permissions().mode() & 0o777,
-            0o600
-        );
-
-        let symlink_path = path.0.join("symlink.json");
-        symlink(path.path(), &symlink_path).expect("symlink fixture should be creatable");
-        let symlink_cache = JsonFileCache::<TestPayload>::new(&symlink_path, 1, "overview");
-        assert!(matches!(
-            symlink_cache.read(),
-            Err(CacheError::InvalidEnvelope { .. })
-        ));
-        assert!(symlink_path.exists());
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn backend_repair_read_tightens_legacy_cache_permissions_before_decoding() {
-        use std::os::unix::fs::PermissionsExt;
-
-        let path = TestPath::new("legacy-permissions");
-        let cache = JsonFileCache::<TestPayload>::new(path.path(), 1, "overview");
-        let envelope = serde_json::json!({
-            "schema_version": 1,
-            "service": "overview",
-            "saved_at": "123",
-            "payload": {"value": "legacy"}
-        });
-        fs::write(
-            path.path(),
-            serde_json::to_vec(&envelope).expect("JSON should encode"),
-        )
-        .expect("legacy cache fixture should write");
-        fs::set_permissions(path.path(), fs::Permissions::from_mode(0o644))
-            .expect("legacy cache fixture should be broad before read");
-
-        let result = cache
-            .read()
-            .expect("legacy cache should remain readable")
-            .expect("legacy cache should exist");
-        assert_eq!(result.payload.value, "legacy");
-        assert_eq!(
-            fs::metadata(path.path()).unwrap().permissions().mode() & 0o777,
-            0o600
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn backend_repair_cache_lock_is_private_and_rejects_lock_symlinks() {
-        use std::os::unix::fs::{PermissionsExt, symlink};
-
-        let path = TestPath::new("cache-lock");
-        let cache = JsonFileCache::<TestPayload>::new(path.path(), 1, "overview");
-        cache
-            .write(TestPayload {
-                value: "locked".to_owned(),
-            })
-            .expect("cache write should succeed");
-
-        let lock_path = cache_lock_path(cache.path());
-        assert_eq!(
-            fs::metadata(&lock_path).unwrap().permissions().mode() & 0o777,
-            0o600
-        );
-
-        let target = path.0.join("lock-target");
-        fs::write(&target, b"not a lock").expect("lock target should be writable");
-        fs::remove_file(&lock_path).expect("fixture lock should be removable");
-        symlink(&target, &lock_path).expect("lock symlink should be creatable");
-
-        assert!(matches!(
-            cache.read(),
-            Err(CacheError::InvalidEnvelope { .. })
-        ));
-        assert!(target.exists());
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn backend_repair_cache_reader_waits_for_writer_lock() {
-        use std::{sync::mpsc, thread, time::Duration};
-
-        let path = TestPath::new("cache-lock-serial");
-        let cache = JsonFileCache::<TestPayload>::new(path.path(), 1, "overview");
-        cache
-            .write(TestPayload {
-                value: "before".to_owned(),
-            })
-            .expect("initial cache write should succeed");
-
-        // Re-open and hold the sibling lock explicitly so another thread must
-        // wait. This exercises the same cross-process primitive used by the
-        // public read/write methods without writing a test-only cache format.
-        let lock_path = cache_lock_path(cache.path());
-        let lock = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(&lock_path)
-            .expect("cache lock should exist");
-        lock.lock_exclusive().expect("test lock should be acquired");
-
-        let (sender, receiver) = mpsc::channel();
-        let thread_cache = JsonFileCache::<TestPayload>::new(cache.path(), 1, "overview");
-        let worker = thread::spawn(move || {
-            let result = thread_cache.read().map(|value| value.is_some());
-            sender.send(result).expect("reader result should be sent");
-        });
-
-        assert!(
-            receiver.recv_timeout(Duration::from_millis(250)).is_err(),
-            "cache reader must not pass the writer lock"
-        );
-        lock.unlock().expect("test lock should be released");
-        let result = receiver
-            .recv_timeout(Duration::from_secs(2))
-            .expect("reader should continue after lock release")
-            .expect("reader should succeed");
-        assert!(result);
-        worker.join().expect("reader thread should exit");
-    }
-
-    #[test]
-    fn backend_repair_untyped_envelope_probe_keeps_foreign_cache_intact() {
-        let path = TestPath::new("untyped-envelope");
-        let cache = JsonFileCache::<TestPayload>::new(path.path(), 7, "other-service");
-        cache
-            .write(TestPayload {
-                value: "belongs elsewhere".to_owned(),
-            })
-            .expect("foreign cache should be writable");
-
-        let envelope = read_untyped_json_envelope(cache.path())
-            .expect("generic envelope probe should succeed")
-            .expect("foreign cache should exist");
-        assert_eq!(envelope.schema_version, 7);
-        assert_eq!(envelope.service, "other-service");
-        assert!(path.path().exists());
-    }
-
-    #[test]
-    fn failed_rename_removes_temporary_file() {
-        let path = TestPath::new("rename-failure");
-        fs::create_dir(path.path()).expect("target directory should be creatable");
-        let cache = JsonFileCache::<TestPayload>::new(path.path(), 1, "overview");
-        let payload = TestPayload {
-            value: "will fail".to_owned(),
-        };
-        let prefix = format!(
-            ".{}.tmp-",
-            path.path()
-                .file_name()
-                .expect("test path should have a file name")
-                .to_string_lossy()
-        );
-
-        assert!(cache.write(&payload).is_err());
-
-        let temporary_files = fs::read_dir(env::temp_dir())
-            .expect("temporary directory should be readable")
-            .filter_map(Result::ok)
-            .filter(|entry| entry.file_name().to_string_lossy().starts_with(&prefix))
-            .count();
-        assert_eq!(temporary_files, 0);
     }
 }

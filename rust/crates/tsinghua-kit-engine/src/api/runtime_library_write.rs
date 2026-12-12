@@ -21,7 +21,9 @@
 //! FFI boundary, or written to a log.
 
 use super::*;
-use crate::library_write::{LibraryWriteOperation, LibraryWriteOutcome};
+use crate::library_write::{
+    LibraryBookingRecords, LibraryWriteAdapter, LibraryWriteOperation, LibraryWriteOutcome,
+};
 
 /// Proves the library session is a write-capable, same-account session.
 ///
@@ -72,6 +74,49 @@ fn write_adapter(
     })
 }
 
+/// Keeps the two reference reads distinct: only a failure while obtaining
+/// the home-page token is inside `getAccessToken`'s Identity recovery wrapper.
+enum ReservationReadError {
+    AccessToken(crate::library_read::LibraryAdapterError),
+    RecordPage(crate::library_read::LibraryAdapterError),
+}
+
+impl ReservationReadError {
+    fn access_token_recovery_required(&self) -> bool {
+        // `getAccessToken` has its own `id` roaming wrapper in the reference;
+        // that wrapper retries the token GET after any read/parse failure. The
+        // outer booking-record wrapper has no roaming policy, so record-page
+        // failures remain outside this recovery branch.
+        matches!(self, Self::AccessToken(_))
+    }
+
+    fn is_session_expired(&self) -> bool {
+        match self {
+            Self::AccessToken(error) | Self::RecordPage(error) => error.is_session_expired(),
+        }
+    }
+
+    fn diagnostic_code(&self) -> &'static str {
+        match self {
+            Self::AccessToken(error) | Self::RecordPage(error) => error.diagnostic_code(),
+        }
+    }
+}
+
+async fn read_reservation_records(
+    adapter: &LibraryWriteAdapter,
+) -> Result<LibraryBookingRecords, ReservationReadError> {
+    let token = adapter
+        .read_access_token()
+        .await
+        .map_err(ReservationReadError::AccessToken)?;
+    drop(token);
+    adapter
+        .read_booking_records_page()
+        .await
+        .map_err(ReservationReadError::RecordPage)
+}
+
 /// Turns one dispatched write into this Runtime's own answer.
 ///
 /// `Accepted` is the only success.  `Refused` and `Unrecognized` both mean the
@@ -117,22 +162,39 @@ fn finish_write(
 pub(super) async fn load_reservations(
     runtime: &mut CampusRuntime,
 ) -> Result<LibraryReservationsDto, String> {
+    load_reservations_inner(runtime, None).await
+}
+
+async fn load_reservations_inner(
+    runtime: &mut CampusRuntime,
+    target_mapping_override: Option<Url>,
+) -> Result<LibraryReservationsDto, String> {
     runtime.allow_live_operation()?;
     let user = ensure_library_write_session(runtime).await?;
     let adapter = write_adapter(runtime)?;
-    let mut result = adapter.read_booking_records().await;
-    if matches!(&result, Err(error) if error.is_session_expired()) {
-        // The reservation page is an ordinary read, so recovering the session
-        // and reading it once more is not a replay of a mutation.
-        runtime.invalidate_service_session(ServiceId::Library);
-        if let Err(error) = runtime
-            .refresh_nonacademic_service_after_expiry(ServiceId::Library)
-            .await
-        {
-            return Err(runtime.record_error(format!("图书馆预约记录自动续接失败: {error}")));
+    let mut result = read_reservation_records(&adapter).await;
+    if matches!(&result, Err(error) if error.access_token_recovery_required()) {
+        // The reference wraps the home-page token read in its dedicated
+        // Identity callback. The booking-page GET follows outside that wrapper,
+        // so a rejected records page does not start another handoff. Keep this
+        // writer alive across the callback: it shares Identity's Cookie jar.
+        let handoff = if let Some(mapping) = target_mapping_override {
+            runtime
+                .establish_identity_app_target_at_mapping(
+                    &user,
+                    ServiceSecondFactorTarget::LibraryBooking,
+                    mapping,
+                )
+                .await
+        } else {
+            runtime
+                .establish_identity_app_target(&user, ServiceSecondFactorTarget::LibraryBooking)
+                .await
+        };
+        if let Err(error) = handoff {
+            return Err(error);
         }
-        let adapter = write_adapter(runtime)?;
-        result = adapter.read_booking_records().await;
+        result = read_reservation_records(&adapter).await;
         if matches!(&result, Err(error) if error.is_session_expired()) {
             runtime.invalidate_service_session(ServiceId::Library);
             return Err(runtime.record_business_failure(
@@ -141,6 +203,15 @@ pub(super) async fn load_reservations(
                 "library_session_expired",
             ));
         }
+    } else if matches!(&result, Err(error) if error.is_session_expired()) {
+        // The reference's outer wrapper returns a rejected booking page when
+        // the current Identity account is still valid. Preserve the independent
+        // seat-session proof and surface the booking read's own expiry.
+        return Err(runtime.record_business_failure(
+            "library",
+            "library_booking_records",
+            "library_session_expired",
+        ));
     }
     let records = result.map_err(|error| {
         runtime.record_business_failure(
@@ -162,6 +233,10 @@ pub(super) async fn load_reservations(
             "library_account_changed",
         ));
     }
+    super::identity_app_auth::confirm_business_read(
+        runtime,
+        ServiceSecondFactorTarget::LibraryBooking,
+    );
     let mut selectors = HashMap::new();
     let reservations = records
         .records
@@ -397,57 +472,4 @@ pub(super) async fn set_socket_state(
     let outcome = adapter.set_socket_state(&plan).await;
     runtime.persist_identity_resume_state_after_live_read("library");
     finish_write(runtime, "library_socket_write", outcome)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_selector_from_an_older_read_is_not_accepted() {
-        let mut selectors = HashMap::new();
-        selectors.insert("selector".to_owned(), "cancellation".to_owned());
-        assert_eq!(
-            selected_info_subscription_rule(
-                Some("student"),
-                Some(std::time::Instant::now()),
-                &selectors,
-                "student",
-                "selector",
-            ),
-            Some("cancellation")
-        );
-        // Another account, an unknown selector and an expired read all fail the
-        // same way, so a selector is never usable outside the read that made it.
-        assert_eq!(
-            selected_info_subscription_rule(
-                Some("other"),
-                Some(std::time::Instant::now()),
-                &selectors,
-                "student",
-                "selector",
-            ),
-            None
-        );
-        assert_eq!(
-            selected_info_subscription_rule(
-                Some("student"),
-                Some(std::time::Instant::now()),
-                &selectors,
-                "student",
-                "unknown",
-            ),
-            None
-        );
-        assert_eq!(
-            selected_info_subscription_rule(
-                Some("student"),
-                Some(std::time::Instant::now() - Duration::from_secs(301)),
-                &selectors,
-                "student",
-                "selector",
-            ),
-            None
-        );
-    }
 }

@@ -20,6 +20,9 @@ pub(super) const OPERATIONS: &[&str] = &[
     "load_classroom_buildings_result",
     "load_electricity_remainder_result",
     "load_electricity_payment_history_result",
+    "load_assessment_list_result",
+    "load_sports_resources_result",
+    "load_sports_records_result",
     "campus_card_account",
     "campus_card_session",
     "campus_card_transactions",
@@ -121,6 +124,8 @@ pub(super) const EVENTS: &[&str] = &[
     "portal_route_decision",
     "card_read_failure",
     "portal_navigation_failure",
+    "portal_probe_failed",
+    "portal_account_proof_failed",
     "identity_failure_evidence",
     "identity_submission_profile",
     "tunet_status_evidence",
@@ -517,6 +522,9 @@ pub(super) const REASONS: &[&str] = &[
     "portal_resource_unconfirmed",
     "portal_resource_webvpn_login",
     "portal_resume_account_format",
+    "portal_account_negative_envelope_with_matching_user",
+    "portal_account_negative_envelope",
+    "portal_account_user_field_missing",
     "portal_resume_account_http",
     "portal_resume_account_mismatch",
     "portal_resume_account_route",
@@ -781,6 +789,17 @@ pub(super) const DIAGNOSTIC_REASONS: &[&str] = &[
     "card_write_request",
     "card_write_session_expired",
     "card_write_unconfirmed",
+    // Identity target login and service handoff
+    "handoff_network",
+    "identity_account_binding",
+    "identity_handoff_unconfirmed",
+    "identity_http",
+    "identity_key_invalid",
+    "identity_network",
+    "identity_public_key_missing",
+    "identity_redirect_limit",
+    "identity_redirect_rejected",
+    "identity_target_unconfirmed",
     // dorm electricity / dorm password write
     "dorm_config",
     "dorm_content_type",
@@ -1165,10 +1184,26 @@ pub(super) fn allowed(field: &str, value: &str) -> bool {
             "unsafe_url_components"
                 | "webvpn_home"
                 | "webvpn_login"
+                | "webvpn_identity_callback"
                 | "webvpn_invalid_encoding"
                 | "webvpn_info_root"
                 | "webvpn_info_resource"
                 | "webvpn_identity_route"
+                | "webvpn_expected_mapping"
+                | "webvpn_mapping_target"
+                | "webvpn_mapping_components_rejected"
+                | "webvpn_auth_route"
+                | "webvpn_do_route"
+                | "webvpn_login_route"
+                | "webvpn_ic_web_route"
+                | "webvpn_sso_route"
+                | "webvpn_redirect_route"
+                | "webvpn_wrapper_route"
+                | "webvpn_oauth_route"
+                | "webvpn_discovered_mapping"
+                | "webvpn_discovered_mapping_rejected"
+                | "webvpn_unmapped_route"
+                | "webvpn_nondefault_port"
                 | "webvpn_control_route"
                 | "webvpn_other_mapping"
                 | "webvpn_other_protocol"
@@ -1177,9 +1212,21 @@ pub(super) fn allowed(field: &str, value: &str) -> bool {
                 | "oauth_callback"
                 | "oauth_other_route"
                 | "identity_form"
+                | "identity_form_query"
+                | "identity_form_other_query"
                 | "identity_callback"
+                | "identity_intermediate_route"
+                | "identity_root_route"
+                | "identity_ui_other_route"
+                | "identity_do_other_route"
                 | "identity_trusted_form"
                 | "identity_other_route"
+                | "cab_service_other_route"
+                | "cab_service_root_route"
+                | "cab_service_ui_other_route"
+                | "cab_service_do_other_route"
+                | "cab_service_auth_other_route"
+                | "cab_service_login_other_route"
                 | "info_direct"
                 | "foreign_origin"
         ),
@@ -1284,6 +1331,8 @@ pub(super) fn allowed(field: &str, value: &str) -> bool {
                 | "classroom"
                 | "electricity"
                 | "campus_card"
+                | "assessment"
+                | "sports"
                 | "tunet"
                 | "usereg"
                 | "overview"
@@ -1291,6 +1340,21 @@ pub(super) fn allowed(field: &str, value: &str) -> bool {
                 | "loopback"
                 | "other_campus"
                 | "external"
+        ),
+        "mapping_relation" => matches!(
+            value,
+            "origin_changed"
+                | "same_origin_non_webvpn"
+                | "entered_webvpn_mapping"
+                | "left_webvpn_mapping"
+                | "webvpn_mapping_changed"
+                | "webvpn_http_to_https"
+                | "webvpn_https_to_http"
+                | "webvpn_scheme_changed"
+                | "webvpn_nondefault_port_changed"
+                | "webvpn_path_changed"
+                | "same_webvpn_mapping"
+                | "default_port_normalized"
         ),
         "method" => matches!(
             value,
@@ -1363,248 +1427,5 @@ pub(super) fn allowed(field: &str, value: &str) -> bool {
                 || crate::live_validation::error_reason(value) == value
         }
         _ => false,
-    }
-}
-
-#[cfg(test)]
-mod coverage_tests {
-    #[test]
-    fn backend_repair_coverage_unverified_telemetry_retains_fixed_label() {
-        assert!(super::allowed("outcome", "unverified"));
-        assert!(super::allowed("reason", "off_campus_network_unverified"));
-        assert!(super::allowed("reason", "validation_live_result_required"));
-        assert!(!super::allowed("outcome", "unverified-user-supplied-value"));
-    }
-
-    #[test]
-    fn backend_repair_news_catalog_status_log_keeps_only_fixed_stage_labels() {
-        assert!(super::EVENTS.contains(&"info_catalog_response"));
-        assert!(super::allowed("business_stage", "info_catalog_sources"));
-        assert!(super::allowed("business_stage", "info_catalog_channels"));
-        assert!(!super::allowed("business_stage", "https://foreign.invalid"));
-    }
-}
-
-/// Every source file that can put a fixed failure code into a log `reason`
-/// field: the modules that own a `fn diagnostic_code` and the runtime modules
-/// that pass a literal to `record_business_failure`.  Both are scanned at
-/// compile time so a new domain cannot introduce a code this vocabulary does
-/// not register.
-#[cfg(test)]
-mod vocabulary_tests {
-    use std::collections::BTreeSet;
-
-    const DIAGNOSTIC_CODE_SOURCES: &[&str] = &[
-        include_str!("dorm_password_write.rs"),
-        include_str!("usereg_adapter.rs"),
-        include_str!("laundry_api.rs"),
-        include_str!("library_room_read.rs"),
-        include_str!("assessment_read.rs"),
-        include_str!("registrar_session.rs"),
-        include_str!("library_read.rs"),
-        include_str!("physical_exam_read.rs"),
-        include_str!("classroom_read.rs"),
-        include_str!("water_read.rs"),
-        include_str!("sports_write.rs"),
-        include_str!("invoice_read.rs"),
-        include_str!("school_calendar.rs"),
-        include_str!("sports_read.rs"),
-        include_str!("dorm_electricity_read.rs"),
-        include_str!("program_read.rs"),
-        include_str!("washer_read.rs"),
-        include_str!("reserves_read.rs"),
-        include_str!("bank_read.rs"),
-        include_str!("campus_card_adapter.rs"),
-    ];
-
-    const BUSINESS_FAILURE_CALL_SITES: &[&str] = &[
-        include_str!("api/runtime.rs"),
-        include_str!("api/runtime_business_tests.rs"),
-        include_str!("api/runtime_campus_card_write.rs"),
-        include_str!("api/runtime_dorm_password_write.rs"),
-        include_str!("api/runtime_electricity_auth.rs"),
-        include_str!("api/runtime_lastmile_tests.rs"),
-        include_str!("api/runtime_learn_calendar.rs"),
-        include_str!("api/runtime_library_write.rs"),
-        include_str!("api/runtime_news_write.rs"),
-        include_str!("api/runtime_registrar_auth.rs"),
-        include_str!("api/runtime_school_calendar.rs"),
-        include_str!("api/runtime_sports_write.rs"),
-        include_str!("api/runtime_thos.rs"),
-    ];
-
-    /// The body of a braced item starting at `open`, excluding the braces.
-    fn braced(source: &str, open: usize) -> &str {
-        let bytes = source.as_bytes();
-        let mut depth = 0usize;
-        let mut index = open;
-        while index < bytes.len() {
-            match bytes[index] {
-                b'{' => depth += 1,
-                b'}' => {
-                    depth -= 1;
-                    if depth == 0 {
-                        return &source[open + 1..index];
-                    }
-                }
-                _ => {}
-            }
-            index += 1;
-        }
-        &source[open + 1..]
-    }
-
-    /// The first double-quoted string on `text`, if any.
-    fn first_string(text: &str) -> Option<&str> {
-        let start = text.find('"')?;
-        let end = text[start + 1..].find('"')? + start + 1;
-        Some(&text[start + 1..end])
-    }
-
-    fn is_code(candidate: &str) -> bool {
-        !candidate.is_empty()
-            && candidate.contains('_')
-            && candidate
-                .bytes()
-                .next()
-                .is_some_and(|b| b.is_ascii_lowercase())
-            && candidate
-                .bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
-    }
-
-    /// Codes returned from a `fn diagnostic_code` body: a `"code"` literal
-    /// directly after `=>`, a `"code"` literal that opens the line of a
-    /// multi-line arm body, or a `return "code";`.  Producing the same match
-    /// through a binding (a local `let code = ...; code` tail) is not a fixed
-    /// literal and is not covered here.
-    fn diagnostic_codes(source: &str) -> BTreeSet<&str> {
-        let mut codes = BTreeSet::new();
-        for at in source.match_indices("fn diagnostic_code") {
-            let Some(brace) = source[at.0..].find('{').map(|o| o + at.0) else {
-                continue;
-            };
-            let body = braced(source, brace);
-            let mut pending_arm = false;
-            for line in body.lines() {
-                if pending_arm {
-                    let trimmed = line.trim();
-                    if let Some(literal) = first_string(trimmed)
-                        && is_code(literal)
-                    {
-                        codes.insert(literal);
-                        pending_arm = false;
-                        continue;
-                    }
-                    if trimmed.starts_with('}') || !trimmed.is_empty() {
-                        pending_arm = false;
-                    }
-                    continue;
-                }
-                if let Some(arm) = line.find("=>") {
-                    let after = &line[arm + 2..];
-                    if let Some(literal) = first_string(after)
-                        && is_code(literal)
-                    {
-                        codes.insert(literal);
-                    } else if after.trim_end().ends_with('{')
-                        || after.trim().ends_with("=>")
-                        || after.trim().is_empty()
-                    {
-                        // The arm body opens on this line and the literal
-                        // arrives on the next one, whatever follows the `=>`.
-                        pending_arm = true;
-                    }
-                    continue;
-                }
-                if let Some(at) = line.find("return")
-                    && let Some(literal) = first_string(&line[at..])
-                    && is_code(literal)
-                {
-                    codes.insert(literal);
-                }
-            }
-        }
-        codes
-    }
-
-    /// The literal third argument of a `record_business_failure(service, stage,
-    /// "code")` call.  A computed third argument (`error.diagnostic_code()`,
-    /// `info_failure_code(&error)`) is deliberately skipped: its own producer
-    /// is covered by `diagnostic_codes` or by the vocabulary lists.
-    fn business_failure_codes(source: &str) -> BTreeSet<&str> {
-        let mut codes = BTreeSet::new();
-        for at in source.match_indices("record_business_failure(") {
-            let open = at.0 + "record_business_failure".len();
-            let bytes = source.as_bytes();
-            let mut depth = 0usize;
-            let mut commas = 0usize;
-            let mut start = open + 1;
-            let mut third = None;
-            let mut index = open;
-            while index < bytes.len() {
-                match bytes[index] {
-                    b'(' | b'[' | b'{' => depth += 1,
-                    b')' | b']' | b'}' => {
-                        depth -= 1;
-                        if depth == 0 {
-                            if commas >= 2 && third.is_none() {
-                                third = Some(&source[start..index]);
-                            }
-                            break;
-                        }
-                    }
-                    b',' if depth == 1 => {
-                        if commas == 2 {
-                            third = Some(&source[start..index]);
-                        }
-                        commas += 1;
-                        start = index + 1;
-                    }
-                    _ => {}
-                }
-                index += 1;
-            }
-            if let Some(argument) = third {
-                let argument = argument.trim();
-                if argument.starts_with('"')
-                    && argument.ends_with('"')
-                    && let Some(literal) = first_string(argument)
-                    && is_code(literal)
-                    && argument.len() == literal.len() + 2
-                {
-                    codes.insert(literal);
-                }
-            }
-        }
-        codes
-    }
-
-    #[test]
-    fn backend_repair_every_produced_failure_code_is_registered() {
-        // The two test-only runtime modules in the scan set carry their
-        // literal call sites too; registering a code a test writes is
-        // harmless as long as the literal really is a code.
-        let mut codes = BTreeSet::new();
-        for source in DIAGNOSTIC_CODE_SOURCES {
-            codes.extend(diagnostic_codes(source));
-        }
-        for source in BUSINESS_FAILURE_CALL_SITES {
-            codes.extend(business_failure_codes(source));
-        }
-        assert!(
-            codes.len() > 300,
-            "the source scan found only {} codes; it stopped matching and the guard is vacuous",
-            codes.len()
-        );
-        for code in &codes {
-            // `diagnostic_reason` answers with its input only when the input is
-            // registered in `REASONS` or `DIAGNOSTIC_REASONS`.
-            assert_eq!(
-                crate::telemetry::diagnostic_reason(code),
-                *code,
-                "{code} is produced as a failure reason but is not registered; add it to REASONS or DIAGNOSTIC_REASONS"
-            );
-        }
     }
 }

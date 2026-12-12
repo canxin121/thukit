@@ -397,10 +397,6 @@ fn schema_with_reference_fallback(
     }
 }
 
-#[cfg(test)]
-pub(super) fn test_reference_graduate_layout(labels: &[String]) -> Option<GradeColumnLayout> {
-    reference_graduate_schema(labels, AcademicStage::Graduate, true)
-}
 fn columns(layout: GradeColumnLayout) -> [usize; 6] {
     [
         layout.course_code,

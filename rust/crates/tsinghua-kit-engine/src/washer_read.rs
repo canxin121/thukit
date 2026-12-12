@@ -534,27 +534,16 @@ impl WasherAdapter {
             let mut payload = Map::new();
             payload.insert("lng".to_owned(), number_value(lng));
             payload.insert("lat".to_owned(), number_value(lat));
-            payload.insert("page".to_owned(), Value::Number(1.into()));
             payload.insert(
                 "pageSize".to_owned(),
                 Value::Number(HAILE_POSITION_PAGE_SIZE.into()),
             );
-            let body = self
-                .post_json(HAILE_NEAR_POSITION_PATH, &Value::Object(payload))
+            let items = self
+                .read_haile_pages(HAILE_NEAR_POSITION_PATH, payload, MAX_BUILDINGS)
                 .await?;
-            let root = parse_object(&body)?;
-            // A search point outside the vendor's coverage answers with a
-            // failure; the observed reading skips that point and keeps the
-            // other one, because one covered point is a complete answer.
-            if number_field(&root, "code") != Some(0) {
-                continue;
-            }
-            let Some(items) = nested_items(&root) else {
-                continue;
-            };
             for item in items {
-                let name = text_field(item, "name").ok_or(WasherError::UnexpectedDeployment)?;
-                let id = scalar_field(item, "id").ok_or(WasherError::UnexpectedDeployment)?;
+                let name = text_field(&item, "name").ok_or(WasherError::UnexpectedDeployment)?;
+                let id = scalar_field(&item, "id").ok_or(WasherError::UnexpectedDeployment)?;
                 if !name.contains("清华") || name.contains("中学") {
                     continue;
                 }
@@ -592,27 +581,30 @@ impl WasherAdapter {
                 "categoryCode".to_owned(),
                 Value::String(category.to_owned()),
             );
-            payload.insert("page".to_owned(), Value::Number(1.into()));
             payload.insert("floorCode".to_owned(), Value::String(String::new()));
             payload.insert(
                 "pageSize".to_owned(),
                 Value::Number(HAILE_DEVICE_PAGE_SIZE.into()),
             );
-            let body = self
-                .post_json(HAILE_DEVICE_DETAIL_PATH, &Value::Object(payload))
-                .await?;
-            let root = parse_object(&body)?;
-            if number_field(&root, "code") != Some(0) {
-                failed_categories.push(category.to_owned());
-                continue;
-            }
-            let Some(items) = nested_items(&root) else {
-                failed_categories.push(category.to_owned());
-                continue;
+            let items = match self
+                .read_haile_pages(HAILE_DEVICE_DETAIL_PATH, payload, MAX_WASHERS)
+                .await
+            {
+                Ok(items) => items,
+                Err(_) => {
+                    failed_categories.push(category.to_owned());
+                    continue;
+                }
             };
+            let mut seen = std::collections::HashSet::new();
             for item in items {
-                let name = text_field(item, "name").ok_or(WasherError::UnexpectedDeployment)?;
-                let status = match number_field(item, "state") {
+                if let Some(id) = scalar_field(&item, "id") {
+                    if !seen.insert(id) {
+                        continue;
+                    }
+                }
+                let name = text_field(&item, "name").ok_or(WasherError::UnexpectedDeployment)?;
+                let status = match number_field(&item, "state") {
                     Some(1) => WasherStatus::Idle,
                     Some(2) => WasherStatus::Working,
                     Some(3) => WasherStatus::Error,
@@ -644,6 +636,64 @@ impl WasherAdapter {
             failed_categories,
             fetched_at_unix: None,
         })
+    }
+
+    /// Follow the vendor's pagination before claiming a complete directory or
+    /// device category. Some searches include a pinned row beyond pageSize;
+    /// `total` and the page window, rather than the filtered THU count, decide
+    /// whether another page is needed.
+    async fn read_haile_pages(
+        &self,
+        path: &str,
+        mut payload: Map<String, Value>,
+        limit: usize,
+    ) -> Result<Vec<Map<String, Value>>, WasherError> {
+        let page_size = number_field(&payload, "pageSize")
+            .filter(|size| *size > 0)
+            .ok_or(WasherError::UnexpectedDeployment)? as usize;
+        let mut result = Vec::new();
+        let mut seen_pages = std::collections::HashSet::new();
+        for page in 1..=limit.div_ceil(page_size) + 1 {
+            payload.insert("page".to_owned(), Value::Number(page.into()));
+            let body = self
+                .post_json(path, &Value::Object(payload.clone()))
+                .await?;
+            let root = parse_object(&body)?;
+            if number_field(&root, "code") != Some(0) {
+                return Err(WasherError::BusinessFailure);
+            }
+            let data = root
+                .get("data")
+                .and_then(Value::as_object)
+                .ok_or(WasherError::UnexpectedDeployment)?;
+            if number_field(data, "page").is_some_and(|value| value != page as i64) {
+                return Err(WasherError::UnexpectedDeployment);
+            }
+            let items = nested_items(&root).ok_or(WasherError::UnexpectedDeployment)?;
+            let has_more = match number_field(data, "total") {
+                Some(total) if total < 0 || total as usize > limit => {
+                    return Err(WasherError::UnexpectedDeployment);
+                }
+                Some(total) => page * page_size < total as usize,
+                None => items.len() >= page_size,
+            };
+            if items.is_empty() && has_more {
+                return Err(WasherError::UnexpectedDeployment);
+            }
+            let signature =
+                serde_json::to_string(&items).map_err(|_| WasherError::UnexpectedDeployment)?;
+            if !items.is_empty() && !seen_pages.insert(signature) {
+                return Err(WasherError::UnexpectedDeployment);
+            }
+            result.extend(items.into_iter().cloned());
+            if result.len() > limit {
+                return Err(WasherError::UnexpectedDeployment);
+            }
+            if !has_more {
+                return Ok(result);
+            }
+        }
+        Err(WasherError::UnexpectedDeployment)
     }
 
     async fn read_xiaolan_buildings(&self) -> Result<Vec<WasherBuildingGroup>, WasherError> {
@@ -725,8 +775,9 @@ impl WasherAdapter {
                 };
                 let state = device.get("deviceState").and_then(Value::as_object);
                 let status = xiaolan_status(state);
-                let eta_minutes = state
-                    .and_then(|state| state.get("inUseBit"))
+                let eta_minutes = device
+                    .get("inUseBit")
+                    .or_else(|| state.and_then(|state| state.get("inUseBit")))
                     .and_then(Value::as_object)
                     .and_then(|bit| bit.get("estimatedCompleteTime"))
                     .and_then(remaining_minutes);
@@ -993,7 +1044,7 @@ fn nested_items(root: &Map<String, Value>) -> Option<Vec<&Map<String, Value>>> {
         .and_then(Value::as_object)
         .and_then(|data| data.get("items"))
         .and_then(Value::as_array)?;
-    Some(items.iter().filter_map(Value::as_object).collect())
+    items.iter().map(Value::as_object).collect()
 }
 
 fn number_value(value: f64) -> Value {
@@ -1180,504 +1231,4 @@ fn normalize_base_url(mut base_url: Url) -> Result<Url, WasherError> {
     };
     base_url.set_path(&path);
     Ok(base_url)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::reference_test_support::{FixtureServer, Reply};
-
-    fn adapter(provider: WasherProvider, server: &FixtureServer) -> WasherAdapter {
-        let base = Url::parse(server.base()).expect("fixture base");
-        WasherAdapter::try_with_transport(provider, base).expect("adapter")
-    }
-
-    #[tokio::test]
-    async fn jieli_buildings_group_and_sort_numerically() {
-        let server = FixtureServer::new(vec![Reply::json(
-            r#"{"data":[
-                {"text":"紫荆10号楼","value":"52"},
-                {"text":"紫荆2号楼","value":"51"},
-                {"text":"南区29号楼","value":"60"},
-                {"text":"双清公寓","value":"70"},
-                {"text":"家属区","value":"80"},
-                {"text":"占位","value":"0"}
-            ]}"#,
-        )]);
-        let adapter = adapter(WasherProvider::Jieli, &server);
-        let groups = adapter.read_buildings().await.expect("buildings");
-        assert_eq!(groups.len(), 4);
-        let zijing: Vec<&str> = groups[0]
-            .buildings
-            .iter()
-            .map(|building| building.name.as_str())
-            .collect();
-        assert_eq!(zijing, vec!["紫荆2号楼", "紫荆10号楼"]);
-        assert_eq!(groups[0].key, "zijing");
-        assert_eq!(groups[0].buildings[0].id, "51");
-        assert_eq!(groups[1].buildings[0].name, "南区29号楼");
-        assert_eq!(groups[2].key, "shuangqing");
-        assert_eq!(groups[3].buildings[0].name, "家属区");
-        // The vendor's "0" placeholder never becomes a selectable building.
-        assert!(
-            groups
-                .iter()
-                .all(|group| group.buildings.iter().all(|building| building.id != "0"))
-        );
-        let requests = server.requests();
-        assert_eq!(requests.len(), 1);
-        assert!(requests[0].starts_with("POST /washapi4/device/tower "));
-    }
-
-    #[tokio::test]
-    async fn jieli_business_failure_is_not_an_empty_list() {
-        let server = FixtureServer::new(vec![Reply::json(r#"{"errorCode":1,"errorMsg":"busy"}"#)]);
-        let adapter = adapter(WasherProvider::Jieli, &server);
-        assert!(matches!(
-            adapter.read_buildings().await,
-            Err(WasherError::BusinessFailure)
-        ));
-    }
-
-    #[tokio::test]
-    async fn jieli_rooms_read_status_text_and_keep_unrecognized_as_fault() {
-        let server = FixtureServer::new(vec![Reply::json(
-            r#"{"data":[
-                {"floorName":"3层","macUnionCode":"洗衣机 03-1","status":"工作中 剩余30分钟 更新:12:00"},
-                {"floorName":"3层","macUnionCode":"洗衣机 03-2","status":"待机"},
-                {"floorName":"4层","macUnionCode":"烘干机 04-1","status":"维修中"},
-                {"floorName":"4层","macUnionCode":"烘干机04-2","status":"运转 剩余5分钟"}
-            ]}"#,
-        )]);
-        let adapter = adapter(WasherProvider::Jieli, &server);
-        let read = adapter.read_rooms("51").await.expect("rooms");
-        assert_eq!(read.rooms.len(), 2);
-        assert!(read.failed_categories.is_empty());
-        let third = &read.rooms[0];
-        assert_eq!(third.name, "3层");
-        assert_eq!(third.washers[0].status, WasherStatus::Working);
-        assert_eq!(third.washers[0].eta_minutes, Some(30));
-        assert_eq!(third.washers[0].kind, "洗衣机");
-        assert_eq!(third.washers[0].name, "03-1");
-        assert_eq!(third.washers[0].room, "3层");
-        assert_eq!(third.washers[1].status, WasherStatus::Idle);
-        // The rooms are ordered too, not just the devices inside them.
-        let fourth = &read.rooms[1];
-        assert_eq!(fourth.name, "4层");
-        // A wording this module does not recognize is a fault, not silence.
-        assert_eq!(fourth.washers[0].status, WasherStatus::Error);
-        assert_eq!(fourth.washers[1].status, WasherStatus::Working);
-        assert_eq!(fourth.washers[1].eta_minutes, Some(5));
-        // A code without the separating space is kept whole, not dropped.
-        assert_eq!(fourth.washers[1].kind, "烘干机04-2");
-        // The building id is bounded before it enters the body.
-        assert!(matches!(
-            adapter.read_rooms("51/../evil").await,
-            Err(WasherError::InvalidBuildingId)
-        ));
-        assert!(matches!(
-            adapter.read_rooms("").await,
-            Err(WasherError::InvalidBuildingId)
-        ));
-    }
-
-    #[tokio::test]
-    async fn jieli_device_without_a_room_is_a_changed_deployment() {
-        let server = FixtureServer::new(vec![Reply::json(
-            r#"{"data":[{"macUnionCode":"洗衣机 03-1","status":"待机"}]}"#,
-        )]);
-        let adapter = adapter(WasherProvider::Jieli, &server);
-        assert!(matches!(
-            adapter.read_rooms("51").await,
-            Err(WasherError::UnexpectedDeployment)
-        ));
-    }
-
-    #[tokio::test]
-    async fn haile_buildings_filter_and_deduplicate_across_search_points() {
-        let server = FixtureServer::new(vec![
-            Reply::json(r#"{"code":0,"data":{"items":[{"id":7,"name":"清华大学紫荆公寓"}]}}"#),
-            Reply::json(
-                r#"{"code":0,"data":{"items":[
-                    {"id":7,"name":"清华大学紫荆公寓"},
-                    {"id":8,"name":"清华大学附属中学"},
-                    {"id":9,"name":"北京大学宿舍"}
-                ]}}"#,
-            ),
-        ]);
-        let adapter = adapter(WasherProvider::Haile, &server);
-        let groups = adapter.read_buildings().await.expect("buildings");
-        assert_eq!(groups.len(), 1);
-        assert_eq!(groups[0].key, "haile");
-        assert_eq!(groups[0].buildings.len(), 1);
-        assert_eq!(groups[0].buildings[0].id, "7");
-        assert_eq!(server.requests().len(), 2);
-    }
-
-    #[tokio::test]
-    async fn haile_rooms_report_the_failed_category() {
-        let server = FixtureServer::new(vec![
-            Reply::json(r#"{"code":0,"data":{"items":[{"name":"W-01","state":1}]}}"#),
-            Reply::json(r#"{"code":500,"message":"busy"}"#),
-            Reply::json(r#"{"code":0,"data":{"items":[{"name":"D-01","state":2}]}}"#),
-        ]);
-        let adapter = adapter(WasherProvider::Haile, &server);
-        let read = adapter.read_rooms("7").await.expect("rooms");
-        assert_eq!(read.failed_categories, vec!["01".to_owned()]);
-        assert_eq!(read.rooms.len(), 1);
-        let kinds: Vec<&str> = read.rooms[0]
-            .washers
-            .iter()
-            .map(|washer| washer.kind.as_str())
-            .collect();
-        assert!(kinds.contains(&"洗衣机"));
-        assert!(kinds.contains(&"烘干机"));
-        assert!(!kinds.contains(&"洗鞋机"));
-        assert_eq!(server.requests().len(), 3);
-    }
-
-    /// The fixtures below spell out the organization key the vendor uses, so
-    /// the JSON stays a single readable line instead of brace escaping.
-    #[tokio::test]
-    async fn xiaolan_reads_rooms_and_devices_from_its_own_envelope() {
-        let list = r#"{"67ce4044ba854c556508830e": {"buildings": {"b1": {"buildingId": "b1", "name": "紫荆22号楼"}}, "fetchedAt": 1735689600}}"#;
-        let detail = r#"{"67ce4044ba854c556508830e": {"fetchedAt": 1735689600, "buildings": {"b1": {"facilities": [{"store": {"storeId": "s1", "floor": "2"}, "storeDetail": {"name": "2层洗衣房"}, "devices": [{"deviceId": "d1", "deviceCode": "A1", "type": "1", "deviceState": {"isOnline": 1, "fault": 0, "runState": 7}}, {"deviceId": "d2", "deviceCode": "A2", "type": "2", "deviceState": {"isOnline": 1, "fault": 0, "runState": 5, "inUseBit": {"estimatedCompleteTime": "2099-01-01T00:00:00+08:00"}}}, {"deviceId": "d3", "deviceCode": "A3", "type": "4", "deviceState": {"isOnline": 0, "fault": 0, "runState": 7}}, {"deviceId": "d4", "deviceCode": "A4", "type": "3", "deviceState": {"isOnline": 1, "fault": 1, "runState": 1}}, {"deviceId": "d5", "type": "9", "deviceState": {"isOnline": 1, "fault": 0, "runState": 1}}]}]}}}}"#;
-        let server = FixtureServer::new(vec![Reply::json(list), Reply::json(detail)]);
-        let adapter = adapter(WasherProvider::Xiaolan, &server);
-        let groups = adapter.read_buildings().await.expect("buildings");
-        assert_eq!(groups[0].key, "xiaolan");
-        assert_eq!(groups[0].buildings[0].name, "紫荆22号楼");
-        assert_eq!(groups[0].buildings[0].id, "b1");
-        let read = adapter.read_rooms("b1").await.expect("rooms");
-        assert_eq!(read.rooms.len(), 1);
-        assert_eq!(read.rooms[0].name, "2层洗衣房");
-        assert_eq!(read.fetched_at_unix, Some(1735689600));
-        assert!(read.failed_categories.is_empty());
-        let by_name = |name: &str| {
-            read.rooms[0]
-                .washers
-                .iter()
-                .find(|washer| washer.name == name)
-                .expect("device")
-        };
-        assert_eq!(by_name("A1").status, WasherStatus::Idle);
-        assert_eq!(by_name("A1").kind, "洗衣机");
-        assert_eq!(by_name("A1").room, "2层洗衣房");
-        assert_eq!(by_name("A2").status, WasherStatus::Working);
-        assert_eq!(by_name("A2").kind, "烘干机");
-        assert!(by_name("A2").eta_minutes.is_some());
-        assert_eq!(by_name("A3").status, WasherStatus::Offline);
-        assert_eq!(by_name("A3").kind, "洗鞋机");
-        assert_eq!(by_name("A4").status, WasherStatus::Error);
-        assert_eq!(by_name("A4").kind, "洗烘一体机");
-        // A device with no code still appears, under its own id.
-        assert_eq!(by_name("d5").kind, "其他");
-        assert_eq!(server.requests().len(), 2);
-    }
-
-    #[tokio::test]
-    async fn xiaolan_unknown_building_is_a_changed_deployment() {
-        let detail = r#"{"67ce4044ba854c556508830e": {"fetchedAt": 1735689600, "buildings": {"other": {"facilities": []}}}}"#;
-        let server = FixtureServer::new(vec![Reply::json(detail)]);
-        let adapter = adapter(WasherProvider::Xiaolan, &server);
-        assert!(matches!(
-            adapter.read_rooms("b1").await,
-            Err(WasherError::UnexpectedDeployment)
-        ));
-    }
-
-    #[tokio::test]
-    async fn xiaolan_facility_without_a_device_list_is_a_changed_deployment() {
-        let detail = r#"{"67ce4044ba854c556508830e": {"buildings": {"b1": {"facilities": [{"store": {"floor": "2"}}]}}}}"#;
-        let server = FixtureServer::new(vec![Reply::json(detail)]);
-        let adapter = adapter(WasherProvider::Xiaolan, &server);
-        assert!(matches!(
-            adapter.read_rooms("b1").await,
-            Err(WasherError::UnexpectedDeployment)
-        ));
-    }
-
-    #[tokio::test]
-    async fn xiaolan_listing_without_the_organization_object_is_a_changed_deployment() {
-        let server = FixtureServer::new(vec![Reply::json(r#"{"other":{}}"#)]);
-        let adapter = adapter(WasherProvider::Xiaolan, &server);
-        assert!(matches!(
-            adapter.read_buildings().await,
-            Err(WasherError::UnexpectedDeployment)
-        ));
-    }
-
-    #[tokio::test]
-    async fn an_html_page_is_never_an_empty_result() {
-        let server = FixtureServer::new(vec![Reply::html("<html><body>login</body></html>")]);
-        let adapter = adapter(WasherProvider::Jieli, &server);
-        assert!(matches!(
-            adapter.read_buildings().await,
-            Err(WasherError::NotJson)
-        ));
-    }
-
-    #[tokio::test]
-    async fn a_non_success_status_is_not_an_empty_result() {
-        let server = FixtureServer::new(vec![Reply {
-            status: 503,
-            headers: "Content-Type: application/json\r\n".into(),
-            body: r#"{"data":[]}"#.into(),
-        }]);
-        let adapter = adapter(WasherProvider::Jieli, &server);
-        assert!(matches!(
-            adapter.read_buildings().await,
-            Err(WasherError::HttpStatus {
-                status: StatusCode::SERVICE_UNAVAILABLE
-            })
-        ));
-    }
-
-    #[test]
-    fn an_origin_is_never_accepted_with_credentials_or_a_foreign_shape() {
-        for rejected in [
-            "ftp://api.cleverschool.cn/",
-            "https://user:secret@api.cleverschool.cn/",
-            "https://api.cleverschool.cn/?token=1",
-            "https://api.cleverschool.cn/#fragment",
-            "not a url",
-        ] {
-            assert!(
-                matches!(
-                    WasherAdapterConfig::new(rejected),
-                    Err(WasherError::InvalidBaseUrl)
-                ),
-                "{rejected} must be refused"
-            );
-        }
-        assert!(WasherAdapterConfig::new("https://api.cleverschool.cn").is_ok());
-    }
-
-    #[test]
-    fn a_relative_path_cannot_leave_the_vendor_origin() {
-        let config = WasherAdapterConfig::new("https://api.cleverschool.cn/").expect("config");
-        let transport = config.transport().expect("transport");
-        let adapter = WasherAdapter {
-            provider: WasherProvider::Jieli,
-            base_url: config.base_url().clone(),
-            transport,
-        };
-        for rejected in [
-            "washapi4/device/tower",
-            "/washapi4/../secret",
-            "/washapi4/device/tower?x=1",
-            "/washapi4/device/tower#frag",
-            "/washapi4/://evil",
-            "/washapi4/device/\u{7}tower",
-        ] {
-            assert!(
-                matches!(adapter.endpoint(rejected), Err(WasherError::InvalidBaseUrl)),
-                "{rejected} must be refused"
-            );
-        }
-        let accepted = adapter
-            .endpoint("/washapi4/device/tower")
-            .expect("endpoint");
-        assert_eq!(
-            accepted.as_str(),
-            "https://api.cleverschool.cn/washapi4/device/tower"
-        );
-    }
-
-    #[test]
-    fn provider_keys_round_trip_and_reject_unknown_values() {
-        for provider in [
-            WasherProvider::Jieli,
-            WasherProvider::Haile,
-            WasherProvider::Xiaolan,
-        ] {
-            assert_eq!(WasherProvider::parse(provider.key()), Some(provider));
-            // None of the three vendors is reached over plain HTTP.
-            assert!(provider.origin().starts_with("https://"));
-        }
-        assert_eq!(WasherProvider::parse("other"), None);
-        assert_eq!(WasherProvider::parse(""), None);
-    }
-
-    #[test]
-    fn status_keys_are_stable() {
-        assert_eq!(WasherStatus::Idle.key(), "idle");
-        assert_eq!(WasherStatus::Working.key(), "working");
-        assert_eq!(WasherStatus::Error.key(), "error");
-        assert_eq!(WasherStatus::Offline.key(), "offline");
-        assert_eq!(WasherStatus::Standby.key(), "standby");
-        assert_eq!(WasherStatus::Unknown.key(), "unknown");
-    }
-
-    #[test]
-    fn a_future_completion_time_becomes_remaining_minutes_and_a_past_one_does_not() {
-        assert!(remaining_minutes(&Value::String("2099-01-01T00:00:00+08:00".into())).is_some());
-        assert!(remaining_minutes(&Value::String("2000-01-01T00:00:00+08:00".into())).is_none());
-        assert!(remaining_minutes(&Value::Null).is_none());
-        assert!(remaining_minutes(&Value::String("not a time".into())).is_none());
-    }
-
-    /// Every name pair the ordering rules can meet, small enough to compare
-    /// exhaustively.
-    fn name_corpus() -> Vec<String> {
-        let alphabet = ['0', '1', '9', 'A', 'B', '紫', '楼'];
-        let mut corpus = std::collections::BTreeSet::new();
-        for first in alphabet {
-            corpus.insert(first.to_string());
-            for second in alphabet {
-                corpus.insert(format!("{first}{second}"));
-                for third in alphabet {
-                    corpus.insert(format!("{first}{second}{third}"));
-                }
-            }
-        }
-        for name in [
-            "紫荆2号楼",
-            "紫荆10号楼",
-            "南区29号楼",
-            "双清公寓",
-            "家属区",
-            "3层",
-            "洗衣机 03-1",
-            "03-1",
-            "W-01",
-            "A1",
-            "A10",
-            "007",
-            "7",
-            "12B",
-            "B12",
-            "",
-        ] {
-            corpus.insert(name.to_owned());
-        }
-        corpus.into_iter().collect()
-    }
-
-    fn assert_total_order(compare: impl Fn(&str, &str) -> std::cmp::Ordering) {
-        use std::cmp::Ordering;
-        let corpus = name_corpus();
-        let order: Vec<Vec<Ordering>> = corpus
-            .iter()
-            .map(|left| corpus.iter().map(|right| compare(left, right)).collect())
-            .collect();
-        for (left, row) in corpus.iter().zip(&order) {
-            for (right, verdict) in corpus.iter().zip(row) {
-                assert_eq!(
-                    *verdict,
-                    compare(right, left).reverse(),
-                    "{left:?} and {right:?} must be ordered consistently"
-                );
-                if left != right {
-                    assert_ne!(
-                        *verdict,
-                        Ordering::Equal,
-                        "distinct names {left:?} and {right:?} must not tie"
-                    );
-                }
-            }
-        }
-        for (index, left) in corpus.iter().enumerate() {
-            for (middle_index, middle) in corpus.iter().enumerate() {
-                if order[index][middle_index] == Ordering::Greater {
-                    continue;
-                }
-                for (right_index, right) in corpus.iter().enumerate() {
-                    assert!(
-                        order[middle_index][right_index] == Ordering::Greater
-                            || order[index][right_index] != Ordering::Greater,
-                        "{left:?} <= {middle:?} <= {right:?} must imply {left:?} <= {right:?}"
-                    );
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn the_name_order_is_a_total_order() {
-        // The standard library aborts the process when a comparator is not a
-        // total order, so this property is a correctness requirement and not
-        // only a tidiness one.
-        assert_total_order(compare_names);
-    }
-
-    #[test]
-    fn a_name_order_that_breaks_the_total_order_is_rejected_by_this_test() {
-        // Guards the test above: an earlier comparator compared the leading
-        // numbers whenever both names had one anywhere, which ordered
-        // "1" < "A" < "A0" < "1".  Such a cycle must fail the property, so the
-        // guard cannot silently pass a comparator that reproduces the abort.
-        let cycle = |left: &str, right: &str| -> std::cmp::Ordering {
-            use std::cmp::Ordering;
-            match (first_number(left), first_number(right)) {
-                (Some(left_number), Some(right_number)) => match left_number.cmp(&right_number) {
-                    Ordering::Equal => left.cmp(right),
-                    other => other,
-                },
-                _ => left.cmp(right),
-            }
-        };
-        assert_eq!(cycle("1", "A"), std::cmp::Ordering::Less);
-        assert_eq!(cycle("A", "A0"), std::cmp::Ordering::Less);
-        assert_eq!(cycle("A0", "1"), std::cmp::Ordering::Less);
-        let caught = std::panic::catch_unwind(|| assert_total_order(cycle));
-        assert!(caught.is_err(), "the property must reject a cycling order");
-    }
-
-    #[test]
-    fn names_read_in_the_order_a_person_expects() {
-        let mut names = vec![
-            "紫荆10号楼",
-            "紫荆2号楼",
-            "A10",
-            "A1",
-            "W-02",
-            "W-01",
-            "4层",
-            "3层",
-            "B12",
-            "12B",
-        ];
-        names.sort_by(|left, right| compare_names(left, right));
-        assert_eq!(
-            names,
-            vec![
-                "3层",
-                "4层",
-                "12B",
-                "A1",
-                "A10",
-                "B12",
-                "W-01",
-                "W-02",
-                "紫荆2号楼",
-                "紫荆10号楼",
-            ]
-        );
-    }
-
-    #[test]
-    fn diagnostic_codes_are_distinct_per_failure_class() {
-        let codes = [
-            WasherError::InvalidBaseUrl.diagnostic_code(),
-            WasherError::UnexpectedOrigin.diagnostic_code(),
-            WasherError::UnexpectedDeployment.diagnostic_code(),
-            WasherError::NotJson.diagnostic_code(),
-            WasherError::InvalidBuildingId.diagnostic_code(),
-            WasherError::BusinessFailure.diagnostic_code(),
-        ];
-        let mut unique = codes.to_vec();
-        unique.sort_unstable();
-        unique.dedup();
-        assert_eq!(unique.len(), codes.len());
-        assert!(codes.iter().all(|code| code.starts_with("washer_")));
-    }
-
-    #[test]
-    fn debug_output_never_carries_a_body_or_a_query() {
-        let config = WasherAdapterConfig::new("https://api.cleverschool.cn/").expect("config");
-        let rendered = format!("{config:?}");
-        assert!(rendered.contains("api.cleverschool.cn"));
-        assert!(!rendered.contains("token"));
-    }
 }

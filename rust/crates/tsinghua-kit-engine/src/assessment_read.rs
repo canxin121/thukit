@@ -82,6 +82,10 @@ use crate::transport::{CampusHttpTransport, TransportError};
 /// The evaluation host's WebVPN roaming selector.
 pub const ASSESSMENT_WEBVPN_TARGET: &str = "0D8B99BA23FD2BA22428D9C8AA0AB508";
 
+/// The exact WebVPN mapping bound to [`ASSESSMENT_WEBVPN_TARGET`].
+pub(crate) const ASSESSMENT_MAPPING_TOKEN: &str =
+    "77726476706e69737468656265737421faef469069336153301c9aa596522b20e33c1eb39606919f";
+
 /// The questionnaire list endpoint behind the selector above.  It takes no
 /// query parameters.
 pub const ASSESSMENT_LIST_PATH: &str = "/jxpg/f/jxpg/wj/xs/pgkcList";
@@ -283,6 +287,7 @@ pub struct AssessmentRow {
 /// the list it came from does not resolve at all, so a caller cannot point a
 /// later stage at a route of its own choosing.
 #[derive(Clone, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "ffi-bridge", flutter_rust_bridge::frb(opaque))]
 pub struct AssessmentRef {
     adapter_binding: u64,
     generation: u64,
@@ -739,28 +744,6 @@ pub struct AssessmentEvaluation {
 }
 
 impl AssessmentEvaluation {
-    /// Binds one parsed form to the row it was read from.
-    ///
-    /// It exists for the module's own tests, which exercise the display copy
-    /// and the answer translation without a live adapter; only
-    /// [`AssessmentAdapter::read_form`] produces one in production.
-    #[cfg(test)]
-    pub(crate) fn for_test(
-        binding: u64,
-        generation: u64,
-        index: u32,
-        course: String,
-        form: AssessmentForm,
-    ) -> Self {
-        Self {
-            binding,
-            generation,
-            index,
-            course,
-            form,
-        }
-    }
-
     /// The course this evaluation belongs to, as the list named it.
     pub fn course(&self) -> &str {
         &self.course
@@ -1118,6 +1101,7 @@ impl fmt::Debug for AssessmentPersonAnswers {
 /// form for a different row refuses it rather than applying the answers to
 /// whatever questionnaire happens to be open.
 #[derive(Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ffi-bridge", flutter_rust_bridge::frb(opaque))]
 pub struct AssessmentAnswers {
     reference: AssessmentRef,
     score: u32,
@@ -2230,23 +2214,7 @@ pub(crate) struct AssessmentFormBody {
     pub(crate) assistants: Vec<AssessmentPerson>,
 }
 
-impl AssessmentFormBody {
-    /// Binds these answers to the form shape a test can edit.
-    ///
-    /// It exists for the module's own tests, which exercise the body builder
-    /// without going through a live adapter.
-    #[cfg(test)]
-    pub(crate) fn into_form(self) -> AssessmentForm {
-        AssessmentForm {
-            transaction: self.transaction,
-            suggestion: self.suggestion,
-            score_name: self.score_name,
-            score: self.score,
-            teachers: self.teachers,
-            assistants: self.assistants,
-        }
-    }
-}
+impl AssessmentFormBody {}
 
 /// Reads the transaction inputs, requiring the transaction identifier.
 ///
@@ -2390,10 +2358,12 @@ fn parse_person_table(
 ///
 /// Which input is which comes from the row's own markup, exactly as the
 /// service renders it: the comment is the input carrying a class, the score is
-/// the input the layout wraps in a `<ul>`, and everything else is carried
-/// verbatim.  A row that does not have exactly one of each is a changed
-/// layout, and it is reported as unreadable rather than guessed at — a score
-/// written into the comment's name would be a wrong answer, not a lost one.
+/// the input the layout wraps in a `<ul>`, and other submitted fields are
+/// carried verbatim.  The display-only `avgfs` input is excluded like the
+/// reference client.  A row that does not have exactly one comment and score
+/// is a changed layout, and it is reported as unreadable rather than guessed
+/// at — a score written into the comment's name would be a wrong answer, not a
+/// lost one.
 fn parse_question_row(row: &RawElement) -> Result<Option<AssessedQuestion>, AssessmentParseError> {
     let cells = campus_html::direct_children(row.inner(), "td")?;
     if cells.is_empty() {
@@ -2473,12 +2443,13 @@ struct Others;
 
 impl Others {
     fn is_ignored(element: &RawElement) -> bool {
-        element.attr("type").is_some_and(|kind| {
-            matches!(
-                kind.trim().to_ascii_lowercase().as_str(),
-                "button" | "submit" | "reset" | "image" | "file"
-            )
-        })
+        element.attr("avgfs").is_some()
+            || element.attr("type").is_some_and(|kind| {
+                matches!(
+                    kind.trim().to_ascii_lowercase().as_str(),
+                    "button" | "submit" | "reset" | "image" | "file"
+                )
+            })
     }
 }
 

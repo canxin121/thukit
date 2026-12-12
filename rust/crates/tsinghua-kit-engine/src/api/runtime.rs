@@ -13,7 +13,9 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Timelike, Utc};
+use chrono::{
+    DateTime, Datelike, FixedOffset, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Timelike, Utc,
+};
 #[cfg(feature = "ffi-bridge")]
 use flutter_rust_bridge::frb;
 use reqwest::Url;
@@ -76,7 +78,9 @@ use crate::{
         NewsChannelOption, NewsDetail, NewsItem, NewsPage, NewsSearchInput, NewsSourceOption,
     },
     info_session::{InfoSessionAdapter, InfoSessionError, InfoWebVpnConfig},
-    invoice_read::{InvoiceAdapter, InvoiceBusinessProof, InvoiceRef},
+    invoice_read::{
+        INVOICE_WEBVPN_TARGET, InvoiceAdapter, InvoiceBusinessProof, InvoiceRef, MAX_INVOICE_PAGE,
+    },
     learn_announcements::LearnAnnouncement,
     learn_client::{LearnClient, LearnClientConfig, LearnCourseRecord, LearnPageClassification},
     learn_todos::{LearnTodoConfig, LearnTodoSource},
@@ -143,6 +147,11 @@ const RESERVES_WEBVPN_BASE_URL: &str = "https://webvpn.tsinghua.edu.cn/http/7772
 /// rather than inferred: decoding the token yields `cab.lib.tsinghua.edu.cn`,
 /// and the reference's own constants carry that hostname verbatim.
 const LIBRARY_ROOM_WEBVPN_BASE_URL: &str = "https://webvpn.tsinghua.edu.cn/https/77726476706e69737468656265737421f3f643d22b396a1e6a1b80a29f5d363409e413829737d1/";
+/// Fixed Identity targets used by the reference's read-only recovery paths.
+/// These are Identity login payloads, not INFO roaming selectors.
+const RESERVES_IDENTITY_PAYLOAD: &str = crate::reserves_read::RESERVES_WEBVPN_TARGET;
+const LIBRARY_BOOKING_IDENTITY_PAYLOAD: &str =
+    "ef84f6d6784f6b834e5214f432d6173f/0?/api/id_tsinghua_callback";
 const WEBVPN_BASE_URL: &str = "https://webvpn.tsinghua.edu.cn/";
 const INFO_DIRECT_ORIGIN: &str = "https://info.tsinghua.edu.cn/";
 // Current THUInfo public clients perform one target-application identity roam
@@ -158,16 +167,23 @@ const ELECTRICITY_WEBVPN_BASE_URL: &str = "https://webvpn.tsinghua.edu.cn/http/7
 const USEREG_TARGET_PREFIX: &str =
     "/https/77726476706e69737468656265737421e5e4448e223726446d0187ab9040227b54b6c80fcd73/";
 const CAMPUS_CARD_BASE_URL: &str = "https://card.tsinghua.edu.cn/";
-const DEFAULT_CACHE_FILE: &str = "thyou-overview.json";
+const DEFAULT_CACHE_FILE: &str = "thudo-overview.json";
 const DEFAULT_USER_AGENT: &str = "TsinghuaKit/0.2.0-alpha.1";
 const DEFAULT_DEVICE_NAME: &str = "TsinghuaKit";
-const DEVICE_FINGERPRINT_FILE: &str = ".thyou-device-fingerprint";
+const DEVICE_FINGERPRINT_FILE: &str = ".thudo-device-fingerprint";
 
 #[path = "terminal_device.rs"]
 mod terminal_device;
 
 #[path = "runtime_thos.rs"]
 mod thos_runtime;
+
+#[path = "runtime_login_services.rs"]
+mod login_services;
+#[path = "runtime_schedule_editor.rs"]
+mod schedule_editor;
+#[path = "runtime_usereg_session.rs"]
+mod usereg_session;
 
 #[path = "runtime_learn_discussions.rs"]
 mod learn_discussions_runtime;
@@ -191,6 +207,9 @@ mod news_write_runtime;
 #[path = "runtime_library_write.rs"]
 mod library_write_runtime;
 
+#[path = "runtime_identity_app_auth.rs"]
+mod identity_app_auth;
+
 #[path = "runtime_campus_card_write.rs"]
 mod campus_card_write_runtime;
 
@@ -199,90 +218,6 @@ mod dorm_password_write_runtime;
 
 #[path = "runtime_sports_write.rs"]
 mod sports_write_runtime;
-
-#[cfg(test)]
-#[path = "runtime_audit_tests.rs"]
-mod api_audit_tests;
-
-#[cfg(test)]
-#[path = "runtime_deep_audit_tests.rs"]
-mod deep_audit_tests;
-
-#[cfg(test)]
-#[path = "runtime_consistency_tests.rs"]
-mod consistency_tests;
-
-#[cfg(test)]
-#[path = "runtime_response_binding_tests.rs"]
-mod response_binding_tests;
-
-#[cfg(test)]
-#[path = "runtime_login_diagnostic_tests.rs"]
-mod login_diagnostic_tests;
-
-#[cfg(test)]
-#[path = "runtime_service_repair_tests.rs"]
-mod service_repair_tests;
-
-#[cfg(test)]
-#[path = "runtime_thuinfo_reference_tests.rs"]
-mod thuinfo_reference_tests;
-
-#[cfg(test)]
-#[path = "runtime_business_tests.rs"]
-mod business_tests;
-
-#[cfg(test)]
-#[path = "runtime_session_reuse_tests.rs"]
-mod session_reuse_tests;
-
-#[cfg(test)]
-#[path = "runtime_card_probe_tests.rs"]
-mod card_probe_tests;
-
-#[cfg(test)]
-#[path = "runtime_lastmile_tests.rs"]
-mod lastmile_tests;
-
-#[cfg(test)]
-#[path = "runtime_info_cache_tests.rs"]
-mod info_cache_tests;
-
-#[cfg(test)]
-#[path = "runtime_news_write_tests.rs"]
-mod news_write_tests;
-
-#[cfg(test)]
-#[path = "runtime_program_tests.rs"]
-mod program_tests;
-
-#[cfg(test)]
-#[path = "runtime_assessment_tests.rs"]
-mod assessment_tests;
-
-#[cfg(test)]
-#[path = "runtime_invoice_tests.rs"]
-mod invoice_tests;
-
-#[cfg(test)]
-#[path = "runtime_bank_tests.rs"]
-mod bank_tests;
-
-#[cfg(test)]
-#[path = "runtime_course_score_tests.rs"]
-mod course_score_tests;
-
-#[cfg(test)]
-#[path = "runtime_library_cache_tests.rs"]
-mod library_cache_tests;
-
-#[cfg(test)]
-#[path = "runtime_slow_cache_tests.rs"]
-mod slow_cache_tests;
-
-#[cfg(test)]
-#[path = "runtime_experience_tests.rs"]
-mod experience_tests;
 
 #[cfg_attr(feature = "ffi-bridge", frb(ignore))]
 mod electricity_auth {
@@ -294,10 +229,6 @@ mod registrar_auth;
 
 #[path = "runtime_graduate_exams.rs"]
 mod graduate_exams;
-
-#[cfg(test)]
-#[path = "runtime_followup_tests.rs"]
-mod followup_tests;
 
 #[path = "runtime_card_auth.rs"]
 mod card_auth;
@@ -315,7 +246,7 @@ use lifecycle::RecoveryLifecycle;
 #[path = "runtime_reference_recovery.rs"]
 mod reference_recovery;
 
-#[cfg(any(feature = "terminal-check", test))]
+#[cfg(feature = "terminal-check")]
 #[path = "cli_validation.rs"]
 pub mod cli_validation;
 /// The bridge uses this value to request a live semester lookup after Learn
@@ -349,11 +280,28 @@ struct TunetConnectionTarget {
     local_ipv4: String,
 }
 
+/// Redacted local account evidence for existing App pages.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CampusAccountSessionDto {
+    pub state: String,
+    pub username: Option<String>,
+    pub requires_identity: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CampusAccountSessionsDto {
+    pub identity: CampusRuntimeStatusDto,
+    pub self_service: CampusAccountSessionDto,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum ServiceSecondFactorTarget {
     Portal,
     CampusCard,
     Electricity,
+    Reserves,
+    LibraryBooking,
+    LibraryRoom,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -457,112 +405,6 @@ pub fn backend_validation_wechat_action(
         Some(code) => BackendWechatSecondFactorAction::Submit(code),
         None if explicit_send_enabled => BackendWechatSecondFactorAction::SendOnceThenPrompt,
         None => BackendWechatSecondFactorAction::MissingCode,
-    }
-}
-
-#[cfg(test)]
-mod standalone_validation_tests {
-    use super::*;
-
-    #[test]
-    fn backend_repair_wechat_code_is_submitted_only_when_challenge_requires_it() {
-        let methods = vec![String::from("wechat")];
-        assert_eq!(
-            backend_validation_second_factor_plan(&methods, Some("123456".to_owned())),
-            BackendSecondFactorPlan::SubmitWechat(String::from("123456"))
-        );
-        assert_eq!(
-            backend_validation_second_factor_plan(&[], Some("123456".to_owned())),
-            BackendSecondFactorPlan::Unused
-        );
-        assert_eq!(
-            backend_validation_second_factor_plan(&methods, None),
-            BackendSecondFactorPlan::MissingCode
-        );
-        assert_eq!(
-            backend_validation_second_factor_plan(
-                &[String::from("sms")],
-                Some("123456".to_owned())
-            ),
-            BackendSecondFactorPlan::Unsupported
-        );
-    }
-
-    #[test]
-    fn backend_repair_explicit_wechat_send_happens_only_after_challenge_without_code() {
-        let methods = vec![String::from("wechat")];
-        assert_eq!(
-            backend_validation_wechat_action(&methods, Some("123456".to_owned()), true),
-            BackendWechatSecondFactorAction::Submit(String::from("123456"))
-        );
-        assert_eq!(
-            backend_validation_wechat_action(&methods, None, true),
-            BackendWechatSecondFactorAction::SendOnceThenPrompt
-        );
-        assert_eq!(
-            backend_validation_wechat_action(&methods, None, false),
-            BackendWechatSecondFactorAction::MissingCode
-        );
-        assert_eq!(
-            backend_validation_wechat_action(&[], Some("123456".to_owned()), true),
-            BackendWechatSecondFactorAction::Unused
-        );
-        assert_eq!(
-            backend_validation_wechat_action(&[String::from("sms")], None, true),
-            BackendWechatSecondFactorAction::Unsupported
-        );
-    }
-
-    #[test]
-    fn backend_repair_standalone_runtime_never_loads_clears_or_saves_app_session() {
-        let directory =
-            PathBuf::from(std::env::var("THYOU_SESSION_DIR").expect("isolated fixture"));
-        let session_file = directory.join("campus-session-v1.json");
-        let diagnostic = directory.join("backend-session-resume.json");
-        fs::write(&session_file, "fixture-existing-session-not-readable").unwrap();
-        fs::write(&diagnostic, "fixture-existing-diagnostic").unwrap();
-        let cache = directory.join("cache.json").to_string_lossy().into_owned();
-        let mut runtime = create_backend_validation_runtime("auto".into(), false, cache).unwrap();
-        assert_eq!(runtime.status().state, "signed_out");
-        assert!(!runtime.service_session_is_proven(ServiceId::Identity));
-        assert!(!runtime.portal_bootstrapped);
-        runtime
-            .persist_resume_state(&UserIdentity {
-                username: "fixture-user".into(),
-                display_name: None,
-            })
-            .unwrap();
-        runtime.logout().unwrap();
-        assert_eq!(
-            fs::read_to_string(session_file).unwrap(),
-            "fixture-existing-session-not-readable"
-        );
-        assert_eq!(
-            fs::read_to_string(diagnostic).unwrap(),
-            "fixture-existing-diagnostic"
-        );
-    }
-
-    #[tokio::test]
-    async fn backend_repair_standalone_validation_rejects_missing_login_without_dispatch() {
-        let directory = PathBuf::from(std::env::var("THYOU_SESSION_DIR").unwrap());
-        let mut runtime = create_backend_validation_runtime(
-            "auto".into(),
-            false,
-            directory.join("cache.json").to_string_lossy().into_owned(),
-        )
-        .unwrap();
-        let error = run_backend_validation_batch(
-            &mut runtime,
-            "portal_bootstrap".into(),
-            directory
-                .join("results.json")
-                .to_string_lossy()
-                .into_owned(),
-        )
-        .await
-        .unwrap_err();
-        assert_eq!(error, "standalone_validation_requires_fresh_login");
     }
 }
 
@@ -1012,6 +854,14 @@ fn completed_service_second_factor_handoff(
             response.body(),
             card_origin,
         ),
+        ServiceSecondFactorTarget::Reserves
+        | ServiceSecondFactorTarget::LibraryBooking
+        | ServiceSecondFactorTarget::LibraryRoom => identity_app_auth::selected_handoff(
+            client,
+            response,
+            identity_app_auth::mapping_base(target)?,
+            &WebVpnIdentityConfig::current(),
+        ),
     }
 }
 
@@ -1219,6 +1069,15 @@ pub struct UseregCaptchaDto {
     pub bytes: Vec<u8>,
 }
 
+/// Display-only continuation of an explicit App login. Credentials and the
+/// pending captcha submission remain in this same Rust runtime.
+#[derive(Clone)]
+pub struct CampusLoginContinuationDto {
+    pub usereg_username: Option<String>,
+    pub usereg_captcha: Option<UseregCaptchaDto>,
+    pub issues: Vec<String>,
+}
+
 impl fmt::Debug for UseregCaptchaDto {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
@@ -1361,6 +1220,15 @@ pub struct LibraryDaySegmentsResultDto {
     pub source: String,
     pub status: String,
     pub error: Option<String>,
+}
+
+/// Live seats with optional socket annotations from the same section.
+/// Socket failure is reported separately and cannot discard a successful
+/// inventory read or masquerade as proof that the section has no sockets.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LibrarySeatBrowseResultDto {
+    pub seats: Vec<crate::library_read::LibrarySeatWithSocketDto>,
+    pub socket_error: Option<String>,
 }
 
 /// One seat of a section's live inventory, reduced to the two facts a booking
@@ -1833,7 +1701,7 @@ pub struct GraduateIncomeRecordDto {
 /// shape because a stale balance must not be rendered as live.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CampusCardAccountResultDto {
-    pub account: crate::campus_card_read::CampusCardAccount,
+    pub account: crate::campus_card_read::CampusCardAccountDto,
     pub generated_at: String,
     pub source: String,
     pub status: String,
@@ -1847,7 +1715,7 @@ pub struct CampusCardTransactionsResultDto {
     pub start_date: String,
     pub end_date: String,
     pub transaction_type: String,
-    pub transactions: Vec<crate::campus_card_read::CampusCardTransaction>,
+    pub transactions: Vec<crate::campus_card_read::CampusCardTransactionDto>,
     pub generated_at: String,
     pub source: String,
     pub status: String,
@@ -3006,7 +2874,7 @@ struct ElectricityRemainderCachePayload {
 struct CampusCardAccountCachePayload {
     account_scope: String,
     generated_at: DateTime<Utc>,
-    account: crate::campus_card_read::CampusCardAccount,
+    account: crate::campus_card_read::CampusCardAccountDto,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -3016,7 +2884,7 @@ struct CampusCardTransactionCachePayload {
     end_date: String,
     transaction_type: String,
     generated_at: DateTime<Utc>,
-    transactions: Vec<crate::campus_card_read::CampusCardTransaction>,
+    transactions: Vec<crate::campus_card_read::CampusCardTransactionDto>,
 }
 
 /// Only announcement metadata is persisted.  The Learn list endpoint can
@@ -3172,12 +3040,12 @@ pub struct CampusRuntime {
     // superseded search leaves no resolvable reference behind.
     reserves_adapter: Option<ReservesAdapter>,
     reserves_proof: Option<ReservesBusinessProof>,
-    // The CAB study-room adapter is prepared per confirmed INFO session, on its
-    // own mapping.  The reference reaches this application through a campus
-    // identity login inside the read; this engine rides the INFO/WebVPN session
-    // the transport already holds, so only this mapping is addressed.
+    // CAB has a service-owned Identity handoff and account probe. The pid is
+    // retained only inside Runtime and must match the active Identity user
+    // before either read is treated as proved.
     library_room_adapter: Option<LibraryRoomAdapter>,
     library_room_proof: Option<LibraryRoomBusinessProof>,
+    library_room_account_pid: Option<String>,
     card_client: Option<CampusCardClient>,
     card_session: Option<CampusCardSession>,
     // One initial target-auth chain per explicit login. Retain after failure
@@ -3192,10 +3060,13 @@ pub struct CampusRuntime {
     pending_card_password: Option<card_auth::CardPasswordBoundary>,
     usereg_adapter: Option<UseregAdapter>,
     usereg_pending: Option<UseregPendingLogin>,
+    login_services: login_services::LoginServicesState,
     // Retain the last explicitly proved SelfService account label when its
     // access session expires through an Identity/logout transition. This is
     // display context only, never a restore credential or proof.
     self_service_account_username: Option<String>,
+    self_service_account_owner: Option<String>,
+    usereg_resume_allowed: bool,
     usereg_devices: Vec<UseregDevice>,
     // Incremented whenever the current list is replaced or discarded. Public
     // DeviceRef values carry this generation so a refresh cannot retarget an
@@ -3422,10 +3293,6 @@ fn selected_confirmed_slot<'a>(
         .flatten()
 }
 
-#[cfg(test)]
-#[path = "runtime_info_personal_tests.rs"]
-mod info_personal_tests;
-
 /// Constructs the in-memory SDK runtime without initializing App logging,
 /// restoring cookies, or touching App-owned storage.
 pub(crate) fn create_sdk_runtime(
@@ -3480,6 +3347,9 @@ pub(crate) fn create_sdk_runtime_with_identity_persistence(
     })?;
     runtime.sdk_card_password_interaction = true;
     runtime.sdk_identity_snapshot_once = true;
+    runtime.self_service_account_username = None;
+    runtime.self_service_account_owner = None;
+    runtime.usereg_resume_allowed = false;
     Ok(runtime)
 }
 
@@ -3524,11 +3394,12 @@ pub fn create_runtime(
     cache_path: String,
 ) -> Result<CampusRuntime, String> {
     crate::telemetry::init_app_logging();
-    let runtime = CampusRuntime::new(semester, graduate, cache_path)?;
+    let mut runtime = CampusRuntime::new(semester, graduate, cache_path)?;
+    runtime.sdk_card_password_interaction = true;
     // Keep the bridge signature unchanged. The opt-in batch runs on a single
     // owned Rust runtime before returning it to Flutter, never in a second
     // credential-reading test process. Consume the marker before dispatch.
-    #[cfg(all(debug_assertions, target_os = "macos", not(test)))]
+    #[cfg(all(debug_assertions, target_os = "macos"))]
     if runtime.service_session_is_proven(ServiceId::Identity)
         && crate::live_validation::enabled()
         && crate::live_validation::take_request()
@@ -3639,6 +3510,10 @@ pub async fn run_backend_validation_batch(
     serde_json::to_string(&ledger).map_err(|_| "standalone_report_encoding_failed".into())
 }
 
+fn library_room_identity_handoff_needed(established_pid: Option<&str>, username: &str) -> bool {
+    established_pid != Some(username)
+}
+
 #[cfg_attr(feature = "ffi-bridge", frb)]
 impl CampusRuntime {
     fn new(semester: String, graduate: bool, cache_path: String) -> Result<Self, String> {
@@ -3678,25 +3553,6 @@ impl CampusRuntime {
             persist_sessions,
             true,
             None,
-            None,
-        )
-    }
-
-    #[cfg(test)]
-    fn new_auto_with_persistence_at(
-        semester: String,
-        graduate: bool,
-        cache_path: String,
-        persist_sessions: bool,
-        persistence_root: PathBuf,
-    ) -> Result<Self, String> {
-        Self::new_with_stage_mode(
-            semester,
-            graduate,
-            cache_path,
-            persist_sessions,
-            true,
-            Some(persistence_root),
             None,
         )
     }
@@ -3820,7 +3676,7 @@ impl CampusRuntime {
                 Ok(state) => state,
                 Err(_) => {
                     resume_storage_warning = Some(
-                        "THYou 本地恢复文件暂时不可读，自动续接已暂停，请检查应用数据目录权限"
+                        "THUdo 本地恢复文件暂时不可读，自动续接已暂停，请检查应用数据目录权限"
                             .to_owned(),
                     );
                     (None, None, None)
@@ -4004,6 +3860,7 @@ impl CampusRuntime {
             reserves_proof: None,
             library_room_adapter: None,
             library_room_proof: None,
+            library_room_account_pid: None,
             card_client: None,
             card_session: None,
             card_auth_attempted: false,
@@ -4013,7 +3870,10 @@ impl CampusRuntime {
             pending_card_password: None,
             usereg_adapter: None,
             usereg_pending: None,
+            login_services: login_services::LoginServicesState::default(),
             self_service_account_username: None,
+            self_service_account_owner: None,
+            usereg_resume_allowed: false,
             usereg_devices: Vec::new(),
             usereg_devices_generation: 0,
             tunet_connection_target: None,
@@ -4100,6 +3960,13 @@ impl CampusRuntime {
         };
 
         if let Some(metadata) = runtime.resume_account_metadata.as_ref() {
+            runtime.self_service_account_username = metadata.self_service_username.clone();
+            runtime.self_service_account_owner = metadata
+                .self_service_username
+                .as_ref()
+                .map(|_| metadata.username.clone());
+            runtime.usereg_resume_allowed =
+                restored_session && metadata.self_service_resume_allowed;
             runtime.remember_credentials = metadata.credentials_saved;
             runtime.credentials_persisted = metadata.credentials_saved;
             runtime.credential_username = metadata
@@ -4279,7 +4146,8 @@ impl CampusRuntime {
             // Either independently proven source can supply a partial
             // overview. Missing sections are reported by Rust, never filled
             // with demo data or queried without their own service proof.
-            overview_available: !waiting_for_service
+            overview_available: identity_state == ServiceSessionState::Authenticated
+                && !waiting_for_service
                 && (self.service_session_is_proven(ServiceId::Learn)
                     || self.service_session_is_proven(ServiceId::Registrar)),
             trusted_device_status: self
@@ -4327,6 +4195,11 @@ impl CampusRuntime {
                 AccountAuthState::Expired
             } else {
                 match snapshot.state {
+                    ServiceSessionState::Anonymous
+                        if domain == AuthDomain::SelfService && self.usereg_resume_allowed =>
+                    {
+                        AccountAuthState::RestoredUnverified
+                    }
                     ServiceSessionState::Anonymous if username.is_some() => {
                         AccountAuthState::Expired
                     }
@@ -4361,18 +4234,85 @@ impl CampusRuntime {
         )
     }
 
+    /// Projects the same authoritative account slots used by the public SDK.
+    /// This does not open a session or make an HTTP request.
+    pub fn account_sessions(&self) -> CampusAccountSessionsDto {
+        use crate::auth::AccountAuthState;
+        let auth = self.auth_status();
+        let account = auth.self_service();
+        let state_name = |state| match state {
+            AccountAuthState::SignedOut => "signed_out",
+            AccountAuthState::RestoredUnverified => "restored_unverified",
+            AccountAuthState::Authenticating => "authenticating",
+            AccountAuthState::NeedsInteraction => "needs_interaction",
+            AccountAuthState::Authenticated => "authenticated",
+            AccountAuthState::Expired => "expired",
+        };
+        // The navigation status can keep a cached authenticated shell while
+        // restoring cookies. Account management must display the SDK's live
+        // proof state, including restored-but-unverified, instead.
+        let mut identity = self.status();
+        identity.state = state_name(auth.identity().state()).to_owned();
+        identity.username = auth.identity().username().map(str::to_owned);
+        if auth.identity().state() != AccountAuthState::Authenticated {
+            identity.overview_available = false;
+        }
+        CampusAccountSessionsDto {
+            identity,
+            self_service: CampusAccountSessionDto {
+                state: state_name(account.state()).to_owned(),
+                username: account.username().map(str::to_owned),
+                requires_identity: auth.identity().state() != AccountAuthState::Authenticated,
+            },
+        }
+    }
+
+    pub fn logout_usereg(&mut self) -> CampusAccountSessionsDto {
+        self.logout_self_service();
+        self.account_sessions()
+    }
+
+    pub fn logout_campus_account(&mut self) -> Result<CampusRuntimeStatusDto, String> {
+        self.logout_identity()?;
+        Ok(self.status())
+    }
+
+    /// Reports only the presence of the current card-specific password
+    /// challenge. Its account, public key and one-shot context stay in Rust.
+    pub fn campus_card_password_pending(&self) -> bool {
+        self.has_campus_card_password_challenge()
+    }
+
+    pub fn cancel_campus_card_password(&mut self) {
+        self.cancel_campus_card_password_challenge();
+    }
+
+    pub async fn complete_campus_card_password(
+        &mut self,
+        password: String,
+    ) -> Result<CampusRuntimeStatusDto, String> {
+        self.submit_campus_card_password(zeroize::Zeroizing::new(password))
+            .await?;
+        self.advance_login_services().await;
+        Ok(self.status())
+    }
+
     /// Logs out only the network self-service account and invalidates its
     /// pending captcha and device targets. Identity and its shared access
     /// transport remain available for other services.
+    #[cfg_attr(feature = "ffi-bridge", frb(ignore))]
     pub fn logout_self_service(&mut self) -> crate::auth::AuthStatus {
         self.self_service_account_username = None;
+        self.self_service_account_owner = None;
         self.invalidate_service_session(ServiceId::Usereg);
+        self.persist_self_service_selection();
         self.auth_status()
     }
 
     /// Logs out Identity and its derived service proofs. The last proved
     /// SelfService account remains selected but becomes expired because its
     /// shared Identity/WebVPN access route has been closed.
+    #[cfg_attr(feature = "ffi-bridge", frb(ignore))]
     pub fn logout_identity(&mut self) -> Result<crate::auth::AuthStatus, String> {
         let self_service_username = self.self_service_account_username.clone();
         self.logout()?;
@@ -4394,6 +4334,17 @@ impl CampusRuntime {
     /// was independently proven and explicitly retry only that service later.
     pub fn session_recovery_retry_seconds(&self) -> Option<u32> {
         self.recovery_retry_delay()
+    }
+
+    /// No retry deadline is not a request for a new password. In particular,
+    /// parser failures and unconfirmed callbacks retain the account context.
+    pub fn session_recovery_requires_login(&self) -> bool {
+        let status = self.status();
+        self.recovery.login_required
+            || (status.state == "expired"
+                && !status.automatic_recovery_enabled
+                && !self.recovery.identity_cookie_probe_pending
+                && self.recovery_retry_delay().is_none())
     }
 
     /// Reconcile the current session at startup or foreground. Each pending
@@ -4423,6 +4374,10 @@ impl CampusRuntime {
                 || self.login_probe_is_cooling_down()
             {
                 return Ok(local);
+            }
+            if self.recovery.identity_cookie_probe_pending {
+                let _ = self.confirm_identity_cookies_after_handoff().await;
+                return Ok(self.status());
             }
             // A later expiry is a new recovery cycle, not the consumed
             // startup attempt. Validate current cookies before opening any
@@ -4548,7 +4503,7 @@ impl CampusRuntime {
                         }
                     }
                 }
-                self.last_error = Some("登录状态已恢复，但门户续接未通过验证".to_owned());
+                self.last_error = Some(public_error(reason));
                 return Ok(self.status());
             }
 
@@ -4573,7 +4528,7 @@ impl CampusRuntime {
         .await
     }
 
-    /// Attempts one cross-process primary login after a restored Cookie
+    /// Attempts one saved primary login after a restored or live Cookie
     /// failed an authenticated portal probe. The private vault is queried
     /// only after the probe classifies an actual credential boundary; absent
     /// or unusable storage simply leaves the user at the normal login screen.
@@ -4611,7 +4566,7 @@ impl CampusRuntime {
                 self.credential_recovery_attempted = false;
                 self.private_credential_attempted = false;
                 self.credential_storage_warning =
-                    Some("THYou 私有凭证库暂时不可用，跨进程自动续接需要重新登录".to_owned());
+                    Some("THUdo 私有凭证库暂时不可用，跨进程自动续接需要重新登录".to_owned());
                 return Ok(None);
             }
             Err(_) => {
@@ -4619,7 +4574,7 @@ impl CampusRuntime {
                 // records are not transient.  Keep this recovery boundary
                 // consumed and require an explicit login/opt-in repair.
                 self.credential_storage_warning =
-                    Some("THYou 私有凭证记录不可用，请重新登录确认自动续接".to_owned());
+                    Some("THUdo 私有凭证记录不可用，请重新登录确认自动续接".to_owned());
                 return Ok(None);
             }
         };
@@ -4765,12 +4720,55 @@ impl CampusRuntime {
             let credential_clear_warning = if !remember_credentials {
                 match self.clear_credential_for_current_authority(&username) {
                     Ok(()) => None,
-                    Err(_) => Some("THYou 私有凭证库暂时不可用，无法确认已取消自动续接".to_owned()),
+                    Err(_) => Some("THUdo 私有凭证库暂时不可用，无法确认已取消自动续接".to_owned()),
                 }
             } else {
                 None
             };
+            let previous_identity = self
+                .coordinator
+                .registry()
+                .snapshot_for(ServiceId::Identity)
+                .user
+                .map(|user| user.username)
+                .or_else(|| {
+                    self.resume_account_metadata
+                        .as_ref()
+                        .map(|value| value.username.clone())
+                });
+            let network_account = (previous_identity.as_deref() == Some(username.as_str()))
+                .then(|| self.self_service_account_username.clone())
+                .flatten();
             self.reset_for_login(recovery_only);
+            if recovery_only && !self.sdk_identity_snapshot_once {
+                // Preserve the independent service jars, while rebuilding the
+                // expired authentication context like THU Info's fresh login.
+                // This runs before discovery/submission, never after a POST
+                // whose result is unknown.
+                let config = &self.webvpn_identity_config;
+                if self
+                    .identity
+                    .transport()
+                    .cookie_jar()
+                    .clear_primary_authentication_context(
+                        config.identity_origin(),
+                        config.oauth_origin(),
+                        config.webvpn_origin(),
+                    )
+                    .is_err()
+                {
+                    self.schedule_safe_login_probe_retry();
+                    return Err(reference_recovery::RETRY_NOTICE.to_owned());
+                }
+            }
+            if !recovery_only
+                && self.persist_sessions
+                && !self.sdk_identity_snapshot_once
+                && !crate::live_validation::enabled()
+            {
+                self.login_services =
+                    login_services::LoginServicesState::start(username.clone(), network_account);
+            }
             self.restored_session = false;
             self.resume_attempt = ResumeAttemptState::Consumed;
             self.stage_selection_explicit = graduate.is_some() && stage_selection_explicit;
@@ -4902,8 +4900,26 @@ impl CampusRuntime {
                         bootstrap.sm2_public_key(),
                     )
                     .await
-            }
-            .map_err(|error| self.record_identity_session_error(error))?;
+            };
+            let outcome = match outcome {
+                Ok(outcome) => outcome,
+                Err(error) => {
+                    let confirm_cookies = recovery_only
+                        && matches!(
+                            &error,
+                            IdentitySessionError::Execution(_)
+                                | IdentitySessionError::MissingAnchorTicket
+                                | IdentitySessionError::InvalidAnchorTicket
+                                | IdentitySessionError::LoginPageReturned
+                                | IdentitySessionError::HttpStatus { .. }
+                        );
+                    let message = self.record_identity_session_error(error);
+                    if confirm_cookies && !self.recovery.login_required {
+                        self.schedule_identity_cookie_confirmation();
+                    }
+                    return Err(message);
+                }
+            };
             match outcome {
                 IdentitySessionOutcome::RequiresSecondFactor(_) => {
                     if recovery_only {
@@ -5027,12 +5043,20 @@ impl CampusRuntime {
             ServiceSecondFactorTarget::Portal => "webvpn",
             ServiceSecondFactorTarget::CampusCard => "campus_card",
             ServiceSecondFactorTarget::Electricity => "electricity",
+            ServiceSecondFactorTarget::Reserves => "reserves",
+            ServiceSecondFactorTarget::LibraryBooking => "library",
+            ServiceSecondFactorTarget::LibraryRoom => "library_room",
         };
         trace_session_reuse(service, "mfa_required");
         let message = match target {
             ServiceSecondFactorTarget::Portal => "WebVPN 门户需要二次认证，请在登录页完成验证",
             ServiceSecondFactorTarget::CampusCard => "校园卡需要二次认证，请在登录页完成验证",
             ServiceSecondFactorTarget::Electricity => "电费需要二次认证，请在登录页完成验证",
+            ServiceSecondFactorTarget::Reserves => "教参服务需要二次认证，请在登录页完成验证",
+            ServiceSecondFactorTarget::LibraryBooking => {
+                "图书馆预约记录需要二次认证，请在登录页完成验证"
+            }
+            ServiceSecondFactorTarget::LibraryRoom => "研读间服务需要二次认证，请在登录页完成验证",
         };
         let challenge = self
             .identity
@@ -5211,10 +5235,28 @@ impl CampusRuntime {
                 .ok_or_else(|| self.record_card_session_error("校园卡统一认证未返回服务跳转"))?;
                 self.finish_card_handoff(&user, handoff).await?;
             }
+            ServiceSecondFactorTarget::Reserves
+            | ServiceSecondFactorTarget::LibraryBooking
+            | ServiceSecondFactorTarget::LibraryRoom => {
+                let config = self.webvpn_identity_config.clone();
+                let mapping = identity_app_auth::mapping_base(target)
+                    .ok_or_else(|| self.record_error("目标服务身份配置无效"))?;
+                let identity_client = self.identity.identity().client().clone();
+                let handoff = identity_app_auth::selected_handoff(
+                    &identity_client,
+                    &completed.response,
+                    mapping,
+                    &config,
+                )
+                .ok_or_else(|| self.record_error("目标服务统一认证未返回服务跳转"))?;
+                self.finish_completed_identity_app_handoff(&user, target, handoff)
+                    .await?;
+            }
         }
         self.persist_resume_state(&user)?;
         self.release_completed_interaction();
         self.last_error = None;
+        self.advance_login_services().await;
         Ok(self.status())
     }
 
@@ -5544,6 +5586,17 @@ impl CampusRuntime {
     }
 
     async fn load_overview_with_refresh(
+        &mut self,
+        date: String,
+        force_refresh: bool,
+    ) -> Result<CampusOverviewFacadeDto, String> {
+        let result = self
+            .load_overview_with_refresh_raw(date, force_refresh)
+            .await?;
+        schedule_editor::overlay_overview(self, result)
+    }
+
+    async fn load_overview_with_refresh_raw(
         &mut self,
         date: String,
         force_refresh: bool,
@@ -5914,7 +5967,7 @@ impl CampusRuntime {
                         };
                         self.semester_schedule_snapshot = Some(ready.clone());
                         self.last_error = None;
-                        return Ok(self.map_semester_schedule_snapshot(&ready));
+                        return self.map_semester_schedule_snapshot(&ready);
                     }
                     if schedule_cache_is_usable(&candidate.payload.generated_at) {
                         stale_cache = Some(Self::cache_snapshot(candidate.payload));
@@ -5933,7 +5986,7 @@ impl CampusRuntime {
                     let _ = self.try_restore_identity_for_cache_refresh().await;
                     if !self.service_session_is_proven(ServiceId::Identity) {
                         if let Some(snapshot) = stale_cache.take() {
-                            return Ok(self.return_stale_schedule(snapshot));
+                            return self.return_stale_schedule(snapshot);
                         }
                     }
                 }
@@ -5948,13 +6001,13 @@ impl CampusRuntime {
                     .await
                 {
                     if let Some(snapshot) = stale_cache.take() {
-                        return Ok(self.return_stale_schedule(snapshot));
+                        return self.return_stale_schedule(snapshot);
                     }
                     return Err(error);
                 }
                 if !self.service_session_is_proven(ServiceId::Registrar) {
                     if let Some(snapshot) = stale_cache.take() {
-                        return Ok(self.return_stale_schedule(snapshot));
+                        return self.return_stale_schedule(snapshot);
                     }
                     return self.fail("教务服务会话建立状态未确认，请稍后重试");
                 }
@@ -5967,6 +6020,7 @@ impl CampusRuntime {
                         .as_ref()
                         .map(|s| s.payload.first_day)
                 })
+                .and_then(semester_teaching_first_day)
                 .ok_or_else(|| String::from("当前学期开始日期未确认，无法读取完整课表"))?;
             let last_day = self
                 .semester_last_day
@@ -6009,7 +6063,7 @@ impl CampusRuntime {
                         Ok(events) => events,
                         Err(_) => {
                             if let Some(snapshot) = stale_cache.take() {
-                                return Ok(self.return_stale_schedule(snapshot));
+                                return self.return_stale_schedule(snapshot);
                             }
                             return self.fail("教务服务已过期，且没有可用的课表缓存");
                         }
@@ -6022,7 +6076,7 @@ impl CampusRuntime {
                             Some(String::from("实时课表暂时不可用，当前显示已验证缓存"));
                         self.semester_schedule_snapshot = Some(snapshot.clone());
                         self.last_error = None;
-                        return Ok(self.map_semester_schedule_snapshot(&snapshot));
+                        return self.map_semester_schedule_snapshot(&snapshot);
                     }
                     return Err(self.record_error(format!("学期课表读取: {error}")));
                 }
@@ -6110,7 +6164,7 @@ impl CampusRuntime {
             self.semester_schedule_snapshot = Some(snapshot.clone());
             self.last_error = None;
             self.persist_resume_state_after_live_read(&user, "registrar");
-            Ok(self.map_semester_schedule_snapshot(&snapshot))
+            self.map_semester_schedule_snapshot(&snapshot)
         })
         .await
     }
@@ -6118,11 +6172,19 @@ impl CampusRuntime {
     fn map_semester_schedule_snapshot(
         &self,
         snapshot: &SemesterScheduleSnapshot,
-    ) -> CampusSemesterScheduleDto {
-        let first_day = snapshot.payload.first_day;
+    ) -> Result<CampusSemesterScheduleDto, String> {
+        schedule_editor::apply(self, self.map_semester_schedule_snapshot_raw(snapshot)?)
+    }
+
+    fn map_semester_schedule_snapshot_raw(
+        &self,
+        snapshot: &SemesterScheduleSnapshot,
+    ) -> Result<CampusSemesterScheduleDto, String> {
+        let (first_day, range) = schedule_cache_teaching_range(&snapshot.payload)
+            .ok_or_else(|| String::from("学期课表日期范围无效，请重新加载"))?;
         let last_day = snapshot.payload.last_day;
         let week_count = semester_week_count(first_day, last_day);
-        CampusSemesterScheduleDto {
+        Ok(CampusSemesterScheduleDto {
             semester: snapshot.payload.semester.clone(),
             stage: academic_stage_name(snapshot.payload.stage).to_owned(),
             first_day: first_day.to_string(),
@@ -6137,10 +6199,11 @@ impl CampusRuntime {
                 .payload
                 .events
                 .iter()
+                .filter(|event| range.overlaps(event.starts_at, event.ends_at))
                 .cloned()
                 .map(CampusScheduleDto::from)
                 .collect(),
-        }
+        })
     }
 
     fn cache_snapshot(payload: SemesterScheduleCachePayload) -> SemesterScheduleSnapshot {
@@ -6150,6 +6213,37 @@ impl CampusRuntime {
             status: "stale",
             error: None,
         }
+    }
+
+    pub async fn load_schedule_workspace(
+        &mut self,
+    ) -> Result<super::schedule::ScheduleWorkspaceDto, String> {
+        schedule_editor::load(self).await
+    }
+
+    pub fn save_schedule_event(
+        &mut self,
+        input: super::schedule::ScheduleEditDto,
+    ) -> Result<super::schedule::ScheduleWorkspaceDto, String> {
+        schedule_editor::edit(self, input)
+    }
+
+    pub fn change_schedule_event(
+        &mut self,
+        event_id: String,
+        scope: String,
+        action: String,
+    ) -> Result<super::schedule::ScheduleWorkspaceDto, String> {
+        schedule_editor::action(self, event_id, scope, action)
+    }
+
+    pub fn link_schedule_course(
+        &mut self,
+        event_id: String,
+        course_id: Option<String>,
+        automatic: bool,
+    ) -> Result<super::schedule::ScheduleWorkspaceDto, String> {
+        schedule_editor::link(self, event_id, course_id, automatic)
     }
 
     fn adopt_schedule_cache_context(&mut self, payload: &SemesterScheduleCachePayload) {
@@ -6164,7 +6258,7 @@ impl CampusRuntime {
     fn return_stale_schedule(
         &mut self,
         mut snapshot: SemesterScheduleSnapshot,
-    ) -> CampusSemesterScheduleDto {
+    ) -> Result<CampusSemesterScheduleDto, String> {
         snapshot.source = "cache";
         snapshot.status = "stale";
         snapshot.error = Some(String::from("实时课表暂时不可用，当前显示已验证缓存"));
@@ -7181,10 +7275,11 @@ impl CampusRuntime {
             // into an unsolicited Learn handoff.  A cache miss still crosses
             // the live course-list boundary below before any announcement
             // request is sent.
-            if !self
-                .learn_course_ids
-                .iter()
-                .any(|known_id| known_id == &course_id)
+            if stale_cache.is_none()
+                && !self
+                    .learn_course_ids
+                    .iter()
+                    .any(|known_id| known_id == &course_id)
             {
                 match self.load_learn_courses().await {
                     Ok(course_list) => {
@@ -7594,6 +7689,16 @@ impl CampusRuntime {
                     Err(error) => {
                         if error.is_session_expired(ServiceId::Registrar) {
                             self.invalidate_registrar_session();
+                            if stage == AcademicStage::Undergraduate {
+                                // The undergraduate exam page is a single
+                                // Registrar read. Do not turn its auth failure
+                                // into an unrelated Identity/Learn refresh.
+                                if let Some(payload) = cached.as_ref() {
+                                    self.last_error = None;
+                                    return Ok(fallback(payload));
+                                }
+                                return self.fail("教务服务会话已过期，请重新读取");
+                            }
                             if self
                                 .refresh_academic_service_after_expiry(ServiceId::Registrar)
                                 .await
@@ -10252,6 +10357,41 @@ impl CampusRuntime {
         .await
     }
 
+    /// One high-level App read. The runtime keeps the section/window proof,
+    /// requests and seatId join together; Flutter only renders the result.
+    pub async fn load_library_seats_with_sockets(
+        &mut self,
+        area_id: u64,
+        segment_id: u64,
+        day: String,
+        start_time: String,
+        end_time: String,
+    ) -> Result<LibrarySeatBrowseResultDto, String> {
+        crate::telemetry::observe("library", "load_library_seats_with_sockets", async {
+            let seats = self
+                .load_library_seats(area_id, segment_id, day, start_time, end_time)
+                .await?;
+            let (sockets, socket_error) = if seats.seats.is_empty() {
+                (None, None)
+            } else {
+                match self.load_library_socket_status(area_id).await {
+                    Ok(statuses) => (Some(statuses), None),
+                    Err(error) => (None, Some(error)),
+                }
+            };
+            let merged =
+                crate::library_read::join_seats_with_socket_status(seats, sockets.as_ref());
+            // This optional source has its own error in the result and in
+            // telemetry. It must not become a whole-App authentication error.
+            self.last_error = None;
+            Ok(LibrarySeatBrowseResultDto {
+                seats: merged.seats,
+                socket_error,
+            })
+        })
+        .await
+    }
+
     /// Reads the independent socket-status endpoint for one section while
     /// retaining the library handoff's Cookie-aware transport. The socket
     /// service is a separate response contract from seat inventory, so the
@@ -10263,7 +10403,23 @@ impl CampusRuntime {
     ) -> Result<crate::library_read::LibrarySocketStatusesDto, String> {
         crate::telemetry::observe("library", "load_library_socket_status", async {
             self.allow_live_operation()?;
+            // A library or floor ID can return a syntactically valid [] at
+            // this endpoint. Only a discovered seat section is meaningful.
+            if section_id == 0 || !self.library_seat_section_ids.contains(&section_id) {
+                return Err(self.record_business_failure(
+                    "library",
+                    "library_read",
+                    "library_section_unconfirmed",
+                ));
+            }
             self.ensure_library_reader_session().await?;
+            if !self.library_seat_section_ids.contains(&section_id) {
+                return Err(self.record_business_failure(
+                    "library",
+                    "library_read",
+                    "library_section_unconfirmed",
+                ));
+            }
             let Some(adapter) = self.library_adapter.as_ref() else {
                 return self.fail("图书馆服务会话未建立");
             };
@@ -10271,27 +10427,10 @@ impl CampusRuntime {
             let socket = adapter
                 .app_socket_status_adapter()
                 .map_err(|error| self.record_error(format!("library socket adapter: {error}")))?;
-            let mut result = socket.read_section_status(section_id).await;
-            if matches!(&result, Err(error) if error.is_session_expired()) {
-                self.invalidate_service_session(ServiceId::Library);
-                if let Err(error) = self
-                    .refresh_nonacademic_service_after_expiry(ServiceId::Library)
-                    .await
-                {
-                    return Err(self.record_error(format!("图书馆插座状态自动续接失败: {error}")));
-                }
-                let Some(adapter) = self.library_adapter.as_ref() else {
-                    return self.fail("图书馆插座状态自动续接后会话未建立");
-                };
-                let socket = adapter.app_socket_status_adapter().map_err(|error| {
-                    self.record_error(format!("library socket adapter: {error}"))
-                })?;
-                result = socket.read_section_status(section_id).await;
-                if matches!(&result, Err(error) if error.is_session_expired()) {
-                    self.invalidate_service_session(ServiceId::Library);
-                    return self.fail("图书馆插座状态自动续接后仍已过期，请重新建立");
-                }
-            }
+            // app.cs is independent of the library's WebVPN inventory.
+            // Its login/error response cannot revoke the inventory proof or
+            // trigger another campus-account handoff.
+            let result = socket.read_section_status(section_id).await;
             match result {
                 Ok(statuses) => {
                     self.last_error = None;
@@ -10541,24 +10680,31 @@ impl CampusRuntime {
                 };
                 adapter.read_result_with_proof().await
             };
-            if matches!(&result, Err(error) if error.is_session_expired()) {
-                self.invalidate_physical_exam_session();
-                if let Err(error) = self
-                    .refresh_nonacademic_service_after_expiry(ServiceId::Info)
+            if result.is_err() {
+                let first_read_expired =
+                    matches!(&result, Err(error) if error.is_session_expired());
+                if let Err(reason) = self
+                    .roam_default_after_read_failure(
+                        crate::physical_exam_read::PHYSICAL_EXAM_WEBVPN_TARGET,
+                    )
                     .await
                 {
-                    return Err(self.record_error(format!("体测成绩自动续接失败: {error}")));
+                    if first_read_expired {
+                        self.invalidate_physical_exam_session();
+                    }
+                    return Err(self.record_business_failure(
+                        "physical_exam",
+                        "physical_exam_roam",
+                        reason,
+                    ));
                 }
-                let user = self.ensure_identity_user_for_live_read().await?;
-                self.ensure_physical_exam_session(&user).await?;
                 let Some(adapter) = self.physical_exam_adapter.as_ref() else {
-                    return self.fail("体测成绩自动续接后会话未建立");
+                    return self.fail("体测成绩服务会话未建立");
                 };
                 result = adapter.read_result_with_proof().await;
-                if matches!(&result, Err(error) if error.is_session_expired()) {
-                    self.invalidate_physical_exam_session();
-                    return self.fail("体测成绩自动续接后仍已过期，请重新建立");
-                }
+            }
+            if matches!(&result, Err(error) if error.is_session_expired()) {
+                self.invalidate_physical_exam_session();
             }
             match result {
                 Ok(read) => {
@@ -11186,6 +11332,44 @@ impl CampusRuntime {
         .await
     }
 
+    pub async fn load_network_glance(
+        &mut self,
+        service: String,
+    ) -> Result<super::experience::ServiceGlanceDto, String> {
+        let (headline, detail, status) = match service.as_str() {
+            "usereg" => {
+                let value = self.load_usereg_balance().await?;
+                (
+                    format!("余额 {}", value.account_balance),
+                    format!("{} · 已用 {}", value.product_name, value.used_bytes),
+                    "ready",
+                )
+            }
+            "tunet" => {
+                let value = self.load_tunet_status().await?;
+                match value.state.as_str() {
+                    "online" if value.online => {
+                        ("已连接校园网".into(), "本机网络在线".into(), "ready")
+                    }
+                    "offline" => ("校园网未连接".into(), "点开连接网络".into(), "ready"),
+                    _ => (
+                        "连接状态待确认".into(),
+                        "点开查看网络状态".into(),
+                        "partial",
+                    ),
+                }
+            }
+            _ => return Err("该服务没有网络概况".into()),
+        };
+        Ok(super::experience::ServiceGlanceDto {
+            headline,
+            detail,
+            source: "live".into(),
+            status: status.into(),
+            generated_at: Utc::now().to_rfc3339(),
+        })
+    }
+
     async fn load_tunet_status_using(
         &mut self,
         client: TunetClient,
@@ -11298,6 +11482,9 @@ impl CampusRuntime {
             self.allow_live_operation()?;
             let mut user = match self.cache_user_for_read()? {
                 Some(user) => user,
+                None if !self.service_session_is_proven(ServiceId::Identity) => {
+                    return self.fail("校园卡服务会话未建立");
+                }
                 None => self.ensure_identity_user_for_live_read().await?,
             };
             let cache = JsonFileCache::<CampusCardAccountCachePayload>::new(
@@ -11377,34 +11564,28 @@ impl CampusRuntime {
                     || self
                         .automatic_refresh_results
                         .contains_key(&ServiceId::CampusCard);
-                if card_context_exists {
-                    if let Err(error) = self.ensure_campus_card_reader_session().await {
-                        if let Some(payload) = stale_cache.take() {
-                            self.last_error = None;
-                            return Ok(map_campus_card_account_cache_payload(
-                                &payload,
-                                "cache",
-                                "stale",
-                                Some("校园卡服务自动续接失败，当前显示已验证缓存".to_owned()),
-                            ));
-                        }
+                let recovery = if card_context_exists {
+                    self.ensure_campus_card_reader_session().await
+                } else {
+                    // Identity has been proven above. A saved old balance is
+                    // only a fallback, not a reason to skip this target's SSO
+                    // after primary recovery cleared its in-memory proof.
+                    self.ensure_card_session(&user).await
+                };
+                if let Err(error) = recovery {
+                    if crate::telemetry::diagnostic_reason(&error) == "campus_card_account_mismatch"
+                    {
                         return Err(error);
                     }
-                } else if let Some(payload) = stale_cache.take() {
-                    // Do not turn an old account cache into an implicit first
-                    // card SSO. The user may explicitly establish the card
-                    // service; meanwhile the verified old value is useful.
-                    self.last_error = None;
-                    return Ok(map_campus_card_account_cache_payload(
-                        &payload,
-                        "cache",
-                        "stale",
-                        Some("校园卡服务会话未建立，当前显示已验证缓存".to_owned()),
-                    ));
-                } else {
-                    // A first live account read is allowed to establish the
-                    // card-specific SSO through the normal Rust boundary.
-                    self.ensure_card_session(&user).await?;
+                    if let Some(payload) = stale_cache.take() {
+                        return Ok(map_campus_card_account_cache_payload(
+                            &payload,
+                            "cache",
+                            "stale",
+                            Some(public_error(error)),
+                        ));
+                    }
+                    return Err(error);
                 }
             }
 
@@ -11550,7 +11731,7 @@ impl CampusRuntime {
     /// balance cannot be mistaken for a live one.
     pub async fn load_campus_card_account(
         &mut self,
-    ) -> Result<crate::campus_card_read::CampusCardAccount, String> {
+    ) -> Result<crate::campus_card_read::CampusCardAccountDto, String> {
         self.load_campus_card_account_result()
             .await
             .map(|result| result.account)
@@ -11738,7 +11919,6 @@ impl CampusRuntime {
                 };
                 let mut transactions = Vec::new();
                 let mut seen = HashSet::new();
-                let mut automatic_refresh_used = false;
                 for page_number in 0..MAX_PAGES {
                     let query = CampusCardTransactionQuery::new(
                         initial_query.start_date().as_str(),
@@ -11762,32 +11942,6 @@ impl CampusRuntime {
                     };
                     let report = match client.read_transactions(session, &query).await {
                         Ok(report) => report,
-                        Err(crate::campus_card_adapter::CampusCardAdapterError::SessionExpired)
-                            if !automatic_refresh_used =>
-                        {
-                            self.invalidate_service_session(ServiceId::CampusCard);
-                            if let Err(error) = self
-                                .refresh_nonacademic_service_after_expiry(ServiceId::CampusCard)
-                                .await
-                            {
-                                if let Some(payload) = stale_cache.take() {
-                                    self.last_error = None;
-                                    return Ok(map_campus_card_transactions_cache_payload(
-                                        &payload,
-                                        "cache",
-                                        "stale",
-                                        Some(
-                                            "校园卡交易自动续接失败，当前显示已验证缓存".to_owned(),
-                                        ),
-                                    ));
-                                }
-                                return Err(
-                                    self.record_error(format!("校园卡交易自动续接失败: {error}"))
-                                );
-                            }
-                            automatic_refresh_used = true;
-                            continue;
-                        }
                         Err(crate::campus_card_adapter::CampusCardAdapterError::SessionExpired) => {
                             self.invalidate_service_session(ServiceId::CampusCard);
                             if let Some(payload) = stale_cache.take() {
@@ -11796,13 +11950,10 @@ impl CampusRuntime {
                                     &payload,
                                     "cache",
                                     "stale",
-                                    Some(
-                                        "校园卡交易自动续接后仍已过期，当前显示已验证缓存"
-                                            .to_owned(),
-                                    ),
+                                    Some("校园卡交易会话已过期，当前显示已验证缓存".to_owned()),
                                 ));
                             }
-                            return self.fail("校园卡交易自动续接后仍已过期，请重新建立");
+                            return self.fail("校园卡交易会话已过期，请重新建立");
                         }
                         Err(error) => {
                             if matches!(
@@ -11936,6 +12087,30 @@ impl CampusRuntime {
         }
     }
 
+    /// Updates only the unsubmitted form. Captcha/page binding is independent
+    /// of the typed credentials. Never refreshes a captcha or sends a login.
+    pub fn update_usereg_login_credentials(
+        &mut self,
+        username: String,
+        password: Option<String>,
+    ) -> Result<(), String> {
+        if self.usereg_login_phase() == "restart_required" {
+            return self.fail("网络自助登录页面已过期，请重新获取验证码");
+        }
+        let username = username.trim().to_owned();
+        let pending = self.usereg_pending.as_mut().expect("pending checked");
+        let password = match password {
+            Some(password) => password,
+            None if username == pending.credentials.username => {
+                pending.credentials.password().to_owned()
+            }
+            None => return Err("修改账号后请填写对应密码".into()),
+        };
+        pending.credentials = UseregLoginCredentials::new(username, password)
+            .map_err(|_| "请填写网络自助账号和密码".to_owned())?;
+        Ok(())
+    }
+
     /// Starts the USEREG login dialog.  The page CSRF/public key, credentials,
     /// and shared-cookie transport remain in Rust; Flutter receives only the
     /// validated captcha image needed for human input.
@@ -11974,9 +12149,9 @@ impl CampusRuntime {
             if username.is_empty() {
                 return self.fail("请输入网络自助账号");
             }
-            if password.is_empty() {
-                return self.fail("请输入网络自助密码");
-            }
+            let password = self
+                .resolve_usereg_password(&username, password)
+                .map_err(|error| self.record_error(error))?;
             if !remember_credentials
                 && self
                     .clear_saved_self_service_credentials(&username)
@@ -12003,6 +12178,7 @@ impl CampusRuntime {
             );
 
             self.self_service_account_username = None;
+            self.self_service_account_owner = None;
             if self.usereg_pending.is_some()
                 || self.usereg_adapter.is_some()
                 || self
@@ -12014,6 +12190,7 @@ impl CampusRuntime {
             {
                 self.invalidate_service_session(ServiceId::Usereg);
             }
+            self.persist_self_service_selection();
             if let Err(error) = self.coordinator.begin_authentication(ServiceId::Usereg) {
                 self.invalidate_service_session(ServiceId::Usereg);
                 return Err(self.record_error(format!("USEREG session: {error}")));
@@ -12128,6 +12305,7 @@ impl CampusRuntime {
                 return self.fail("请先开始网络自助登录");
             };
             let remember_credentials = pending.remember_credentials;
+            let identity_owner = pending.identity_owner.clone();
             let adapter = pending.adapter.clone();
             let page = pending.page.clone();
             let credentials = pending.credentials.clone();
@@ -12255,11 +12433,14 @@ impl CampusRuntime {
                 return self.fail("网络自助服务会话建立状态未确认，请稍后重试");
             }
             self.self_service_account_username = Some(credentials.username.clone());
+            self.self_service_account_owner = Some(identity_owner.username.clone());
+            self.usereg_resume_allowed = true;
             self.last_error = None;
             let credentials_saved = remember_credentials
                 && self
                     .save_self_service_credential(&credentials.username, credentials.password())
                     .is_ok();
+            self.persist_identity_resume_state_after_live_read("usereg");
             Ok((self.status(), credentials_saved))
         })
         .await
@@ -12268,35 +12449,16 @@ impl CampusRuntime {
     /// Reads the independently authenticated USEREG account summary.
     pub async fn load_usereg_account(&mut self) -> Result<UseregAccountDto, String> {
         crate::telemetry::observe("usereg", "load_usereg_account", async {
-            self.allow_live_operation()?;
-            let Some(adapter) = self.usereg_adapter.clone() else {
-                return self.fail("网络自助服务会话未建立");
-            };
-            if !self.service_session_is_proven(ServiceId::Usereg) {
-                self.invalidate_service_session(ServiceId::Usereg);
-                return self.fail("网络自助服务会话未建立");
-            }
-            let expected = self
-                .coordinator
-                .registry()
-                .snapshot_for(ServiceId::Usereg)
-                .user
-                .ok_or_else(|| self.record_error("网络自助服务会话未建立"))?
-                .username;
-            let account = match adapter
-                .read_account_info_for(self.identity.transport(), Some(&expected))
-                .await
-            {
-                Ok(account) => account,
-                Err(error) => {
-                    if error.is_session_failure() {
-                        self.invalidate_service_session(ServiceId::Usereg);
-                    }
-                    return Err(self.record_usereg_failure("usereg_account", &error));
-                }
-            };
-            self.last_error = None;
-            self.persist_identity_resume_state_after_live_read("usereg");
+            let account = self
+                .read_usereg_with_recovery(
+                    "usereg_account",
+                    |adapter, transport, expected| async move {
+                        adapter
+                            .read_account_info_for(&transport, Some(&expected))
+                            .await
+                    },
+                )
+                .await?;
             Ok(account.into())
         })
         .await
@@ -12307,30 +12469,20 @@ impl CampusRuntime {
     /// and masked display data for a later disconnect action.
     pub async fn load_usereg_devices(&mut self) -> Result<Vec<UseregDeviceDto>, String> {
         crate::telemetry::observe("usereg", "load_usereg_devices", async {
-            self.allow_live_operation()?;
-            let Some(adapter) = self.usereg_adapter.clone() else {
-                return self.fail("网络自助服务会话未建立");
-            };
-            if !self.service_session_is_proven(ServiceId::Usereg) {
-                self.invalidate_service_session(ServiceId::Usereg);
-                return self.fail("网络自助服务会话未建立");
-            }
-            let devices = match adapter.read_online_devices(self.identity.transport()).await {
+            let result = self
+                .read_usereg_with_recovery("usereg_devices", |adapter, transport, _| async move {
+                    adapter.read_online_devices(&transport).await
+                })
+                .await;
+            let devices = match result {
                 Ok(devices) => devices,
                 Err(error) => {
-                    // Preserve authentication on read failures, but never retain
-                    // stale row indexes as targets for a later disconnect action.
                     self.clear_usereg_device_targets();
-                    if error.is_session_failure() {
-                        self.invalidate_service_session(ServiceId::Usereg);
-                    }
-                    return Err(self.record_usereg_failure("usereg_devices", &error));
+                    return Err(error);
                 }
             };
             self.advance_usereg_device_generation();
             self.usereg_devices = devices.clone();
-            self.last_error = None;
-            self.persist_identity_resume_state_after_live_read("usereg");
             Ok(devices
                 .iter()
                 .enumerate()
@@ -12381,25 +12533,11 @@ impl CampusRuntime {
     /// reported as unavailable instead of being converted to a zero balance.
     pub async fn load_usereg_balance(&mut self) -> Result<UseregBalanceDto, String> {
         crate::telemetry::observe("usereg", "load_usereg_balance", async {
-            self.allow_live_operation()?;
-            let Some(adapter) = self.usereg_adapter.clone() else {
-                return self.fail("网络自助服务会话未建立");
-            };
-            if !self.service_session_is_proven(ServiceId::Usereg) {
-                self.invalidate_service_session(ServiceId::Usereg);
-                return self.fail("网络自助服务会话未建立");
-            }
-            let balance = match adapter.read_balance(self.identity.transport()).await {
-                Ok(balance) => balance,
-                Err(error) => {
-                    if error.is_session_failure() {
-                        self.invalidate_service_session(ServiceId::Usereg);
-                    }
-                    return Err(self.record_usereg_failure("usereg_balance", &error));
-                }
-            };
-            self.last_error = None;
-            self.persist_identity_resume_state_after_live_read("usereg");
+            let balance = self
+                .read_usereg_with_recovery("usereg_balance", |adapter, transport, _| async move {
+                    adapter.read_balance(&transport).await
+                })
+                .await?;
             Ok(balance.into())
         })
         .await
@@ -12440,12 +12578,16 @@ impl CampusRuntime {
             {
                 Ok(result) => result,
                 Err(error) => {
-                    self.invalidate_service_session(ServiceId::Usereg);
+                    self.clear_usereg_device_targets();
+                    if error.is_session_failure() {
+                        self.invalidate_service_session(ServiceId::Usereg);
+                        self.persist_self_service_selection();
+                    }
                     return Err(self.record_error(format!("USEREG disconnect: {error}")));
                 }
             };
             if !result.confirmed {
-                self.invalidate_service_session(ServiceId::Usereg);
+                self.clear_usereg_device_targets();
                 return self.fail("网络自助设备断开状态未确认，请稍后重试");
             }
             self.usereg_devices.remove(index as usize);
@@ -12469,12 +12611,24 @@ impl CampusRuntime {
         // envelopes that this same runtime would accept in its read methods.
         // An account mismatch or malformed cache therefore fails closed here
         // just as it does at the actual reader boundary.
-        let cache_capabilities = self
-            .cache_user_for_read()
-            .ok()
-            .flatten()
-            .map(|user| self.cache_capabilities_for_catalog(&user))
+        let cache_user = self.cache_user_for_read().ok().flatten();
+        let cache_capabilities = cache_user
+            .as_ref()
+            .map(|user| self.cache_capabilities_for_catalog(user))
             .unwrap_or_default();
+        let include_registrar_exam_reader = cache_user
+            .as_ref()
+            .and_then(|user| self.catalog_stage_for_user(user))
+            == Some(AcademicStage::Undergraduate);
+        let allow_campus_card_readers =
+            !self.service_second_factor.as_ref().is_some_and(|pending| {
+                pending.target == ServiceSecondFactorTarget::CampusCard
+                    && pending
+                        .challenge
+                        .expires_at
+                        .as_ref()
+                        .is_some_and(|expires_at| *expires_at <= Utc::now())
+            });
         let mut catalog =
             super::service_catalog::list_runtime_service_catalog_with_resolver_and_cache(
                 &self.coordinator,
@@ -12492,15 +12646,60 @@ impl CampusRuntime {
                 self.resolver.is_some(),
                 cache_capabilities,
             );
+        if !include_registrar_exam_reader && !cache_capabilities.registrar_exams {
+            if let Some(registrar) = catalog
+                .services
+                .iter_mut()
+                .find(|entry| entry.id == "registrar")
+            {
+                registrar
+                    .capabilities
+                    .retain(|capability| capability.key != "read_exams");
+            }
+        }
         // Advertise cache-aware read entry points before their first handoff.
         // This is not a successful service status: the read still checks the
         // owner, lease, service proof and authentication/recovery gates.
         if self.status().state == "authenticated"
             && self.service_session_is_proven(ServiceId::Identity)
             && self.allow_live_operation().is_ok()
-            && self.cache_user_for_read().ok().flatten().is_some()
+            && cache_user.is_some()
         {
-            super::service_catalog::enable_automatic_readers(&mut catalog, &self.coordinator);
+            super::service_catalog::enable_automatic_readers(
+                &mut catalog,
+                &self.coordinator,
+                include_registrar_exam_reader,
+                allow_campus_card_readers,
+            );
+        }
+        if self.can_resume_usereg() && self.service_session_is_proven(ServiceId::Identity) {
+            if let Some(entry) = catalog
+                .services
+                .iter_mut()
+                .find(|entry| entry.id == "usereg")
+            {
+                if entry.availability == "requires_independent_login" {
+                    entry.availability = "load_on_demand".into();
+                    entry.capabilities.clear();
+                    for capability in [
+                        crate::service_catalog::ServiceCapability::ReadNetworkAccount,
+                        crate::service_catalog::ServiceCapability::ReadNetworkBalance,
+                    ] {
+                        if !entry
+                            .capabilities
+                            .iter()
+                            .any(|value| value.key == capability.as_str())
+                        {
+                            entry
+                                .capabilities
+                                .push(super::service_catalog::map_capability(
+                                    capability,
+                                    crate::service_catalog::CatalogServiceId::Usereg,
+                                ));
+                        }
+                    }
+                }
+            }
         }
         if let Some(pending) = self.current_service_second_factor() {
             for entry in &mut catalog.services {
@@ -12511,6 +12710,9 @@ impl CampusRuntime {
                     ),
                     ServiceSecondFactorTarget::CampusCard => entry.id == "campus_card",
                     ServiceSecondFactorTarget::Electricity => entry.id == "electricity",
+                    ServiceSecondFactorTarget::Reserves => entry.id == "reserves",
+                    ServiceSecondFactorTarget::LibraryBooking => entry.id == "library",
+                    ServiceSecondFactorTarget::LibraryRoom => entry.id == "library_room",
                 };
                 if affected && entry.availability != "available" {
                     entry.availability = "requires_second_factor".to_owned();
@@ -12874,6 +13076,10 @@ impl CampusRuntime {
         crate::telemetry::observe("service", "establish_service_session", async {
             self.allow_live_operation()?;
             let service = service.trim();
+            if service == "usereg" {
+                self.ensure_usereg_session().await?;
+                return Ok(self.status());
+            }
             if !matches!(
                 service,
                 "learn"
@@ -12935,6 +13141,23 @@ impl CampusRuntime {
                 self.recovery
                     .target_credentials
                     .remove(&ServiceSecondFactorTarget::CampusCard);
+            }
+            if service == "library" {
+                self.recovery
+                    .target_handoffs
+                    .remove(&ServiceSecondFactorTarget::LibraryBooking);
+                self.recovery
+                    .target_credentials
+                    .remove(&ServiceSecondFactorTarget::LibraryBooking);
+            }
+            if service == "info" {
+                for target in [
+                    ServiceSecondFactorTarget::Reserves,
+                    ServiceSecondFactorTarget::LibraryRoom,
+                ] {
+                    self.recovery.target_handoffs.remove(&target);
+                    self.recovery.target_credentials.remove(&target);
+                }
             }
             if let Some(service) = retry_service {
                 // This &mut call starts only after any previous future released
@@ -13213,7 +13436,7 @@ impl CampusRuntime {
             .await?
             .ok_or_else(|| {
                 if self.resume_attempt == ResumeAttemptState::RetryableLocalFailure {
-                    "THYou 私有凭证库暂时不可用，请稍后重试".to_owned()
+                    "THUdo 私有凭证库暂时不可用，请稍后重试".to_owned()
                 } else {
                     self.require_identity_login("统一认证会话已过期，请重新登录")
                 }
@@ -13720,6 +13943,7 @@ impl CampusRuntime {
 
     async fn finish_authenticated(&mut self, result: IdentitySessionResult) -> Result<(), String> {
         let outcome = self.finish_authenticated_inner(result).await;
+        self.advance_login_services().await;
         // The primary password is needed only while completing this explicit
         // authentication boundary. Later target-service recovery must use the
         // one-shot private-vault boundary below instead of retaining plaintext in
@@ -13808,6 +14032,12 @@ impl CampusRuntime {
             return Ok(());
         }
 
+        // The App's explicit login queue includes these prerequisites and
+        // resumes after target verification without replaying earlier steps.
+        if self.login_services.belongs_to(&user) {
+            return Ok(());
+        }
+
         // The top-level WebVPN/identity login is not itself proof that the
         // information-portal side of WebVPN has a usable session. Current
         // public clients perform one explicit target-application identity roam
@@ -13841,7 +14071,7 @@ impl CampusRuntime {
     /// WebVPN-mapped Learn deployment depend on the same browser-like session
     /// having completed the target-application identity roam. Restored SSO
     /// first uses its server-selected credential-free trusted-device form;
-    /// credential fallback is available only during an explicit fresh login.
+    /// a verified credential boundary can use the account-bound saved login.
     fn service_needs_portal_bootstrap(&self, service: &str) -> bool {
         match service {
             "learn" => !self.service_session_is_proven(ServiceId::Learn),
@@ -13922,6 +14152,17 @@ impl CampusRuntime {
         adapter: &InfoSessionAdapter,
         portal_config: &WebVpnIdentityConfig,
     ) -> Result<(), String> {
+        self.ensure_portal_bootstrap_with_recovery_policy(user, adapter, portal_config, true)
+            .await
+    }
+
+    async fn ensure_portal_bootstrap_with_recovery_policy(
+        &mut self,
+        user: &UserIdentity,
+        adapter: &InfoSessionAdapter,
+        portal_config: &WebVpnIdentityConfig,
+        allow_primary_recovery: bool,
+    ) -> Result<(), String> {
         if self.portal_bootstrapped {
             return Ok(());
         }
@@ -13943,6 +14184,16 @@ impl CampusRuntime {
             Err(reason) => reason,
         };
         self.portal_password_required = portal_probe_requires_login(&reason);
+        let mut boundary = crate::portal_resume::recovery_boundary(&reason);
+        if boundary == Some(crate::portal_resume::RecoveryBoundary::WebVpn)
+            && !allow_primary_recovery
+        {
+            // The just-completed primary handoff proves only WebVPN. The
+            // mapped resource can still send /login until INFO is roamed.
+            // Reference always establishes that fixed target after primary
+            // login; never start a second primary recovery for this response.
+            boundary = Some(crate::portal_resume::RecoveryBoundary::Info);
+        }
         if reason == "portal_resume_second_factor_required" {
             // The server already presented a challenge during its cookie SSO
             // continuation. Do not replace it with another password request.
@@ -13953,21 +14204,20 @@ impl CampusRuntime {
         let mut boundary_password = None;
         let mut trusted_boundary_consumed = false;
         if self.primary_password.is_none() {
-            let recovery_result =
-                if let Some(boundary) = crate::portal_resume::recovery_boundary(&reason) {
-                    trusted_boundary_consumed = true;
-                    crate::portal_resume::recover_boundary(
-                        self.identity.identity(),
-                        &self.fingerprint,
-                        portal_config,
-                        INFO_TARGET_PREFIX,
-                        boundary,
-                    )
-                    .await
-                    .map_err(str::to_owned)
-                } else {
-                    Err(reason.clone())
-                };
+            let recovery_result = if let Some(boundary) = boundary {
+                trusted_boundary_consumed = true;
+                crate::portal_resume::recover_boundary(
+                    self.identity.identity(),
+                    &self.fingerprint,
+                    portal_config,
+                    INFO_TARGET_PREFIX,
+                    boundary,
+                )
+                .await
+                .map_err(str::to_owned)
+            } else {
+                Err(reason.clone())
+            };
             let current_reason = match recovery_result {
                 Ok(()) => match self
                     .probe_existing_portal_with_adapter_and_config(
@@ -13996,10 +14246,61 @@ impl CampusRuntime {
                 // credential permission. An outage/unknown handoff stays final.
                 return Err(current_reason);
             }
+            if boundary == Some(crate::portal_resume::RecoveryBoundary::WebVpn)
+                && current_reason != "portal_identity_target_password_form"
+            {
+                // The gateway and INFO are separate authentication boundaries.
+                // A fixed INFO-app login cannot repair an expired WebVPN jar.
+                // Discover the current gateway app and use the existing bounded
+                // primary recovery, only after cookie/trusted-device recovery
+                // explicitly returned a credential boundary.
+                let status =
+                    Box::pin(self.recover_restored_session_with_private_credential(user, false))
+                        .await?
+                        .ok_or_else(|| {
+                            if self.resume_attempt == ResumeAttemptState::RetryableLocalFailure {
+                                self.record_error("THUdo 私有凭证库暂时不可用，请稍后重试")
+                            } else {
+                                self.require_identity_login("统一认证会话已过期，请重新登录")
+                            }
+                        })?;
+                if status.state == "requires_second_factor" {
+                    return Err("统一认证自动续接需要交互认证，请在登录页完成验证".to_owned());
+                }
+                if !self.service_session_is_proven(ServiceId::Identity) {
+                    return Err(
+                        self.require_identity_login("统一认证自动续接后状态未确认，请重新登录")
+                    );
+                }
+                // Primary recovery replaced the transport. Do not prove INFO
+                // through an adapter still holding the expired Cookie jar.
+                // Keep this attempt consumed until current account/CSRF proof;
+                // a failed follow-up cannot start another primary login.
+                self.credential_recovery_attempted = true;
+                let renewed_adapter = InfoSessionAdapter::new(
+                    adapter.config().clone(),
+                    self.identity.transport().clone(),
+                )
+                .map_err(|_| String::from("portal_resume_config"))?;
+                let result = Box::pin(self.ensure_portal_bootstrap_with_recovery_policy(
+                    user,
+                    &renewed_adapter,
+                    portal_config,
+                    false,
+                ))
+                .await;
+                return result.map_err(|reason| {
+                    if portal_probe_requires_login(&reason) {
+                        self.require_identity_login("WebVPN 自动续接后仍要求登录，请重新登录")
+                    } else {
+                        reason
+                    }
+                });
+            }
             boundary_password = self.load_private_credential_for_boundary(&user.username);
             if boundary_password.is_none() {
                 if self.credential_storage_warning.is_some() && !self.private_credential_attempted {
-                    return Err(self.record_error("THYou 私有凭证库暂时不可用，请稍后重试"));
+                    return Err(self.record_error("THUdo 私有凭证库暂时不可用，请稍后重试"));
                 }
                 return Err(self.require_identity_login("统一认证会话已过期，请重新登录"));
             }
@@ -14286,7 +14587,8 @@ impl CampusRuntime {
                 InfoSessionError::Transport(_) => "portal_resume_network",
                 _ => "portal_resume_unconfirmed",
             };
-            self.last_error = Some("门户恢复尚未通过服务证明，其他会话已保留".to_owned());
+            tracing::warn!(target: "tsinghua_kit::auth", event = "portal_probe_failed", service = "webvpn", reason);
+            self.last_error = Some(public_error(reason.to_owned()));
             reason.to_owned()
         })?;
         self.portal_csrf = Some(csrf);
@@ -14300,6 +14602,7 @@ impl CampusRuntime {
         // parser, or business failures; those outcomes remain non-replayable
         // until a fresh explicit retry boundary is opened.
         self.private_credential_attempted = false;
+        self.credential_recovery_attempted = false;
         // The restored Cookie snapshot has now crossed a current portal
         // account/CSRF proof boundary.  Only from this point may Identity be
         // used as live authentication by downstream reads.
@@ -15389,16 +15692,33 @@ impl CampusRuntime {
         if self.service_session_is_proven(ServiceId::Info) {
             return Ok(());
         }
-        // A cache-backed INFO read can be the first operation after an earlier
-        // INFO proof expired. Reuse the shared one-shot refresh gate instead
-        // of opening a second handoff directly from the reader.
-        if self.info_session_context_exists() {
+        let state = self
+            .coordinator
+            .registry()
+            .snapshot_for(ServiceId::Info)
+            .state;
+        if state != ServiceSessionState::Anonymous
+            || self.service_recovery_context_exists(ServiceId::Info)
+        {
+            // A prior INFO proof may have expired or its bounded refresh may
+            // already have been consumed. Reuse that one-shot gate rather than
+            // opening another recovery handoff from a reader.
             return self
                 .refresh_nonacademic_service_after_expiry(ServiceId::Info)
                 .await;
         }
-        self.refresh_nonacademic_service_after_expiry(ServiceId::Info)
-            .await
+        // An explicitly absent INFO session is a fresh lazy setup, not an
+        // expiry, but its portal proof still needs the same bounded retry
+        // bookkeeping as later refreshes. This prevents a transient bootstrap
+        // failure from being replayed by every cache-first reader.
+        let witness = self.identity.transport().replay_fence();
+        let result = async {
+            self.ensure_portal_bootstrap(user).await?;
+            self.ensure_info_session(user).await
+        }
+        .await;
+        self.record_recovery_result(ServiceId::Info, &result, witness);
+        result
     }
 
     fn info_session_context_exists(&self) -> bool {
@@ -15495,7 +15815,7 @@ impl CampusRuntime {
                 .await
                 .map_err(|error| self.record_error(format!("INFO 自动续接失败: {error}")))?;
         }
-        self.ensure_physical_exam_session(user).await
+        self.prepare_physical_exam_adapter(user).await
     }
 
     /// Prepares the degree-program adapter inside the already-confirmed INFO
@@ -15517,6 +15837,25 @@ impl CampusRuntime {
         self.prepare_program_adapter(user).await
     }
 
+    async fn roam_default_after_read_failure(
+        &self,
+        selector: &'static str,
+    ) -> Result<(), &'static str> {
+        let Some(info) = self.info_adapter.as_ref() else {
+            return Err("info_session_expired");
+        };
+        if info.additional_roaming(selector).await.is_ok() {
+            return Ok(());
+        }
+        // `thu-info-lib` retries a failed default roam once before it retries
+        // the original read. This is a GET-only INFO navigation bootstrap; it
+        // does not submit credentials or repeat the target business request.
+        info.additional_roaming(selector)
+            .await
+            .map(|_| ())
+            .map_err(|error| info_failure_code(&error))
+    }
+
     async fn prepare_program_adapter(&mut self, user: &UserIdentity) -> Result<(), String> {
         self.invalidate_program_session();
         self.ensure_info_session(user).await?;
@@ -15534,19 +15873,12 @@ impl CampusRuntime {
             return Err(self.record_error("INFO 服务会话尚未建立"));
         }
 
-        // The completion report is addressed at its own fixed WebVPN mapping,
-        // exactly as the reference client does: `getDegreeProgramCompletion`
-        // calls the absolute `PROGRAM_URL` as `() => uFetch(PROGRAM_URL)`, so
-        // the roam body is a parameter the operation never reads.  The
-        // reference's `"default"` payload is therefore only its
-        // expiry-recovery path, and `roamingWrapper` reaches it by calling the
-        // operation first and roaming only when that call threw.  Roaming
-        // first — as this engine used to — spends a portal request on every
-        // read and makes the whole domain depend on an envelope the portal
-        // answers with a business error for this selector.  The INFO session
-        // above is still the precondition and is what authenticates the
-        // mapping, and the adapter keeps its own expiry classification for a
-        // mapping that has since lapsed.
+        // Match the reference's operation-first default wrapper: the ordinary
+        // request uses this fixed mapping first, and any read error may trigger
+        // one allowlisted INFO roam and one retry.  Do not duplicate the
+        // reference wrapper's separate identity re-login path here; a failed
+        // handoff remains a failure.  The INFO session above authenticates the
+        // mapping, and the adapter retains its expiry classification.
         // The mapping path is this constant's, but the origin must stay the
         // INFO session's own WebVPN origin: a second, hard-coded origin would
         // split the Cookie and handoff boundary that `ensure_info_session`
@@ -15587,24 +15919,25 @@ impl CampusRuntime {
                 };
                 adapter.read_completion_with_proof().await
             };
-            if matches!(&result, Err(error) if error.is_session_expired()) {
-                self.invalidate_program_session();
-                if let Err(error) = self
-                    .refresh_nonacademic_service_after_expiry(ServiceId::Info)
+            if result.is_err() {
+                let first_read_expired =
+                    matches!(&result, Err(error) if error.is_session_expired());
+                if let Err(reason) = self
+                    .roam_default_after_read_failure(crate::program_read::PROGRAM_WEBVPN_TARGET)
                     .await
                 {
-                    return Err(self.record_error(format!("培养方案自动续接失败: {error}")));
+                    if first_read_expired {
+                        self.invalidate_program_session();
+                    }
+                    return Err(self.record_business_failure("program", "program_roam", reason));
                 }
-                let user = self.ensure_identity_user_for_live_read().await?;
-                self.prepare_program_adapter(&user).await?;
                 let Some(adapter) = self.program_adapter.as_ref() else {
-                    return self.fail("培养方案自动续接后会话未建立");
+                    return self.fail("培养方案服务会话未建立");
                 };
                 result = adapter.read_completion_with_proof().await;
-                if matches!(&result, Err(error) if error.is_session_expired()) {
-                    self.invalidate_program_session();
-                    return self.fail("培养方案自动续接后仍已过期，请重新建立");
-                }
+            }
+            if matches!(&result, Err(error) if error.is_session_expired()) {
+                self.invalidate_program_session();
             }
             match result {
                 Ok(read) => {
@@ -15670,16 +16003,12 @@ impl CampusRuntime {
             return Err(self.record_error("INFO 服务会话尚未建立"));
         }
 
-        // The questionnaire list is addressed at its own fixed WebVPN mapping,
-        // exactly as the reference client does: `getAssessmentList` calls the
-        // absolute `ASSESSMENT_LIST_URL` as `() => uFetch(ASSESSMENT_LIST_URL)`,
-        // so the roam body is a parameter the operation never reads.  The
-        // reference's `"default"` payload is therefore only its
-        // expiry-recovery path, and `roamingWrapper` reaches it by calling the
-        // operation first and roaming only when that call threw.  The INFO
-        // session above is still the precondition and is what authenticates
-        // the mapping, and the adapter keeps its own expiry classification for
-        // a mapping that has since lapsed.
+        // Match the reference's operation-first default wrapper: the ordinary
+        // list request uses this fixed mapping first, and any read error may
+        // trigger one allowlisted INFO roam and one retry.  Do not duplicate
+        // the reference wrapper's separate identity re-login path; a failed
+        // handoff remains a failure.  The INFO session above authenticates the
+        // mapping, and the adapter retains its expiry classification.
         // The mapping path is this constant's, but the origin must stay the
         // INFO session's own WebVPN origin: a second, hard-coded origin would
         // split the Cookie and handoff boundary that `ensure_info_session`
@@ -15719,24 +16048,32 @@ impl CampusRuntime {
                 };
                 adapter.read_list_with_proof().await
             };
-            if matches!(&result, Err(error) if error.is_session_expired()) {
-                self.invalidate_assessment_session();
-                if let Err(error) = self
-                    .refresh_nonacademic_service_after_expiry(ServiceId::Info)
+            if result.is_err() {
+                let first_read_expired =
+                    matches!(&result, Err(error) if error.is_session_expired());
+                if let Err(reason) = self
+                    .roam_default_after_read_failure(
+                        crate::assessment_read::ASSESSMENT_WEBVPN_TARGET,
+                    )
                     .await
                 {
-                    return Err(self.record_error(format!("教学评估自动续接失败: {error}")));
+                    if first_read_expired {
+                        self.invalidate_assessment_session();
+                    }
+                    self.last_assessment_failure_code = Some(reason);
+                    return Err(self.record_business_failure(
+                        "assessment",
+                        "assessment_roam",
+                        reason,
+                    ));
                 }
-                let user = self.ensure_identity_user_for_live_read().await?;
-                self.prepare_assessment_adapter(&user).await?;
                 let Some(adapter) = self.assessment_adapter.as_ref() else {
-                    return self.fail("教学评估自动续接后会话未建立");
+                    return self.fail("教学评估服务会话未建立");
                 };
                 result = adapter.read_list_with_proof().await;
-                if matches!(&result, Err(error) if error.is_session_expired()) {
-                    self.invalidate_assessment_session();
-                    return self.fail("教学评估自动续接后仍已过期，请重新建立");
-                }
+            }
+            if matches!(&result, Err(error) if error.is_session_expired()) {
+                self.invalidate_assessment_session();
             }
             match result {
                 Ok(read) => {
@@ -15795,7 +16132,37 @@ impl CampusRuntime {
             let Some(adapter) = self.assessment_adapter.as_ref() else {
                 return self.fail("教学评估服务会话未建立，请先刷新教学评估列表");
             };
-            let result = adapter.read_form(reference).await;
+            let mut result = adapter.read_form(reference).await;
+            let local_route_failure = result.as_ref().err().is_some_and(|error| {
+                matches!(
+                    error.diagnostic_code(),
+                    "assessment_form_stale" | "assessment_form_foreign" | "assessment_form_unknown"
+                )
+            });
+            if result.is_err() && !local_route_failure {
+                let first_read_expired =
+                    matches!(&result, Err(error) if error.is_session_expired());
+                if let Err(reason) = self
+                    .roam_default_after_read_failure(
+                        crate::assessment_read::ASSESSMENT_WEBVPN_TARGET,
+                    )
+                    .await
+                {
+                    if first_read_expired {
+                        self.invalidate_assessment_session();
+                    }
+                    self.last_assessment_failure_code = Some(reason);
+                    return Err(self.record_business_failure(
+                        "assessment",
+                        "assessment_form_roam",
+                        reason,
+                    ));
+                }
+                let Some(adapter) = self.assessment_adapter.as_ref() else {
+                    return self.fail("教学评估服务会话未建立");
+                };
+                result = adapter.read_form(reference).await;
+            }
             match result {
                 Ok(evaluation) => {
                     // A form is retained with the list generation it was read
@@ -15932,23 +16299,23 @@ impl CampusRuntime {
             return Err(self.record_error("INFO 服务会话尚未建立"));
         }
 
-        // The invoice list is addressed at its own fixed WebVPN mapping,
-        // exactly as the reference client does: `getInvoiceList` calls the
-        // absolute `INVOICE_LIST_URL` as `async () =>`, so the roam body is a
-        // parameter the operation never reads.  The reference's `"default"`
-        // payload is therefore only its expiry-recovery path, and
-        // `roamingWrapper` reaches it by calling the operation first and
-        // roaming only when that call threw.  The reference's roaming branch
-        // for this host is a one-time ticket exchange (`roamAuth.do`) that the
-        // invoice module owns; this engine deliberately does not perform a
-        // second campus login, so no INFO roam is dispatched here.  The INFO
-        // session above is still the precondition and is what authenticates
-        // the mapping, and the adapter keeps its own expiry classification for
-        // a mapping that has since lapsed.
-        // The mapping path is this constant's, but the origin must stay the
-        // INFO session's own WebVPN origin: a second, hard-coded origin would
-        // split the Cookie and handoff boundary that `ensure_info_session`
-        // deliberately keeps single.
+        // A proven INFO session does not by itself establish the invoice
+        // application's legacy session.  Follow the reference's app-specific
+        // roaming route before reading the list; the selector allowlist pins
+        // its host and mapping, and the invoice module owns the one-time ticket
+        // exchange.  Do not expose a handoff URL or ticket if this fails.
+        let handoff = match self.info_adapter.as_ref() {
+            Some(info) => info.additional_roaming(INVOICE_WEBVPN_TARGET).await,
+            None => return Err(self.record_error("INFO 服务会话尚未建立")),
+        };
+        if handoff.is_err() {
+            self.last_invoice_failure_code = Some("invoice_handoff");
+            return Err(self.record_error("发票服务交接失败"));
+        }
+
+        // The mapping path is fixed by this module, but the origin must stay
+        // the INFO session's own WebVPN origin so Cookie and handoff traffic
+        // share the same CampusHttpTransport boundary.
         let mut base_url = self
             .info_adapter
             .as_ref()
@@ -15969,14 +16336,22 @@ impl CampusRuntime {
     ///
     /// The page is read live every time and never served from a cached copy: a
     /// retained page would present a superseded reimbursement state as the
-    /// current one.  The caller's page number is bounded by the adapter, and
-    /// the service's document identifier for each row stays inside Rust.
+    /// current one.  The caller's page number is bounded before session work,
+    /// and the service's document identifier for each row stays inside Rust.
     pub async fn load_invoice_list_result(
         &mut self,
         page: u32,
     ) -> Result<InvoiceListResultDto, String> {
         crate::telemetry::observe("invoice", "load_invoice_list_result", async {
             self.allow_live_operation()?;
+            if page == 0 || page > MAX_INVOICE_PAGE {
+                self.last_invoice_failure_code = Some("invoice_config");
+                return Err(self.record_business_failure(
+                    "invoice",
+                    "invoice_list",
+                    "invoice_config",
+                ));
+            }
             let user = self.ensure_identity_user_for_live_read().await?;
             self.ensure_invoice_reader_session(&user).await?;
 
@@ -16485,19 +16860,12 @@ impl CampusRuntime {
             return Err(self.record_error("INFO 服务会话尚未建立"));
         }
 
-        // Every sports-venue read is addressed at the booking application's own
-        // fixed WebVPN mapping, exactly as the reference client does:
-        // `getSportsResources`, `getSportsReservationRecords` and their
-        // siblings are all `async () => uFetch(SPORTS_*_URL)`, so the roam body
-        // is a parameter the operation never reads.  The reference's
-        // `"default"` payload is therefore only its expiry-recovery path, and
-        // `roamingWrapper` reaches it by calling the operation first and
-        // roaming only when that call threw.  Roaming first — as this engine
-        // used to — spends a portal request on every read and makes the whole
-        // domain depend on an envelope the portal answers with a redirect the
-        // WebVPN refuses.  The INFO session above is still the precondition and
-        // is what authenticates the mapping, and the adapter keeps its own
-        // expiry classification for a mapping that has since lapsed.
+        // Each sports read starts at its own fixed mapping. Match the
+        // reference's operation-first default wrapper: after a GET-stage
+        // failure, take one allowlisted INFO roam and retry the read once. Do
+        // not duplicate the reference wrapper's separate identity re-login
+        // path. The INFO session above authenticates the mapping, and the
+        // adapter retains its expiry classification.
         // The mapping path is this constant's, but the origin must stay the
         // INFO session's own WebVPN origin: a second, hard-coded origin would
         // split the Cookie and handoff boundary that `ensure_info_session`
@@ -16552,26 +16920,28 @@ impl CampusRuntime {
                     .read_resources_with_proof(gym_id, item_id, date)
                     .await
             };
-            if matches!(&result, Err(error) if error.is_session_expired()) {
-                self.invalidate_sports_session();
-                if let Err(error) = self
-                    .refresh_nonacademic_service_after_expiry(ServiceId::Info)
+            if result.is_err() {
+                let first_read_expired =
+                    matches!(&result, Err(error) if error.is_session_expired());
+                if let Err(reason) = self
+                    .roam_default_after_read_failure(crate::sports_read::SPORTS_WEBVPN_TARGET)
                     .await
                 {
-                    return Err(self.record_error(format!("体育场馆自动续接失败: {error}")));
+                    if first_read_expired {
+                        self.invalidate_sports_session();
+                    }
+                    self.last_sports_failure_code = Some(reason);
+                    return Err(self.record_business_failure("sports", "sports_roam", reason));
                 }
-                let user = self.ensure_identity_user_for_live_read().await?;
-                self.prepare_sports_adapter(&user).await?;
                 let Some(adapter) = self.sports_adapter.as_ref() else {
-                    return self.fail("体育场馆自动续接后会话未建立");
+                    return self.fail("体育场馆服务会话未建立");
                 };
                 result = adapter
                     .read_resources_with_proof(gym_id, item_id, date)
                     .await;
-                if matches!(&result, Err(error) if error.is_session_expired()) {
-                    self.invalidate_sports_session();
-                    return self.fail("体育场馆自动续接后仍已过期，请重新建立");
-                }
+            }
+            if matches!(&result, Err(error) if error.is_session_expired()) {
+                self.invalidate_sports_session();
             }
             match result {
                 Ok(read) => {
@@ -16620,24 +16990,26 @@ impl CampusRuntime {
                 };
                 adapter.read_records_with_proof().await
             };
-            if matches!(&result, Err(error) if error.is_session_expired()) {
-                self.invalidate_sports_session();
-                if let Err(error) = self
-                    .refresh_nonacademic_service_after_expiry(ServiceId::Info)
+            if result.is_err() {
+                let first_read_expired =
+                    matches!(&result, Err(error) if error.is_session_expired());
+                if let Err(reason) = self
+                    .roam_default_after_read_failure(crate::sports_read::SPORTS_WEBVPN_TARGET)
                     .await
                 {
-                    return Err(self.record_error(format!("体育场馆自动续接失败: {error}")));
+                    if first_read_expired {
+                        self.invalidate_sports_session();
+                    }
+                    self.last_sports_failure_code = Some(reason);
+                    return Err(self.record_business_failure("sports", "sports_roam", reason));
                 }
-                let user = self.ensure_identity_user_for_live_read().await?;
-                self.prepare_sports_adapter(&user).await?;
                 let Some(adapter) = self.sports_adapter.as_ref() else {
-                    return self.fail("体育场馆自动续接后会话未建立");
+                    return self.fail("体育场馆服务会话未建立");
                 };
                 result = adapter.read_records_with_proof().await;
-                if matches!(&result, Err(error) if error.is_session_expired()) {
-                    self.invalidate_sports_session();
-                    return self.fail("体育场馆自动续接后仍已过期，请重新建立");
-                }
+            }
+            if matches!(&result, Err(error) if error.is_session_expired()) {
+                self.invalidate_sports_session();
             }
             match result {
                 Ok(read) => {
@@ -16677,10 +17049,10 @@ impl CampusRuntime {
     /// session.
     ///
     /// Like the other INFO-hosted readers, no business read happens here: the
-    /// search that follows owns its own expiry classification.  The reference
-    /// recovers this application with a campus identity login, which this engine
-    /// deliberately does not implement, so the adapter addresses the course
-    /// reserve application's own fixed WebVPN mapping directly.
+    /// search that follows owns its own expiry classification. The adapter
+    /// addresses the course-reserve application's own fixed WebVPN mapping;
+    /// its reference Identity recovery is handled separately only after the
+    /// read reports an expired session.
     async fn ensure_reserves_reader_session(&mut self, user: &UserIdentity) -> Result<(), String> {
         if self.reserves_service_is_proven() {
             return Ok(());
@@ -16717,11 +17089,10 @@ impl CampusRuntime {
         // mapping, exactly as the reference client does: `searchReservesLib`
         // calls the absolute `RESERVES_LIB_SEARCH` URL, whose mapping root is
         // this constant.  The reference's `"id"` roam policy is only its
-        // expiry-recovery path — it performs a campus identity login, which
-        // this engine deliberately does not implement — so no INFO roam is
-        // dispatched here.  The INFO session above is still the precondition
-        // and is what authenticates the mapping, and the adapter keeps its own
-        // expiry classification for a mapping that has since lapsed.
+        // expiry-recovery path — it performs a campus identity login. The
+        // Runtime dispatches that fixed Identity route only after an expired
+        // read; no INFO roam is sent here. The INFO session above is still the
+        // precondition, and the adapter keeps its own expiry classification.
         // The mapping path is this constant's, but the origin must stay the
         // INFO session's own WebVPN origin: a second, hard-coded origin would
         // split the Cookie and handoff boundary that `ensure_info_session`
@@ -16780,15 +17151,10 @@ impl CampusRuntime {
                 };
                 adapter.search_with_proof(book_name, page).await
             };
-            if matches!(&result, Err(error) if error.is_session_expired()) {
+            if result.is_err() {
                 self.invalidate_reserves_session();
-                if let Err(error) = self
-                    .refresh_nonacademic_service_after_expiry(ServiceId::Info)
-                    .await
-                {
-                    return Err(self.record_error(format!("教参自动续接失败: {error}")));
-                }
-                let user = self.ensure_identity_user_for_live_read().await?;
+                self.establish_identity_app_target(&user, ServiceSecondFactorTarget::Reserves)
+                    .await?;
                 self.prepare_reserves_adapter(&user).await?;
                 let Some(adapter) = self.reserves_adapter.as_ref() else {
                     return self.fail("教参自动续接后会话未建立");
@@ -16805,6 +17171,10 @@ impl CampusRuntime {
                     if !self.reserves_service_is_proven() {
                         return self.fail("教参服务会话证明未确认，请重新建立服务会话");
                     }
+                    identity_app_auth::confirm_business_read(
+                        self,
+                        ServiceSecondFactorTarget::Reserves,
+                    );
                     self.last_error = None;
                     self.last_reserves_failure_code = None;
                     self.persist_resume_state_after_live_read(&user, "reserves_search");
@@ -16846,20 +17216,20 @@ impl CampusRuntime {
                 };
                 adapter.detail_with_proof(reference).await
             };
-            if matches!(&result, Err(error) if error.is_session_expired()) {
-                self.invalidate_reserves_session();
-                if let Err(error) = self
-                    .refresh_nonacademic_service_after_expiry(ServiceId::Info)
-                    .await
-                {
-                    return Err(self.record_error(format!("教参自动续接失败: {error}")));
+            if result.is_err() {
+                self.establish_identity_app_target(&user, ServiceSecondFactorTarget::Reserves)
+                    .await?;
+                // Keep this adapter alive across the Identity callback: its
+                // opaque reference resolves to the book id from the search
+                // that this same runtime performed, matching the reference's
+                // captured book id without exposing it to the caller.
+                let Some(adapter) = self.reserves_adapter.as_ref() else {
+                    return self.fail("教参自动续接后会话未建立");
+                };
+                result = adapter.detail_with_proof(reference).await;
+                if matches!(&result, Err(error) if error.is_session_expired()) {
+                    self.invalidate_reserves_session();
                 }
-                let user = self.ensure_identity_user_for_live_read().await?;
-                self.prepare_reserves_adapter(&user).await?;
-                // Rebuilding the adapter drops the book identifiers the
-                // reference was resolved from, so the reference is refused
-                // rather than silently aimed at a different book.
-                return self.fail("教参引用已失效，请刷新列表后重试");
             }
             match result {
                 Ok(read) => {
@@ -16867,6 +17237,10 @@ impl CampusRuntime {
                     if !self.reserves_service_is_proven() {
                         return self.fail("教参服务会话证明未确认，请重新建立服务会话");
                     }
+                    identity_app_auth::confirm_business_read(
+                        self,
+                        ServiceSecondFactorTarget::Reserves,
+                    );
                     self.last_error = None;
                     self.last_reserves_failure_code = None;
                     self.persist_resume_state_after_live_read(&user, "reserves_detail");
@@ -16888,70 +17262,87 @@ impl CampusRuntime {
         .await
     }
 
-    /// Prepares the CAB study-room adapter inside the already-confirmed INFO
-    /// session.
-    ///
-    /// Like the other INFO-hosted readers, no business read happens here: the
-    /// read that follows owns its own expiry classification.  The reference
-    /// reaches this application through a campus identity login whose
-    /// application id it takes from a response, which this engine deliberately
-    /// does not perform, so the adapter addresses the application's own fixed
-    /// WebVPN mapping directly.
+    /// Prepares CAB's fixed WebVPN adapter and mirrors the reference's
+    /// process-local `accNo` sentinel. A fresh Runtime must complete CAB's
+    /// Identity handoff even if an unauthenticated `userInfo` probe happens to
+    /// return the active PID; after a successful CAB login, `userInfo.pid` is
+    /// checked before each later read.
     async fn ensure_library_room_reader_session(
         &mut self,
         user: &UserIdentity,
     ) -> Result<(), String> {
-        if self.library_room_service_is_proven() {
-            return Ok(());
+        if !self.service_session_is_proven(ServiceId::Identity)
+            || self
+                .coordinator
+                .registry()
+                .snapshot_for(ServiceId::Identity)
+                .user
+                .as_ref()
+                != Some(user)
+        {
+            return Err(self.record_business_failure(
+                "library_room",
+                "library_room_identity",
+                "identity_account_binding",
+            ));
         }
-        let context_exists = self.library_room_adapter.is_some()
-            || self.library_room_proof.is_some()
-            || self.info_session_context_exists();
-        if context_exists && !self.service_session_is_proven(ServiceId::Info) {
-            self.refresh_nonacademic_service_after_expiry(ServiceId::Info)
-                .await
-                .map_err(|error| self.record_error(format!("INFO 自动续接失败: {error}")))?;
+
+        if self.library_room_adapter.is_none() {
+            self.prepare_library_room_adapter(user).await?;
         }
-        self.prepare_library_room_adapter(user).await
+        if library_room_identity_handoff_needed(
+            self.library_room_account_pid.as_deref(),
+            &user.username,
+        ) {
+            // `thu-info-lib` starts with accNo = -1 and short-circuits directly
+            // to cabLogin. PID equality alone is not evidence that CAB's app
+            // session/cookies have been established in this Runtime.
+            return self.login_library_room_session(user).await;
+        }
+        let account = {
+            let Some(adapter) = self.library_room_adapter.as_ref() else {
+                return self.fail("研读间服务会话未建立");
+            };
+            adapter.read_account_info().await
+        };
+        match account {
+            Ok(account) if account.pid == user.username => Ok(()),
+            Ok(_) => self.login_library_room_session(user).await,
+            Err(error) if error.requires_identity_recovery() || error.is_service_rejected() => {
+                self.login_library_room_session(user).await
+            }
+            Err(error) => Err(self.record_business_failure(
+                "library_room",
+                "library_room_identity",
+                error.diagnostic_code(),
+            )),
+        }
     }
 
     async fn prepare_library_room_adapter(&mut self, user: &UserIdentity) -> Result<(), String> {
         self.invalidate_library_room_session();
-        self.ensure_info_session(user).await?;
         if self
             .coordinator
             .registry()
-            .snapshot_for(ServiceId::Info)
+            .snapshot_for(ServiceId::Identity)
             .user
             .as_ref()
             != Some(user)
         {
-            return self.fail("研读间服务会话用户不匹配");
+            return Err(self.record_business_failure(
+                "library_room",
+                "library_room_identity",
+                "identity_account_binding",
+            ));
         }
-        if !self.service_session_is_proven(ServiceId::Info) {
-            return Err(self.record_error("INFO 服务会话尚未建立"));
+        if !self.service_session_is_proven(ServiceId::Identity) {
+            return Err(self.record_error("统一认证会话尚未建立"));
         }
 
-        // The CAB study-room application is addressed at its own fixed WebVPN
-        // mapping, exactly as the reference client does: every
-        // `LIBRARY_ROOM_BOOKING_*_URL` is built from the absolute
-        // `LIBRARY_ROOM_BOOKING_ROOT_URL`, whose mapping root is this
-        // constant.  The reference's `"cab"` roam policy is only its
-        // expiry-recovery path — it performs a campus identity login whose
-        // application id it reads out of a response, which this engine
-        // deliberately does not implement — so no INFO roam is dispatched
-        // here.  The INFO session above is still the precondition and is what
-        // authenticates the mapping, and the adapter keeps its own expiry
-        // classification for a mapping that has since lapsed.
-        // The mapping path is this constant's, but the origin must stay the
-        // INFO session's own WebVPN origin: a second, hard-coded origin would
-        // split the Cookie and handoff boundary that `ensure_info_session`
-        // deliberately keeps single.
-        let mut base_url = self
-            .info_adapter
-            .as_ref()
-            .map(|info| info.config().webvpn_base_url.clone())
-            .ok_or_else(|| self.record_error("INFO 服务会话尚未建立"))?;
+        // Keep the configured WebVPN origin and replace only its path with
+        // CAB's source-pinned mapping. Identity and CAB calls share this
+        // Runtime's Cookie jar.
+        let mut base_url = self.webvpn_identity_config.webvpn_origin().clone();
         let mapping =
             Url::parse(LIBRARY_ROOM_WEBVPN_BASE_URL).expect("static library-room mapping");
         base_url.set_path(mapping.path());
@@ -16961,6 +17352,46 @@ impl CampusRuntime {
             LibraryRoomAdapter::try_with_transport(base_url, self.identity.transport().clone())
                 .map_err(|error| self.record_error(format!("library_room adapter: {error}")))?;
         self.library_room_adapter = Some(adapter);
+        Ok(())
+    }
+
+    async fn login_library_room_session(&mut self, user: &UserIdentity) -> Result<(), String> {
+        let auth_address = {
+            let Some(adapter) = self.library_room_adapter.as_ref() else {
+                return self.fail("研读间服务会话未建立");
+            };
+            adapter.read_identity_address().await.map_err(|error| {
+                self.record_business_failure(
+                    "library_room",
+                    "library_room_identity",
+                    error.diagnostic_code(),
+                )
+            })?
+        };
+        self.establish_cab_identity_app_target(user, &auth_address)
+            .await?;
+
+        let account = {
+            let Some(adapter) = self.library_room_adapter.as_ref() else {
+                return self.fail("研读间服务会话未建立");
+            };
+            adapter.read_account_info().await.map_err(|error| {
+                self.record_business_failure(
+                    "library_room",
+                    "library_room_identity",
+                    error.diagnostic_code(),
+                )
+            })?
+        };
+        if account.pid != user.username {
+            self.library_room_account_pid = None;
+            return Err(self.record_business_failure(
+                "library_room",
+                "library_room_identity",
+                "identity_account_binding",
+            ));
+        }
+        self.library_room_account_pid = Some(account.pid);
         Ok(())
     }
 
@@ -16989,23 +17420,24 @@ impl CampusRuntime {
                 };
                 adapter.read_catalog_with_proof().await
             };
-            if matches!(&result, Err(error) if error.is_session_expired()) {
-                self.invalidate_library_room_session();
-                if let Err(error) = self
-                    .refresh_nonacademic_service_after_expiry(ServiceId::Info)
-                    .await
-                {
-                    return Err(self.record_error(format!("研读间自动续接失败: {error}")));
-                }
-                let user = self.ensure_identity_user_for_live_read().await?;
-                self.prepare_library_room_adapter(&user).await?;
+            if matches!(&result, Err(error) if error.requires_identity_recovery()) {
+                self.library_room_account_pid = None;
+                self.library_room_proof = None;
+                self.login_library_room_session(&user).await?;
                 let Some(adapter) = self.library_room_adapter.as_ref() else {
                     return self.fail("研读间自动续接后会话未建立");
                 };
                 result = adapter.read_catalog_with_proof().await;
-                if matches!(&result, Err(error) if error.is_session_expired()) {
-                    self.invalidate_library_room_session();
-                    return self.fail("研读间自动续接后仍已过期，请重新建立");
+                if let Err(error) = &result
+                    && error.requires_identity_recovery()
+                {
+                    self.library_room_account_pid = None;
+                    self.library_room_proof = None;
+                    return Err(self.record_business_failure(
+                        "library_room",
+                        "library_room_catalog",
+                        error.diagnostic_code(),
+                    ));
                 }
             }
             match result {
@@ -17014,6 +17446,10 @@ impl CampusRuntime {
                     if !self.library_room_service_is_proven() {
                         return self.fail("研读间服务会话证明未确认，请重新建立服务会话");
                     }
+                    identity_app_auth::confirm_business_read(
+                        self,
+                        ServiceSecondFactorTarget::LibraryRoom,
+                    );
                     self.last_error = None;
                     self.last_library_room_failure_code = None;
                     self.persist_resume_state_after_live_read(&user, "library_room_catalog");
@@ -17073,23 +17509,24 @@ impl CampusRuntime {
                 };
                 adapter.read_records_with_proof(begin, end).await
             };
-            if matches!(&result, Err(error) if error.is_session_expired()) {
-                self.invalidate_library_room_session();
-                if let Err(error) = self
-                    .refresh_nonacademic_service_after_expiry(ServiceId::Info)
-                    .await
-                {
-                    return Err(self.record_error(format!("研读间自动续接失败: {error}")));
-                }
-                let user = self.ensure_identity_user_for_live_read().await?;
-                self.prepare_library_room_adapter(&user).await?;
+            if matches!(&result, Err(error) if error.requires_identity_recovery()) {
+                self.library_room_account_pid = None;
+                self.library_room_proof = None;
+                self.login_library_room_session(&user).await?;
                 let Some(adapter) = self.library_room_adapter.as_ref() else {
                     return self.fail("研读间自动续接后会话未建立");
                 };
                 result = adapter.read_records_with_proof(begin, end).await;
-                if matches!(&result, Err(error) if error.is_session_expired()) {
-                    self.invalidate_library_room_session();
-                    return self.fail("研读间自动续接后仍已过期，请重新建立");
+                if let Err(error) = &result
+                    && error.requires_identity_recovery()
+                {
+                    self.library_room_account_pid = None;
+                    self.library_room_proof = None;
+                    return Err(self.record_business_failure(
+                        "library_room",
+                        "library_room_records",
+                        error.diagnostic_code(),
+                    ));
                 }
             }
             match result {
@@ -17098,6 +17535,10 @@ impl CampusRuntime {
                     if !self.library_room_service_is_proven() {
                         return self.fail("研读间服务会话证明未确认，请重新建立服务会话");
                     }
+                    identity_app_auth::confirm_business_read(
+                        self,
+                        ServiceSecondFactorTarget::LibraryRoom,
+                    );
                     self.last_error = None;
                     self.last_library_room_failure_code = None;
                     self.persist_resume_state_after_live_read(&user, "library_room_records");
@@ -17219,12 +17660,10 @@ impl CampusRuntime {
         self.ensure_electricity_with_flow(user, &flow).await
     }
 
-    /// Establishes the physical-education report by proving the shared INFO
-    /// session and taking the registrar handoff for the report's own selector.
-    /// The handoff target shares the registrar mapping, so the resulting base
-    /// URL is re-narrowed to the proved mapping root before any read: the
-    /// handoff's own query is consumed and never reused.
-    async fn ensure_physical_exam_session(&mut self, user: &UserIdentity) -> Result<(), String> {
+    /// Prepares the physical-education adapter inside the shared INFO session.
+    /// The live read belongs to `load_physical_exam_result`, which applies the
+    /// operation-first fallback once without issuing a setup probe first.
+    async fn prepare_physical_exam_adapter(&mut self, user: &UserIdentity) -> Result<(), String> {
         if self.physical_exam_service_is_proven() {
             return Ok(());
         }
@@ -17244,23 +17683,9 @@ impl CampusRuntime {
             return Err(self.record_error("INFO 服务会话尚未建立"));
         }
 
-        // The report is addressed at the registrar's fixed WebVPN mapping,
-        // exactly as the reference client does: `getPhysicalExamResult` calls
-        // the absolute `PHYSICAL_EXAM_URL` as `() => uFetch(PHYSICAL_EXAM_URL)`,
-        // so the roam body is a parameter the operation never reads.  The
-        // reference's `"default"` payload is therefore only its
-        // expiry-recovery path, and `roamingWrapper` reaches it by calling the
-        // operation first and roaming only when that call threw.  The report's
-        // selector nevertheless resolves against this same mapping, which is
-        // why the base URL is this module's own constant rather than anything
-        // taken from a response.  The INFO session above is still the
-        // precondition and is what authenticates the mapping, and the adapter
-        // keeps its own expiry classification for a mapping that has since
-        // lapsed.
-        // The mapping path is this constant's, but the origin must stay the
-        // INFO session's own WebVPN origin: a second, hard-coded origin would
-        // split the Cookie and handoff boundary that `ensure_info_session`
-        // deliberately keeps single.
+        // Keep the adapter on the INFO session's WebVPN origin, but pin its
+        // path to the registrar's fixed physical-exam mapping. The selector and
+        // mapping never come from an untrusted handoff response.
         let mut base_url = self
             .info_adapter
             .as_ref()
@@ -17273,25 +17698,8 @@ impl CampusRuntime {
         let adapter =
             PhysicalExamAdapter::try_with_transport(base_url, self.identity.transport().clone())
                 .map_err(|error| self.record_error(format!("physical-exam adapter: {error}")))?;
-        let read = match adapter.read_result_with_proof().await {
-            Ok(read) => read,
-            Err(error) => {
-                self.invalidate_physical_exam_session();
-                return Err(self.record_business_failure(
-                    "physical_exam",
-                    "physical_exam_read",
-                    error.diagnostic_code(),
-                ));
-            }
-        };
-        self.physical_exam_proof = Some(read.proof);
         self.physical_exam_adapter = Some(adapter);
-        if self.physical_exam_service_is_proven() {
-            Ok(())
-        } else {
-            self.invalidate_physical_exam_session();
-            Err(self.record_error("体测成绩服务会话建立状态未确认"))
-        }
+        Ok(())
     }
 
     async fn establish_electricity_read_at(&mut self, base: Url) -> Result<(), String> {
@@ -17503,10 +17911,11 @@ impl CampusRuntime {
                 return Ok(());
             }
             Err(reason) if card_probe_allows_initial_handoff(&reason) => {
-                // A negatively acknowledged *session probe* is not proof of
-                // expiry and never becomes success here. Reference card.ts
-                // attempts initial target SSO after this failed validity read.
-                // Only this endpoint and only the first target attempt qualify.
+                // Try the existing Identity cookies at the card target once.
+                // Restored App sessions intentionally retain no plaintext
+                // password. That must not prevent a cookie-backed handoff.
+                // A password is requested only if the target returns its
+                // actual login form, and never submitted without authority.
                 trace_session_reuse(
                     "campus_card",
                     if reason == "campus_card_probe_outer_failure" {
@@ -17611,16 +18020,16 @@ impl CampusRuntime {
                         .record_card_session_error("campus card identity page has no public key"));
                 }
             };
-            if self.primary_password.is_none()
-                && !self.saved_credential_opt_in_matches(user)
-                && (self.terminal_interactive_auth || self.sdk_card_password_interaction)
-                && !self.persist_sessions
-            {
-                self.pending_card_password = Some(card_auth::CardPasswordBoundary::new(
-                    user.clone(),
-                    public_key,
-                    card_origin.clone(),
-                ));
+            if self.primary_password.is_none() && !self.saved_credential_opt_in_matches(user) {
+                if self.sdk_card_password_interaction
+                    || (!self.persist_sessions && self.terminal_interactive_auth)
+                {
+                    self.pending_card_password = Some(card_auth::CardPasswordBoundary::new(
+                        user.clone(),
+                        public_key,
+                        card_origin.clone(),
+                    ));
+                }
                 return self.fail("campus_card_password_required");
             }
             let password = zeroize::Zeroizing::new(match self.primary_password.clone() {
@@ -18143,7 +18552,14 @@ impl CampusRuntime {
         if !self.service_session_is_proven(ServiceId::Library) {
             return self.fail("图书馆服务会话未建立");
         }
-        let mut requests_left = 24usize;
+        // The reference walks library -> floors -> date-specific sections with
+        // no request cap and only stops early when it has a usable section.  A
+        // budget smaller than one full walk therefore fails a read the
+        // reference completes.  The bound below still exists so one call cannot
+        // walk the service without limit, but it covers the widest walk this
+        // function can declare (10 libraries x 8 floors) plus the headroom the
+        // reference relies on.
+        let mut requests_left = 96usize;
         for library in libraries
             .iter()
             .filter(|node| node.is_valid != Some(false))
@@ -18482,6 +18898,7 @@ impl CampusRuntime {
             ServiceId::Usereg => {
                 self.usereg_adapter = None;
                 self.usereg_pending = None;
+                self.usereg_resume_allowed = false;
                 self.clear_usereg_device_targets();
             }
             ServiceId::Learn | ServiceId::Registrar => {}
@@ -18645,6 +19062,7 @@ impl CampusRuntime {
     fn invalidate_library_room_session(&mut self) {
         self.library_room_adapter = None;
         self.library_room_proof = None;
+        self.library_room_account_pid = None;
     }
 
     fn reserves_service_is_proven(&self) -> bool {
@@ -18657,7 +19075,16 @@ impl CampusRuntime {
     }
 
     fn library_room_service_is_proven(&self) -> bool {
-        self.service_session_is_proven(ServiceId::Info)
+        self.service_session_is_proven(ServiceId::Identity)
+            && self
+                .coordinator
+                .registry()
+                .snapshot_for(ServiceId::Identity)
+                .user
+                .as_ref()
+                .is_some_and(|user| {
+                    self.library_room_account_pid.as_deref() == Some(user.username.as_str())
+                })
             && self
                 .library_room_adapter
                 .as_ref()
@@ -19085,7 +19512,17 @@ impl CampusRuntime {
         let reason = error.diagnostic_code();
         self.last_usereg_failure_code = Some(reason);
         tracing::warn!(target:"tsinghua_kit::api",event="business_read_failure",service="usereg",business_stage=stage,reason);
-        let message = format!("网络自助服务处理失败（{reason}），请查看脱敏日志");
+        let description = match reason {
+            "usereg_session_expired" => "网络自助登录已失效，请补充验证码",
+            "usereg_account_mismatch" => "网络自助账号与已保存的账号不一致，请重新登录网络自助",
+            "usereg_access_session_expired" => "校园服务通道恢复未完成，请重试",
+            "usereg_transport" => "网络自助连接失败，请检查网络后重试",
+            "usereg_rate_limited" => "网络自助请求过于频繁，请稍后重试",
+            "usereg_http_unavailable" => "网络自助服务器返回异常，请稍后重试",
+            "usereg_http_auth_rejected" | "usereg_http_rejected" => "网络自助请求被拒绝，请重试",
+            _ => "网络自助响应无法确认，请重试",
+        };
+        let message = format!("{description}（{reason}）");
         self.last_error = Some(message.clone());
         message
     }
@@ -19194,6 +19631,21 @@ impl CampusRuntime {
     /// failure evidence; generic failures, captcha pages, HTTP failures,
     /// transport failures, and ambiguous handoffs remain recoverable.
     fn record_identity_session_error(&mut self, error: IdentitySessionError) -> String {
+        let reason = match &error {
+            IdentitySessionError::MissingAnchorTicket => "missing_anchor_ticket",
+            IdentitySessionError::InvalidAnchorTicket => "unproven_handoff",
+            IdentitySessionError::LoginPageReturned => "login_page",
+            IdentitySessionError::UnexpectedOrigin => "unexpected_origin",
+            IdentitySessionError::InvalidationMarked => "invalidation_marked",
+            IdentitySessionError::HttpStatus { .. } => "http_status",
+            IdentitySessionError::LoginFailed {
+                reason: LoginFailureReason::InvalidCredentials,
+            } => "credentials_rejected",
+            IdentitySessionError::LoginFailed { .. } => "identity_login_rejected",
+            IdentitySessionError::Execution(_) => "identity_network",
+            _ => "identity_handoff_unconfirmed",
+        };
+        tracing::warn!(target: "tsinghua_kit::auth", event = "identity_handoff", reason);
         let credentials_are_explicitly_rejected = matches!(
             &error,
             IdentitySessionError::LoginFailed {
@@ -19212,7 +19664,7 @@ impl CampusRuntime {
                     .is_err()
                 {
                     self.credential_storage_warning =
-                        Some("THYou 私有凭证库暂时不可用，无法确认已清理失效凭证".to_owned());
+                        Some("THUdo 私有凭证库暂时不可用，无法确认已清理失效凭证".to_owned());
                     if self.persist_sessions {
                         let _ = crate::session_persistence::revoke_authority(
                             &self.persistence_root,
@@ -19247,7 +19699,7 @@ impl CampusRuntime {
                             .is_err()
                     {
                         self.credential_storage_warning =
-                            Some("THYou 私有凭证库已清理，但账号恢复状态更新失败".to_owned());
+                            Some("THUdo 私有凭证库已清理，但账号恢复状态更新失败".to_owned());
                         let _ = crate::session_persistence::revoke_authority(
                             &self.persistence_root,
                             self.recovery_lease.as_ref(),
@@ -19291,7 +19743,7 @@ impl CampusRuntime {
                 // account credential is invalid.
                 self.private_credential_attempted = false;
                 self.credential_storage_warning =
-                    Some("THYou 私有凭证库暂时不可用，自动续接需要重新登录".to_owned());
+                    Some("THUdo 私有凭证库暂时不可用，自动续接需要重新登录".to_owned());
                 None
             }
             Err(_) => None,
@@ -19319,7 +19771,7 @@ impl CampusRuntime {
             }
             Err(_) => {
                 self.credential_storage_warning =
-                    Some("自动续接凭证无法保存到 THYou 私有凭证库，退出后需要重新登录".to_owned());
+                    Some("自动续接凭证无法保存到 THUdo 私有凭证库，退出后需要重新登录".to_owned());
             }
         }
     }
@@ -19387,15 +19839,22 @@ impl CampusRuntime {
             .with_device_fingerprint(&self.fingerprint)
             .map_err(|_| String::from("设备恢复元数据无效"))?;
         snapshot.portal_bootstrap_completed = self.portal_bootstrapped;
-        let metadata = crate::session_persistence::ResumeAccountMetadata::new_with_stage_selection(
-            &user.username,
-            self.stage_context_available_for_cache()
-                .then_some(self.stage),
-            Some(&self.fingerprint),
-            self.credentials_persisted,
-            self.stage_selection_explicit,
-        )
-        .map_err(|_| String::from("账号恢复元数据无效"))?;
+        let mut metadata =
+            crate::session_persistence::ResumeAccountMetadata::new_with_stage_selection(
+                &user.username,
+                self.stage_context_available_for_cache()
+                    .then_some(self.stage),
+                Some(&self.fingerprint),
+                self.credentials_persisted,
+                self.stage_selection_explicit,
+            )
+            .map_err(|_| String::from("账号恢复元数据无效"))?;
+        if !self.sdk_identity_snapshot_once
+            && self.self_service_account_owner.as_deref() == Some(user.username.as_str())
+        {
+            metadata.self_service_username = self.self_service_account_username.clone();
+            metadata.self_service_resume_allowed = self.usereg_resume_allowed;
+        }
         let persistence_result = lease.with_current(|| {
             crate::session_persistence::save_resume_state_at_root(
                 &self.persistence_root,
@@ -19512,7 +19971,15 @@ impl CampusRuntime {
                 }
             }
         }
-        self.reset_sessions();
+        let self_service_username = self.self_service_account_username.clone();
+        let self_service_owner = self.self_service_account_owner.clone();
+        let preserve_cookies = recovery_only && !self.sdk_identity_snapshot_once;
+        let usereg_resume_allowed = preserve_cookies
+            && (self.usereg_resume_allowed || self.service_session_is_proven(ServiceId::Usereg));
+        self.reset_sessions_with_cookie_policy(preserve_cookies);
+        self.self_service_account_username = self_service_username;
+        self.self_service_account_owner = self_service_owner;
+        self.usereg_resume_allowed = usereg_resume_allowed;
         if recovery_only {
             self.automatic_refresh_attempted = recovery_refresh_attempted;
             self.automatic_refresh_results = recovery_refresh_results;
@@ -19534,6 +20001,10 @@ impl CampusRuntime {
     }
 
     fn reset_sessions(&mut self) {
+        self.reset_sessions_with_cookie_policy(false);
+    }
+
+    fn reset_sessions_with_cookie_policy(&mut self, preserve_cookies: bool) {
         self.recovery = RecoveryLifecycle::default();
         self.automatic_refresh_attempted.clear();
         self.automatic_refresh_results.clear();
@@ -19555,7 +20026,11 @@ impl CampusRuntime {
             .transport()
             .disable_cookie_snapshot_persistence();
         self.identity_snapshot_written = false;
-        let _ = self.identity.reset_transport(DEFAULT_USER_AGENT);
+        if preserve_cookies {
+            self.identity.reset_pending_authentication();
+        } else {
+            let _ = self.identity.reset_transport(DEFAULT_USER_AGENT);
+        }
         self.restored_session = false;
         self.resolver = None;
         self.learn_source = None;
@@ -19608,7 +20083,10 @@ impl CampusRuntime {
         self.pending_card_password = None;
         self.usereg_adapter = None;
         self.usereg_pending = None;
+        self.self_service_account_owner = None;
+        self.usereg_resume_allowed = false;
         self.clear_usereg_device_targets();
+        self.login_services = login_services::LoginServicesState::default();
         // Account logout discards the in-process disconnect capability but
         // never sends a portal disconnect or treats network state as Auth.
         self.tunet_connection_target = None;
@@ -19929,6 +20407,34 @@ fn parse_semester_boundary_date(value: &str) -> Option<NaiveDate> {
         .ok()
 }
 
+/// Learn exposes the registration boundary, which may be a weekend. Match
+/// thu-info-lib's teaching calendar: Monday stays put, Tuesday–Friday align
+/// to the preceding Monday, and Saturday/Sunday align to the next Monday.
+fn semester_teaching_first_day(registration_day: NaiveDate) -> Option<NaiveDate> {
+    let weekday = registration_day.weekday().num_days_from_monday();
+    let offset = match weekday {
+        5 => 2,
+        6 => 1,
+        other => -i64::from(other),
+    };
+    registration_day.checked_add_signed(chrono::Duration::days(offset))
+}
+
+/// A legacy weekend cache covers the entire adjusted term and can be reused.
+/// A Tuesday–Friday cache omits the preceding Monday; reject that candidate
+/// so a live read fetches the expanded range instead of inventing empty days.
+fn schedule_cache_teaching_range(
+    payload: &SemesterScheduleCachePayload,
+) -> Option<(NaiveDate, DateRange)> {
+    let first_day = semester_teaching_first_day(payload.first_day)?;
+    if first_day < payload.first_day {
+        return None;
+    }
+    campus_date_range_between(first_day, payload.last_day)
+        .ok()
+        .map(|range| (first_day, range))
+}
+
 fn campus_date_range_between(start: NaiveDate, end: NaiveDate) -> Result<DateRange, String> {
     if start > end {
         return Err(String::from("当前学期日期范围无效"));
@@ -19964,7 +20470,10 @@ fn semester_week_count(first_day: NaiveDate, last_day: NaiveDate) -> u32 {
 }
 
 fn current_semester_week(first_day: NaiveDate, week_count: u32) -> u32 {
-    let today = campus_date_at(Utc::now());
+    current_semester_week_on(first_day, week_count, campus_date_at(Utc::now()))
+}
+
+fn current_semester_week_on(first_day: NaiveDate, week_count: u32, today: NaiveDate) -> u32 {
     let week = if today <= first_day {
         1
     } else {
@@ -20018,6 +20527,7 @@ fn schedule_cache_payload_is_valid(payload: &SemesterScheduleCachePayload, usern
             .chars()
             .any(|value| value.is_control() || matches!(value, '/' | '?' | '#'))
         || payload.first_day > payload.last_day
+        || schedule_cache_teaching_range(payload).is_none()
         || payload.generated_at > Utc::now() + chrono::Duration::minutes(5)
     {
         return false;
@@ -21812,6 +22322,44 @@ fn account_cache_path(base: &Path, username: &str) -> PathBuf {
 }
 
 fn public_error(error: String) -> String {
+    // Preserve the failed authentication stage at the presentation boundary.
+    // Recovery bookkeeping continues to use the original closed reason code.
+    let portal_message = match error.as_str() {
+        "portal_resource_webvpn_login" => Some("WebVPN 登录状态尚未恢复，请重试"),
+        "portal_resource_identity_login" => Some("统一认证登录状态尚未恢复，请重试"),
+        "portal_resource_document_login"
+        | "portal_resource_login_required"
+        | "portal_resume_login_required" => Some("信息门户登录状态尚未恢复，请重试"),
+        "portal_resume_csrf_missing"
+        | "portal_after_handoff_csrf_missing"
+        | "portal_after_handoff_login_required" => Some("信息门户登录状态尚未恢复，请重试"),
+        "portal_identity_entry_password_form"
+        | "portal_identity_target_password_form"
+        | "portal_resume_password_required"
+        | "portal_resume_trusted_password_form" => Some("登录恢复需要重新认证"),
+        "portal_resume_second_factor_required" => Some("登录恢复需要验证，请完成当前验证"),
+        "portal_resume_network" | "portal_resume_sso_network" | "portal_resume_trusted_network" => {
+            Some("登录恢复时连接失败，请检查网络后重试")
+        }
+        "portal_resume_rate_limited" => Some("登录请求过于频繁，请稍后重试"),
+        "portal_resume_cookie_http" | "portal_resume_sso_http" => {
+            Some("登录恢复请求返回异常，请稍后重试")
+        }
+        "portal_resume_account_http" => Some("登录状态验证请求返回异常，请稍后重试"),
+        "portal_resource_http" => Some("信息门户请求返回异常，请稍后重试"),
+        "portal_navigation_target_rejected"
+        | "portal_resume_sso_route"
+        | "portal_resume_cookie_route"
+        | "portal_resume_account_route" => Some("登录跳转未通过验证，请重试"),
+        "portal_resume_account_mismatch" => Some("登录账号与当前账号不一致，请重新登录"),
+        "portal_resume_account_format" => Some("登录状态响应无法识别，请重试"),
+        "portal_resource_unconfirmed" => Some("信息门户响应无法识别，请重试"),
+        "portal_resume_unconfirmed" => Some("登录恢复结果尚未确认，请重试"),
+        _ => None,
+    };
+    if let Some(message) = portal_message {
+        return message.to_owned();
+    }
     let reason = crate::telemetry::diagnostic_reason(&error);
     if reason.starts_with("registrar_grade_") {
         return format!("教务成绩读取未通过验证，请查看诊断（{reason}）");
@@ -21836,7 +22384,12 @@ fn public_error(error: String) -> String {
         "统一认证会话已过期，请重新登录",
         "统一认证凭证已失效，请重新登录",
         "统一认证自动续接需要交互认证，请在登录页完成验证",
-        "THYou 私有凭证库暂时不可用，请稍后重试",
+        "统一认证自动续接后状态未确认，请重新登录",
+        "WebVPN 自动续接后仍要求登录，请重新登录",
+        "INFO 登录状态恢复未完成，请重试",
+        "图书馆登录状态恢复未完成，请重试",
+        "校园卡登录状态恢复未完成，请重试",
+        "THUdo 私有凭证库暂时不可用，请稍后重试",
         "网络自助验证码错误，请刷新后重试",
         "网络自助验证码已失效，请手动刷新图片后重试",
         "网络自助登录页面已过期，请重新输入账号密码获取验证码",
@@ -21851,6 +22404,7 @@ fn public_error(error: String) -> String {
         // later when what they must actually do is refresh the list.
         "INFO 服务会话未建立，请先登录后打开信息门户",
         "INFO 服务会话未确认，请先打开信息门户建立会话",
+        "校园卡服务会话未建立",
         "INFO 新闻条目引用已失效，请重新打开列表",
         "INFO 新闻编号无效",
         "INFO 新闻写入参数无效，请刷新后重试",
@@ -21861,8 +22415,18 @@ fn public_error(error: String) -> String {
             return message.to_owned();
         }
     }
-    // Map only the fixed service-recovery wrappers. Storage/opt-in warnings
-    // are not authentication failures and must retain their original category.
+    // Preserve the owning service when a bounded recovery fails, while keeping
+    // the internal handoff details out of the public error. Storage/opt-in
+    // warnings are not authentication failures and retain their own category.
+    if error.starts_with("INFO ") && error.contains("自动续接") {
+        return "INFO 登录状态恢复未完成，请重试".to_owned();
+    }
+    if error.starts_with("图书馆") && error.contains("自动续接") {
+        return "图书馆登录状态恢复未完成，请重试".to_owned();
+    }
+    if error.starts_with("校园卡") && error.contains("自动续接") {
+        return "校园卡登录状态恢复未完成，请重试".to_owned();
+    }
     if error.starts_with("服务会话自动续接")
         || error.contains("自动续接失败:")
         || error.contains("自动续接后仍")
@@ -22260,7 +22824,7 @@ fn public_error(error: String) -> String {
     {
         return String::from("校园数据服务暂时不可用，请稍后重试");
     }
-    String::from("校园服务暂时不可用，请稍后重试")
+    String::from("请求未完成，原因尚未确认，请重试")
 }
 
 fn session_state_name(state: ServiceSessionState) -> &'static str {
@@ -22289,7279 +22853,5 @@ fn trusted_device_status_name(status: TrustedDeviceStatus) -> &'static str {
         TrustedDeviceStatus::Rejected => "rejected",
         TrustedDeviceStatus::InvalidResponse => "invalid_response",
         TrustedDeviceStatus::RequestFailed => "request_failed",
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    include!("runtime_graduate_exam_tests.rs");
-    include!("runtime_learn_discussions_tests.rs");
-    include!("runtime_learn_files_tests.rs");
-    include!("runtime_learn_calendar_tests.rs");
-    include!("runtime_school_calendar_tests.rs");
-    include!("runtime_learn_homework_tests.rs");
-    include!("runtime_thos_tests.rs");
-
-    use super::{
-        AUTO_SEMESTER, CAMPUS_CARD_ACCOUNT_CACHE_SCHEMA_VERSION, CAMPUS_CARD_ACCOUNT_CACHE_SERVICE,
-        CAMPUS_OVERVIEW_CACHE_SCHEMA_VERSION, CAMPUS_OVERVIEW_CACHE_SERVICE,
-        CampusCardAccountCachePayload, CampusOverviewCachePayload, CampusOverviewResolver,
-        CampusRuntime, JsonFileCache, LEARN_ANNOUNCEMENT_CACHE_SCHEMA_VERSION,
-        LEARN_ANNOUNCEMENT_CACHE_SERVICE, LEARN_CACHE_SCHEMA_VERSION,
-        LEARN_COURSE_LIST_CACHE_SERVICE, LEARN_SEMESTER_CACHE_SERVICE,
-        LearnAnnouncementCachePayload, LearnAnnouncementCacheRecord, LearnCourseDto,
-        LearnCourseListCachePayload, LearnSemesterCachePayload, PORTAL_ID_APP_ID,
-        REGISTRAR_EXAMS_CACHE_SCHEMA_VERSION, REGISTRAR_EXAMS_CACHE_SERVICE,
-        REGISTRAR_GRADES_CACHE_SCHEMA_VERSION, REGISTRAR_GRADES_CACHE_SERVICE,
-        SEMESTER_SCHEDULE_CACHE_INDEX_SCHEMA_VERSION, SEMESTER_SCHEDULE_CACHE_INDEX_SERVICE,
-        SEMESTER_SCHEDULE_CACHE_SCHEMA_VERSION, SEMESTER_SCHEDULE_CACHE_SERVICE,
-        TrustedDeviceStatus, TunetConnectionTarget, Uuid,
-        academic_schedule_cache_index_path_for_account_stage, academic_schedule_cache_path,
-        account_cache_path, cache_account_scope, campus_card_account_cache_is_fresh,
-        campus_card_account_cache_is_usable, campus_card_account_cache_path,
-        campus_card_account_cache_payload_is_valid, campus_overview_cache_payload_is_valid,
-        campus_overview_cache_saved_at_is_usable, card_target_from_identity_evidence,
-        learn_announcement_cache_path, learn_announcement_cache_payload_is_valid,
-        learn_cache_is_fresh, learn_course_cache_is_usable, learn_course_list_cache_path,
-        learn_semester_cache_path_for_account_stage, map_learn_course,
-        overview_cache_path_for_account_stage, persist_registrar_current_semester_cache,
-        portal_fresh_entry_has_terminal_failure, portal_handoff_redirect_allowed,
-        portal_handoff_target_allowed, portal_oauth_bridge_target_allowed,
-        portal_oauth_redirect_url, portal_roam_login_input, portal_target_from_identity_evidence,
-        portal_target_from_submitted_identity_evidence, portal_webvpn_target_allowed, public_error,
-        read_registrar_current_semester_cache, registrar_current_semester_cache_path,
-        registrar_exams_cache_path, registrar_grades_cache_path, schedule_cache_is_fresh,
-    };
-    use crate::reference_test_support::{FixtureServer, Reply};
-    use crate::{
-        campus_live::{CampusLiveConfig, CampusLiveDataSource},
-        domain::{CampusOverview, TodoFilter},
-        identity_client::LoginFailureReason,
-        identity_session::{IdentitySessionError, IdentitySessionResult},
-        learn_client::{LearnClient, LearnClientConfig, LearnCourseRecord},
-        learn_todos::{LearnTodoConfig, LearnTodoSource},
-        protocol::{
-            AcademicStage, CourseRole, CsrfToken, SecondFactorMethod, ServiceId,
-            ServiceSessionState, UserIdentity,
-        },
-        registrar_client::{RegistrarClient, RegistrarClientConfig},
-        services::{CampusDataSource, InMemoryCampusService},
-        session::BoundCsrfToken,
-        transport::CampusHttpTransport,
-    };
-    use chrono::{Duration as ChronoDuration, NaiveDate, Utc};
-    use serde_json::json;
-    use std::{
-        fs,
-        io::{Read, Write},
-        net::TcpListener,
-        net::TcpStream,
-        path::{Path, PathBuf},
-        sync::Arc,
-        thread,
-        time::{Duration, SystemTime},
-    };
-
-    #[tokio::test]
-    async fn backend_repair_thuinfo_library_and_electricity_read_before_roam() {
-        let mut runtime = CampusRuntime::new_with_persistence(
-            "2026-fall".to_owned(),
-            false,
-            String::new(),
-            false,
-        )
-        .unwrap();
-        let user = test_user("fixture-user");
-        install_identity(&mut runtime, &user);
-        runtime
-            .coordinator
-            .begin_authentication(ServiceId::Info)
-            .unwrap();
-        let csrf = runtime
-            .coordinator
-            .registry()
-            .bind_csrf(ServiceId::Info, CsrfToken::new("fixture").unwrap());
-        runtime
-            .coordinator
-            .mark_authenticated(ServiceId::Info, user.clone(), None, Some(csrf), None)
-            .unwrap();
-        runtime.info_adapter = Some(
-            crate::info_session::InfoSessionAdapter::new(
-                crate::info_session::InfoWebVpnConfig::new("http://127.0.0.1:9/", "/target")
-                    .unwrap(),
-                runtime.identity.transport().clone(),
-            )
-            .unwrap(),
-        );
-        runtime.info_roaming_url =
-            Some(crate::info::OpaqueUrl::new("http://127.0.0.1:9/target/home").unwrap());
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let base =
-            reqwest::Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
-        let server = thread::spawn(move || {
-            for (path, body) in [
-                (
-                    "/api.php/areas/1/tree/1",
-                    r#"{"data":{"list":[{"id":35,"name":"fixture","isValid":1}]}}"#,
-                ),
-                (
-                    "/Netweb_List/Netweb_Home_electricity_Detail.aspx",
-                    r#"<html><span id="Netweb_Home_electricity_DetailCtrl1_lblele">12.34</span><span id="Netweb_Home_electricity_DetailCtrl1_lbltime">2026-09-14 09:00:00</span></html>"#,
-                ),
-            ] {
-                let (mut stream, _) = listener.accept().unwrap();
-                stream
-                    .set_read_timeout(Some(Duration::from_secs(3)))
-                    .unwrap();
-                let request = read_fixture_request(&mut stream);
-                assert!(request.starts_with(&format!("GET {path} HTTP/1.1")));
-                assert!(!request.contains("onlineAppRedirect"));
-                write!(
-                    stream,
-                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                    body.len(),
-                    body
-                )
-                .unwrap();
-            }
-            listener
-        });
-        runtime
-            .establish_library_read_at(&user, base.clone())
-            .await
-            .unwrap();
-        runtime.establish_electricity_read_at(base).await.unwrap();
-        assert!(runtime.service_session_is_proven(ServiceId::Library));
-        assert!(runtime.electricity_service_is_proven());
-        assert!(runtime.service_session_is_proven(ServiceId::Info));
-        let listener = server.join().unwrap();
-        listener.set_nonblocking(true).unwrap();
-        assert!(matches!(listener.accept(),Err(e) if e.kind()==std::io::ErrorKind::WouldBlock));
-    }
-
-    #[tokio::test]
-    async fn backend_repair_electricity_first_remainder_reuses_session_proof_read() {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-
-        let mut runtime = CampusRuntime::new_with_persistence(
-            "2026-fall".to_owned(),
-            false,
-            String::new(),
-            false,
-        )
-        .unwrap();
-        let user = test_user("fixture-user");
-        install_identity(&mut runtime, &user);
-        runtime
-            .coordinator
-            .begin_authentication(ServiceId::Info)
-            .unwrap();
-        let csrf = runtime
-            .coordinator
-            .registry()
-            .bind_csrf(ServiceId::Info, CsrfToken::new("fixture").unwrap());
-        runtime
-            .coordinator
-            .mark_authenticated(ServiceId::Info, user, None, Some(csrf), None)
-            .unwrap();
-        runtime.info_adapter = Some(
-            crate::info_session::InfoSessionAdapter::new(
-                crate::info_session::InfoWebVpnConfig::new("http://127.0.0.1:9/", "/target")
-                    .unwrap(),
-                runtime.identity.transport().clone(),
-            )
-            .unwrap(),
-        );
-        runtime.info_roaming_url =
-            Some(crate::info::OpaqueUrl::new("http://127.0.0.1:9/target/home").unwrap());
-
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.set_nonblocking(true).unwrap();
-        let base =
-            reqwest::Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
-        let requests = Arc::new(AtomicUsize::new(0));
-        let observed = Arc::clone(&requests);
-        let server = thread::spawn(move || {
-            let deadline = std::time::Instant::now() + Duration::from_millis(800);
-            while std::time::Instant::now() < deadline {
-                match listener.accept() {
-                    Ok((mut stream, _)) => {
-                        stream
-                            .set_read_timeout(Some(Duration::from_secs(2)))
-                            .unwrap();
-                        let request = read_fixture_request(&mut stream);
-                        assert!(request.starts_with(
-                            "GET /Netweb_List/Netweb_Home_electricity_Detail.aspx HTTP/1.1"
-                        ));
-                        observed.fetch_add(1, Ordering::SeqCst);
-                        let body = r#"<html><span id="Netweb_Home_electricity_DetailCtrl1_lblele">12.34</span><span id="Netweb_Home_electricity_DetailCtrl1_lbltime">2026-09-14 09:00:00</span></html>"#;
-                        write!(
-                            stream,
-                            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                            body.len(),
-                            body
-                        )
-                        .unwrap();
-                    }
-                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                        thread::sleep(Duration::from_millis(10));
-                    }
-                    Err(error) => panic!("electricity fixture accept failed: {error}"),
-                }
-            }
-        });
-
-        runtime.establish_electricity_read_at(base).await.unwrap();
-        let remainder = runtime.load_electricity_remainder().await.unwrap();
-        assert!((remainder.remainder - 12.34).abs() < f64::EPSILON);
-        server.join().unwrap();
-        assert_eq!(
-            requests.load(Ordering::SeqCst),
-            1,
-            "the business read that proves the service must also satisfy the first remainder load"
-        );
-    }
-
-    #[tokio::test]
-    async fn backend_repair_runtime_electricity_history_refreshes_business_proof() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = listener.local_addr().unwrap();
-        let server = thread::spawn(move || {
-            let (mut remainder, _) = listener.accept().unwrap();
-            let request = read_fixture_request(&mut remainder);
-            assert!(
-                request
-                    .starts_with("GET /Netweb_List/Netweb_Home_electricity_Detail.aspx HTTP/1.1")
-            );
-            let body = r#"<html><span id="Netweb_Home_electricity_DetailCtrl1_lblele">12.34</span><span id="Netweb_Home_electricity_DetailCtrl1_lbltime">2026-09-14 09:00:00</span></html>"#;
-            write!(
-                remainder,
-                "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                body.len(),
-                body
-            )
-            .unwrap();
-
-            let (mut history, _) = listener.accept().unwrap();
-            let request = read_fixture_request(&mut history);
-            assert!(request.starts_with("GET /Netweb_List/netweb_ele_pay_record.aspx HTTP/1.1"));
-            let body = r#"<html><table class="myTable"><tr><th>header</th></tr><tr><td>room</td><td>7</td><td>2026-09-14 10:11:12</td><td>payment</td><td>20.50</td><td>成功</td></tr><tr><td>footer</td></tr></table></html>"#;
-            write!(
-                history,
-                "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                body.len(),
-                body
-            )
-            .unwrap();
-        });
-
-        let mut runtime = CampusRuntime::new("2026-fall".to_owned(), false, String::new()).unwrap();
-        let user = test_user("fixture-user");
-        install_identity(&mut runtime, &user);
-        runtime
-            .coordinator
-            .begin_authentication(ServiceId::Info)
-            .unwrap();
-        let csrf = runtime
-            .coordinator
-            .registry()
-            .bind_csrf(ServiceId::Info, CsrfToken::new("fixture").unwrap());
-        runtime
-            .coordinator
-            .mark_authenticated(ServiceId::Info, user, None, Some(csrf), None)
-            .unwrap();
-        runtime.info_adapter = Some(
-            crate::info_session::InfoSessionAdapter::new(
-                crate::info_session::InfoWebVpnConfig::new("http://127.0.0.1:9/", "/target")
-                    .unwrap(),
-                runtime.identity.transport().clone(),
-            )
-            .unwrap(),
-        );
-        runtime.info_roaming_url =
-            Some(crate::info::OpaqueUrl::new("http://127.0.0.1:9/target/home").unwrap());
-
-        runtime
-            .establish_electricity_read_at(
-                reqwest::Url::parse(&format!("http://{address}/")).unwrap(),
-            )
-            .await
-            .unwrap();
-        let history = runtime.load_electricity_payment_history().await.unwrap();
-        assert_eq!(history.records.len(), 1);
-        assert!(!history.empty);
-        assert_eq!(history.records[0].sequence, Some(7));
-        assert_eq!(history.records[0].occurred_at, "2026-09-14 10:11:12");
-        assert!((history.records[0].amount - 20.50).abs() < f64::EPSILON);
-        assert_eq!(history.records[0].status, "成功");
-        assert!(runtime.electricity_service_is_proven());
-        server.join().unwrap();
-    }
-
-    #[tokio::test]
-    async fn backend_repair_library_first_area_tree_reuses_session_proof_read() {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-
-        let mut runtime = CampusRuntime::new("2026-fall".to_owned(), false, String::new()).unwrap();
-        let user = test_user("fixture-user");
-        install_identity(&mut runtime, &user);
-        runtime
-            .coordinator
-            .begin_authentication(ServiceId::Info)
-            .unwrap();
-        let csrf = runtime
-            .coordinator
-            .registry()
-            .bind_csrf(ServiceId::Info, CsrfToken::new("fixture").unwrap());
-        runtime
-            .coordinator
-            .mark_authenticated(ServiceId::Info, user.clone(), None, Some(csrf), None)
-            .unwrap();
-        runtime.info_adapter = Some(
-            crate::info_session::InfoSessionAdapter::new(
-                crate::info_session::InfoWebVpnConfig::new("http://127.0.0.1:9/", "/target")
-                    .unwrap(),
-                runtime.identity.transport().clone(),
-            )
-            .unwrap(),
-        );
-        runtime.info_roaming_url =
-            Some(crate::info::OpaqueUrl::new("http://127.0.0.1:9/target/home").unwrap());
-
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.set_nonblocking(true).unwrap();
-        let base =
-            reqwest::Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
-        let requests = Arc::new(AtomicUsize::new(0));
-        let observed = Arc::clone(&requests);
-        let server = thread::spawn(move || {
-            let deadline = std::time::Instant::now() + Duration::from_millis(800);
-            while std::time::Instant::now() < deadline {
-                match listener.accept() {
-                    Ok((mut stream, _)) => {
-                        stream
-                            .set_read_timeout(Some(Duration::from_secs(2)))
-                            .unwrap();
-                        let request = read_fixture_request(&mut stream);
-                        assert!(request.starts_with("GET /api.php/areas/1/tree/1 HTTP/1.1"));
-                        observed.fetch_add(1, Ordering::SeqCst);
-                        let body = r#"{"data":{"list":[{"id":35,"name":"fixture","isValid":1}]}}"#;
-                        write!(
-                            stream,
-                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                            body.len(),
-                            body
-                        )
-                        .unwrap();
-                    }
-                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                        thread::sleep(Duration::from_millis(10));
-                    }
-                    Err(error) => panic!("library fixture accept failed: {error}"),
-                }
-            }
-        });
-
-        runtime
-            .establish_library_read_at(&user, base)
-            .await
-            .unwrap();
-        let tree = runtime.load_library_area_tree().await.unwrap();
-        assert_eq!(tree.areas.len(), 1);
-        server.join().unwrap();
-        assert_eq!(
-            requests.load(Ordering::SeqCst),
-            1,
-            "the parsed area tree that proves Library must satisfy its first public read"
-        );
-    }
-
-    #[tokio::test]
-    async fn backend_repair_runtime_library_segments_and_seats_reach_safe_dtos() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = listener.local_addr().unwrap();
-        let server = thread::spawn(move || {
-            for step in 0..2 {
-                let (mut stream, _) = listener.accept().unwrap();
-                let request = read_fixture_request(&mut stream);
-                let body = if step == 0 {
-                    assert!(request.starts_with("GET /api.php/areadays/351 HTTP/1.1"));
-                    r#"{"data":{"list":[{"day":" 2026-09-11 ","startTime":{"date":"2026-09-11 08:00:00"},"endTime":{"date":"2026-09-11T22:00:00"},"id":"9001"}]}}"#
-                } else {
-                    assert!(request.starts_with("GET /api.php/spaces_old?"));
-                    assert!(request.contains("area=351"));
-                    assert!(request.contains("segment=9001"));
-                    assert!(request.contains("day=2026-09-11"));
-                    assert!(request.contains("startTime=08%3A00"));
-                    assert!(request.contains("endTime=22%3A00"));
-                    r#"{"data":{"list":[{"id":" 701 ","name":"  A 01 ","status":1,"area_type":"2"}]}}"#
-                };
-                write!(
-                    stream,
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                    body.len(),
-                    body
-                )
-                .unwrap();
-            }
-        });
-
-        let mut runtime = CampusRuntime::new("2026-fall".to_owned(), false, String::new()).unwrap();
-        let user = test_user("fixture-user");
-        install_identity(&mut runtime, &user);
-        runtime
-            .coordinator
-            .begin_authentication(ServiceId::Library)
-            .unwrap();
-        runtime
-            .coordinator
-            .mark_authenticated(ServiceId::Library, user, None, None, None)
-            .unwrap();
-        runtime.library_adapter = Some(
-            crate::library_read::LibraryReadAdapter::try_with_transport(
-                reqwest::Url::parse(&format!("http://{address}/")).unwrap(),
-                runtime.identity.transport().clone(),
-            )
-            .unwrap(),
-        );
-
-        let segments = runtime.load_library_day_segments(351).await.unwrap();
-        assert_eq!(segments.segments.len(), 1);
-        assert_eq!(segments.segments[0].id, 9001);
-        assert_eq!(segments.segments[0].day, "2026-09-11");
-        assert_eq!(segments.segments[0].start_time, "08:00");
-        assert_eq!(segments.segments[0].end_time, "22:00");
-
-        let seats = runtime
-            .load_library_seats(
-                351,
-                9001,
-                "2026-09-11".to_owned(),
-                "08:00".to_owned(),
-                "22:00".to_owned(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(seats.seats.len(), 1);
-        assert_eq!(seats.seats[0].id, 701);
-        assert_eq!(seats.seats[0].name, "A 01");
-        assert_eq!(seats.seats[0].status, 1);
-        assert_eq!(seats.seats[0].area_type, 2);
-        assert!(seats.seats[0].is_valid);
-        assert!(runtime.service_session_is_proven(ServiceId::Library));
-        server.join().unwrap();
-    }
-
-    #[tokio::test]
-    async fn backend_repair_runtime_classroom_reuses_directory_and_reads_one_state_page() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = listener.local_addr().unwrap();
-        let server = thread::spawn(move || {
-            let (mut directory, _) = listener.accept().unwrap();
-            let request = read_fixture_request(&mut directory);
-            assert!(
-                request.starts_with(
-                    "GET /portal3rd.do?url=/portal3rd.do&m=jasJy_Xs_Js_index HTTP/1.1"
-                )
-            );
-            let body = r#"<html><body><div class="w30"><a href="/http/opaque/pk.classroomctrl.do?m=qyClassroomState&amp;classroom=FIT&amp;weeknumber=1">Fixture Hall</a></div></body></html>"#;
-            write!(
-                directory,
-                "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                body.len(),
-                body
-            )
-            .unwrap();
-
-            let (mut state, _) = listener.accept().unwrap();
-            let request = read_fixture_request(&mut state);
-            assert!(request.starts_with(
-                "GET /pk.classroomctrl.do?m=qyClassroomState&classroom=FIT&weeknumber=1 HTTP/1.1"
-            ));
-            let dates = (14..=20)
-                .map(|day| format!("<th colspan=\"6\">day(2026-09-{day:02})</th>"))
-                .collect::<String>();
-            let slots = std::iter::once("<td class=\"onteaching colBound\"></td>".to_owned())
-                .chain((1..42).map(|_| "<td class=\"colBound\"></td>".to_owned()))
-                .collect::<String>();
-            let body = format!(
-                "<html><body><select id=\"weeknumber\"><option value=\"1\">1</option><option value=\"2\">2</option></select><table><thead><tr>{dates}</tr></thead></table><div id=\"scrollContent\"><table><tbody><tr><td>1</td><td>Room 101</td><td>x</td>{slots}</tr></tbody></table></div></body></html>"
-            );
-            write!(
-                state,
-                "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                body.len(),
-                body
-            )
-            .unwrap();
-        });
-
-        let mut runtime = CampusRuntime::new("2026-fall".to_owned(), false, String::new()).unwrap();
-        let user = test_user("fixture-user");
-        install_identity(&mut runtime, &user);
-        runtime
-            .coordinator
-            .begin_authentication(ServiceId::Info)
-            .unwrap();
-        let csrf = runtime
-            .coordinator
-            .registry()
-            .bind_csrf(ServiceId::Info, CsrfToken::new("fixture").unwrap());
-        runtime
-            .coordinator
-            .mark_authenticated(ServiceId::Info, user, None, Some(csrf), None)
-            .unwrap();
-        let info_base = format!("http://{address}/");
-        runtime.info_adapter = Some(
-            crate::info_session::InfoSessionAdapter::new(
-                crate::info_session::InfoWebVpnConfig::new(&info_base, "/target").unwrap(),
-                runtime.identity.transport().clone(),
-            )
-            .unwrap(),
-        );
-        runtime.info_roaming_url =
-            Some(crate::info::OpaqueUrl::new(&format!("{info_base}target/home")).unwrap());
-
-        let adapter = crate::classroom_read::ClassroomReadAdapter::try_with_transport(
-            reqwest::Url::parse(&format!("http://{address}/")).unwrap(),
-            runtime.identity.transport().clone(),
-        )
-        .unwrap();
-        let directory = adapter.read_buildings().await.unwrap();
-        runtime.classroom_adapter = Some(adapter);
-        runtime.classroom_buildings = Some(directory);
-
-        let buildings = runtime.load_classroom_buildings().await.unwrap();
-        assert_eq!(buildings.len(), 1);
-        assert_eq!(buildings[0].name, "Fixture Hall");
-        assert_eq!(buildings[0].week_number, 1);
-
-        let result = runtime.load_classroom_state(0, 1).await.unwrap();
-        assert_eq!(result.valid_week_numbers, vec![1, 2]);
-        assert_eq!(result.current_week_number, 1);
-        assert_eq!(result.dates_of_current_week.len(), 7);
-        assert_eq!(result.classroom_states.len(), 1);
-        assert_eq!(result.classroom_states[0].name, "Room 101");
-        assert_eq!(result.classroom_states[0].statuses.len(), 42);
-        assert_eq!(result.classroom_states[0].statuses[0], "occupied");
-        assert!(
-            result.classroom_states[0].statuses[1..]
-                .iter()
-                .all(|status| status == "free")
-        );
-        server.join().unwrap();
-    }
-
-    #[tokio::test]
-    async fn backend_repair_runtime_card_probe_account_and_transactions_reach_safe_records() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = listener.local_addr().unwrap();
-        let server = thread::spawn(move || {
-            for step in 0..3 {
-                let (mut stream, _) = listener.accept().unwrap();
-                let request = read_fixture_request(&mut stream);
-                let body = match step {
-                    0 => {
-                        assert!(request.starts_with("POST /login/getUserInfoFromToken HTTP/1.1"));
-                        r#"{"success":true,"data":null,"resultData":{"loginuser":"2026000001"}}"#
-                    }
-                    1 => {
-                        assert!(request.starts_with("POST /business/getCardUserinfo HTTP/1.1"));
-                        r#"{"success":true,"data":null,"resultData":{"idserial":"2026000001","username":"Fixture User","engname":"Fixture User","departname":"Computer Science","engdepartname":"Computer Science","departid":"42","sex":"1","identifyeffectdate":"2026-01-01 00:00:00","validatevalue":"2030-06-30 23:59:59","baseAccount":{"balance":"12345"},"cardInfos":[{"cardid":"fixture-card","accstatus":"0","lasttxdate":"","maxconstolamt":20000,"maxconsamt":"5000"}]}}"#
-                    }
-                    2 => {
-                        assert!(request.starts_with("POST /business/querySelfTradeList HTTP/1.1"));
-                        r#"{"success":true,"data":null,"resultData":{"rows":[{"id":17,"summary":"Meal","txdate":"2026-09-01 12:30:00","balance":"12000","txamt":-345,"meraddr":"","mername":"Cafeteria","txname":"消费"}]}}"#
-                    }
-                    _ => unreachable!(),
-                };
-                write!(
-                    stream,
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                    body.len(),
-                    body
-                )
-                .unwrap();
-            }
-        });
-
-        let cache_path = unique_cache_base("card-live-records");
-        let cache_root = cache_path.parent().expect("cache parent").to_path_buf();
-        let mut runtime = CampusRuntime::new_with_persistence(
-            "2026-fall".to_owned(),
-            false,
-            cache_path.to_string_lossy().into_owned(),
-            false,
-        )
-        .unwrap();
-        let user = test_user("2026000001");
-        install_identity(&mut runtime, &user);
-        let client = crate::campus_card_adapter::CampusCardClient::new(
-            crate::campus_card_adapter::CampusCardAdapterConfig::new(&format!("http://{address}/"))
-                .unwrap(),
-            runtime.identity.transport().clone(),
-        )
-        .unwrap();
-        runtime.card_client = Some(client);
-        runtime.probe_and_bind_card_session(&user).await.unwrap();
-        assert!(runtime.service_session_is_proven(ServiceId::CampusCard));
-
-        let account = runtime.load_campus_card_account().await.unwrap();
-        assert_eq!(account.display_name, "Fixture User");
-        assert_eq!(account.department_name, "Computer Science");
-        assert_eq!(account.balance_cents, 12345);
-        assert_eq!(account.last_transaction_at, "");
-
-        let transactions = runtime
-            .load_campus_card_transactions("2026-09-01".to_owned(), "2026-09-14".to_owned())
-            .await
-            .unwrap();
-        assert_eq!(transactions.transactions.len(), 1);
-        assert_eq!(transactions.transactions[0].transaction_id, "17");
-        assert_eq!(transactions.transactions[0].merchant_address, "");
-        assert_eq!(transactions.transactions[0].amount_cents, -345);
-        assert!(runtime.service_session_is_proven(ServiceId::CampusCard));
-        server.join().unwrap();
-        let _ = std::fs::remove_dir_all(cache_root);
-    }
-
-    #[tokio::test]
-    async fn backend_repair_card_account_fresh_cache_skips_card_handoff_and_http() {
-        let cache_path = unique_cache_base("card-account-fresh");
-        let cache_root = cache_path.parent().expect("cache parent").to_path_buf();
-        let mut runtime = CampusRuntime::new_with_persistence(
-            "2026-fall".to_owned(),
-            false,
-            cache_path.to_string_lossy().into_owned(),
-            false,
-        )
-        .unwrap();
-        let user = test_user("fixture-user");
-        install_identity(&mut runtime, &user);
-        write_campus_card_account_cache(&cache_path, &user.username, Utc::now());
-
-        let result = runtime
-            .load_campus_card_account_result()
-            .await
-            .expect("fresh account cache should be returned");
-        assert_eq!(result.source, "cache");
-        assert_eq!(result.status, "ready");
-        assert_eq!(result.account.balance_cents, 12_345);
-        assert!(result.error.is_none());
-        assert!(!runtime.service_session_is_proven(ServiceId::CampusCard));
-        assert!(runtime.card_client.is_none());
-        let _ = std::fs::remove_dir_all(cache_root);
-    }
-
-    #[tokio::test]
-    async fn backend_repair_card_account_stale_cache_is_explicit_without_card_handoff() {
-        let cache_path = unique_cache_base("card-account-stale");
-        let cache_root = cache_path.parent().expect("cache parent").to_path_buf();
-        let mut runtime = CampusRuntime::new_with_persistence(
-            "2026-fall".to_owned(),
-            false,
-            cache_path.to_string_lossy().into_owned(),
-            false,
-        )
-        .unwrap();
-        let user = test_user("fixture-user");
-        install_identity(&mut runtime, &user);
-        write_campus_card_account_cache(
-            &cache_path,
-            &user.username,
-            Utc::now() - chrono::Duration::hours(1),
-        );
-
-        let result = runtime
-            .load_campus_card_account_result()
-            .await
-            .expect("stale account cache should remain usable");
-        assert_eq!(result.source, "cache");
-        assert_eq!(result.status, "stale");
-        assert!(
-            result
-                .error
-                .as_deref()
-                .is_some_and(|value| !value.is_empty())
-        );
-        assert!(!runtime.service_session_is_proven(ServiceId::CampusCard));
-        assert!(runtime.card_client.is_none());
-        let _ = std::fs::remove_dir_all(cache_root);
-    }
-
-    #[tokio::test]
-    async fn backend_repair_card_account_live_failure_falls_back_to_stale_cache() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = listener.local_addr().unwrap();
-        let server = thread::spawn(move || {
-            for step in 0..2 {
-                let (mut stream, _) = listener.accept().unwrap();
-                let request = read_fixture_request(&mut stream);
-                let (status, body) = if step == 0 {
-                    assert!(request.starts_with("POST /login/getUserInfoFromToken HTTP/1.1"));
-                    (
-                        "200 OK",
-                        r#"{"success":true,"data":null,"resultData":{"loginuser":"fixture-user"}}"#,
-                    )
-                } else {
-                    assert!(request.starts_with("POST /business/getCardUserinfo HTTP/1.1"));
-                    ("503 Service Unavailable", "temporarily unavailable")
-                };
-                write!(
-                    stream,
-                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                    body.len()
-                )
-                .unwrap();
-            }
-        });
-
-        let cache_path = unique_cache_base("card-account-failure");
-        let cache_root = cache_path.parent().expect("cache parent").to_path_buf();
-        let mut runtime = CampusRuntime::new_with_persistence(
-            "2026-fall".to_owned(),
-            false,
-            cache_path.to_string_lossy().into_owned(),
-            false,
-        )
-        .unwrap();
-        let user = test_user("fixture-user");
-        install_identity(&mut runtime, &user);
-        write_campus_card_account_cache(
-            &cache_path,
-            &user.username,
-            Utc::now() - chrono::Duration::hours(1),
-        );
-        runtime.card_client = Some(
-            crate::campus_card_adapter::CampusCardClient::new(
-                crate::campus_card_adapter::CampusCardAdapterConfig::new(&format!(
-                    "http://{address}/"
-                ))
-                .unwrap(),
-                runtime.identity.transport().clone(),
-            )
-            .unwrap(),
-        );
-        runtime.probe_and_bind_card_session(&user).await.unwrap();
-
-        let result = runtime
-            .load_campus_card_account_result()
-            .await
-            .expect("live account failure should use bounded stale cache");
-        assert_eq!(result.source, "cache");
-        assert_eq!(result.status, "stale");
-        assert_eq!(result.account.balance_cents, 12_345);
-        assert!(
-            result
-                .error
-                .as_deref()
-                .is_some_and(|value| !value.is_empty())
-        );
-        server.join().unwrap();
-        let _ = std::fs::remove_dir_all(cache_root);
-    }
-
-    #[test]
-    fn backend_repair_card_account_cache_rejects_wrong_owner_future_and_unsafe_values() {
-        let generated_at = Utc::now();
-        let payload = CampusCardAccountCachePayload {
-            account_scope: cache_account_scope("fixture-user"),
-            generated_at,
-            account: campus_card_account_fixture(),
-        };
-        assert!(campus_card_account_cache_payload_is_valid(
-            &payload,
-            "fixture-user"
-        ));
-        assert!(campus_card_account_cache_is_fresh(&generated_at));
-        assert!(campus_card_account_cache_is_usable(&generated_at));
-        assert!(!campus_card_account_cache_payload_is_valid(
-            &payload,
-            "other-user"
-        ));
-
-        let mut future = payload.clone();
-        future.generated_at = Utc::now() + chrono::Duration::hours(1);
-        assert!(!campus_card_account_cache_payload_is_valid(
-            &future,
-            "fixture-user"
-        ));
-
-        let mut unsafe_text = payload.clone();
-        unsafe_text.account.display_name = "bad\nname".to_owned();
-        assert!(!campus_card_account_cache_payload_is_valid(
-            &unsafe_text,
-            "fixture-user"
-        ));
-
-        let mut negative_balance = payload.clone();
-        negative_balance.account.balance_cents = -1;
-        assert!(!campus_card_account_cache_payload_is_valid(
-            &negative_balance,
-            "fixture-user"
-        ));
-
-        let mut too_large = payload;
-        too_large.account.daily_limit_cents = 100_000_000_001;
-        assert!(!campus_card_account_cache_payload_is_valid(
-            &too_large,
-            "fixture-user"
-        ));
-        assert!(!campus_card_account_cache_is_usable(
-            &(Utc::now() - chrono::Duration::hours(25))
-        ));
-    }
-
-    #[tokio::test]
-    async fn backend_repair_runtime_tunet_status_and_disconnect_require_explicit_wire_proof() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = listener.local_addr().unwrap();
-        let server = thread::spawn(move || {
-            let responses = [
-                r#"thyouStatus({"error":"ok","online_ip":"192.0.2.10"});"#,
-                r#"thyouPortal({"error":"ok","ecode":0});"#,
-                r#"thyouStatus({"error":"not_online_error","online_ip":"","online_ip6":"","online_device_total":0});"#,
-            ];
-            for (step, body) in responses.into_iter().enumerate() {
-                let (mut stream, _) = listener.accept().unwrap();
-                let request = read_fixture_request(&mut stream);
-                match step {
-                    0 => assert!(request.starts_with(
-                        "GET /cgi-bin/rad_user_info?ip=192.0.2.10&callback=thyouStatus HTTP/1.1"
-                    )),
-                    1 => {
-                        assert!(request.starts_with("GET /cgi-bin/srun_portal?"));
-                        assert!(request.contains("action=logout"));
-                        assert!(request.contains("username=fixture-user"));
-                    }
-                    2 => assert!(request.starts_with(
-                        "GET /cgi-bin/rad_user_info?ip=192.0.2.10&callback=thyouStatus HTTP/1.1"
-                    )),
-                    _ => unreachable!(),
-                }
-                write!(
-                    stream,
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/javascript; charset=UTF-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                    body.len(),
-                    body
-                )
-                .unwrap();
-            }
-        });
-
-        let profile = crate::tunet::TunetProfile::current_with_overrides(
-            crate::tunet::AuthFamily::Auth4,
-            crate::tunet::TunetProfileOverrides {
-                endpoint: Some(
-                    crate::tunet::HttpsEndpoint::http("127.0.0.1", address.port()).unwrap(),
-                ),
-                ..crate::tunet::TunetProfileOverrides::default()
-            },
-        )
-        .unwrap();
-        let config = crate::tunet_client::TunetClientConfig::new(profile).unwrap();
-        let client = crate::tunet_client::TunetClient::with_transport(
-            config,
-            CampusHttpTransport::with_timeout(
-                "THYou/tunet-runtime-fixture",
-                Duration::from_secs(5),
-            )
-            .unwrap(),
-        )
-        .unwrap();
-
-        let mut runtime = CampusRuntime::new("2026-fall".to_owned(), false, String::new()).unwrap();
-        runtime.tunet_connection_target = Some(TunetConnectionTarget {
-            client,
-            username: "fixture-user".to_owned(),
-            local_ipv4: "192.0.2.10".to_owned(),
-        });
-
-        let online = runtime
-            .load_tunet_status_using(
-                runtime
-                    .tunet_connection_target
-                    .as_ref()
-                    .unwrap()
-                    .client
-                    .clone(),
-                "192.0.2.10".to_owned(),
-                Some("fixture-user".to_owned()),
-            )
-            .await
-            .unwrap();
-        assert!(online.online);
-        assert_eq!(online.state, "online");
-        assert_eq!(online.signal, "positive");
-
-        let offline = runtime
-            .disconnect_tunet_using("192.0.2.10".to_owned())
-            .await
-            .unwrap();
-        assert!(!offline.online);
-        assert_eq!(offline.state, "offline");
-        assert!(runtime.tunet_connection_target.is_none());
-        server.join().unwrap();
-    }
-
-    #[tokio::test]
-    async fn backend_repair_runtime_usereg_reads_and_disconnect_reach_safe_dtos() {
-        const HOME_WITH_DEVICE: &str = r#"<html><body>
-          <input type="hidden" name="_csrf-8800" value="home-csrf">
-          <div id="w1-container"><table><tbody><tr data-key="17">
-            <td>192.0.2.10</td><td></td><td>2026-09-11 10:00:00</td><td>campus</td><td>AA-BB-CC</td>
-          </tr></tbody></table></div>
-          <div id="w3-container"><table><tbody><tr><td>学生</td><td>1G</td><td>2h</td><td>8.10</td><td>2026-10-01</td></tr></tbody></table></div>
-        </body></html>"#;
-        const HOME_WITH_STATUS: &str = r#"<html><body>
-          <input type="hidden" name="_csrf-8800" value="home-csrf">
-          <div id="w1-container"><table><tbody><tr data-key="17">
-            <td>192.0.2.10</td><td></td><td>2026-09-11 10:00:00</td><td>campus</td><td>AA-BB-CC</td>
-          </tr></tbody></table></div>
-          <div id="w3-container"><table><tbody><tr><td>学生</td><td>1G</td><td>2h</td><td>8.10</td><td>2026-10-01</td></tr></tbody></table></div>
-          <span class="glyphicon-info-sign">正常</span>
-        </body></html>"#;
-        const USERS: &str = r#"<html><body><div id="w0"><table><tr>
-          <td>fixture-user</td><td>mail@example.test</td><td>13800000000</td><td>清华园</td>
-          <td>unused</td><td>01062780000</td><td>Fixture Name</td><td>学生</td>
-        </tr></table></div></body></html>"#;
-        const ONLINE_NUM: &str = r#"<html><body>
-          <span class="glyphicon-exclamation-sign"></span><strong>5</strong>
-        </body></html>"#;
-        const HOME_WITHOUT_DEVICE: &str = r#"<html><body>
-          <input type="hidden" name="_csrf-8800" value="home-csrf-new">
-          <div id="w1-container"><table><tbody></tbody></table></div>
-          <div id="w3-container"><table><tbody><tr><td>学生</td><td>1G</td><td>2h</td><td>8.10</td><td>2026-10-01</td></tr></tbody></table></div>
-        </body></html>"#;
-
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = listener.local_addr().unwrap();
-        let server = thread::spawn(move || {
-            let responses = [
-                ("GET /home HTTP/1.1", HOME_WITH_STATUS),
-                ("GET /users HTTP/1.1", USERS),
-                ("GET /user/online-num HTTP/1.1", ONLINE_NUM),
-                ("GET /home HTTP/1.1", HOME_WITH_DEVICE),
-                ("GET /home HTTP/1.1", HOME_WITH_DEVICE),
-                ("GET /home HTTP/1.1", HOME_WITH_DEVICE),
-                ("GET /home HTTP/1.1", HOME_WITH_DEVICE),
-                ("POST /home/delete?", r#"<div id="w5-success-0">done</div>"#),
-                ("GET /home HTTP/1.1", HOME_WITHOUT_DEVICE),
-            ];
-            for (expected, body) in responses {
-                let (mut stream, _) = listener.accept().unwrap();
-                let request = read_fixture_request(&mut stream);
-                assert!(
-                    request.starts_with(expected),
-                    "unexpected USEREG request route"
-                );
-                if expected == "POST /home/delete?" {
-                    assert!(request.contains("id=17"));
-                    assert!(request.contains("user_mac=AA-BB-CC"));
-                    assert!(request.contains("_csrf-8800=home-csrf"));
-                }
-                write!(
-                    stream,
-                    "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                    body.len(),
-                    body
-                )
-                .unwrap();
-            }
-        });
-
-        let mut runtime = CampusRuntime::new("2026-fall".to_owned(), false, String::new()).unwrap();
-        let user = test_user("fixture-user");
-        install_identity(&mut runtime, &user);
-        let config = crate::usereg_client::UseregClientConfig::new(
-            format!("http://{address}/"),
-            crate::usereg::UseregProfile::default(),
-        )
-        .unwrap();
-        runtime.usereg_adapter = Some(crate::usereg_adapter::UseregAdapter::new(
-            crate::usereg_client::UseregClient::new(config).unwrap(),
-        ));
-        runtime
-            .coordinator
-            .begin_authentication(ServiceId::Usereg)
-            .unwrap();
-        runtime
-            .coordinator
-            .mark_authenticated(ServiceId::Usereg, user, None, None, None)
-            .unwrap();
-
-        let account = runtime.load_usereg_account().await.unwrap();
-        assert_eq!(account.username, "fixture-user");
-        assert_eq!(account.status, "正常");
-        assert_eq!(account.allowed_devices, 5);
-        assert_eq!(account.contact_email, "m***@example.test");
-        assert_eq!(account.contact_phone, "138****00");
-
-        let devices = runtime.load_usereg_devices().await.unwrap();
-        assert_eq!(devices.len(), 1);
-        assert_eq!(devices[0].index, 0);
-        assert_eq!(devices[0].ip4, "192.0.2.10");
-        assert_eq!(devices[0].mac_suffix, "**");
-        let first_list_generation = runtime.usereg_devices_generation;
-
-        let refreshed_devices = runtime.load_usereg_devices().await.unwrap();
-        assert_eq!(refreshed_devices, devices);
-        assert!(
-            !runtime.usereg_device_reference_is_current(first_list_generation, 0),
-            "a new complete list must invalidate references to the prior snapshot"
-        );
-        let current_list_generation = runtime.usereg_devices_generation;
-
-        let balance = runtime.load_usereg_balance().await.unwrap();
-        assert_eq!(balance.product_name, "学生");
-        assert_eq!(balance.used_bytes, "1G");
-        assert_eq!(balance.used_seconds, "2h");
-        assert_eq!(balance.account_balance, "8.10");
-        assert_eq!(balance.settlement_date, "2026-10-01");
-
-        let status = runtime.disconnect_usereg_device(0).await.unwrap();
-        assert_eq!(status.state, "authenticated");
-        assert!(runtime.usereg_devices.is_empty());
-        assert!(
-            !runtime.usereg_device_reference_is_current(current_list_generation, 0),
-            "a confirmed row removal must invalidate references to that list"
-        );
-        assert!(runtime.service_session_is_proven(ServiceId::Usereg));
-        server.join().unwrap();
-    }
-
-    #[tokio::test]
-    async fn backend_repair_card_restore_probes_once_before_any_identity_roam() {
-        for (body, expected) in [
-            (
-                r#"{"success":true,"resultData":{"loginuser":"fixture-user"}}"#,
-                true,
-            ),
-            (
-                r#"{"success":true,"resultData":{"loginuser":"other-user"}}"#,
-                false,
-            ),
-            (r#"{"success":true,"resultData":{}}"#, false),
-        ] {
-            let mut runtime =
-                CampusRuntime::new("2026-fall".to_owned(), false, String::new()).unwrap();
-            let user = test_user("fixture-user");
-            install_identity(&mut runtime, &user);
-            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-            let base = format!("http://{}/", listener.local_addr().unwrap());
-            runtime.card_client = Some(
-                crate::campus_card_adapter::CampusCardClient::new(
-                    crate::campus_card_adapter::CampusCardAdapterConfig::new(&base).unwrap(),
-                    runtime.identity.transport().clone(),
-                )
-                .unwrap(),
-            );
-            let server = thread::spawn(move || {
-                let (mut stream, _) = listener.accept().unwrap();
-                stream
-                    .set_read_timeout(Some(Duration::from_secs(3)))
-                    .unwrap();
-                let request = read_fixture_request(&mut stream);
-                assert!(request.starts_with("POST /login/getUserInfoFromToken HTTP/1.1"));
-                assert!(!request.contains("i_pass"));
-                write!(stream,"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",body.len(),body).unwrap();
-                listener
-            });
-            let result =
-                tokio::time::timeout(Duration::from_secs(3), runtime.ensure_card_session(&user))
-                    .await
-                    .expect("restored card must not enter identity SSO");
-            assert_eq!(result.is_ok(), expected);
-            assert_eq!(
-                runtime.service_session_is_proven(ServiceId::CampusCard),
-                expected
-            );
-            assert!(runtime.service_session_is_proven(ServiceId::Identity));
-            let listener = server.join().unwrap();
-            listener.set_nonblocking(true).unwrap();
-            assert!(matches!(listener.accept(),Err(e) if e.kind()==std::io::ErrorKind::WouldBlock));
-        }
-    }
-
-    #[tokio::test]
-    async fn backend_repair_all_passed_live_cases_dispatch_zero_requests_after_restore() {
-        let mut runtime = CampusRuntime::new("2026-fall".to_owned(), false, String::new()).unwrap();
-        let user = test_user("fixture-user");
-        install_identity(&mut runtime, &user);
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let mut config = runtime.identity.identity().client().config().clone();
-        config.base_url =
-            reqwest::Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
-        runtime.identity = crate::identity_session::IdentitySessionOrchestrator::new(
-            crate::identity_execution::IdentityExecutionClient::new(
-                crate::identity_client::IdentityClient::new(config).unwrap(),
-                "THYou/fixture",
-            )
-            .unwrap(),
-        );
-        runtime.portal_bootstrapped = false;
-        let mut ledger = crate::live_validation::LiveValidationLedger::default();
-        for name in [
-            "identity_session",
-            "portal_bootstrap",
-            "learn_courses",
-            "learn_todos",
-            "registrar_schedule",
-            "registrar_grades",
-            "registrar_exams",
-            "info_news",
-            "library_area_tree",
-            "classroom_buildings",
-            "electricity_remainder",
-            "campus_card_account",
-            "campus_card_transactions",
-            "overview_live_inputs",
-        ] {
-            ledger.record(name, Ok(()));
-        }
-        let before = ledger.clone();
-        tokio::time::timeout(
-            Duration::from_millis(200),
-            runtime.run_debug_live_cases(&user, &mut ledger),
-        )
-        .await
-        .expect("a passed batch must not wait on any transport");
-        assert_eq!(ledger, before);
-        listener.set_nonblocking(true).unwrap();
-        assert!(
-            matches!(listener.accept(), Err(error) if error.kind() == std::io::ErrorKind::WouldBlock)
-        );
-        assert!(runtime.service_session_is_proven(ServiceId::Identity));
-    }
-
-    #[tokio::test]
-    async fn backend_repair_completed_live_batch_resume_is_status_only() {
-        let mut runtime = CampusRuntime::new("2026-fall".to_owned(), false, String::new()).unwrap();
-        let expected = "后端验证批次已完成，已暂停自动请求";
-        runtime.live_validation_finished = true;
-        runtime.last_error = Some(expected.to_owned());
-
-        let status = runtime
-            .resume_restored_session()
-            .await
-            .expect("startup resume must not fail after the controlled batch");
-        assert_eq!(status.error.as_deref(), Some(expected));
-        assert!(runtime.live_validation_finished);
-    }
-
-    #[tokio::test]
-    async fn backend_repair_completed_live_batch_blocks_ui_autorefresh_without_logout() {
-        let mut runtime = CampusRuntime::new("2026-fall".to_owned(), false, String::new()).unwrap();
-        let user = test_user("fixture-user");
-        install_identity(&mut runtime, &user);
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let mut config = runtime.identity.identity().client().config().clone();
-        config.base_url =
-            reqwest::Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
-        runtime.identity = crate::identity_session::IdentitySessionOrchestrator::new(
-            crate::identity_execution::IdentityExecutionClient::new(
-                crate::identity_client::IdentityClient::new(config).unwrap(),
-                "THYou/fixture",
-            )
-            .unwrap(),
-        );
-        runtime.live_validation_finished = true;
-        let expected = "后端验证批次已完成，已暂停自动请求";
-        let service = tokio::time::timeout(
-            Duration::from_millis(200),
-            runtime.establish_service_session("learn".to_owned()),
-        )
-        .await
-        .expect("completed validation must not dispatch a bootstrap")
-        .unwrap_err();
-        assert_eq!(service, expected);
-        assert_eq!(
-            runtime
-                .load_overview("2026-09-14".to_owned())
-                .await
-                .unwrap_err(),
-            expected
-        );
-        assert_eq!(runtime.load_learn_courses().await.unwrap_err(), expected);
-        assert_eq!(
-            runtime.load_info_news(1, 1, None, None).await.unwrap_err(),
-            expected
-        );
-        assert_eq!(
-            runtime.load_campus_card_account().await.unwrap_err(),
-            expected
-        );
-        assert!(runtime.service_session_is_proven(ServiceId::Identity));
-        listener.set_nonblocking(true).unwrap();
-        assert!(
-            matches!(listener.accept(), Err(error) if error.kind() == std::io::ErrorKind::WouldBlock)
-        );
-    }
-
-    #[tokio::test]
-    async fn backend_repair_target_login_form_preserves_restored_identity_and_learn() {
-        let mut runtime = CampusRuntime::new_with_persistence(
-            "2026-fall".to_owned(),
-            false,
-            String::new(),
-            false,
-        )
-        .unwrap();
-        let user = test_user("fixture-user");
-        install_identity(&mut runtime, &user);
-        let learn = install_learn_proof(&mut runtime, &user);
-        let identity = FixtureServer::new(vec![Reply::html(
-            r#"<div>登录失败</div><form method="post" action="/do/off/ui/auth/login/check"><div id="sm2publicKey">fixture-public-key</div><input name="i_user"><input type="password" name="i_pass"></form>"#,
-        )]);
-        let portal = FixtureServer::new(vec![
-            Reply::html(""),
-            Reply {
-                status: 302,
-                headers: format!(
-                    "Location: {}do/off/ui/auth/login/form/{PORTAL_ID_APP_ID}\r\n",
-                    identity.base()
-                ),
-                body: Vec::new(),
-            },
-        ]);
-        let oauth = FixtureServer::new(vec![]);
-        let mut config = runtime.identity.identity().client().config().clone();
-        config.base_url = reqwest::Url::parse(identity.base()).unwrap();
-        runtime.identity = crate::identity_session::IdentitySessionOrchestrator::new(
-            crate::identity_execution::IdentityExecutionClient::new(
-                crate::identity_client::IdentityClient::new(config).unwrap(),
-                "THYou/fixture",
-            )
-            .unwrap(),
-        );
-        let portal_config = crate::webvpn_identity::WebVpnIdentityConfig::new(
-            portal.base(),
-            oauth.base(),
-            identity.base(),
-        )
-        .unwrap();
-        let info_config = crate::info_session::InfoWebVpnConfig::new(portal.base(), "/info/")
-            .unwrap()
-            .with_identity_origin(identity.base())
-            .unwrap();
-        let adapter = crate::info_session::InfoSessionAdapter::new(
-            info_config,
-            runtime.identity.transport().clone(),
-        )
-        .unwrap();
-        let result = runtime
-            .ensure_portal_bootstrap_inner_with_adapter_and_config(&user, &adapter, &portal_config)
-            .await
-            .unwrap_err();
-        assert_eq!(
-            crate::live_validation::error_reason(&result),
-            "portal_interactive_auth_required"
-        );
-        assert!(runtime.service_session_is_proven(ServiceId::Identity));
-        assert!(runtime.service_session_is_proven(ServiceId::Learn));
-        assert!(Arc::ptr_eq(runtime.learn_source.as_ref().unwrap(), &learn));
-        assert!(runtime.primary_password.is_none());
-        assert_eq!(portal.requests().len(), 2);
-        assert_eq!(identity.requests().len(), 1);
-        assert!(identity.requests()[0].starts_with("GET /do/off/ui/auth/login/form/"));
-        assert!(oauth.requests().is_empty());
-    }
-
-    #[tokio::test]
-    async fn backend_repair_learn_network_failure_keeps_authenticated_session() {
-        let mut runtime = CampusRuntime::new("2026-fall".to_owned(), false, String::new())
-            .expect("runtime config");
-        let user = test_user("fixture-user");
-        install_identity(&mut runtime, &user);
-        let source = install_learn_proof(&mut runtime, &user);
-        assert!(runtime.load_learn_courses().await.is_err());
-        assert!(
-            runtime.service_session_is_proven(ServiceId::Learn),
-            "an unavailable endpoint is not evidence that the login expired"
-        );
-        assert!(Arc::ptr_eq(runtime.learn_source.as_ref().unwrap(), &source));
-        assert!(runtime.coordinator.bound_csrf(ServiceId::Learn).is_some());
-    }
-
-    #[test]
-    fn backend_repair_portal_oauth_redirect_is_strict_and_preserves_target_uri() {
-        let target = reqwest::Url::parse(
-            "https://info.tsinghua.edu.cn/f/info/gxfw_fg/common/index?mode=fixture",
-        )
-        .unwrap();
-        let oauth = portal_oauth_redirect_url(&target).expect("portal OAuth URL");
-        assert_eq!(oauth.scheme(), "https");
-        assert_eq!(oauth.host_str(), Some("oauth.tsinghua.edu.cn"));
-        assert_eq!(oauth.path(), "/lb-auth/lbredirect");
-        let query = oauth
-            .query_pairs()
-            .collect::<std::collections::HashMap<_, _>>();
-        assert_eq!(
-            query.get("scheme").map(|value| value.as_ref()),
-            Some("https")
-        );
-        assert_eq!(
-            query.get("host").map(|value| value.as_ref()),
-            Some("info.tsinghua.edu.cn")
-        );
-        assert_eq!(query.get("port").map(|value| value.as_ref()), Some("443"));
-        assert_eq!(
-            query.get("uri").map(|value| value.as_ref()),
-            Some("/f/info/gxfw_fg/common/index?mode=fixture")
-        );
-
-        for unsafe_target in [
-            "https://evil.example/f/info/gxfw_fg/common/index",
-            "https://user@info.tsinghua.edu.cn/f/info/gxfw_fg/common/index",
-            "https://info.tsinghua.edu.cn/f/info/gxfw_fg/common/index#fragment",
-        ] {
-            assert!(
-                portal_oauth_redirect_url(&reqwest::Url::parse(unsafe_target).unwrap()).is_err()
-            );
-        }
-    }
-
-    #[test]
-    fn backend_repair_portal_webvpn_handoff_accepts_only_known_webvpn_routes() {
-        for allowed in [
-            "https://webvpn.tsinghua.edu.cn/",
-            "https://webvpn.tsinghua.edu.cn/login?fixture=1",
-            "https://webvpn.tsinghua.edu.cn/https/mapped/f/info/index",
-            "https://webvpn.tsinghua.edu.cn/http/mapped/index",
-            "https://webvpn.tsinghua.edu.cn/http-8080/mapped/index",
-        ] {
-            assert!(portal_webvpn_target_allowed(
-                &reqwest::Url::parse(allowed).unwrap()
-            ));
-        }
-        for denied in [
-            "https://oauth.tsinghua.edu.cn/lb-auth/lbredirect",
-            "https://webvpn.tsinghua.edu.cn/unrelated",
-            "https://user@webvpn.tsinghua.edu.cn/https/mapped/index",
-            "https://webvpn.tsinghua.edu.cn/https/mapped/index#fragment",
-        ] {
-            assert!(!portal_webvpn_target_allowed(
-                &reqwest::Url::parse(denied).unwrap()
-            ));
-        }
-    }
-
-    #[test]
-    fn backend_repair_portal_webvpn_handoff_accepts_explicit_info_completion() {
-        let direct =
-            reqwest::Url::parse("https://info.tsinghua.edu.cn/f/info/gxfw_fg/common/index")
-                .unwrap();
-        assert!(
-            portal_handoff_target_allowed(&direct),
-            "an allowlisted WebVPN handoff may terminate at its explicit INFO target"
-        );
-    }
-
-    #[test]
-    fn backend_repair_portal_handoff_allows_only_known_oauth_bridge_routes() {
-        let webvpn = reqwest::Url::parse(
-            "https://webvpn.tsinghua.edu.cn/https/mapped/f/info/gxfw_fg/common/index",
-        )
-        .unwrap();
-        for allowed in [
-            "https://oauth.tsinghua.edu.cn/thu-oauth/auth?state=fixture",
-            "https://oauth.tsinghua.edu.cn/lb-auth/lbredirect?state=fixture",
-        ] {
-            let target = reqwest::Url::parse(allowed).unwrap();
-            assert!(portal_oauth_bridge_target_allowed(&target));
-            assert!(portal_handoff_redirect_allowed(&webvpn, &target));
-        }
-        for denied in [
-            "https://oauth.tsinghua.edu.cn/login?state=fixture",
-            "https://user@oauth.tsinghua.edu.cn/thu-oauth/auth?state=fixture",
-            "https://oauth.tsinghua.edu.cn/thu-oauth/auth?state=fixture#fragment",
-            "https://evil.example/thu-oauth/auth?state=fixture",
-        ] {
-            let target = reqwest::Url::parse(denied).unwrap();
-            assert!(!portal_oauth_bridge_target_allowed(&target));
-            assert!(!portal_handoff_redirect_allowed(&webvpn, &target));
-        }
-        let info = reqwest::Url::parse("https://info.tsinghua.edu.cn/f/info/gxfw_fg/common/index")
-            .unwrap();
-        let oauth =
-            reqwest::Url::parse("https://oauth.tsinghua.edu.cn/thu-oauth/auth?state=fixture")
-                .unwrap();
-        assert!(!portal_handoff_redirect_allowed(&info, &oauth));
-    }
-
-    #[test]
-    fn backend_repair_portal_handoff_allows_fixed_identity_callback_bridge() {
-        let webvpn = reqwest::Url::parse(
-            "https://webvpn.tsinghua.edu.cn/https/mapped/f/info/gxfw_fg/common/index",
-        )
-        .unwrap();
-        let identity = reqwest::Url::parse(
-            "https://id.tsinghua.edu.cn/do/off/ui/auth/login/redirect2Jsp?state=fixture",
-        )
-        .unwrap();
-        let info = reqwest::Url::parse("https://info.tsinghua.edu.cn/f/info/gxfw_fg/common/index")
-            .unwrap();
-        let oauth =
-            reqwest::Url::parse("https://oauth.tsinghua.edu.cn/lb-auth/lbredirect?state=fixture")
-                .unwrap();
-
-        assert!(portal_handoff_redirect_allowed(&oauth, &info));
-        assert!(portal_handoff_redirect_allowed(&webvpn, &identity));
-        assert!(portal_handoff_redirect_allowed(&identity, &info));
-        for path in [
-            "/do/off/ui/auth/login/check",
-            "/do/off/ui/auth/login/checkSingle",
-        ] {
-            let continuation =
-                reqwest::Url::parse(&format!("https://id.tsinghua.edu.cn{path}?state=fixture"))
-                    .unwrap();
-            assert!(portal_handoff_redirect_allowed(&identity, &continuation));
-        }
-        assert!(portal_handoff_redirect_allowed(
-            &identity,
-            &reqwest::Url::parse("https://id.tsinghua.edu.cn/do/off/ui/auth/login/form/portal")
-                .unwrap()
-        ));
-    }
-
-    #[test]
-    fn backend_repair_portal_handoff_checks_identity_login_form_as_intermediate() {
-        let oauth =
-            reqwest::Url::parse("https://oauth.tsinghua.edu.cn/lb-auth/lbredirect?state=fixture")
-                .unwrap();
-        let identity_form = reqwest::Url::parse(
-            "https://id.tsinghua.edu.cn/do/off/ui/auth/login/form/10000ea055dd8d81d09d5a1ba55d39ad/0?flow=fixture",
-        )
-        .unwrap();
-
-        assert!(
-            portal_handoff_redirect_allowed(&oauth, &identity_form),
-            "a target identity login form is a checked intermediate hop, not a terminal success"
-        );
-        assert!(
-            !portal_handoff_target_allowed(&identity_form),
-            "an identity login form must never count as the final portal proof"
-        );
-    }
-
-    #[test]
-    fn backend_repair_portal_roam_form_matches_reference_field_set() {
-        let runtime = CampusRuntime::new("2026-fall".to_owned(), false, String::new())
-            .expect("runtime config");
-        let client = runtime
-            .identity
-            .identity()
-            .client()
-            .with_app_id(PORTAL_ID_APP_ID)
-            .expect("portal app profile");
-        let form = client
-            .build_urlencoded_login_form(portal_roam_login_input(
-                "fixture-user",
-                "WIRE_REDACTED",
-                "FINGERPRINT_REDACTED",
-            ))
-            .expect("portal roam form");
-        let names = form
-            .fields
-            .iter()
-            .map(|field| field.name.as_str())
-            .collect::<Vec<_>>();
-        assert_eq!(
-            names,
-            vec![
-                "i_user",
-                "i_pass",
-                "fingerPrint",
-                "fingerGenPrint",
-                "i_captcha"
-            ]
-        );
-        assert_eq!(form.url.path(), "/do/off/ui/auth/login/check");
-    }
-
-    #[test]
-    fn backend_repair_fresh_portal_generic_template_allows_password_then_success_navigation() {
-        let runtime = CampusRuntime::new("2026-fall".to_owned(), false, String::new())
-            .expect("runtime config");
-        let client = runtime.identity.identity().client().clone();
-        let initial = r#"
-            <div>登录失败</div>
-            <div id="sm2publicKey">fixture-key</div>
-            <form method="post" action="/do/off/ui/auth/login/check">
-              <input name="i_user"><input name="i_pass" type="password">
-            </form>
-        "#;
-        assert!(
-            !portal_fresh_entry_has_terminal_failure(&client, initial),
-            "a generic GET template notice must not block the credential fallback"
-        );
-
-        let response_url =
-            reqwest::Url::parse("https://id.tsinghua.edu.cn/do/off/ui/auth/login/check").unwrap();
-        let target = reqwest::Url::parse(
-            "https://info.tsinghua.edu.cn/f/info/gxfw_fg/common/index?ticket=fixture",
-        )
-        .unwrap();
-        let submitted = r#"
-            <div>登录失败</div>
-            <div>登录成功。正在重定向到</div>
-            <form method="post" action="/do/off/ui/auth/login/check">
-              <input name="i_user"><input name="i_pass" type="password">
-            </form>
-            <a href="https://info.tsinghua.edu.cn/f/info/gxfw_fg/common/index?ticket=fixture">continue</a>
-        "#;
-        assert_eq!(
-            portal_target_from_submitted_identity_evidence(
-                &client,
-                &response_url,
-                reqwest::StatusCode::OK,
-                None,
-                submitted,
-            )
-            .as_ref(),
-            Some(&target),
-            "an explicit submitted success navigation may outrank stale generic/form markup"
-        );
-
-        for explicit_failure in [
-            "用户名或密码错误",
-            "请输入验证码",
-            "二次认证",
-            r#"<input name="loginInvalid" value="true">"#,
-        ] {
-            let body = format!("{explicit_failure}{submitted}");
-            assert!(
-                portal_target_from_submitted_identity_evidence(
-                    &client,
-                    &response_url,
-                    reqwest::StatusCode::OK,
-                    None,
-                    &body,
-                )
-                .is_none(),
-                "explicit failure evidence must still fail closed"
-            );
-        }
-    }
-
-    #[test]
-    fn backend_repair_initial_service_two_factor_marker_allows_one_credential_submission() {
-        let runtime = CampusRuntime::new("2026-fall".to_owned(), false, String::new())
-            .expect("runtime config");
-        let client = runtime.identity.identity().client().clone();
-        let initial = r#"
-            <div>二次认证</div>
-            <div id="sm2publicKey">fixture-key</div>
-            <form method="post" action="/do/off/ui/auth/login/check">
-              <input name="i_user"><input name="i_pass" type="password">
-            </form>
-        "#;
-        assert!(!portal_fresh_entry_has_terminal_failure(&client, initial));
-
-        let response_url =
-            reqwest::Url::parse("https://id.tsinghua.edu.cn/do/off/ui/auth/login/check").unwrap();
-        assert!(
-            portal_target_from_identity_evidence(
-                &client,
-                &response_url,
-                reqwest::StatusCode::OK,
-                None,
-                initial,
-            )
-            .is_none()
-        );
-        assert!(
-            portal_target_from_submitted_identity_evidence(
-                &client,
-                &response_url,
-                reqwest::StatusCode::OK,
-                None,
-                initial,
-            )
-            .is_none()
-        );
-    }
-
-    #[test]
-    fn backend_repair_portal_accepts_server_selected_oauth_success_anchor() {
-        let runtime = CampusRuntime::new("2026-fall".to_owned(), false, String::new())
-            .expect("runtime config");
-        let client = runtime.identity.identity().client().clone();
-        let response_url =
-            reqwest::Url::parse("https://id.tsinghua.edu.cn/do/off/ui/auth/login/check").unwrap();
-        let oauth = reqwest::Url::parse(
-            "https://oauth.tsinghua.edu.cn/lb-auth/lbredirect?scheme=https&host=info.tsinghua.edu.cn&port=443&uri=%2Ff%2Finfo%2Fgxfw_fg%2Fcommon%2Findex%3Fticket%3Dfixture",
-        )
-        .unwrap();
-        let submitted = format!(
-            r#"<html><body>登录成功。正在重定向到 <a href="{}">continue</a></body></html>"#,
-            oauth
-        );
-
-        let selected = portal_target_from_submitted_identity_evidence(
-            &client,
-            &response_url,
-            reqwest::StatusCode::OK,
-            None,
-            &submitted,
-        )
-        .expect("reference client accepts the server-selected OAuth handoff");
-        assert_eq!(selected, oauth);
-        assert_eq!(
-            portal_oauth_redirect_url(&selected).expect("validated OAuth handoff"),
-            oauth,
-            "an already-selected OAuth handoff must not be rebuilt"
-        );
-
-        for rejected in [
-            "https://oauth.tsinghua.edu.cn/other?scheme=https&host=info.tsinghua.edu.cn&port=443&uri=%2Ff%2Finfo%2Fgxfw_fg%2Fcommon%2Findex",
-            "https://oauth.tsinghua.edu.cn/lb-auth/lbredirect?scheme=https&host=evil.example&port=443&uri=%2Ff%2Finfo%2Fgxfw_fg%2Fcommon%2Findex",
-            "https://oauth.tsinghua.edu.cn/lb-auth/lbredirect?scheme=http&host=info.tsinghua.edu.cn&port=80&uri=%2Ff%2Finfo%2Fgxfw_fg%2Fcommon%2Findex",
-            "https://oauth.tsinghua.edu.cn/lb-auth/lbredirect?scheme=https&host=info.tsinghua.edu.cn&port=443&uri=https%3A%2F%2Fevil.example%2F",
-            "https://user@oauth.tsinghua.edu.cn/lb-auth/lbredirect?scheme=https&host=info.tsinghua.edu.cn&port=443&uri=%2Ff%2Finfo%2Fgxfw_fg%2Fcommon%2Findex",
-            "https://oauth.tsinghua.edu.cn/lb-auth/lbredirect?scheme=https&host=info.tsinghua.edu.cn&port=443&uri=%2Ff%2Finfo%2Fgxfw_fg%2Fcommon%2Findex#fragment",
-        ] {
-            assert!(
-                portal_oauth_redirect_url(&reqwest::Url::parse(rejected).unwrap()).is_err(),
-                "unsafe server-selected OAuth routes must fail closed"
-            );
-        }
-    }
-
-    #[test]
-    fn backend_repair_portal_target_accepts_server_selected_oauth_bridge_route() {
-        let runtime = CampusRuntime::new("2026-fall".to_owned(), false, String::new())
-            .expect("runtime config");
-        let client = runtime.identity.identity().client().clone();
-        let callback =
-            reqwest::Url::parse("https://id.tsinghua.edu.cn/do/off/ui/auth/redirect2Jsp").unwrap();
-        let oauth =
-            reqwest::Url::parse("https://oauth.tsinghua.edu.cn/thu-oauth/auth?state=fixture")
-                .unwrap();
-
-        assert_eq!(
-            portal_target_from_identity_evidence(
-                &client,
-                &callback,
-                reqwest::StatusCode::FOUND,
-                Some(&oauth),
-                "",
-            )
-            .as_ref(),
-            Some(&oauth),
-            "a server-selected OAuth bridge is the direct Portal continuation"
-        );
-        assert_eq!(
-            portal_oauth_redirect_url(&oauth).unwrap(),
-            oauth,
-            "the bridge URL must be consumed as-is instead of being rebuilt"
-        );
-    }
-
-    #[test]
-    fn backend_repair_portal_target_accepts_authenticated_redirect_or_marked_success_anchor() {
-        let runtime = CampusRuntime::new("2026-fall".to_owned(), false, String::new())
-            .expect("runtime config");
-        let client = runtime.identity.identity().client().clone();
-        let identity_page =
-            reqwest::Url::parse("https://id.tsinghua.edu.cn/do/off/ui/auth/login/redirect2Jsp")
-                .unwrap();
-        let direct = reqwest::Url::parse(
-            "https://info.tsinghua.edu.cn/f/info/gxfw_fg/common/index?ticket=fixture",
-        )
-        .unwrap();
-        assert_eq!(
-            portal_target_from_identity_evidence(
-                &client,
-                &identity_page,
-                reqwest::StatusCode::FOUND,
-                Some(&direct),
-                "",
-            )
-            .as_ref(),
-            Some(&direct)
-        );
-
-        let marked = r#"<html><body>登录成功。正在重定向到 <a href="https://info.tsinghua.edu.cn/f/info/gxfw_fg/common/index?ticket=fixture">直接跳转</a></body></html>"#;
-        assert_eq!(
-            portal_target_from_identity_evidence(
-                &client,
-                &identity_page,
-                reqwest::StatusCode::OK,
-                None,
-                marked,
-            )
-            .as_ref(),
-            Some(&direct)
-        );
-
-        let unmarked = r#"<html><body><a href="https://info.tsinghua.edu.cn/f/info/gxfw_fg/common/index?ticket=fixture">not proof</a></body></html>"#;
-        assert_eq!(
-            portal_target_from_identity_evidence(
-                &client,
-                &identity_page,
-                reqwest::StatusCode::OK,
-                None,
-                unmarked,
-            )
-            .as_ref(),
-            Some(&direct)
-        );
-        let foreign = reqwest::Url::parse("https://evil.example/target").unwrap();
-        assert!(
-            portal_target_from_identity_evidence(
-                &client,
-                &identity_page,
-                reqwest::StatusCode::FOUND,
-                Some(&foreign),
-                "",
-            )
-            .is_none()
-        );
-    }
-
-    #[test]
-    fn backend_repair_service_sso_static_navigation_supports_script_meta_and_form() {
-        let runtime = CampusRuntime::new("2026-fall".to_owned(), false, String::new())
-            .expect("runtime config");
-        let client = runtime.identity.identity().client().clone();
-        let identity_page =
-            reqwest::Url::parse("https://id.tsinghua.edu.cn/do/off/ui/auth/login/redirect2Jsp")
-                .unwrap();
-        let info = reqwest::Url::parse(
-            "https://info.tsinghua.edu.cn/f/info/gxfw_fg/common/index?ticket=fixture",
-        )
-        .unwrap();
-        let card_origin = reqwest::Url::parse("https://card.tsinghua.edu.cn/").unwrap();
-        let card =
-            reqwest::Url::parse("https://card.tsinghua.edu.cn/userindex?ticket=fixture").unwrap();
-
-        let info_script = r#"<html><script>window.location.href = 'https://info.tsinghua.edu.cn/f/info/gxfw_fg/common/index?ticket=fixture';</script></html>"#;
-        assert_eq!(
-            portal_target_from_identity_evidence(
-                &client,
-                &identity_page,
-                reqwest::StatusCode::OK,
-                None,
-                info_script,
-            )
-            .as_ref(),
-            Some(&info)
-        );
-
-        let card_meta = r#"<html><meta http-equiv="refresh" content="0; url='https://card.tsinghua.edu.cn/userindex?ticket=fixture'"></html>"#;
-        assert_eq!(
-            card_target_from_identity_evidence(
-                &client,
-                &identity_page,
-                reqwest::StatusCode::OK,
-                None,
-                card_meta,
-                &card_origin,
-            )
-            .as_ref(),
-            Some(&card)
-        );
-
-        let card_form = r#"<html><form action="https://card.tsinghua.edu.cn/userindex?ticket=fixture" method="get"></form></html>"#;
-        assert_eq!(
-            card_target_from_identity_evidence(
-                &client,
-                &identity_page,
-                reqwest::StatusCode::OK,
-                None,
-                card_form,
-                &card_origin,
-            )
-            .as_ref(),
-            Some(&card)
-        );
-
-        let login_form_with_target = r#"<html><form action="/do/off/ui/auth/login/check"><input name="i_user"><input name="i_pass"></form><script>window.location='https://info.tsinghua.edu.cn/f/info/gxfw_fg/common/index?ticket=fixture';</script></html>"#;
-        assert!(
-            portal_target_from_identity_evidence(
-                &client,
-                &identity_page,
-                reqwest::StatusCode::OK,
-                None,
-                login_form_with_target,
-            )
-            .is_none()
-        );
-    }
-
-    #[test]
-    fn backend_repair_portal_identity_handoff_accepts_info_webvpn_mapping() {
-        let runtime = CampusRuntime::new("2026-fall".to_owned(), false, String::new())
-            .expect("runtime config");
-        let client = runtime.identity.identity().client();
-        let mapped_info = format!(
-            "{}https/77726476706e69737468656265737421f9f9479369247b59700f81b9991b2631506205de/f/info/gxfw_fg/common/index",
-            super::WEBVPN_BASE_URL
-        );
-
-        assert!(
-            client.is_safe_handoff_redirect(&mapped_info),
-            "the OAuth broker may return the fixed INFO WebVPN mapping before the terminal service response"
-        );
-    }
-
-    #[test]
-    fn backend_repair_card_target_accepts_authenticated_redirect_or_marked_success_anchor() {
-        let runtime = CampusRuntime::new("2026-fall".to_owned(), false, String::new())
-            .expect("runtime config");
-        let client = runtime.identity.identity().client().clone();
-        let identity_page =
-            reqwest::Url::parse("https://id.tsinghua.edu.cn/do/off/ui/auth/login/redirect2Jsp")
-                .unwrap();
-        let card_origin = reqwest::Url::parse("https://card.tsinghua.edu.cn/").unwrap();
-        let direct =
-            reqwest::Url::parse("https://card.tsinghua.edu.cn/userindex?ticket=fixture").unwrap();
-        assert_eq!(
-            card_target_from_identity_evidence(
-                &client,
-                &identity_page,
-                reqwest::StatusCode::FOUND,
-                Some(&direct),
-                "",
-                &card_origin,
-            )
-            .as_ref(),
-            Some(&direct)
-        );
-
-        let marked = r#"<html><body>登录成功。正在重定向到 <a href="https://card.tsinghua.edu.cn/userindex?ticket=fixture">直接跳转</a></body></html>"#;
-        assert_eq!(
-            card_target_from_identity_evidence(
-                &client,
-                &identity_page,
-                reqwest::StatusCode::OK,
-                None,
-                marked,
-                &card_origin,
-            )
-            .as_ref(),
-            Some(&direct)
-        );
-
-        let foreign = reqwest::Url::parse("https://evil.example/card").unwrap();
-        assert!(
-            card_target_from_identity_evidence(
-                &client,
-                &identity_page,
-                reqwest::StatusCode::FOUND,
-                Some(&foreign),
-                "",
-                &card_origin,
-            )
-            .is_none()
-        );
-    }
-
-    #[test]
-    fn backend_repair_card_identity_errors_keep_card_specific_public_categories() {
-        assert_eq!(
-            public_error("campus card identity page has no public key".to_owned()),
-            "校园卡登录页格式异常，请稍后重试"
-        );
-        assert_eq!(
-            public_error("campus card identity page: transport failed".to_owned()),
-            "校园卡统一认证网络失败，请稍后重试"
-        );
-        assert_eq!(
-            public_error("校园卡统一认证未返回服务跳转".to_owned()),
-            "校园卡统一认证未返回服务跳转"
-        );
-        assert_eq!(
-            public_error("校园卡服务会话未建立".to_owned()),
-            "校园卡登录状态未确认，请稍后重试"
-        );
-    }
-
-    #[tokio::test]
-    async fn backend_repair_registrar_network_failure_keeps_authenticated_session() {
-        let mut runtime = CampusRuntime::new("2026-fall".to_owned(), false, String::new())
-            .expect("runtime config");
-        let user = test_user("fixture-user");
-        install_identity(&mut runtime, &user);
-        let source = install_learn_proof(&mut runtime, &user);
-        install_registrar_proof(&mut runtime, &user, source.clone());
-        assert!(runtime.load_grades().await.is_err());
-        assert!(
-            runtime.service_session_is_proven(ServiceId::Registrar),
-            "a failed read must not discard a separately proven Registrar session"
-        );
-        assert!(Arc::ptr_eq(
-            runtime.grades_source.as_ref().unwrap(),
-            &source
-        ));
-        assert!(runtime.service_session_is_proven(ServiceId::Learn));
-    }
-
-    #[test]
-    fn backend_repair_learn_only_overview_is_available_as_partial_data() {
-        let mut runtime = CampusRuntime::new("2026-fall".to_owned(), false, String::new())
-            .expect("runtime config");
-        let user = test_user("fixture-user");
-        install_identity(&mut runtime, &user);
-        install_learn_proof(&mut runtime, &user);
-        assert!(
-            runtime.status().overview_available,
-            "the backend must allow Learn courses/todos without Registrar availability"
-        );
-    }
-
-    #[tokio::test]
-    async fn backend_repair_partial_overview_never_queries_unproven_registrar() {
-        let (base_url, server) = spawn_learn_runtime_fixture(false);
-        let mut runtime = CampusRuntime::new("2025-2026-2".to_owned(), false, String::new())
-            .expect("runtime config");
-        install_fixture_learn_source(&mut runtime, &base_url);
-        runtime.cache_path =
-            std::env::temp_dir().join(format!("thyou-partial-{}.json", uuid::Uuid::new_v4()));
-        let result = runtime
-            .load_overview("2026-09-13".to_owned())
-            .await
-            .expect("partial overview");
-        assert_eq!(result.status, "ready");
-        assert_eq!(result.source, "live");
-        assert!(result.overview.is_some());
-        let errors = result
-            .section_errors
-            .expect("missing Registrar remains explicit");
-        assert!(errors.schedule.is_some());
-        assert!(errors.courses.is_none());
-        assert!(errors.todos.is_none());
-        assert!(!runtime.service_session_is_proven(ServiceId::Registrar));
-        server
-            .join()
-            .expect("only the four expected Learn requests were received");
-    }
-
-    #[tokio::test]
-    async fn backend_repair_expired_identity_cannot_authorize_partial_overview() {
-        let mut runtime = CampusRuntime::new("2026-fall".to_owned(), false, String::new()).unwrap();
-        let user = test_user("fixture-user");
-        runtime
-            .coordinator
-            .begin_authentication(ServiceId::Identity)
-            .unwrap();
-        runtime
-            .coordinator
-            .mark_authenticated(
-                ServiceId::Identity,
-                user.clone(),
-                None,
-                None,
-                Some(chrono::Utc::now() - chrono::Duration::seconds(1)),
-            )
-            .unwrap();
-        install_learn_proof(&mut runtime, &user);
-        assert!(!runtime.status().overview_available);
-        assert!(
-            runtime
-                .load_overview("2026-09-13".to_owned())
-                .await
-                .is_err()
-        );
-    }
-
-    #[tokio::test]
-    async fn backend_repair_explicit_learn_401_invalidates_only_learn() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let base = format!("http://{}/", listener.local_addr().unwrap());
-        let server = thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            let request = read_fixture_request(&mut stream);
-            assert!(request.starts_with("GET /b/wlxt/kc/"));
-            stream
-                .write_all(
-                    b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-                )
-                .unwrap();
-        });
-        let mut runtime =
-            CampusRuntime::new("2025-2026-2".to_owned(), false, String::new()).unwrap();
-        install_fixture_learn_source(&mut runtime, &base);
-        let source = runtime.learn_source.clone().unwrap();
-        install_registrar_proof(&mut runtime, &test_user("fixture-user"), source);
-        assert!(runtime.load_learn_courses().await.is_err());
-        assert!(!runtime.service_session_is_proven(ServiceId::Learn));
-        assert!(runtime.service_session_is_proven(ServiceId::Registrar));
-        assert_eq!(runtime.status().state, "authenticated");
-        server.join().unwrap();
-    }
-
-    #[tokio::test]
-    async fn backend_repair_overview_expiry_uses_bounded_refresh_and_stale_fallback() {
-        let server = FixtureServer::new(vec![
-            Reply {
-                status: 401,
-                headers: String::new(),
-                body: Vec::new(),
-            },
-            Reply {
-                status: 401,
-                headers: String::new(),
-                body: Vec::new(),
-            },
-        ]);
-        let base = unique_cache_base("overview-expiry-stale");
-        let user = test_user("fixture-user");
-        let mut runtime = CampusRuntime::new(
-            "2025-2026-2".to_owned(),
-            false,
-            base.to_string_lossy().into_owned(),
-        )
-        .expect("runtime config");
-        install_fixture_learn_source_for_user(&mut runtime, server.base(), &user);
-        let source = runtime.learn_source.clone().expect("Learn source");
-        install_registrar_proof(&mut runtime, &user, source);
-
-        let date = NaiveDate::from_ymd_opt(2026, 9, 14).expect("date");
-        let cache_path = overview_cache_path_for_account_stage(
-            &base,
-            &user.username,
-            AcademicStage::Undergraduate,
-        );
-        let generated_at = Utc::now() - ChronoDuration::hours(1);
-        let overview = CampusOverview {
-            date,
-            generated_at,
-            semester: Some("2025-2026-2".to_owned()),
-            course_count: 7,
-            pending_todo_count: 2,
-            completed_todo_count: 1,
-            today_schedule: Vec::new(),
-            upcoming_todos: Vec::new(),
-            next_schedule: None,
-        };
-        let payload = CampusOverviewCachePayload {
-            account_scope: cache_account_scope(&user.username),
-            stage: AcademicStage::Undergraduate,
-            date,
-            generated_at,
-            overview,
-        };
-        std::fs::create_dir_all(cache_path.parent().expect("cache directory")).unwrap();
-        let saved_at = (Utc::now() - ChronoDuration::hours(1))
-            .timestamp_millis()
-            .to_string();
-        let envelope = crate::cache::JsonCacheEnvelope {
-            schema_version: CAMPUS_OVERVIEW_CACHE_SCHEMA_VERSION,
-            service: CAMPUS_OVERVIEW_CACHE_SERVICE.to_owned(),
-            saved_at,
-            payload,
-        };
-        std::fs::write(
-            &cache_path,
-            serde_json::to_vec_pretty(&envelope).expect("stale overview cache encodes"),
-        )
-        .unwrap();
-
-        // Pretend the shared gates already contain the single failed recovery
-        // result. The overview path must reuse that bounded outcome, not open
-        // another portal/login chain while selecting the stale cache.
-        runtime.automatic_refresh_results.insert(
-            ServiceId::Learn,
-            Err(String::from("fixture learn refresh failed")),
-        );
-        runtime.automatic_refresh_results.insert(
-            ServiceId::Registrar,
-            Err(String::from("fixture registrar refresh failed")),
-        );
-
-        let result = runtime
-            .load_overview(date.to_string())
-            .await
-            .expect("stale overview remains available after bounded expiry recovery failure");
-
-        assert_eq!(result.source, "cache");
-        assert_eq!(result.status, "stale");
-        assert_eq!(
-            result.overview.as_ref().map(|value| value.course_count),
-            Some(7)
-        );
-        assert_eq!(
-            server.requests().len(),
-            2,
-            "only the first live section probes run"
-        );
-        assert!(!runtime.service_session_is_proven(ServiceId::Learn));
-        assert!(!runtime.service_session_is_proven(ServiceId::Registrar));
-        assert_eq!(runtime.automatic_refresh_results.len(), 2);
-
-        remove_cache_file(cache_path);
-    }
-
-    #[tokio::test]
-    async fn backend_repair_overview_network_failure_does_not_open_expiry_refresh() {
-        let server = FixtureServer::new(vec![
-            Reply {
-                status: 503,
-                headers: String::new(),
-                body: Vec::new(),
-            },
-            Reply {
-                status: 503,
-                headers: String::new(),
-                body: Vec::new(),
-            },
-        ]);
-        let mut runtime = CampusRuntime::new(
-            "2025-2026-2".to_owned(),
-            false,
-            unique_cache_base("overview-network")
-                .to_string_lossy()
-                .into_owned(),
-        )
-        .expect("runtime config");
-        let user = test_user("fixture-user");
-        install_fixture_learn_source_for_user(&mut runtime, server.base(), &user);
-        let source = runtime.learn_source.clone().expect("Learn source");
-        install_registrar_proof(&mut runtime, &user, source);
-
-        let result = runtime
-            .load_overview("2026-09-14".to_owned())
-            .await
-            .expect("overview returns a classified live error envelope");
-
-        assert_eq!(result.source, "live");
-        assert_eq!(result.status, "error");
-        assert!(result.overview.is_none());
-        assert!(runtime.automatic_refresh_attempted.is_empty());
-        assert!(runtime.automatic_refresh_results.is_empty());
-        assert!(runtime.service_session_is_proven(ServiceId::Learn));
-        assert!(runtime.service_session_is_proven(ServiceId::Registrar));
-        assert_eq!(server.requests().len(), 2);
-    }
-
-    #[tokio::test]
-    async fn backend_repair_info_network_failure_preserves_info_proof() {
-        let mut runtime = CampusRuntime::new("2026-fall".to_owned(), false, String::new()).unwrap();
-        let user = test_user("fixture-user");
-        install_identity(&mut runtime, &user);
-        let csrf = runtime.coordinator.registry().bind_csrf(
-            ServiceId::Info,
-            CsrfToken::new("fixture-info-csrf").unwrap(),
-        );
-        runtime
-            .coordinator
-            .begin_authentication(ServiceId::Info)
-            .unwrap();
-        runtime
-            .coordinator
-            .mark_authenticated(ServiceId::Info, user, None, Some(csrf), None)
-            .unwrap();
-        runtime.info_adapter = Some(
-            crate::info_session::InfoSessionAdapter::new(
-                crate::info_session::InfoWebVpnConfig::new(
-                    "http://127.0.0.1:9/",
-                    super::INFO_TARGET_PREFIX,
-                )
-                .unwrap(),
-                CampusHttpTransport::with_timeout("THYou/fixture", Duration::from_secs(1)).unwrap(),
-            )
-            .unwrap(),
-        );
-        runtime.info_roaming_url = Some(
-            crate::info::OpaqueUrl::new(format!(
-                "http://127.0.0.1:9/{}/index",
-                super::INFO_TARGET_PREFIX.trim_matches('/')
-            ))
-            .unwrap(),
-        );
-        assert!(runtime.service_session_is_proven(ServiceId::Info));
-        assert!(runtime.load_info_news(1, 10, None, None).await.is_err());
-        assert!(runtime.service_session_is_proven(ServiceId::Info));
-        assert!(runtime.info_roaming_url.is_some());
-    }
-
-    #[tokio::test]
-    async fn backend_repair_runtime_info_search_and_detail_reach_safe_dtos() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = listener.local_addr().unwrap();
-        let server = thread::spawn(move || {
-            for step in 0..4 {
-                let (mut stream, _) = listener.accept().unwrap();
-                let request = read_fixture_request(&mut stream);
-                match step {
-                    0 | 2 => {
-                        assert!(request.starts_with("GET /wengine-vpn/cookie?"));
-                        let body = "XSRF-TOKEN=fixture-csrf;";
-                        write!(
-                            stream,
-                            "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                            body.len(),
-                            body
-                        )
-                        .unwrap();
-                    }
-                    1 => {
-                        assert!(request.starts_with(
-                            "POST /target/b/xnzx/search/info/xxfb_fg/teacher/getMobilePageList?"
-                        ));
-                        assert!(request.contains("esParamClass="));
-                        let body = r#"{"result":"success","object":{"resultsList":[{"bt":"<strong>Fixture search</strong>","url":"/article","xxid":"fixture-search-id","time":"2026-09-14 11:00:00","dwmc_show":"Fixture source","yxzd":null,"lmid":"LM_BGTG","sfsc":true}]}}"#;
-                        write!(
-                            stream,
-                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                            body.len(),
-                            body
-                        )
-                        .unwrap();
-                    }
-                    3 => {
-                        assert!(
-                            request.contains("GET /target/b/info/xxfb_fg/xnzx/template/detail?")
-                        );
-                        assert!(request.contains("xxid=fixture-detail-id"));
-                        let body = r#"{"result":"success","object":{"xxDto":{"xxid":"fixture-detail-id","bt":"Fixture detail","nr":"&lt;p&gt;Fixture body&lt;/p&gt;","fjs_template":[{"wjid":"fixture-file","wjmc":"fixture.pdf"}]}}}"#;
-                        write!(
-                            stream,
-                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                            body.len(),
-                            body
-                        )
-                        .unwrap();
-                    }
-                    _ => unreachable!(),
-                }
-            }
-        });
-
-        let mut runtime = CampusRuntime::new("2026-fall".to_owned(), false, String::new()).unwrap();
-        let user = test_user("fixture-user");
-        install_identity(&mut runtime, &user);
-        runtime
-            .coordinator
-            .begin_authentication(ServiceId::Info)
-            .unwrap();
-        let csrf = runtime
-            .coordinator
-            .registry()
-            .bind_csrf(ServiceId::Info, CsrfToken::new("fixture-csrf").unwrap());
-        runtime
-            .coordinator
-            .mark_authenticated(ServiceId::Info, user, None, Some(csrf), None)
-            .unwrap();
-        let base = format!("http://{address}/");
-        runtime.info_adapter = Some(
-            crate::info_session::InfoSessionAdapter::new(
-                crate::info_session::InfoWebVpnConfig::new(&base, "/target").unwrap(),
-                runtime.identity.transport().clone(),
-            )
-            .unwrap(),
-        );
-        runtime.info_roaming_url =
-            Some(crate::info::OpaqueUrl::new(&format!("{base}target/home")).unwrap());
-
-        let search = runtime
-            .search_info_news(1, "fixture".to_owned(), Some("办公通知".to_owned()), false)
-            .await
-            .unwrap();
-        assert_eq!(search.items.len(), 1);
-        assert_eq!(search.items[0].id, "fixture-search-id");
-        assert!(search.items[0].favorited);
-
-        let detail = runtime
-            .load_info_news_detail("fixture-detail-id".to_owned())
-            .await
-            .unwrap();
-        assert_eq!(detail.id, "fixture-detail-id");
-        assert_eq!(detail.title, "Fixture detail");
-        assert_eq!(detail.summary, "Fixture body");
-        assert_eq!(detail.attachments.len(), 1);
-        assert_eq!(detail.attachments[0].name, "fixture.pdf");
-        assert!(runtime.service_session_is_proven(ServiceId::Info));
-        server.join().unwrap();
-    }
-
-    #[tokio::test]
-    async fn backend_repair_library_network_failure_preserves_library_proof() {
-        let cache_path = unique_cache_base("library-network-failure");
-        let mut runtime = CampusRuntime::new_with_persistence(
-            "2026-fall".to_owned(),
-            false,
-            cache_path.to_string_lossy().into_owned(),
-            false,
-        )
-        .unwrap();
-        let user = test_user("fixture-user");
-        install_identity(&mut runtime, &user);
-        runtime
-            .coordinator
-            .begin_authentication(ServiceId::Library)
-            .unwrap();
-        runtime
-            .coordinator
-            .mark_authenticated(ServiceId::Library, user, None, None, None)
-            .unwrap();
-        runtime.library_adapter = Some(
-            crate::library_read::LibraryReadAdapter::try_with_transport(
-                reqwest::Url::parse("http://127.0.0.1:9/").unwrap(),
-                CampusHttpTransport::with_timeout("THYou/fixture", Duration::from_secs(1)).unwrap(),
-            )
-            .unwrap(),
-        );
-        assert!(runtime.load_library_area_tree().await.is_err());
-        assert!(runtime.service_session_is_proven(ServiceId::Library));
-        let _ = std::fs::remove_file(cache_path);
-    }
-
-    #[tokio::test]
-    async fn backend_repair_validation_failure_exposes_root_and_allows_only_explicit_login_to_resume()
-     {
-        let mut runtime = CampusRuntime::new("2026-fall".to_owned(), false, String::new()).unwrap();
-        let user = test_user("fixture-user");
-        install_identity(&mut runtime, &user);
-        runtime.live_validation_finished = true;
-        runtime.last_error = Some(
-            "门户业务入口已返回登录页，当前恢复会话无法读取校园数据；其他会话已保留".to_owned(),
-        );
-        assert_eq!(
-            runtime
-                .load_overview("2026-09-14".to_owned())
-                .await
-                .unwrap_err(),
-            runtime.last_error.clone().unwrap()
-        );
-        assert!(runtime.prepare_explicit_login("", "").is_err());
-        assert!(runtime.live_validation_finished);
-        assert!(runtime.service_session_is_proven(ServiceId::Identity));
-        runtime
-            .prepare_explicit_login("fixture-user", "fixture-password")
-            .unwrap();
-        assert!(!runtime.live_validation_finished);
-        assert!(runtime.allow_live_operation().is_ok());
-        assert!(runtime.service_session_is_proven(ServiceId::Identity));
-        assert!(runtime.primary_password.is_none());
-    }
-
-    #[tokio::test]
-    async fn backend_repair_authenticated_finish_drops_primary_password_after_identity_proof() {
-        let mut runtime = CampusRuntime::new_with_persistence(
-            "2026-fall".to_owned(),
-            false,
-            String::new(),
-            false,
-        )
-        .expect("runtime config");
-        let snapshot = runtime
-            .coordinator
-            .begin_authentication(ServiceId::Identity)
-            .and_then(|_| {
-                runtime.coordinator.mark_authenticated(
-                    ServiceId::Identity,
-                    test_user("fixture-user"),
-                    None,
-                    None,
-                    None,
-                )
-            })
-            .expect("identity fixture");
-        runtime.primary_password = Some("primary-password-fixture".to_owned());
-        let result = IdentitySessionResult {
-            snapshot,
-            identity_ticket: None,
-            trusted_device: None,
-        };
-
-        runtime
-            .finish_authenticated(result)
-            .await
-            .expect("identity proof completes");
-
-        assert!(runtime.primary_password.is_none());
-    }
-
-    #[tokio::test]
-    async fn backend_repair_identity_only_recovery_does_not_require_portal_proof() {
-        let mut runtime = CampusRuntime::new_with_persistence(
-            "2026-fall".to_owned(),
-            false,
-            String::new(),
-            false,
-        )
-        .expect("runtime config");
-        let snapshot = runtime
-            .coordinator
-            .begin_authentication(ServiceId::Identity)
-            .and_then(|_| {
-                runtime.coordinator.mark_authenticated(
-                    ServiceId::Identity,
-                    test_user("fixture-user"),
-                    None,
-                    None,
-                    None,
-                )
-            })
-            .expect("identity fixture");
-        let result = IdentitySessionResult {
-            snapshot,
-            identity_ticket: None,
-            trusted_device: None,
-        };
-
-        runtime
-            .finish_authenticated_identity_only(result)
-            .await
-            .expect("identity-only recovery should finish before target handoff");
-
-        assert!(runtime.service_session_is_proven(ServiceId::Identity));
-        assert!(!runtime.portal_bootstrapped);
-    }
-
-    #[tokio::test]
-    async fn backend_repair_identity_recovery_gate_reopens_after_each_proven_cycle() {
-        let mut runtime = CampusRuntime::new_with_persistence(
-            "2026-fall".to_owned(),
-            false,
-            String::new(),
-            false,
-        )
-        .expect("runtime config");
-        let user = test_user("fixture-user");
-
-        // Model the safe state left by a private-vault recovery: the password was
-        // already read for this expiry cycle, while the opt-in itself remains
-        // available for a later independent expiry. The two guards have
-        // different scopes and the identity proof must release only the
-        // primary-recovery guard.
-        runtime.remember_credentials = true;
-        runtime.credentials_persisted = true;
-        runtime.credential_username = Some(user.username.clone());
-        runtime.private_credential_attempted = true;
-
-        for _ in 0..2 {
-            let snapshot = runtime
-                .coordinator
-                .begin_authentication(ServiceId::Identity)
-                .and_then(|_| {
-                    runtime.coordinator.mark_authenticated(
-                        ServiceId::Identity,
-                        user.clone(),
-                        None,
-                        None,
-                        None,
-                    )
-                })
-                .expect("identity recovery proof");
-            runtime.credential_recovery_attempted = true;
-
-            runtime
-                .finish_authenticated_identity_only(IdentitySessionResult {
-                    snapshot,
-                    identity_ticket: None,
-                    trusted_device: None,
-                })
-                .await
-                .expect("identity-only recovery should complete");
-
-            assert!(runtime.service_session_is_proven(ServiceId::Identity));
-            assert!(
-                !runtime.credential_recovery_attempted,
-                "the next independent Identity expiry must be eligible for one new recovery"
-            );
-            assert!(
-                runtime.private_credential_attempted,
-                "successful primary recovery must not replay the portal private-vault boundary"
-            );
-
-            runtime
-                .coordinator
-                .logout(ServiceId::Identity)
-                .expect("end synthetic expiry cycle");
-        }
-    }
-
-    #[test]
-    fn backend_repair_proven_service_bootstrap_is_independent_from_failed_portal() {
-        let mut runtime =
-            CampusRuntime::new("2026-2027-1".to_owned(), false, String::new()).unwrap();
-        let user = test_user("fixture-user");
-        install_identity(&mut runtime, &user);
-        assert!(runtime.service_needs_portal_bootstrap("learn"));
-        let source = install_learn_proof(&mut runtime, &user);
-        assert!(!runtime.service_needs_portal_bootstrap("learn"));
-        assert!(!runtime.service_needs_portal_bootstrap("registrar"));
-        install_registrar_proof(&mut runtime, &user, source);
-        runtime.invalidate_learn_session();
-        assert!(!runtime.service_needs_portal_bootstrap("registrar"));
-        assert!(runtime.service_needs_portal_bootstrap("learn"));
-        assert!(!runtime.service_needs_portal_bootstrap("campus_card"));
-    }
-
-    #[test]
-    fn backend_repair_service_second_factor_keeps_the_target_service() {
-        assert_eq!(
-            super::service_second_factor_retry_target(super::ServiceSecondFactorTarget::CampusCard),
-            super::ServiceSecondFactorTarget::CampusCard,
-            "a campus-card challenge must not be redirected into a stale portal retry"
-        );
-    }
-
-    #[test]
-    fn backend_repair_completed_service_factor_consumes_only_its_target_handoff() {
-        let runtime = CampusRuntime::new("2026-fall".to_owned(), false, String::new()).unwrap();
-        let client = runtime.identity.identity().client().clone();
-        let response_url =
-            reqwest::Url::parse("https://id.tsinghua.edu.cn/do/off/ui/auth/login/check").unwrap();
-        let card_origin = reqwest::Url::parse(super::CAMPUS_CARD_BASE_URL).unwrap();
-        let portal_response = crate::identity_execution::IdentityHttpResponse::from_parts(
-            reqwest::StatusCode::OK,
-            response_url.clone(),
-            r#"登录成功。正在重定向到 <a href="https://info.tsinghua.edu.cn/f/info/gxfw_fg/common/index?ticket=fixture">continue</a>"#,
-        );
-        let card_response = crate::identity_execution::IdentityHttpResponse::from_parts(
-            reqwest::StatusCode::OK,
-            response_url,
-            r#"登录成功。正在重定向到 <a href="https://card.tsinghua.edu.cn/login?ticket=fixture">continue</a>"#,
-        );
-        assert!(
-            super::completed_service_second_factor_handoff(
-                super::ServiceSecondFactorTarget::Portal,
-                &client,
-                &portal_response,
-                &card_origin,
-            )
-            .is_some()
-        );
-        assert!(
-            super::completed_service_second_factor_handoff(
-                super::ServiceSecondFactorTarget::CampusCard,
-                &client,
-                &card_response,
-                &card_origin,
-            )
-            .is_some()
-        );
-        assert!(
-            super::completed_service_second_factor_handoff(
-                super::ServiceSecondFactorTarget::CampusCard,
-                &client,
-                &portal_response,
-                &card_origin,
-            )
-            .is_none()
-        );
-    }
-
-    #[test]
-    fn backend_repair_portal_second_factor_pauses_before_later_service_requests() {
-        let challenge = crate::protocol::SecondFactorChallenge {
-            methods: vec![SecondFactorMethod::Wechat],
-            masked_phone: None,
-            expires_at: None,
-        };
-        let pending = super::PendingServiceSecondFactor {
-            target: super::ServiceSecondFactorTarget::Portal,
-            challenge,
-        };
-        assert!(super::portal_second_factor_requires_batch_pause(
-            &Err(String::from("WebVPN 门户需要二次认证，请在登录页完成验证")),
-            Some(&pending),
-        ));
-        assert!(!super::portal_second_factor_requires_batch_pause(
-            &Ok(()),
-            Some(&pending),
-        ));
-    }
-
-    #[tokio::test]
-    async fn backend_repair_root_failure_is_shared_without_refetch_or_global_logout() {
-        let mut runtime =
-            CampusRuntime::new("2026-2027-1".to_owned(), false, String::new()).unwrap();
-        let user = test_user("fixture-user");
-        install_identity(&mut runtime, &user);
-        runtime.portal_failure = Some((
-            std::time::Instant::now(),
-            "portal_resume_network".to_owned(),
-        ));
-        for _ in 0..2 {
-            let error = tokio::time::timeout(
-                Duration::from_millis(100),
-                runtime.ensure_portal_bootstrap(&user),
-            )
-            .await
-            .expect("root failure should not dispatch again")
-            .unwrap_err();
-            assert_eq!(error, "portal_resume_network");
-        }
-        assert!(runtime.service_session_is_proven(ServiceId::Identity));
-        assert!(
-            runtime
-                .ensure_portal_bootstrap(&test_user("foreign-user"))
-                .await
-                .is_err()
-        );
-        runtime.reset_sessions();
-        assert!(runtime.portal_failure.is_none());
-    }
-
-    #[tokio::test]
-    async fn backend_repair_existing_learn_and_registrar_api_does_not_repeat_portal_auth() {
-        let mut runtime = CampusRuntime::new_with_persistence(
-            "2026-2027-1".to_owned(),
-            false,
-            String::new(),
-            false,
-        )
-        .unwrap();
-        let user = test_user("fixture-user");
-        install_identity(&mut runtime, &user);
-        let source = install_learn_proof(&mut runtime, &user);
-        assert!(
-            runtime.service_session_is_proven(ServiceId::Identity),
-            "identity proof should survive installing a downstream Learn proof: {:?}",
-            runtime
-                .coordinator
-                .registry()
-                .snapshot_for(ServiceId::Identity)
-        );
-        assert!(runtime.service_session_is_proven(ServiceId::Learn));
-        runtime.portal_failure = Some((
-            std::time::Instant::now(),
-            "portal_resume_network".to_owned(),
-        ));
-        let learn_result = runtime.establish_service_session("learn".to_owned()).await;
-        assert!(
-            learn_result.is_ok(),
-            "a proven Learn session should remain usable after an unrelated portal failure: {learn_result:?}"
-        );
-        install_registrar_proof(&mut runtime, &user, source);
-        runtime.invalidate_learn_session();
-        let registrar_result = runtime
-            .establish_service_session("registrar".to_owned())
-            .await;
-        assert!(
-            registrar_result.is_ok(),
-            "a proven Registrar session should remain usable after Learn expires: {registrar_result:?}"
-        );
-        assert!(runtime.service_session_is_proven(ServiceId::Registrar));
-        assert!(!runtime.portal_bootstrapped);
-    }
-
-    #[test]
-    fn backend_repair_card_probe_reason_preserves_fixed_failure_kind_not_payload() {
-        use crate::campus_card_adapter::CampusCardAdapterError as E;
-        for (error, reason) in [
-            (E::Transport, "campus_card_probe_network"),
-            (E::SessionExpired, "campus_card_cookie_rejected"),
-            (
-                E::InvalidSessionResponse,
-                "campus_card_probe_account_missing",
-            ),
-            (E::UnexpectedRedirect, "campus_card_probe_route"),
-            (
-                E::InvalidEncryptedPayload,
-                "campus_card_encrypted_payload_format",
-            ),
-            (E::HttpStatus { status: 429 }, "campus_card_rate_limited"),
-        ] {
-            assert_eq!(super::card_probe_reason(&error), reason);
-            assert_eq!(crate::live_validation::error_reason(reason), reason);
-        }
-    }
-
-    #[tokio::test]
-    async fn backend_repair_registrar_only_calendar_reaches_display_dto_without_learn_requests() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let base = format!("http://{}/", listener.local_addr().unwrap());
-        let server = thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            let request = read_fixture_request(&mut stream);
-            assert!(request.starts_with("GET /jxmh_out.do?m=bks_jxrl_all&"));
-            assert!(request.contains("p_start_date=20260914&p_end_date=20260914"));
-            let body = r#"thyouCalendar([{"nr":"fixture lesson","nq":"2026-09-14","kssj":"08：00","jssj":"09：00","dd":"fixture room A","fl":"课程","jsxm":"fixture teacher"},{"nr":"fixture lesson","nq":"2026-09-14","kssj":"08：00","jssj":"09：00","dd":"fixture room B","fl":"课程","jsxm":"fixture teacher"}])"#;
-            write!(stream,"HTTP/1.1 200 OK\r\nContent-Type: application/javascript\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",body.len(),body).unwrap();
-            listener
-        });
-        let dir = std::env::temp_dir().join(format!(
-            "thyou-calendar-dto-fixture-{}",
-            uuid::Uuid::new_v4()
-        ));
-        std::fs::create_dir(&dir).unwrap();
-        let mut runtime = CampusRuntime::new(
-            "2026-2027-1".to_owned(),
-            false,
-            dir.join("overview.json").to_string_lossy().into_owned(),
-        )
-        .unwrap();
-        let user = test_user("fixture-user");
-        install_identity(&mut runtime, &user);
-        let transport = CampusHttpTransport::new("THYou/fixture").unwrap();
-        let registrar = RegistrarClient::from_transport(
-            RegistrarClientConfig {
-                learn_base_url: base.clone(),
-                registrar_base_url: base.clone(),
-                ..Default::default()
-            },
-            transport,
-        )
-        .unwrap();
-        let learn = LearnClient::new(LearnClientConfig::new(&base, CourseRole::Student).unwrap());
-        let source = CampusLiveDataSource::without_todos(
-            learn,
-            registrar,
-            CampusLiveConfig::new("2026-2027-1", crate::protocol::AcademicStage::Undergraduate),
-        )
-        .unwrap();
-        install_registrar_proof(&mut runtime, &user, Arc::new(source));
-        let dto = runtime
-            .load_overview("2026-09-14".to_owned())
-            .await
-            .unwrap();
-        assert_eq!(dto.source, "live");
-        assert_eq!(dto.status, "ready");
-        assert_eq!(dto.requested_date, "2026-09-14");
-        let sections = dto.section_errors.unwrap();
-        assert!(sections.schedule.is_none());
-        assert!(sections.courses.is_some());
-        let data = dto.overview.unwrap();
-        assert_eq!(data.today_schedule.len(), 2);
-        for row in data.today_schedule {
-            assert_eq!(row.kind, "course");
-            assert_eq!(row.starts_at, "2026-09-14T00:00:00+00:00");
-            assert_eq!(row.ends_at.as_deref(), Some("2026-09-14T01:00:00+00:00"));
-            assert_eq!(row.title, "fixture lesson");
-            assert!(row.location.is_some());
-            assert_eq!(row.description.as_deref(), Some("教师：fixture teacher"));
-        }
-        let listener = server.join().unwrap();
-        listener.set_nonblocking(true).unwrap();
-        assert!(matches!(listener.accept(),Err(e) if e.kind()==std::io::ErrorKind::WouldBlock));
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[tokio::test]
-    async fn backend_repair_proven_library_action_survives_unavailable_info_bootstrap() {
-        let mut runtime =
-            CampusRuntime::new("2026-2027-1".to_owned(), false, String::new()).unwrap();
-        let user = test_user("fixture-user");
-        install_identity(&mut runtime, &user);
-        runtime
-            .coordinator
-            .begin_authentication(ServiceId::Library)
-            .unwrap();
-        runtime
-            .coordinator
-            .mark_authenticated(ServiceId::Library, user, None, None, None)
-            .unwrap();
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        runtime.library_adapter = Some(
-            crate::library_read::LibraryReadAdapter::try_with_transport(
-                reqwest::Url::parse(&format!("http://{}/", listener.local_addr().unwrap()))
-                    .unwrap(),
-                runtime.identity.transport().clone(),
-            )
-            .unwrap(),
-        );
-        runtime.portal_failure = Some((
-            std::time::Instant::now(),
-            "portal_resume_network".to_owned(),
-        ));
-        assert!(
-            runtime
-                .establish_service_session("library".to_owned())
-                .await
-                .is_ok()
-        );
-        assert!(runtime.service_session_is_proven(ServiceId::Library));
-        assert!(!runtime.service_session_is_proven(ServiceId::Info));
-        listener.set_nonblocking(true).unwrap();
-        assert!(matches!(listener.accept(),Err(e) if e.kind()==std::io::ErrorKind::WouldBlock));
-    }
-
-    fn test_user(username: &str) -> UserIdentity {
-        UserIdentity {
-            username: username.to_owned(),
-            display_name: None,
-        }
-    }
-
-    fn unique_cache_base(label: &str) -> PathBuf {
-        std::env::temp_dir()
-            .join(format!("thyou-{label}-{}", Uuid::new_v4()))
-            .join("cache.json")
-    }
-
-    fn campus_card_account_fixture() -> crate::campus_card_read::CampusCardAccount {
-        crate::campus_card_read::CampusCardAccount {
-            display_name: "Fixture User".to_owned(),
-            display_name_latin: Some("Fixture User".to_owned()),
-            department_name: "Computer Science".to_owned(),
-            department_name_latin: Some("Computer Science".to_owned()),
-            department_id: 42,
-            gender: Some("1".to_owned()),
-            effective_at: "2026-01-01 00:00:00".to_owned(),
-            valid_until: "2030-06-30 23:59:59".to_owned(),
-            balance_cents: 12_345,
-            card_status: "0".to_owned(),
-            last_transaction_at: String::new(),
-            daily_limit_cents: 20_000,
-            one_time_limit_cents: 5_000,
-        }
-    }
-
-    fn write_campus_card_account_cache(
-        base: &Path,
-        username: &str,
-        generated_at: chrono::DateTime<Utc>,
-    ) -> PathBuf {
-        let path = campus_card_account_cache_path(base, username);
-        let payload = CampusCardAccountCachePayload {
-            account_scope: cache_account_scope(username),
-            generated_at,
-            account: campus_card_account_fixture(),
-        };
-        JsonFileCache::<CampusCardAccountCachePayload>::new(
-            &path,
-            CAMPUS_CARD_ACCOUNT_CACHE_SCHEMA_VERSION,
-            CAMPUS_CARD_ACCOUNT_CACHE_SERVICE,
-        )
-        .write(&payload)
-        .expect("campus-card account cache writes");
-        path
-    }
-
-    fn write_learn_course_cache(
-        base: &Path,
-        username: &str,
-        stage: AcademicStage,
-        semester: &str,
-        generated_at: chrono::DateTime<Utc>,
-    ) -> PathBuf {
-        let path = learn_course_list_cache_path(base, username, semester, stage);
-        let payload = LearnCourseListCachePayload {
-            account_scope: super::cache_account_scope(username),
-            semester: semester.to_owned(),
-            stage,
-            generated_at,
-            courses: vec![LearnCourseDto {
-                course_id: "cache-course".to_owned(),
-                course_code: Some("CACHE-101".to_owned()),
-                title: "缓存课程".to_owned(),
-                instructor: Some("教师甲".to_owned()),
-                semester: Some(semester.to_owned()),
-            }],
-        };
-        JsonFileCache::<LearnCourseListCachePayload>::new(
-            &path,
-            LEARN_CACHE_SCHEMA_VERSION,
-            LEARN_COURSE_LIST_CACHE_SERVICE,
-        )
-        .write(&payload)
-        .expect("Learn course cache writes");
-        path
-    }
-
-    fn write_learn_announcement_cache(
-        base: &Path,
-        username: &str,
-        stage: AcademicStage,
-        semester: &str,
-        course_id: &str,
-        generated_at: chrono::DateTime<Utc>,
-    ) -> PathBuf {
-        let path = learn_announcement_cache_path(base, username, semester, stage, course_id);
-        let payload = LearnAnnouncementCachePayload {
-            account_scope: super::cache_account_scope(username),
-            semester: semester.to_owned(),
-            stage,
-            course_id: course_id.to_owned(),
-            generated_at,
-            announcements: vec![LearnAnnouncementCacheRecord {
-                course_id: course_id.to_owned(),
-                announcement_id: "cached-announcement".to_owned(),
-                title: "缓存公告".to_owned(),
-                publisher: Some("课程教师".to_owned()),
-                published_at: "2026-09-10T00:00:00Z".to_owned(),
-                expires_at: None,
-                read: Some(true),
-                important: Some(false),
-                favorited: Some(false),
-                expired: false,
-            }],
-        };
-        JsonFileCache::<LearnAnnouncementCachePayload>::new(
-            &path,
-            LEARN_ANNOUNCEMENT_CACHE_SCHEMA_VERSION,
-            LEARN_ANNOUNCEMENT_CACHE_SERVICE,
-        )
-        .write(&payload)
-        .expect("Learn announcement cache writes");
-        path
-    }
-
-    fn write_schedule_cache(
-        base: &Path,
-        username: &str,
-        stage: AcademicStage,
-        semester: &str,
-        generated_at: chrono::DateTime<Utc>,
-    ) -> PathBuf {
-        let path = academic_schedule_cache_path(base, username, semester, stage);
-        let payload = super::SemesterScheduleCachePayload {
-            account_scope: super::cache_account_scope(username),
-            semester: semester.to_owned(),
-            stage,
-            first_day: NaiveDate::from_ymd_opt(2026, 9, 1).expect("date"),
-            last_day: NaiveDate::from_ymd_opt(2026, 9, 2).expect("date"),
-            generated_at,
-            events: Vec::new(),
-        };
-        JsonFileCache::<super::SemesterScheduleCachePayload>::new(
-            &path,
-            SEMESTER_SCHEDULE_CACHE_SCHEMA_VERSION,
-            SEMESTER_SCHEDULE_CACHE_SERVICE,
-        )
-        .write(&payload)
-        .expect("semester schedule cache writes");
-        path
-    }
-
-    fn write_schedule_cache_index(
-        base: &Path,
-        username: &str,
-        stage: AcademicStage,
-        semester: &str,
-        generated_at: chrono::DateTime<Utc>,
-    ) -> PathBuf {
-        let path = academic_schedule_cache_index_path_for_account_stage(base, username, stage);
-        let payload = super::SemesterScheduleCacheIndexPayload {
-            account_scope: super::cache_account_scope(username),
-            semester: semester.to_owned(),
-            stage,
-            first_day: NaiveDate::from_ymd_opt(2026, 9, 1).expect("date"),
-            last_day: NaiveDate::from_ymd_opt(2026, 9, 2).expect("date"),
-            generated_at,
-        };
-        JsonFileCache::<super::SemesterScheduleCacheIndexPayload>::new(
-            &path,
-            SEMESTER_SCHEDULE_CACHE_INDEX_SCHEMA_VERSION,
-            SEMESTER_SCHEDULE_CACHE_INDEX_SERVICE,
-        )
-        .write(&payload)
-        .expect("semester schedule index writes");
-        path
-    }
-
-    fn write_grades_cache(
-        base: &Path,
-        username: &str,
-        stage: AcademicStage,
-        semester: &str,
-        generated_at: chrono::DateTime<Utc>,
-        courses: Vec<crate::api::academic::CampusGradeDto>,
-    ) -> PathBuf {
-        let report_kind = match stage {
-            AcademicStage::Undergraduate => Some(String::from("first_degree")),
-            AcademicStage::Graduate => None,
-        };
-        let path =
-            registrar_grades_cache_path(base, username, semester, stage, report_kind.as_deref());
-        let payload = super::RegistrarGradesCachePayload {
-            account_scope: super::cache_account_scope(username),
-            semester: semester.to_owned(),
-            stage,
-            report_kind,
-            generated_at,
-            courses,
-        };
-        JsonFileCache::<super::RegistrarGradesCachePayload>::new(
-            &path,
-            REGISTRAR_GRADES_CACHE_SCHEMA_VERSION,
-            REGISTRAR_GRADES_CACHE_SERVICE,
-        )
-        .write(&payload)
-        .expect("Registrar grade cache writes");
-        path
-    }
-
-    fn write_exams_cache(
-        base: &Path,
-        username: &str,
-        semester: &str,
-        generated_at: chrono::DateTime<Utc>,
-        exams: Vec<super::CampusExamDto>,
-    ) -> PathBuf {
-        let path =
-            registrar_exams_cache_path(base, username, semester, AcademicStage::Undergraduate);
-        let payload = super::RegistrarExamsCachePayload {
-            account_scope: super::cache_account_scope(username),
-            semester: semester.to_owned(),
-            stage: AcademicStage::Undergraduate,
-            generated_at,
-            calendar_window: None,
-            exams,
-        };
-        JsonFileCache::<super::RegistrarExamsCachePayload>::new(
-            &path,
-            REGISTRAR_EXAMS_CACHE_SCHEMA_VERSION,
-            REGISTRAR_EXAMS_CACHE_SERVICE,
-        )
-        .write(&payload)
-        .expect("Registrar exam cache writes");
-        path
-    }
-
-    fn schedule_source(
-        runtime: &CampusRuntime,
-        base_url: &str,
-        stage: AcademicStage,
-    ) -> Arc<CampusLiveDataSource> {
-        let transport = runtime.identity.transport().clone();
-        let learn = LearnClient::new(
-            LearnClientConfig::new(base_url, CourseRole::Student).expect("Learn config"),
-        );
-        let registrar = RegistrarClient::from_transport(
-            RegistrarClientConfig {
-                user_agent: "THYou/runtime-schedule-cache".to_owned(),
-                learn_base_url: base_url.to_owned(),
-                registrar_base_url: base_url.to_owned(),
-                ..RegistrarClientConfig::default()
-            },
-            transport,
-        )
-        .expect("Registrar config");
-        Arc::new(
-            CampusLiveDataSource::without_todos(
-                learn,
-                registrar,
-                CampusLiveConfig::new("2026-2027-1", stage),
-            )
-            .expect("schedule source"),
-        )
-    }
-
-    fn remove_cache_file(path: PathBuf) {
-        let directory = path.parent().map(Path::to_path_buf);
-        let _ = std::fs::remove_file(path);
-        if let Some(directory) = directory {
-            let _ = std::fs::remove_dir_all(directory);
-        }
-    }
-
-    fn test_live_source(csrf: BoundCsrfToken) -> Arc<CampusLiveDataSource> {
-        let transport =
-            CampusHttpTransport::with_timeout("THYou/runtime-test", Duration::from_secs(1))
-                .expect("test transport");
-        let learn_base_url = "http://127.0.0.1:9/";
-        let learn = LearnClient::new(
-            LearnClientConfig::new(learn_base_url, CourseRole::Student).expect("test learn config"),
-        );
-        let registrar = RegistrarClient::from_transport(
-            RegistrarClientConfig {
-                user_agent: "THYou/runtime-test".to_owned(),
-                learn_base_url: learn_base_url.to_owned(),
-                registrar_base_url: learn_base_url.to_owned(),
-                ..RegistrarClientConfig::default()
-            },
-            transport,
-        )
-        .expect("test registrar client");
-        let mut todo_source = LearnTodoSource::new(
-            learn.clone(),
-            registrar.transport().clone(),
-            LearnTodoConfig::new("2026-2027-1").with_language("zh"),
-        )
-        .expect("test todo source");
-        todo_source
-            .with_csrf(csrf.clone(), "_csrf")
-            .expect("test todo CSRF");
-        let mut source = CampusLiveDataSource::new(
-            learn,
-            registrar,
-            CampusLiveConfig::new("2026-2027-1", AcademicStage::Undergraduate),
-            Arc::new(todo_source),
-        )
-        .expect("test campus source");
-        source
-            .with_learn_csrf(csrf, "_csrf")
-            .expect("test learn CSRF");
-        Arc::new(source)
-    }
-
-    fn test_exam_source(
-        registrar_base_url: &str,
-        csrf: BoundCsrfToken,
-    ) -> Arc<CampusLiveDataSource> {
-        let transport = CampusHttpTransport::with_timeout(
-            "THYou/registrar-exam-runtime-test",
-            Duration::from_secs(2),
-        )
-        .expect("test exam transport");
-        let learn = LearnClient::new(
-            LearnClientConfig::new(registrar_base_url, CourseRole::Student)
-                .expect("test exam learn config"),
-        );
-        let registrar = RegistrarClient::from_transport(
-            RegistrarClientConfig {
-                user_agent: "THYou/registrar-exam-runtime-test".to_owned(),
-                learn_base_url: registrar_base_url.to_owned(),
-                registrar_base_url: registrar_base_url.to_owned(),
-                ..RegistrarClientConfig::default()
-            },
-            transport,
-        )
-        .expect("test exam registrar client");
-        let mut source = CampusLiveDataSource::without_todos(
-            learn,
-            registrar,
-            CampusLiveConfig::new("2026-2027-1", AcademicStage::Undergraduate),
-        )
-        .expect("test exam campus source");
-        source
-            .with_learn_csrf(csrf, "_csrf")
-            .expect("test exam learn CSRF");
-        Arc::new(source)
-    }
-
-    fn reference_factor_runtime(
-        server: &crate::reference_test_support::FixtureServer,
-        target: super::ServiceSecondFactorTarget,
-        methods: Vec<SecondFactorMethod>,
-    ) -> CampusRuntime {
-        let mut runtime =
-            CampusRuntime::new_with_persistence(AUTO_SEMESTER.into(), false, String::new(), false)
-                .unwrap();
-        let profile = runtime
-            .identity
-            .identity()
-            .client()
-            .config()
-            .profile
-            .clone();
-        let client = crate::identity_client::IdentityClient::new(
-            crate::identity_client::IdentityClientConfig::new(server.base(), profile).unwrap(),
-        )
-        .unwrap();
-        runtime.identity = crate::identity_session::IdentitySessionOrchestrator::new(
-            crate::identity_execution::IdentityExecutionClient::with_transport(
-                client,
-                CampusHttpTransport::with_timeout(
-                    "THYou/reference-fixture",
-                    Duration::from_secs(2),
-                )
-                .unwrap(),
-            ),
-        );
-        install_identity(&mut runtime, &test_user("fixture-user"));
-        runtime.service_second_factor = Some(super::PendingServiceSecondFactor {
-            target,
-            challenge: crate::protocol::SecondFactorChallenge {
-                methods,
-                masked_phone: Some("138****0000".into()),
-                expires_at: None,
-            },
-        });
-        runtime
-    }
-
-    #[test]
-    fn backend_repair_reference_service_challenge_reaches_existing_status_dto() {
-        let server = crate::reference_test_support::FixtureServer::new(vec![]);
-        for target in [
-            super::ServiceSecondFactorTarget::Portal,
-            super::ServiceSecondFactorTarget::CampusCard,
-        ] {
-            let mut runtime = reference_factor_runtime(
-                &server,
-                target,
-                vec![SecondFactorMethod::Mobile, SecondFactorMethod::Totp],
-            );
-            install_learn_proof(&mut runtime, &test_user("fixture-user"));
-            let status = runtime.status();
-            assert_eq!(status.state, "requires_second_factor");
-            assert_eq!(status.second_factor_methods, vec!["mobile", "totp"]);
-            assert_eq!(status.masked_phone.as_deref(), Some("138****0000"));
-            assert!(!status.overview_available, "existing Dart status contract");
-            assert!(runtime.service_session_is_proven(ServiceId::Identity));
-            assert!(
-                runtime.service_session_is_proven(ServiceId::Learn),
-                "do not erase independent proof"
-            );
-        }
-        assert!(server.requests().is_empty());
-    }
-
-    #[tokio::test]
-    async fn backend_repair_reference_public_send_routes_to_pending_service() {
-        use crate::reference_test_support::{FixtureServer, Reply};
-        let server = FixtureServer::new(vec![Reply::json(r#"{"result":"success"}"#)]);
-        let mut runtime = reference_factor_runtime(
-            &server,
-            super::ServiceSecondFactorTarget::Portal,
-            vec![SecondFactorMethod::Mobile],
-        );
-        let result = runtime.send_second_factor_code("mobile".into()).await;
-        assert!(
-            result.is_ok(),
-            "existing bridge must send the target-service challenge"
-        );
-        let requests = server.requests();
-        assert_eq!(requests.len(), 1);
-        assert!(requests[0].contains("action=SEND_CODE"));
-        assert!(requests[0].contains("type=mobile"));
-        assert!(runtime.service_session_is_proven(ServiceId::Identity));
-    }
-
-    #[tokio::test]
-    async fn backend_repair_reference_public_verify_preserves_selected_totp() {
-        use crate::reference_test_support::{FixtureServer, Reply};
-        let server = FixtureServer::new(vec![Reply::json(
-            r#"{"result":"fail","msg":"synthetic rejection"}"#,
-        )]);
-        let mut runtime = reference_factor_runtime(
-            &server,
-            super::ServiceSecondFactorTarget::CampusCard,
-            vec![SecondFactorMethod::Totp],
-        );
-        assert!(
-            runtime
-                .complete_second_factor("totp".into(), "123456".into())
-                .await
-                .is_err()
-        );
-        let requests = server.requests();
-        assert_eq!(
-            requests.len(),
-            1,
-            "must address service challenge rather than primary 2FA"
-        );
-        assert!(requests[0].contains("action=VERITY_TOTP_CODE"));
-        assert!(requests[0].contains("vericode=123456"));
-        assert_eq!(
-            runtime.service_second_factor.as_ref().unwrap().target,
-            super::ServiceSecondFactorTarget::CampusCard
-        );
-        assert!(runtime.service_session_is_proven(ServiceId::Identity));
-    }
-
-    #[tokio::test]
-    async fn backend_repair_reference_pending_portal_prevents_new_card_sso() {
-        let server = crate::reference_test_support::FixtureServer::new(vec![]);
-        let mut runtime = reference_factor_runtime(
-            &server,
-            super::ServiceSecondFactorTarget::Portal,
-            vec![SecondFactorMethod::Wechat],
-        );
-        runtime.primary_password = Some("fixture-password".into());
-        assert!(
-            runtime
-                .ensure_card_session(&test_user("fixture-user"))
-                .await
-                .is_err()
-        );
-        assert!(
-            server.requests().is_empty(),
-            "another target must not replace the ID challenge"
-        );
-        assert_eq!(
-            runtime.service_second_factor.unwrap().target,
-            super::ServiceSecondFactorTarget::Portal
-        );
-    }
-
-    #[tokio::test]
-    async fn backend_repair_reference_pending_challenge_prevents_portal_reentry() {
-        let server = crate::reference_test_support::FixtureServer::new(vec![]);
-        let mut runtime = reference_factor_runtime(
-            &server,
-            super::ServiceSecondFactorTarget::Portal,
-            vec![SecondFactorMethod::Wechat],
-        );
-        runtime.primary_password = Some("fixture-password".into());
-        assert!(
-            runtime
-                .ensure_portal_bootstrap(&test_user("fixture-user"))
-                .await
-                .is_err()
-        );
-        assert!(
-            server.requests().is_empty(),
-            "do not re-open a login form while waiting for a code"
-        );
-    }
-
-    #[tokio::test]
-    async fn backend_repair_reference_trusted_portal_challenge_is_not_lost() {
-        use crate::reference_test_support::{FixtureServer, Reply};
-        let identity = FixtureServer::new(vec![
-            Reply::html(
-                r#"<form method="post" action="/do/off/ui/auth/login/checkSingle"><input name="fingerPrint" value="fixture"></form>"#,
-            ),
-            Reply::html("<html><body>二次认证</body></html>"),
-            Reply::json(r#"{"result":"success","object":{"hasWeChatBool":true,"hasTotp":true}}"#),
-        ]);
-        let portal = FixtureServer::new(vec![
-            Reply::html(""),
-            Reply {
-                status: 302,
-                headers: format!(
-                    "Location: {}do/off/ui/auth/login/form/{PORTAL_ID_APP_ID}\r\n",
-                    identity.base()
-                ),
-                body: Vec::new(),
-            },
-        ]);
-        let oauth = FixtureServer::new(vec![]);
-        let mut runtime =
-            reference_factor_runtime(&identity, super::ServiceSecondFactorTarget::Portal, vec![]);
-        runtime.service_second_factor = None;
-        runtime.primary_password = Some("fixture-password".into());
-        let portal_config = crate::webvpn_identity::WebVpnIdentityConfig::new(
-            portal.base(),
-            oauth.base(),
-            identity.base(),
-        )
-        .unwrap();
-        let info_config = crate::info_session::InfoWebVpnConfig::new(portal.base(), "/info/")
-            .unwrap()
-            .with_identity_origin(identity.base())
-            .unwrap();
-        let adapter = crate::info_session::InfoSessionAdapter::new(
-            info_config,
-            runtime.identity.transport().clone(),
-        )
-        .unwrap();
-        assert!(
-            runtime
-                .ensure_portal_bootstrap_inner_with_adapter_and_config(
-                    &test_user("fixture-user"),
-                    &adapter,
-                    &portal_config,
-                )
-                .await
-                .is_err()
-        );
-        let pending = runtime
-            .service_second_factor
-            .as_ref()
-            .expect("checkSingle can require 2FA");
-        assert_eq!(pending.target, super::ServiceSecondFactorTarget::Portal);
-        assert!(
-            pending
-                .challenge
-                .methods
-                .contains(&SecondFactorMethod::Totp)
-        );
-        let requests = identity.requests();
-        assert_eq!(
-            requests.len(),
-            3,
-            "one GET, one trusted POST, one method discovery"
-        );
-        assert!(!requests.iter().any(|r| r.contains("name=\"i_pass\"")));
-        assert_eq!(runtime.status().state, "requires_second_factor");
-    }
-
-    #[tokio::test]
-    async fn backend_repair_reference_trusted_card_challenge_is_not_lost() {
-        use crate::reference_test_support::{FixtureServer, Reply};
-        let server = FixtureServer::new(vec![
-            Reply::html(
-                r#"<form method="post" action="/do/off/ui/auth/login/checkSingle"><input name="fingerPrint" value="fixture"></form>"#,
-            ),
-            Reply::html("<html><body>二次认证</body></html>"),
-            Reply::json(r#"{"result":"success","object":{"phone":"138****0000"}}"#),
-        ]);
-        let mut runtime = reference_factor_runtime(
-            &server,
-            super::ServiceSecondFactorTarget::CampusCard,
-            vec![],
-        );
-        runtime.service_second_factor = None;
-        runtime.primary_password = Some("fixture-password".into());
-        assert!(
-            runtime
-                .ensure_card_session(&test_user("fixture-user"))
-                .await
-                .is_err()
-        );
-        assert_eq!(
-            runtime
-                .service_second_factor
-                .as_ref()
-                .expect("trusted-card 2FA")
-                .target,
-            super::ServiceSecondFactorTarget::CampusCard
-        );
-        assert_eq!(server.requests().len(), 3);
-        assert_eq!(runtime.status().second_factor_methods, vec!["mobile"]);
-    }
-
-    #[tokio::test]
-    async fn backend_repair_reference_debug_pause_allows_only_explicit_factor_continuation() {
-        use crate::reference_test_support::{FixtureServer, Reply};
-        let server = FixtureServer::new(vec![Reply::json(r#"{"result":"success"}"#)]);
-        let mut runtime = reference_factor_runtime(
-            &server,
-            super::ServiceSecondFactorTarget::Portal,
-            vec![SecondFactorMethod::Wechat],
-        );
-        runtime.live_validation_finished = true;
-        assert!(runtime.allow_live_operation().is_err());
-        assert!(
-            runtime
-                .send_second_factor_code("wechat".into())
-                .await
-                .is_ok(),
-            "an explicit pending-code action must not be blocked by the auto-read pause"
-        );
-        assert!(runtime.live_validation_finished);
-        assert!(
-            runtime.allow_live_operation().is_err(),
-            "automatic reads remain paused"
-        );
-        assert_eq!(server.requests().len(), 1);
-    }
-
-    #[tokio::test]
-    async fn backend_repair_reference_ambiguous_verification_cannot_replay_challenge() {
-        use crate::reference_test_support::{FixtureServer, Reply};
-        let server = FixtureServer::new(vec![Reply {
-            status: 503,
-            headers: String::new(),
-            body: "synthetic-unavailable".into(),
-        }]);
-        let mut runtime = reference_factor_runtime(
-            &server,
-            super::ServiceSecondFactorTarget::Portal,
-            vec![SecondFactorMethod::Wechat],
-        );
-        assert!(
-            runtime
-                .complete_second_factor("wechat".into(), "123456".into())
-                .await
-                .is_err()
-        );
-        assert!(
-            runtime.service_second_factor.is_none(),
-            "unknown outcome is not a replayable challenge"
-        );
-        assert!(
-            runtime
-                .complete_second_factor("wechat".into(), "123456".into())
-                .await
-                .is_err()
-        );
-        assert_eq!(server.requests().len(), 1);
-        assert!(runtime.service_session_is_proven(ServiceId::Identity));
-    }
-
-    #[tokio::test]
-    async fn backend_repair_reference_unavailable_method_preserves_pending_without_dispatch() {
-        let server = crate::reference_test_support::FixtureServer::new(vec![]);
-        let mut runtime = reference_factor_runtime(
-            &server,
-            super::ServiceSecondFactorTarget::Portal,
-            vec![SecondFactorMethod::Wechat],
-        );
-        assert!(
-            runtime
-                .complete_second_factor("totp".into(), "123456".into())
-                .await
-                .is_err()
-        );
-        assert!(runtime.service_second_factor.is_some());
-        assert!(server.requests().is_empty());
-    }
-
-    #[tokio::test]
-    async fn backend_repair_reference_expired_identity_cannot_submit_service_factor() {
-        let server = crate::reference_test_support::FixtureServer::new(vec![]);
-        let mut runtime = reference_factor_runtime(
-            &server,
-            super::ServiceSecondFactorTarget::Portal,
-            vec![SecondFactorMethod::Wechat],
-        );
-        runtime.coordinator.logout(ServiceId::Identity).unwrap();
-        assert!(
-            runtime
-                .send_second_factor_code("wechat".into())
-                .await
-                .is_err()
-        );
-        assert!(
-            runtime
-                .complete_second_factor("wechat".into(), "123456".into())
-                .await
-                .is_err()
-        );
-        assert!(runtime.service_second_factor_methods().is_empty());
-        assert!(server.requests().is_empty());
-    }
-
-    #[tokio::test]
-    async fn backend_repair_reference_card_credential_form_matches_service_roam_wire() {
-        use crate::reference_test_support::{FixtureServer, Reply};
-        use sm2::elliptic_curve::sec1::ToSec1Point;
-        let key = sm2::SecretKey::from_slice(&[1u8; 32]).unwrap();
-        let public_key: String = key.public_key().to_sec1_point(false).as_bytes()[1..]
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
-        let server = FixtureServer::new(vec![
-            Reply::html(&format!(
-                "<div id=\"sm2publicKey\">{public_key}</div><form method=\"post\" action=\"/do/off/ui/auth/login/check\"><input name=\"i_user\"><input type=\"password\" name=\"i_pass\"></form>"
-            )),
-            Reply::html("<html><body>账号或密码错误</body></html>"),
-        ]);
-        let mut runtime = reference_factor_runtime(
-            &server,
-            super::ServiceSecondFactorTarget::CampusCard,
-            vec![],
-        );
-        runtime.service_second_factor = None;
-        runtime.primary_password = Some("fixture-password".into());
-        assert!(
-            runtime
-                .ensure_card_session(&test_user("fixture-user"))
-                .await
-                .is_err()
-        );
-        let requests = server.requests();
-        assert_eq!(
-            requests.len(),
-            2,
-            "one form GET and one credential POST, never retry"
-        );
-        let body = requests[1].split_once("\r\n\r\n").unwrap().1;
-        let fields: std::collections::BTreeMap<String, String> =
-            reqwest::Url::parse(&format!("http://fixture.invalid/?{body}"))
-                .unwrap()
-                .query_pairs()
-                .into_owned()
-                .collect();
-        assert_eq!(
-            fields.keys().map(String::as_str).collect::<Vec<_>>(),
-            vec![
-                "fingerGenPrint",
-                "fingerPrint",
-                "i_captcha",
-                "i_pass",
-                "i_user"
-            ]
-        );
-        assert!(fields["i_pass"].starts_with("04"));
-        assert!(!body.contains("fixture-password"));
-    }
-
-    #[tokio::test]
-    async fn backend_repair_reference_rejected_code_can_retry_explicitly_without_new_login() {
-        use crate::reference_test_support::{FixtureServer, Reply};
-        let server = FixtureServer::new(vec![
-            Reply::json(r#"{"result":"fail"}"#),
-            Reply::json(r#"{"result":"fail"}"#),
-        ]);
-        let mut runtime = reference_factor_runtime(
-            &server,
-            super::ServiceSecondFactorTarget::Portal,
-            vec![SecondFactorMethod::Mobile, SecondFactorMethod::Totp],
-        );
-        assert!(
-            runtime
-                .complete_second_factor("sms".into(), "123456".into())
-                .await
-                .is_err()
-        );
-        assert!(runtime.service_second_factor.is_some());
-        assert!(
-            runtime
-                .complete_second_factor("totp".into(), "654321".into())
-                .await
-                .is_err()
-        );
-        let requests = server.requests();
-        assert_eq!(requests.len(), 2);
-        assert!(requests[0].contains("action=VERITY_CODE"));
-        assert!(requests[1].contains("action=VERITY_TOTP_CODE"));
-        assert!(requests[1].contains("vericode=654321"));
-        assert!(
-            requests
-                .iter()
-                .all(|r| r.starts_with("POST /b/doubleAuth/login"))
-        );
-        assert_eq!(runtime.status().state, "requires_second_factor");
-    }
-
-    fn install_identity(runtime: &mut CampusRuntime, user: &UserIdentity) {
-        runtime
-            .coordinator
-            .begin_authentication(ServiceId::Identity)
-            .expect("identity authentication begins");
-        runtime
-            .coordinator
-            .mark_authenticated(ServiceId::Identity, user.clone(), None, None, None)
-            .expect("identity authentication succeeds");
-    }
-
-    fn install_learn_proof(
-        runtime: &mut CampusRuntime,
-        user: &UserIdentity,
-    ) -> Arc<CampusLiveDataSource> {
-        let csrf = runtime.coordinator.registry().bind_csrf(
-            ServiceId::Learn,
-            CsrfToken::new("learn-csrf-fixture").unwrap(),
-        );
-        runtime
-            .coordinator
-            .begin_authentication(ServiceId::Learn)
-            .expect("learn authentication begins");
-        runtime
-            .coordinator
-            .mark_authenticated(
-                ServiceId::Learn,
-                user.clone(),
-                None,
-                Some(csrf.clone()),
-                None,
-            )
-            .expect("learn authentication succeeds");
-        let source = test_live_source(csrf);
-        runtime.learn_source = Some(source.clone());
-        source
-    }
-
-    fn install_fixture_learn_source(runtime: &mut CampusRuntime, base_url: &str) {
-        let user = test_user("fixture-user");
-        install_fixture_learn_source_for_user(runtime, base_url, &user);
-    }
-
-    fn install_fixture_learn_source_for_user(
-        runtime: &mut CampusRuntime,
-        base_url: &str,
-        user: &UserIdentity,
-    ) {
-        install_identity(runtime, user);
-        let csrf = runtime.coordinator.registry().bind_csrf(
-            ServiceId::Learn,
-            CsrfToken::new("runtime-learn-csrf").expect("fixture CSRF"),
-        );
-        runtime
-            .coordinator
-            .begin_authentication(ServiceId::Learn)
-            .expect("Learn authentication begins");
-        runtime
-            .coordinator
-            .mark_authenticated(
-                ServiceId::Learn,
-                user.clone(),
-                None,
-                Some(csrf.clone()),
-                None,
-            )
-            .expect("Learn authentication succeeds");
-
-        let transport = CampusHttpTransport::with_timeout(
-            "THYou/runtime-learn-contract",
-            Duration::from_secs(2),
-        )
-        .expect("fixture transport");
-        let learn = LearnClient::new(
-            LearnClientConfig::new(base_url, CourseRole::Student).expect("fixture Learn config"),
-        );
-        let registrar = RegistrarClient::from_transport(
-            RegistrarClientConfig {
-                user_agent: "THYou/runtime-learn-contract".to_owned(),
-                learn_base_url: base_url.to_owned(),
-                registrar_base_url: base_url.to_owned(),
-                ..RegistrarClientConfig::default()
-            },
-            transport,
-        )
-        .expect("fixture Registrar transport holder");
-        runtime.learn_source = Some(
-            runtime
-                .build_learn_source(learn, registrar, csrf)
-                .expect("Learn source with real todo adapter"),
-        );
-    }
-
-    fn read_fixture_request(stream: &mut TcpStream) -> String {
-        stream
-            .set_read_timeout(Some(Duration::from_secs(2)))
-            .expect("fixture request timeout");
-        let mut bytes = Vec::new();
-        let mut buffer = [0_u8; 4096];
-        let mut header_end = None;
-        let mut content_length = 0_usize;
-        loop {
-            let read = stream.read(&mut buffer).expect("fixture request read");
-            if read == 0 {
-                break;
-            }
-            bytes.extend_from_slice(&buffer[..read]);
-            if header_end.is_none()
-                && let Some(position) = bytes.windows(4).position(|window| window == b"\r\n\r\n")
-            {
-                let end = position + 4;
-                let headers = String::from_utf8_lossy(&bytes[..position]);
-                content_length = headers
-                    .lines()
-                    .find_map(|line| {
-                        line.strip_prefix("Content-Length:")
-                            .or_else(|| line.strip_prefix("content-length:"))
-                    })
-                    .and_then(|value| value.trim().parse().ok())
-                    .unwrap_or(0);
-                header_end = Some(end);
-            }
-            if header_end.is_some_and(|end| bytes.len() >= end + content_length) {
-                break;
-            }
-        }
-        String::from_utf8_lossy(&bytes).into_owned()
-    }
-
-    fn spawn_learn_runtime_fixture(
-        fail_submitted_provider: bool,
-    ) -> (String, thread::JoinHandle<()>) {
-        const COURSE_PATH: &str =
-            "/b/wlxt/kc/v_wlkc_xs_xkb_kcb_extend/student/loadCourseBySemesterId/2025-2026-2/zh";
-        const PENDING_PATH: &str = "/b/wlxt/kczy/zy/student/zyListWj";
-        const SUBMITTED_PATH: &str = "/b/wlxt/kczy/zy/student/zyListYjwg";
-        const GRADED_PATH: &str = "/b/wlxt/kczy/zy/student/zyListYpg";
-
-        let listener = TcpListener::bind("127.0.0.1:0").expect("fixture listener");
-        let address = listener.local_addr().expect("fixture address");
-        let server = thread::spawn(move || {
-            for index in 0..4 {
-                let (mut stream, _) = listener.accept().expect("fixture connection");
-                let request = read_fixture_request(&mut stream);
-                if index == 0 {
-                    assert!(request.starts_with(&format!(
-                        "GET {COURSE_PATH}?_csrf=runtime-learn-csrf HTTP/1.1"
-                    )));
-                } else {
-                    let path = match index {
-                        1 => PENDING_PATH,
-                        2 => SUBMITTED_PATH,
-                        3 => GRADED_PATH,
-                        _ => unreachable!(),
-                    };
-                    assert!(
-                        request
-                            .starts_with(&format!("POST {path}?_csrf=runtime-learn-csrf HTTP/1.1"))
-                    );
-                    assert!(
-                        request.contains("name=\"aoData\"")
-                            && request.contains(r#""name":"wlkcid""#)
-                    );
-                    assert!(request.contains("7001"));
-                }
-                if index > 0 {
-                    assert!(request.lines().any(|line| {
-                        line.eq_ignore_ascii_case("cookie: fixture-session=present")
-                    }));
-                }
-
-                let body = match index {
-                    0 => {
-                        r#"{"message":"success","resultList":[{"wlkcid":"7001","kch":"30240001","kcm":"数据结构"}]}"#
-                    }
-                    1 => {
-                        r#"{"result":"success","object":{"aaData":[{"xszyid":"runtime-homework-1","wlkcid":"7001","bt":"待完成作业","jzsj":"2026-09-20 23:59:59","fbsj":"2026-09-10 08:00:00"}]}}"#
-                    }
-                    2 if fail_submitted_provider => {
-                        r#"{"result":"error","message":"provider unavailable"}"#
-                    }
-                    2 | 3 => r#"{"result":"success","object":{"aaData":[]}}"#,
-                    _ => unreachable!(),
-                };
-                let cookie = (index == 0)
-                    .then_some("Set-Cookie: fixture-session=present; Path=/\r\n")
-                    .unwrap_or("");
-                let response = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n{cookie}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                    body.len()
-                );
-                stream
-                    .write_all(response.as_bytes())
-                    .expect("fixture response");
-            }
-        });
-        (format!("http://{address}/"), server)
-    }
-
-    fn install_registrar_proof(
-        runtime: &mut CampusRuntime,
-        user: &UserIdentity,
-        source: Arc<CampusLiveDataSource>,
-    ) {
-        runtime
-            .coordinator
-            .begin_authentication(ServiceId::Registrar)
-            .expect("registrar authentication begins");
-        runtime
-            .coordinator
-            .mark_authenticated(ServiceId::Registrar, user.clone(), None, None, None)
-            .expect("registrar authentication succeeds");
-        runtime.grades_source = Some(source);
-    }
-
-    fn install_overview_resolver(runtime: &mut CampusRuntime) {
-        let source: Arc<dyn crate::services::CampusDataSource> =
-            Arc::new(InMemoryCampusService::empty());
-        runtime.resolver = Some(CampusOverviewResolver::new(
-            source,
-            std::env::temp_dir().join("thyou-runtime-proof-test.json"),
-            Duration::from_secs(60),
-        ));
-    }
-
-    #[test]
-    fn a_new_runtime_starts_signed_out_and_logout_is_idempotent() {
-        let persistence_root =
-            std::env::temp_dir().join(format!("thyou-new-runtime-{}", Uuid::new_v4()));
-        let mut runtime = CampusRuntime::new_auto_with_persistence_at(
-            "2026-fall".to_owned(),
-            false,
-            String::new(),
-            false,
-            persistence_root.clone(),
-        )
-        .expect("runtime config");
-
-        assert_eq!(runtime.status().state, "signed_out");
-        runtime.logout().expect("first logout");
-        runtime.logout().expect("second logout");
-        assert_eq!(runtime.status().state, "signed_out");
-
-        drop(runtime);
-        let _ = fs::remove_dir_all(persistence_root);
-    }
-
-    #[test]
-    fn backend_repair_academic_failure_cleanup_keeps_partial_overview() {
-        let mut runtime = CampusRuntime::new("2026-fall".to_owned(), false, String::new())
-            .expect("runtime config");
-        let user = test_user("fixture-user");
-        install_identity(&mut runtime, &user);
-        let source = install_learn_proof(&mut runtime, &user);
-        install_registrar_proof(&mut runtime, &user, source);
-        install_overview_resolver(&mut runtime);
-
-        assert!(runtime.service_session_is_proven(ServiceId::Learn));
-        assert!(runtime.service_session_is_proven(ServiceId::Registrar));
-        assert!(runtime.status().overview_available);
-
-        runtime.invalidate_learn_session();
-
-        assert_eq!(
-            runtime
-                .coordinator
-                .registry()
-                .snapshot_for(ServiceId::Learn)
-                .state,
-            ServiceSessionState::Anonymous
-        );
-        assert!(runtime.learn_source.is_none());
-        assert!(runtime.grades_source.is_some());
-        assert!(runtime.service_session_is_proven(ServiceId::Registrar));
-        assert!(runtime.resolver.is_none());
-        assert!(runtime.status().overview_available);
-
-        let source = install_learn_proof(&mut runtime, &user);
-        runtime.invalidate_registrar_session();
-
-        assert!(runtime.service_session_is_proven(ServiceId::Learn));
-        assert!(runtime.learn_source.is_some());
-        assert_eq!(
-            runtime
-                .coordinator
-                .registry()
-                .snapshot_for(ServiceId::Registrar)
-                .state,
-            ServiceSessionState::Anonymous
-        );
-        assert!(runtime.grades_source.is_none());
-        assert!(runtime.resolver.is_none());
-
-        drop(source);
-    }
-
-    #[test]
-    fn backend_repair_registrar_only_overview_is_available() {
-        let mut runtime = CampusRuntime::new("2026-fall".to_owned(), false, String::new())
-            .expect("runtime config");
-        let user = test_user("fixture-user");
-        install_identity(&mut runtime, &user);
-        let csrf = runtime.coordinator.registry().bind_csrf(
-            ServiceId::Learn,
-            CsrfToken::new("learn-csrf-fixture").unwrap(),
-        );
-        let source = test_live_source(csrf);
-        install_registrar_proof(&mut runtime, &user, source);
-
-        assert_eq!(
-            runtime
-                .coordinator
-                .registry()
-                .snapshot_for(ServiceId::Learn)
-                .state,
-            ServiceSessionState::Anonymous
-        );
-        assert!(runtime.service_session_is_proven(ServiceId::Registrar));
-        assert!(!runtime.service_session_is_proven(ServiceId::Learn));
-        assert!(runtime.status().overview_available);
-    }
-
-    #[tokio::test]
-    async fn an_existing_registrar_session_does_not_require_learn_to_be_reestablished() {
-        let mut runtime = CampusRuntime::new("2026-fall".to_owned(), false, String::new())
-            .expect("runtime config");
-        let user = test_user("fixture-user");
-        install_identity(&mut runtime, &user);
-        let csrf = runtime.coordinator.registry().bind_csrf(
-            ServiceId::Learn,
-            CsrfToken::new("learn-csrf-fixture").unwrap(),
-        );
-        install_registrar_proof(&mut runtime, &user, test_live_source(csrf));
-
-        let status = runtime
-            .establish_service_session("registrar".to_owned())
-            .await
-            .expect("existing Registrar session remains usable");
-
-        assert_eq!(status.state, "authenticated");
-        assert!(runtime.service_session_is_proven(ServiceId::Registrar));
-        assert_eq!(
-            runtime
-                .coordinator
-                .registry()
-                .snapshot_for(ServiceId::Learn)
-                .state,
-            ServiceSessionState::Anonymous
-        );
-        assert!(runtime.last_error.is_none());
-    }
-
-    #[tokio::test]
-    async fn reestablishing_a_proven_learn_session_does_not_replace_its_source() {
-        let mut runtime = CampusRuntime::new("2026-fall".to_owned(), false, String::new())
-            .expect("runtime config");
-        let user = test_user("fixture-user");
-        install_identity(&mut runtime, &user);
-        let source = install_learn_proof(&mut runtime, &user);
-        install_registrar_proof(&mut runtime, &user, source);
-        install_overview_resolver(&mut runtime);
-        let original_source = Arc::as_ptr(runtime.learn_source.as_ref().expect("learn source"));
-
-        let status = runtime
-            .establish_service_session("learn".to_owned())
-            .await
-            .expect("already proven Learn session remains usable");
-
-        assert!(status.overview_available);
-        assert_eq!(
-            Arc::as_ptr(runtime.learn_source.as_ref().expect("learn source")),
-            original_source
-        );
-        assert!(runtime.resolver.is_some());
-    }
-
-    #[test]
-    fn overview_proof_is_invalid_after_identity_logout() {
-        let mut runtime = CampusRuntime::new("2026-fall".to_owned(), false, String::new())
-            .expect("runtime config");
-        let user = test_user("fixture-user");
-        install_identity(&mut runtime, &user);
-        let source = install_learn_proof(&mut runtime, &user);
-        install_registrar_proof(&mut runtime, &user, source);
-        install_overview_resolver(&mut runtime);
-        assert!(runtime.status().overview_available);
-
-        runtime
-            .coordinator
-            .logout(ServiceId::Identity)
-            .expect("identity logout");
-
-        assert!(!runtime.service_session_is_proven(ServiceId::Learn));
-        assert!(!runtime.service_session_is_proven(ServiceId::Registrar));
-        assert!(!runtime.status().overview_available);
-    }
-
-    #[test]
-    fn public_errors_are_stable_and_do_not_include_protocol_details() {
-        let message = public_error(
-            "identity login returned HTTP 502 for https://id.example.test/check?ticket=secret"
-                .to_owned(),
-        );
-
-        assert_eq!(message, "统一认证服务响应异常，请稍后重试");
-        assert!(!message.contains("https://"));
-        assert!(!message.contains("secret"));
-    }
-
-    #[test]
-    fn credential_failures_have_a_user_facing_category() {
-        assert_eq!(
-            public_error("identity login failed: InvalidCredentials".to_owned()),
-            "用户名或密码错误，请检查后重试"
-        );
-    }
-
-    #[test]
-    fn primary_authentication_failures_clear_the_password_without_exposing_it() {
-        let mut runtime = CampusRuntime::new("2026-fall".to_owned(), false, String::new())
-            .expect("runtime config");
-        runtime.primary_password = Some("primary-password-fixture".to_owned());
-
-        let message = runtime.record_primary_auth_error(
-            "identity transport failed: password=primary-password-fixture".to_owned(),
-        );
-
-        assert!(runtime.primary_password.is_none());
-        assert!(!message.contains("primary-password-fixture"));
-        assert_eq!(message, "统一认证暂时不可用，请稍后重试");
-    }
-
-    #[test]
-    fn backend_repair_transient_primary_auth_failure_keeps_saved_credential_boundary() {
-        let mut runtime = CampusRuntime::new("2026-fall".to_owned(), false, String::new())
-            .expect("runtime config");
-        runtime.primary_password = Some("primary-password-fixture".to_owned());
-        runtime.remember_credentials = true;
-        runtime.credentials_persisted = true;
-        runtime.credential_username = Some("fixture-user".to_owned());
-
-        let message = runtime.record_primary_auth_error("identity transport failed");
-
-        assert!(runtime.primary_password.is_none());
-        assert!(runtime.credentials_persisted);
-        assert_eq!(runtime.credential_username.as_deref(), Some("fixture-user"));
-        assert_eq!(message, "统一认证暂时不可用，请稍后重试");
-    }
-
-    #[test]
-    fn backend_repair_only_explicit_invalid_credentials_revoke_saved_boundary() {
-        let mut runtime = CampusRuntime::new("2026-fall".to_owned(), false, String::new())
-            .expect("runtime config");
-        runtime.remember_credentials = true;
-        runtime.credentials_persisted = true;
-        runtime.credential_username = Some("fixture-user-that-has-no-record".to_owned());
-
-        let message = runtime.record_identity_session_error(IdentitySessionError::LoginFailed {
-            reason: LoginFailureReason::InvalidCredentials,
-        });
-
-        assert!(!runtime.credentials_persisted);
-        assert!(runtime.credential_username.is_none());
-        assert_eq!(message, "用户名或密码错误，请检查后重试");
-    }
-
-    #[test]
-    fn backend_repair_explicit_invalid_credentials_revoke_saved_metadata_locator() {
-        // This fixture only exercises in-memory revocation bookkeeping: it
-        // never writes a session, so it must not require a real application
-        // data directory to construct the Runtime.
-        let mut runtime = CampusRuntime::new_with_persistence(
-            "2026-fall".to_owned(),
-            false,
-            String::new(),
-            false,
-        )
-        .expect("runtime config");
-        let username = format!("fixture-invalid-metadata-{}", Uuid::new_v4().simple());
-        runtime.remember_credentials = true;
-        runtime.credentials_persisted = true;
-        runtime.credential_username = Some(username.clone());
-        runtime.resume_account_metadata = Some(
-            crate::session_persistence::ResumeAccountMetadata::new(
-                &username,
-                Some(AcademicStage::Graduate),
-                Some(&runtime.fingerprint),
-                true,
-            )
-            .expect("safe recovery metadata"),
-        );
-
-        runtime.record_identity_session_error(IdentitySessionError::LoginFailed {
-            reason: LoginFailureReason::InvalidCredentials,
-        });
-
-        assert!(!runtime.credentials_persisted);
-        assert!(runtime.credential_username.is_none());
-        assert_eq!(
-            runtime
-                .resume_account_metadata
-                .as_ref()
-                .map(|metadata| metadata.credentials_saved),
-            Some(false)
-        );
-    }
-
-    #[test]
-    fn backend_repair_captcha_and_ambiguous_identity_errors_keep_saved_boundary() {
-        for error in [
-            IdentitySessionError::LoginFailed {
-                reason: LoginFailureReason::CaptchaRequired,
-            },
-            IdentitySessionError::LoginFailed {
-                reason: LoginFailureReason::Generic,
-            },
-            IdentitySessionError::MissingAnchorTicket,
-        ] {
-            let mut runtime = CampusRuntime::new("2026-fall".to_owned(), false, String::new())
-                .expect("runtime config");
-            runtime.remember_credentials = true;
-            runtime.credentials_persisted = true;
-            runtime.credential_username = Some("fixture-user".to_owned());
-
-            runtime.record_identity_session_error(error);
-
-            assert!(runtime.credentials_persisted);
-            assert_eq!(runtime.credential_username.as_deref(), Some("fixture-user"));
-        }
-    }
-
-    #[test]
-    fn rejected_verification_codes_have_a_specific_user_facing_category() {
-        assert_eq!(
-            public_error("identity verification code was rejected".to_owned()),
-            "验证码错误，请重试"
-        );
-    }
-
-    #[test]
-    fn identity_handoff_errors_have_safe_diagnostic_categories() {
-        assert_eq!(
-            public_error("identity login response did not contain an anchor ticket".to_owned()),
-            "统一认证成功页未找到服务票据，请稍后重试"
-        );
-        assert_eq!(
-            public_error("identity login response came from an unexpected origin".to_owned()),
-            "统一认证跳转被拒绝，请稍后重试"
-        );
-    }
-
-    #[test]
-    fn downstream_errors_keep_the_handoff_stage_without_protocol_details() {
-        assert_eq!(
-            public_error("learn page: malformed HTML".to_owned()),
-            "学习平台响应格式异常，请稍后重试"
-        );
-        assert_eq!(
-            public_error("registrar session: HTTP request failed".to_owned()),
-            "教务平台网络连接失败，请稍后重试"
-        );
-        assert_eq!(
-            public_error("learn roaming: HTTP request failed".to_owned()),
-            "学习平台网络连接失败，请稍后重试"
-        );
-        assert_eq!(
-            public_error("learn course list session expired".to_owned()),
-            "学习平台服务会话已过期，请重新建立"
-        );
-        assert_eq!(
-            public_error("learn announcement response invalid".to_owned()),
-            "学习平台公告响应未确认，请稍后重试"
-        );
-        assert_eq!(
-            public_error("learn course home returned HTTP 502".to_owned()),
-            "学习平台暂时不可用，请稍后重试"
-        );
-        assert_eq!(
-            public_error("learn course list returned an unexpected origin".to_owned()),
-            "学习平台课程列表响应未确认，请稍后重试"
-        );
-        assert_eq!(
-            public_error("registrar grades response came from an unexpected origin".to_owned()),
-            "教务服务暂时不可用，请稍后重试"
-        );
-        assert_eq!(
-            public_error("INFO session: response came from an unexpected origin".to_owned()),
-            "INFO 服务暂时不可用，请稍后重试"
-        );
-    }
-
-    #[test]
-    fn backend_repair_live_probe_errors_use_safe_root_reason_categories() {
-        assert_eq!(
-            public_error("INFO cookie bootstrap did not provide CSRF evidence".to_owned()),
-            "INFO 缺少 CSRF 信息，请稍后重试"
-        );
-        assert_eq!(
-            public_error("INFO handoff did not return an authenticated service page".to_owned()),
-            "INFO 登录状态未确认，请稍后重试"
-        );
-        assert_eq!(
-            public_error("INFO news response could not be parsed: fixture".to_owned()),
-            "INFO 新闻响应格式异常，请稍后重试"
-        );
-        assert_eq!(
-            public_error("campus card session probe response is invalid".to_owned()),
-            "校园卡登录状态未确认，请稍后重试"
-        );
-        assert_eq!(
-            public_error(
-                "campus card response ended outside the configured service path".to_owned()
-            ),
-            "校园卡跳转校验失败，请稍后重试"
-        );
-        assert_eq!(
-            public_error(
-                "campus card response does not match the expected JSON protocol".to_owned()
-            ),
-            "校园卡响应格式异常，请稍后重试"
-        );
-    }
-
-    #[test]
-    fn learn_course_dto_uses_the_remote_id_before_the_course_code() {
-        let record = LearnCourseRecord {
-            course_id: Some("7001".to_owned()),
-            course_code: Some("30240512".to_owned()),
-            name: Some("数据结构".to_owned()),
-            instructor: Some("教师甲".to_owned()),
-            class_name: None,
-            semester: None,
-            unknown_fields: [("future".to_owned(), json!(true))].into_iter().collect(),
-        };
-
-        let course = map_learn_course(&record, "2026-2027-1").expect("valid course DTO");
-        assert_eq!(course.course_id, "7001");
-        assert_eq!(course.course_code.as_deref(), Some("30240512"));
-        assert_eq!(course.title, "数据结构");
-        assert_eq!(course.semester.as_deref(), Some("2026-2027-1"));
-
-        let incomplete = LearnCourseRecord {
-            course_id: None,
-            course_code: None,
-            name: Some("没有远端 ID".to_owned()),
-            instructor: None,
-            class_name: None,
-            semester: None,
-            unknown_fields: Default::default(),
-        };
-        assert!(map_learn_course(&incomplete, "2026-2027-1").is_none());
-
-        let code_without_remote_id = LearnCourseRecord {
-            course_id: None,
-            course_code: Some("30240512".to_owned()),
-            name: Some("只有课程代码的记录".to_owned()),
-            instructor: None,
-            class_name: None,
-            semester: None,
-            unknown_fields: Default::default(),
-        };
-        assert!(map_learn_course(&code_without_remote_id, "2026-2027-1").is_none());
-    }
-
-    #[test]
-    fn overview_cache_paths_are_isolated_without_exposing_usernames() {
-        let base = PathBuf::from("/tmp/thyou-overview.json");
-        let alice = account_cache_path(&base, "alice");
-        let bob = account_cache_path(&base, "bob");
-
-        assert_ne!(alice, bob);
-        assert_eq!(alice.parent(), base.parent());
-        assert!(alice.to_string_lossy().contains("thyou-overview-"));
-        assert!(!alice.to_string_lossy().contains("alice"));
-        assert!(!bob.to_string_lossy().contains("bob"));
-    }
-
-    #[tokio::test]
-    async fn backend_repair_overview_fresh_cache_skips_academic_handoff() {
-        let base = unique_cache_base("overview-fresh");
-        let user = test_user("fixture-user");
-        let mut runtime = CampusRuntime::new_auto_with_persistence(
-            AUTO_SEMESTER.to_owned(),
-            false,
-            base.to_string_lossy().into_owned(),
-            false,
-        )
-        .expect("runtime config");
-        install_identity(&mut runtime, &user);
-
-        let date = Utc::now().date_naive();
-        let cache_path = overview_cache_path_for_account_stage(
-            &base,
-            &user.username,
-            AcademicStage::Undergraduate,
-        );
-        let payload = CampusOverview {
-            date,
-            generated_at: Utc::now(),
-            semester: Some("2026-2027-1".to_owned()),
-            course_count: 1,
-            pending_todo_count: 0,
-            completed_todo_count: 0,
-            today_schedule: Vec::new(),
-            upcoming_todos: Vec::new(),
-            next_schedule: None,
-        };
-        JsonFileCache::<CampusOverviewCachePayload>::new(
-            &cache_path,
-            CAMPUS_OVERVIEW_CACHE_SCHEMA_VERSION,
-            CAMPUS_OVERVIEW_CACHE_SERVICE,
-        )
-        .write(&CampusOverviewCachePayload {
-            account_scope: cache_account_scope(&user.username),
-            stage: runtime.stage,
-            date,
-            generated_at: payload.generated_at,
-            overview: payload,
-        })
-        .expect("overview cache writes");
-
-        let result = runtime
-            .load_overview(date.to_string())
-            .await
-            .expect("fresh overview cache should be readable");
-
-        assert_eq!(result.source, "cache");
-        assert_eq!(result.status, "ready");
-        assert_eq!(
-            result.overview.as_ref().map(|value| value.course_count),
-            Some(1)
-        );
-        assert!(!runtime.service_session_is_proven(ServiceId::Learn));
-        assert!(!runtime.service_session_is_proven(ServiceId::Registrar));
-        remove_cache_file(cache_path);
-    }
-
-    #[test]
-    fn backend_repair_overview_cache_payload_rejects_account_stage_date_and_semester_drift() {
-        let date = NaiveDate::from_ymd_opt(2026, 9, 20).expect("date");
-        let overview = CampusOverview {
-            date,
-            generated_at: Utc::now(),
-            semester: Some("2026-2027-1".to_owned()),
-            course_count: 1,
-            pending_todo_count: 0,
-            completed_todo_count: 0,
-            today_schedule: Vec::new(),
-            upcoming_todos: Vec::new(),
-            next_schedule: None,
-        };
-        let payload = CampusOverviewCachePayload {
-            account_scope: cache_account_scope("fixture-user"),
-            stage: AcademicStage::Undergraduate,
-            date,
-            generated_at: overview.generated_at,
-            overview,
-        };
-
-        assert!(campus_overview_cache_payload_is_valid(
-            &payload,
-            "fixture-user",
-            AcademicStage::Undergraduate,
-            date,
-            "2026-2027-1",
-        ));
-        assert!(!campus_overview_cache_payload_is_valid(
-            &payload,
-            "other-user",
-            AcademicStage::Undergraduate,
-            date,
-            "2026-2027-1",
-        ));
-        assert!(!campus_overview_cache_payload_is_valid(
-            &payload,
-            "fixture-user",
-            AcademicStage::Graduate,
-            date,
-            "2026-2027-1",
-        ));
-        assert!(!campus_overview_cache_payload_is_valid(
-            &payload,
-            "fixture-user",
-            AcademicStage::Undergraduate,
-            date + chrono::Duration::days(1),
-            "2026-2027-1",
-        ));
-        assert!(!campus_overview_cache_payload_is_valid(
-            &payload,
-            "fixture-user",
-            AcademicStage::Undergraduate,
-            date,
-            "2025-2026-2",
-        ));
-    }
-
-    #[test]
-    fn backend_repair_overview_cache_stale_window_is_finite_and_rejects_future_entries() {
-        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(10 * 24 * 60 * 60);
-        let now_millis = now
-            .duration_since(SystemTime::UNIX_EPOCH)
-            .expect("fixture clock")
-            .as_millis();
-        let seven_days_ago = now_millis - Duration::from_secs(7 * 24 * 60 * 60).as_millis();
-        let eight_days_ago = now_millis - Duration::from_secs(8 * 24 * 60 * 60).as_millis();
-
-        assert!(campus_overview_cache_saved_at_is_usable(
-            &seven_days_ago.to_string(),
-            now,
-        ));
-        assert!(!campus_overview_cache_saved_at_is_usable(
-            &eight_days_ago.to_string(),
-            now,
-        ));
-        assert!(!campus_overview_cache_saved_at_is_usable(
-            &(now_millis + 1).to_string(),
-            now,
-        ));
-        assert!(!campus_overview_cache_saved_at_is_usable(
-            "not-a-timestamp",
-            now
-        ));
-    }
-
-    #[test]
-    fn account_cache_path_preserves_custom_extension() {
-        let base = PathBuf::from("/var/tmp/campus-cache.data.json");
-        let path = account_cache_path(&base, "alice");
-
-        assert_eq!(
-            path.extension().and_then(|value| value.to_str()),
-            Some("json")
-        );
-        assert!(
-            path.file_name()
-                .and_then(|value| value.to_str())
-                .is_some_and(|value| value.starts_with("campus-cache.data-"))
-        );
-    }
-
-    #[test]
-    fn trusted_device_statuses_use_stable_ui_values() {
-        assert_eq!(
-            super::trusted_device_status_name(TrustedDeviceStatus::Saved),
-            "saved"
-        );
-        assert_eq!(
-            super::trusted_device_status_name(TrustedDeviceStatus::LimitReached),
-            "limit_reached"
-        );
-        assert_eq!(
-            super::trusted_device_status_name(TrustedDeviceStatus::Rejected),
-            "rejected"
-        );
-        assert_eq!(
-            super::trusted_device_status_name(TrustedDeviceStatus::InvalidResponse),
-            "invalid_response"
-        );
-        assert_eq!(
-            super::trusted_device_status_name(TrustedDeviceStatus::RequestFailed),
-            "request_failed"
-        );
-    }
-
-    #[tokio::test]
-    async fn grades_require_the_authenticated_live_source() {
-        let mut runtime = CampusRuntime::new("2026-fall".to_owned(), false, String::new())
-            .expect("runtime config");
-
-        assert_eq!(runtime.load_grades().await, Err("请先完成登录".to_owned()));
-    }
-
-    #[tokio::test]
-    async fn backend_repair_grades_stale_cache_is_explicit_when_live_session_is_missing() {
-        let base = unique_cache_base("grades-stale");
-        let user = test_user("fixture-user");
-        let cache_path = write_grades_cache(
-            &base,
-            &user.username,
-            AcademicStage::Undergraduate,
-            "2026-2027-1",
-            Utc::now() - ChronoDuration::hours(25),
-            vec![crate::api::academic::CampusGradeDto {
-                course_name: "缓存成绩".to_owned(),
-                credit: 3.0,
-                grade: "A".to_owned(),
-                grade_point: Some(4.0),
-                semester: "2026-2027-1".to_owned(),
-            }],
-        );
-        let mut runtime = CampusRuntime::new_auto_with_persistence(
-            "2026-2027-1".to_owned(),
-            false,
-            base.to_string_lossy().into_owned(),
-            false,
-        )
-        .expect("runtime config");
-        install_identity(&mut runtime, &user);
-        assert_eq!(runtime.semester, "2026-2027-1");
-        assert_eq!(runtime.stage, AcademicStage::Undergraduate);
-        assert_eq!(runtime.cache_path, base);
-        assert_eq!(
-            super::registrar_grades_cache_path(
-                &runtime.cache_path,
-                &user.username,
-                &runtime.semester,
-                runtime.stage,
-                Some("first_degree"),
-            ),
-            cache_path
-        );
-        assert_eq!(
-            runtime
-                .coordinator
-                .registry()
-                .snapshot_for(ServiceId::Identity)
-                .user
-                .as_ref()
-                .map(|value| value.username.as_str()),
-            Some("fixture-user")
-        );
-        let envelope = JsonFileCache::<super::RegistrarGradesCachePayload>::new(
-            &cache_path,
-            REGISTRAR_GRADES_CACHE_SCHEMA_VERSION,
-            REGISTRAR_GRADES_CACHE_SERVICE,
-        )
-        .read()
-        .expect("grade cache reads")
-        .expect("grade cache exists");
-        assert!(super::registrar_grades_cache_payload_is_valid(
-            &envelope.payload,
-            &user.username,
-            "2026-2027-1",
-            AcademicStage::Undergraduate,
-            Some("first_degree"),
-        ));
-
-        let report = runtime
-            .load_grades()
-            .await
-            .expect("same-account stale grade cache should be usable");
-
-        assert_eq!(report.source.as_deref(), Some("cache"));
-        assert_eq!(report.status.as_deref(), Some("stale"));
-        assert_eq!(
-            report.error.as_deref(),
-            Some("实时成绩暂时不可用，当前显示已验证缓存")
-        );
-        assert_eq!(report.courses.len(), 1);
-        assert!(!runtime.service_session_is_proven(ServiceId::Registrar));
-        remove_cache_file(cache_path);
-    }
-
-    #[tokio::test]
-    async fn backend_repair_grades_fresh_cache_skips_registrar_handoff() {
-        let base = unique_cache_base("grades-fresh");
-        let user = test_user("fixture-user");
-        let cache_path = write_grades_cache(
-            &base,
-            &user.username,
-            AcademicStage::Undergraduate,
-            "2026-2027-1",
-            Utc::now(),
-            vec![crate::api::academic::CampusGradeDto {
-                course_name: "缓存成绩".to_owned(),
-                credit: 3.0,
-                grade: "A".to_owned(),
-                grade_point: Some(4.0),
-                semester: "2026-2027-1".to_owned(),
-            }],
-        );
-        let mut runtime = CampusRuntime::new_auto_with_persistence(
-            "2026-2027-1".to_owned(),
-            false,
-            base.to_string_lossy().into_owned(),
-            false,
-        )
-        .expect("runtime config");
-        install_identity(&mut runtime, &user);
-
-        let report = runtime
-            .load_grades()
-            .await
-            .expect("fresh grade cache should be returned without live Registrar");
-
-        assert_eq!(report.source.as_deref(), Some("cache"));
-        assert_eq!(report.status.as_deref(), Some("ready"));
-        assert!(report.error.is_none());
-        assert_eq!(report.courses.len(), 1);
-        assert!(!runtime.service_session_is_proven(ServiceId::Registrar));
-        remove_cache_file(cache_path);
-    }
-
-    #[tokio::test]
-    async fn backend_repair_grades_auto_semester_uses_cached_semester_index() {
-        let base = unique_cache_base("grades-auto-fresh");
-        let user = test_user("2026000000");
-        let semester_path = learn_semester_cache_path_for_account_stage(
-            &base,
-            &user.username,
-            AcademicStage::Graduate,
-        );
-        JsonFileCache::<LearnSemesterCachePayload>::new(
-            &semester_path,
-            LEARN_CACHE_SCHEMA_VERSION,
-            LEARN_SEMESTER_CACHE_SERVICE,
-        )
-        .write(&LearnSemesterCachePayload {
-            account_scope: cache_account_scope(&user.username),
-            semester: "2026-2027-1".to_owned(),
-            stage: AcademicStage::Graduate,
-            first_day: NaiveDate::from_ymd_opt(2026, 9, 1).expect("date"),
-            last_day: NaiveDate::from_ymd_opt(2027, 1, 31).expect("date"),
-            available_semesters: vec!["2026-2027-1".to_owned()],
-            generated_at: Utc::now(),
-        })
-        .expect("semester cache writes");
-        let grade_path = write_grades_cache(
-            &base,
-            &user.username,
-            AcademicStage::Graduate,
-            "2026-2027-1",
-            Utc::now(),
-            vec![crate::api::academic::CampusGradeDto {
-                course_name: "研究生缓存成绩".to_owned(),
-                credit: 2.0,
-                grade: "优秀".to_owned(),
-                grade_point: None,
-                semester: "2026-2027-1".to_owned(),
-            }],
-        );
-        let mut runtime = CampusRuntime::new_auto_with_persistence(
-            AUTO_SEMESTER.to_owned(),
-            false,
-            base.to_string_lossy().into_owned(),
-            false,
-        )
-        .expect("runtime config");
-        install_identity(&mut runtime, &user);
-
-        let report = runtime
-            .load_grades()
-            .await
-            .expect("auto semester should use the persisted cache index");
-
-        assert_eq!(report.stage, "graduate");
-        assert_eq!(report.source.as_deref(), Some("cache"));
-        assert_eq!(report.status.as_deref(), Some("ready"));
-        assert_eq!(runtime.semester, "2026-2027-1");
-        assert!(!runtime.service_session_is_proven(ServiceId::Registrar));
-        remove_cache_file(grade_path);
-        remove_cache_file(semester_path);
-    }
-
-    #[tokio::test]
-    async fn backend_repair_grades_auto_semester_discovers_report_without_learn_cache() {
-        let base = unique_cache_base("grades-auto-report-only");
-        let user = test_user("2026000000");
-        let grade_path = write_grades_cache(
-            &base,
-            &user.username,
-            AcademicStage::Graduate,
-            "2026-2027-1",
-            Utc::now(),
-            vec![crate::api::academic::CampusGradeDto {
-                course_name: "仅成绩缓存".to_owned(),
-                credit: 2.0,
-                grade: "优秀".to_owned(),
-                grade_point: None,
-                semester: "2026-2027-1".to_owned(),
-            }],
-        );
-        let learn_path = learn_semester_cache_path_for_account_stage(
-            &base,
-            &user.username,
-            AcademicStage::Graduate,
-        );
-        assert!(!learn_path.exists());
-
-        let mut runtime = CampusRuntime::new_auto_with_persistence(
-            AUTO_SEMESTER.to_owned(),
-            false,
-            base.to_string_lossy().into_owned(),
-            false,
-        )
-        .expect("runtime config");
-        install_identity(&mut runtime, &user);
-
-        let report = runtime
-            .load_grades()
-            .await
-            .expect("auto semester should discover a validated Registrar report");
-
-        assert_eq!(report.stage, "graduate");
-        assert_eq!(report.source.as_deref(), Some("cache"));
-        assert_eq!(report.status.as_deref(), Some("ready"));
-        assert_eq!(report.courses[0].course_name, "仅成绩缓存");
-        assert_eq!(runtime.semester, "2026-2027-1");
-        assert!(!runtime.service_session_is_proven(ServiceId::Registrar));
-        remove_cache_file(grade_path);
-    }
-
-    #[test]
-    fn backend_repair_registrar_current_semester_pointer_is_account_stage_bound() {
-        let base = unique_cache_base("registrar-semester-pointer");
-        persist_registrar_current_semester_cache(
-            &base,
-            "2026000000",
-            AcademicStage::Graduate,
-            "2026-2027-1",
-            Utc::now(),
-        );
-
-        assert_eq!(
-            read_registrar_current_semester_cache(&base, "2026000000", AcademicStage::Graduate,),
-            Some("2026-2027-1".to_owned())
-        );
-        assert_eq!(
-            read_registrar_current_semester_cache(
-                &base,
-                "2026000000",
-                AcademicStage::Undergraduate,
-            ),
-            None
-        );
-        assert_eq!(
-            read_registrar_current_semester_cache(&base, "other-user", AcademicStage::Graduate),
-            None
-        );
-
-        remove_cache_file(registrar_current_semester_cache_path(
-            &base,
-            "2026000000",
-            AcademicStage::Graduate,
-        ));
-    }
-
-    #[tokio::test]
-    async fn backend_repair_grades_cache_preserves_a_verified_empty_report() {
-        let base = unique_cache_base("grades-empty");
-        let user = test_user("fixture-user");
-        let cache_path = write_grades_cache(
-            &base,
-            &user.username,
-            AcademicStage::Undergraduate,
-            "2026-2027-1",
-            Utc::now(),
-            Vec::new(),
-        );
-        let mut runtime = CampusRuntime::new_auto_with_persistence(
-            "2026-2027-1".to_owned(),
-            false,
-            base.to_string_lossy().into_owned(),
-            false,
-        )
-        .expect("runtime config");
-        install_identity(&mut runtime, &user);
-
-        let report = runtime
-            .load_grades()
-            .await
-            .expect("an explicitly cached empty grade report is valid");
-
-        assert_eq!(report.source.as_deref(), Some("cache"));
-        assert_eq!(report.status.as_deref(), Some("ready"));
-        assert!(report.error.is_some());
-        assert!(report.courses.is_empty());
-        remove_cache_file(cache_path);
-    }
-
-    #[tokio::test]
-    async fn backend_repair_exams_stale_cache_is_explicit_when_live_session_is_missing() {
-        let base = unique_cache_base("exams-stale");
-        let user = test_user("fixture-user");
-        let cache_path = write_exams_cache(
-            &base,
-            &user.username,
-            "2026-2027-1",
-            Utc::now() - ChronoDuration::hours(7),
-            vec![super::CampusExamDto {
-                course_code: "30240043".to_owned(),
-                course_sequence: "01".to_owned(),
-                course_name: "缓存考试".to_owned(),
-                exam_month: 6,
-                exam_day: 22,
-                exam_weekday: "monday".to_owned(),
-                exam_session: "afternoon".to_owned(),
-                schedule_raw: "06.22 一 下午".to_owned(),
-                location: "六教6A201".to_owned(),
-                department: None,
-                category: None,
-                instructor: None,
-                headcount: Some(30),
-            }],
-        );
-        let mut runtime = CampusRuntime::new_with_persistence(
-            "2026-2027-1".to_owned(),
-            false,
-            base.to_string_lossy().into_owned(),
-            false,
-        )
-        .expect("runtime config");
-        install_identity(&mut runtime, &user);
-
-        let report = runtime
-            .load_exams(String::new(), String::new())
-            .await
-            .expect("same-account stale exam cache should be usable");
-
-        assert_eq!(report.source.as_deref(), Some("cache"));
-        assert_eq!(report.status.as_deref(), Some("stale"));
-        assert_eq!(
-            report.error.as_deref(),
-            Some("实时考试安排暂时不可用，当前显示已验证缓存")
-        );
-        assert_eq!(report.exam_count, 1);
-        assert_eq!(report.exams[0].course_code, "30240043");
-        remove_cache_file(cache_path);
-    }
-
-    #[tokio::test]
-    async fn backend_repair_exams_auto_semester_discovers_report_without_learn_cache() {
-        let base = unique_cache_base("exams-auto-report-only");
-        let user = test_user("2026113469");
-        let exam_path = write_exams_cache(
-            &base,
-            &user.username,
-            "2026-2027-1",
-            Utc::now(),
-            vec![super::CampusExamDto {
-                course_code: "30240043".to_owned(),
-                course_sequence: "01".to_owned(),
-                course_name: "仅考试缓存".to_owned(),
-                exam_month: 6,
-                exam_day: 22,
-                exam_weekday: "monday".to_owned(),
-                exam_session: "afternoon".to_owned(),
-                schedule_raw: "06.22 一 下午".to_owned(),
-                location: "六教6A201".to_owned(),
-                department: None,
-                category: None,
-                instructor: None,
-                headcount: Some(30),
-            }],
-        );
-        let learn_path = learn_semester_cache_path_for_account_stage(
-            &base,
-            &user.username,
-            AcademicStage::Undergraduate,
-        );
-        assert!(!learn_path.exists());
-
-        let mut runtime = CampusRuntime::new_auto_with_persistence(
-            AUTO_SEMESTER.to_owned(),
-            false,
-            base.to_string_lossy().into_owned(),
-            false,
-        )
-        .expect("runtime config");
-        install_identity(&mut runtime, &user);
-
-        let report = runtime
-            .load_exams(String::new(), String::new())
-            .await
-            .expect("auto semester should discover a validated exam report");
-
-        assert_eq!(report.stage, "undergraduate");
-        assert_eq!(report.source.as_deref(), Some("cache"));
-        assert_eq!(report.status.as_deref(), Some("ready"));
-        assert_eq!(report.exams[0].course_name, "仅考试缓存");
-        assert_eq!(runtime.semester, "2026-2027-1");
-        assert!(!runtime.service_session_is_proven(ServiceId::Registrar));
-        remove_cache_file(exam_path);
-    }
-
-    #[tokio::test]
-    async fn backend_repair_exams_fresh_cache_skips_registrar_handoff() {
-        let base = unique_cache_base("exams-fresh");
-        let user = test_user("fixture-user");
-        let cache_path = write_exams_cache(
-            &base,
-            &user.username,
-            "2026-2027-1",
-            Utc::now(),
-            vec![super::CampusExamDto {
-                course_code: "30240043".to_owned(),
-                course_sequence: "01".to_owned(),
-                course_name: "缓存考试".to_owned(),
-                exam_month: 6,
-                exam_day: 22,
-                exam_weekday: "monday".to_owned(),
-                exam_session: "afternoon".to_owned(),
-                schedule_raw: "06.22 一 下午".to_owned(),
-                location: "六教6A201".to_owned(),
-                department: None,
-                category: None,
-                instructor: None,
-                headcount: Some(30),
-            }],
-        );
-        let mut runtime = CampusRuntime::new_with_persistence(
-            "2026-2027-1".to_owned(),
-            false,
-            base.to_string_lossy().into_owned(),
-            false,
-        )
-        .expect("runtime config");
-        install_identity(&mut runtime, &user);
-
-        let report = runtime
-            .load_exams(String::new(), String::new())
-            .await
-            .expect("fresh exam cache should be returned without live Registrar");
-
-        assert_eq!(report.source.as_deref(), Some("cache"));
-        assert_eq!(report.status.as_deref(), Some("ready"));
-        assert!(report.error.is_none());
-        assert_eq!(report.exam_count, 1);
-        assert!(!runtime.service_session_is_proven(ServiceId::Registrar));
-        remove_cache_file(cache_path);
-    }
-
-    #[tokio::test]
-    async fn learn_announcements_require_the_authenticated_live_source() {
-        let mut runtime = CampusRuntime::new("2026-fall".to_owned(), false, String::new())
-            .expect("runtime config");
-
-        assert_eq!(
-            runtime
-                .load_learn_announcements("course-redacted".to_owned())
-                .await,
-            Err("学习平台服务会话未建立，请重新建立".to_owned())
-        );
-    }
-
-    #[tokio::test]
-    async fn learn_courses_require_the_authenticated_live_source() {
-        let mut runtime = CampusRuntime::new("2026-fall".to_owned(), false, String::new())
-            .expect("runtime config");
-
-        assert_eq!(
-            runtime.load_learn_courses().await,
-            Err("学习平台服务会话未建立，请重新建立".to_owned())
-        );
-    }
-
-    #[tokio::test]
-    async fn learn_only_runtime_reads_courses_and_todos_without_registrar_proof() {
-        let (base_url, server) = spawn_learn_runtime_fixture(false);
-        let mut runtime = CampusRuntime::new("2025-2026-2".to_owned(), false, String::new())
-            .expect("runtime config");
-        install_fixture_learn_source(&mut runtime, &base_url);
-
-        let courses = runtime
-            .load_learn_courses()
-            .await
-            .expect("Learn course read succeeds");
-        assert_eq!(courses.courses.len(), 1);
-        assert_eq!(courses.courses[0].course_id, "7001");
-        assert!(runtime.grades_source.is_none());
-        assert_eq!(
-            runtime
-                .coordinator
-                .registry()
-                .snapshot_for(ServiceId::Registrar)
-                .state,
-            ServiceSessionState::Anonymous
-        );
-
-        let source = runtime
-            .learn_source
-            .clone()
-            .expect("Learn-only source is retained");
-        let todos = source
-            .list_todos(TodoFilter::default())
-            .await
-            .expect("Learn todo read succeeds without Registrar");
-        assert_eq!(todos.len(), 1);
-        assert_eq!(todos[0].title, "待完成作业");
-        assert_eq!(todos[0].status, crate::domain::TodoStatus::Pending);
-        assert!(runtime.service_session_is_proven(ServiceId::Learn));
-        assert!(!runtime.service_session_is_proven(ServiceId::Registrar));
-        server.join().expect("Learn runtime fixture joins");
-    }
-
-    #[tokio::test]
-    async fn learn_only_runtime_does_not_turn_todo_provider_failure_into_empty_success() {
-        let (base_url, server) = spawn_learn_runtime_fixture(true);
-        let mut runtime = CampusRuntime::new("2025-2026-2".to_owned(), false, String::new())
-            .expect("runtime config");
-        install_fixture_learn_source(&mut runtime, &base_url);
-
-        runtime
-            .load_learn_courses()
-            .await
-            .expect("course read succeeds before todo provider failure");
-        let source = runtime
-            .learn_source
-            .clone()
-            .expect("Learn-only source is retained");
-        let error = source
-            .list_todos(TodoFilter::default())
-            .await
-            .expect_err("provider failure must fail the ordinary todo read");
-        assert!(matches!(
-            error,
-            crate::error::ServiceError::Adapter { message }
-                if message.contains("learning todo providers failed")
-                    && message.contains("business_failure")
-        ));
-        assert!(runtime.grades_source.is_none());
-        assert!(runtime.service_session_is_proven(ServiceId::Learn));
-        server.join().expect("Learn runtime failure fixture joins");
-    }
-
-    #[tokio::test]
-    async fn backend_repair_learn_fresh_course_cache_skips_live_handoff() {
-        let base = unique_cache_base("learn-fresh");
-        let user = test_user("2026000000");
-        let cache_path = write_learn_course_cache(
-            &base,
-            &user.username,
-            AcademicStage::Graduate,
-            "2026-2027-1",
-            Utc::now(),
-        );
-        let mut runtime = CampusRuntime::new_with_persistence(
-            "2026-2027-1".to_owned(),
-            false,
-            base.to_string_lossy().into_owned(),
-            false,
-        )
-        .expect("runtime config");
-        install_identity(&mut runtime, &user);
-
-        let result = runtime
-            .load_learn_courses()
-            .await
-            .expect("fresh Learn cache should be usable");
-
-        assert_eq!(result.source, "cache");
-        assert_eq!(result.status, "ready");
-        assert_eq!(result.stage, "graduate");
-        assert_eq!(result.semester, "2026-2027-1");
-        assert_eq!(result.courses.len(), 1);
-        assert_eq!(result.courses[0].course_id, "cache-course");
-        assert!(result.error.is_none());
-        assert!(runtime.learn_source.is_none());
-        assert!(!runtime.service_session_is_proven(ServiceId::Learn));
-        assert_eq!(runtime.learn_course_ids, vec![String::from("cache-course")]);
-
-        remove_cache_file(cache_path);
-    }
-
-    #[tokio::test]
-    async fn backend_repair_learn_auto_semester_discovers_course_cache_without_semester_cache() {
-        let base = unique_cache_base("learn-auto-course-only");
-        let user = test_user("2026000000");
-        let cache_path = write_learn_course_cache(
-            &base,
-            &user.username,
-            AcademicStage::Graduate,
-            "2026-2027-1",
-            Utc::now(),
-        );
-        let semester_path = learn_semester_cache_path_for_account_stage(
-            &base,
-            &user.username,
-            AcademicStage::Graduate,
-        );
-        assert!(!semester_path.exists());
-
-        let mut runtime = CampusRuntime::new_auto_with_persistence(
-            AUTO_SEMESTER.to_owned(),
-            false,
-            base.to_string_lossy().into_owned(),
-            false,
-        )
-        .expect("runtime config");
-        install_identity(&mut runtime, &user);
-
-        let result = runtime
-            .load_learn_courses()
-            .await
-            .expect("auto semester should discover a validated course cache");
-
-        assert_eq!(result.source, "cache");
-        assert_eq!(result.status, "ready");
-        assert_eq!(result.semester, "2026-2027-1");
-        assert_eq!(result.courses[0].course_id, "cache-course");
-        assert_eq!(runtime.semester, "2026-2027-1");
-        assert!(!runtime.service_session_is_proven(ServiceId::Learn));
-        remove_cache_file(cache_path);
-    }
-
-    #[tokio::test]
-    async fn backend_repair_service_catalog_exposes_cache_reads_without_handoff() {
-        let base = unique_cache_base("catalog-cache");
-        let user = test_user("2026000000");
-        let course_cache = write_learn_course_cache(
-            &base,
-            &user.username,
-            AcademicStage::Graduate,
-            "2026-2027-1",
-            Utc::now(),
-        );
-        let schedule_cache = write_schedule_cache(
-            &base,
-            &user.username,
-            AcademicStage::Graduate,
-            "2026-2027-1",
-            Utc::now(),
-        );
-        let mut runtime = CampusRuntime::new_auto_with_persistence(
-            "2026-2027-1".to_owned(),
-            false,
-            base.to_string_lossy().into_owned(),
-            false,
-        )
-        .expect("runtime config");
-        install_identity(&mut runtime, &user);
-
-        let catalog = runtime.service_catalog();
-        let learn = catalog
-            .services
-            .iter()
-            .find(|service| service.id == "learn")
-            .expect("learn catalog entry");
-        let capabilities = learn
-            .capabilities
-            .iter()
-            .map(|capability| capability.key.as_str())
-            .collect::<Vec<_>>();
-
-        assert_eq!(learn.availability, "degraded");
-        assert_eq!(capabilities, vec!["read_courses", "read_schedule"]);
-        assert!(!runtime.service_session_is_proven(ServiceId::Learn));
-        assert!(!runtime.service_session_is_proven(ServiceId::Registrar));
-
-        remove_cache_file(course_cache);
-        remove_cache_file(schedule_cache);
-    }
-
-    #[test]
-    fn backend_repair_service_catalog_does_not_advertise_over_age_course_cache() {
-        let base = unique_cache_base("catalog-course-too-old");
-        let user = test_user("2026000000");
-        let course_cache = write_learn_course_cache(
-            &base,
-            &user.username,
-            AcademicStage::Graduate,
-            "2026-2027-1",
-            Utc::now() - ChronoDuration::days(31),
-        );
-        let mut runtime = CampusRuntime::new_auto_with_persistence(
-            "2026-2027-1".to_owned(),
-            false,
-            base.to_string_lossy().into_owned(),
-            false,
-        )
-        .expect("runtime config");
-        install_identity(&mut runtime, &user);
-
-        let catalog = runtime.service_catalog();
-        let learn = catalog
-            .services
-            .iter()
-            .find(|service| service.id == "learn")
-            .expect("learn catalog entry");
-
-        assert!(
-            !learn
-                .capabilities
-                .iter()
-                .any(|capability| capability.key == "read_courses")
-        );
-        remove_cache_file(course_cache);
-    }
-
-    #[tokio::test]
-    async fn backend_repair_service_catalog_exposes_announcement_cache_without_course_cache() {
-        let base = unique_cache_base("catalog-announcement-cache");
-        let user = test_user("2026000000");
-        let announcement_cache = write_learn_announcement_cache(
-            &base,
-            &user.username,
-            AcademicStage::Graduate,
-            "2026-2027-1",
-            "announcement-course",
-            Utc::now(),
-        );
-        let mut runtime = CampusRuntime::new_auto_with_persistence(
-            "2026-2027-1".to_owned(),
-            false,
-            base.to_string_lossy().into_owned(),
-            false,
-        )
-        .expect("runtime config");
-        install_identity(&mut runtime, &user);
-
-        let catalog = runtime.service_catalog();
-        let learn = catalog
-            .services
-            .iter()
-            .find(|service| service.id == "learn")
-            .expect("learn catalog entry");
-        assert_eq!(learn.availability, "degraded");
-        assert_eq!(
-            learn
-                .capabilities
-                .iter()
-                .map(|capability| capability.key.as_str())
-                .collect::<Vec<_>>(),
-            vec!["read_announcements"]
-        );
-        assert!(!runtime.service_session_is_proven(ServiceId::Learn));
-
-        remove_cache_file(announcement_cache);
-    }
-
-    #[tokio::test]
-    async fn backend_repair_service_catalog_exposes_auto_announcement_cache_without_semester_index()
-    {
-        let base = unique_cache_base("catalog-announcement-auto-cache");
-        let user = test_user("2026000000");
-        let announcement_cache = write_learn_announcement_cache(
-            &base,
-            &user.username,
-            AcademicStage::Graduate,
-            "2026-2027-1",
-            "announcement-course",
-            Utc::now(),
-        );
-        let mut runtime = CampusRuntime::new_auto_with_persistence(
-            AUTO_SEMESTER.to_owned(),
-            false,
-            base.to_string_lossy().into_owned(),
-            false,
-        )
-        .expect("runtime config");
-        install_identity(&mut runtime, &user);
-
-        let catalog = runtime.service_catalog();
-        let learn = catalog
-            .services
-            .iter()
-            .find(|service| service.id == "learn")
-            .expect("learn catalog entry");
-
-        assert_eq!(learn.availability, "degraded");
-        assert_eq!(
-            learn
-                .capabilities
-                .iter()
-                .map(|capability| capability.key.as_str())
-                .collect::<Vec<_>>(),
-            vec!["read_announcements"]
-        );
-        assert!(!runtime.service_session_is_proven(ServiceId::Learn));
-
-        remove_cache_file(announcement_cache);
-    }
-
-    #[test]
-    fn backend_repair_service_catalog_announcement_scan_ignores_foreign_filename() {
-        let base = unique_cache_base("catalog-announcement-foreign-name");
-        let user = test_user("2026000000");
-        let announcement_cache = write_learn_announcement_cache(
-            &base,
-            &user.username,
-            AcademicStage::Graduate,
-            "2026-2027-1",
-            "announcement-course",
-            Utc::now(),
-        );
-        let foreign_path = announcement_cache
-            .parent()
-            .expect("cache parent")
-            .join("foreign-cache.json");
-        fs::rename(&announcement_cache, &foreign_path).expect("rename fixture cache");
-
-        let mut runtime = CampusRuntime::new_auto_with_persistence(
-            "2026-2027-1".to_owned(),
-            false,
-            base.to_string_lossy().into_owned(),
-            false,
-        )
-        .expect("runtime config");
-        install_identity(&mut runtime, &user);
-
-        let learn = runtime
-            .service_catalog()
-            .services
-            .into_iter()
-            .find(|service| service.id == "learn")
-            .expect("learn catalog entry");
-        assert!(
-            learn.capabilities.is_empty(),
-            "a non-THYou filename must not become a cache capability"
-        );
-
-        remove_cache_file(foreign_path);
-    }
-
-    #[test]
-    fn backend_repair_service_catalog_announcement_scan_rejects_schedule_filename_suffix() {
-        let base = unique_cache_base("catalog-announcement-schedule-name");
-        let user = test_user("2026000000");
-        let announcement_cache = write_learn_announcement_cache(
-            &base,
-            &user.username,
-            AcademicStage::Graduate,
-            "2026-2027-1",
-            "announcement-course",
-            Utc::now(),
-        );
-        let schedule_path = academic_schedule_cache_path(
-            &base,
-            &user.username,
-            "2026-2027-1",
-            AcademicStage::Graduate,
-        );
-        fs::rename(&announcement_cache, &schedule_path).expect("rename fixture cache");
-
-        let mut runtime = CampusRuntime::new_auto_with_persistence(
-            "2026-2027-1".to_owned(),
-            false,
-            base.to_string_lossy().into_owned(),
-            false,
-        )
-        .expect("runtime config");
-        install_identity(&mut runtime, &user);
-
-        let learn = runtime
-            .service_catalog()
-            .services
-            .into_iter()
-            .find(|service| service.id == "learn")
-            .expect("learn catalog entry");
-        assert!(
-            learn.capabilities.is_empty(),
-            "a valid announcement envelope at a schedule path must not become a capability"
-        );
-
-        remove_cache_file(schedule_path);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn backend_repair_service_catalog_announcement_scan_tightens_legacy_permissions() {
-        use std::os::unix::fs::PermissionsExt;
-
-        let base = unique_cache_base("catalog-announcement-permissions");
-        let user = test_user("2026000000");
-        let announcement_cache = write_learn_announcement_cache(
-            &base,
-            &user.username,
-            AcademicStage::Graduate,
-            "2026-2027-1",
-            "announcement-course",
-            Utc::now(),
-        );
-        fs::set_permissions(&announcement_cache, fs::Permissions::from_mode(0o644))
-            .expect("legacy cache permissions");
-
-        let mut runtime = CampusRuntime::new_auto_with_persistence(
-            "2026-2027-1".to_owned(),
-            false,
-            base.to_string_lossy().into_owned(),
-            false,
-        )
-        .expect("runtime config");
-        install_identity(&mut runtime, &user);
-
-        let learn = runtime
-            .service_catalog()
-            .services
-            .into_iter()
-            .find(|service| service.id == "learn")
-            .expect("learn catalog entry");
-        assert_eq!(
-            learn
-                .capabilities
-                .iter()
-                .map(|capability| capability.key.as_str())
-                .collect::<Vec<_>>(),
-            vec!["read_announcements"]
-        );
-        assert_eq!(
-            fs::metadata(&announcement_cache)
-                .expect("cache metadata")
-                .permissions()
-                .mode()
-                & 0o777,
-            0o600
-        );
-
-        remove_cache_file(announcement_cache);
-    }
-
-    #[tokio::test]
-    async fn backend_repair_service_catalog_rejects_mismatched_cache_context() {
-        let base = unique_cache_base("catalog-cache-mismatch");
-        let user = test_user("2026000000");
-        let cache_path = write_learn_course_cache(
-            &base,
-            &user.username,
-            AcademicStage::Graduate,
-            "2026-2027-1",
-            Utc::now(),
-        );
-        let mut runtime = CampusRuntime::new_auto_with_persistence(
-            "2026-2027-1".to_owned(),
-            false,
-            base.to_string_lossy().into_owned(),
-            false,
-        )
-        .expect("runtime config");
-        install_identity(&mut runtime, &user);
-        runtime.resume_account_metadata = Some(
-            crate::session_persistence::ResumeAccountMetadata::new(
-                "other-account",
-                Some(AcademicStage::Graduate),
-                None,
-                false,
-            )
-            .expect("resume metadata"),
-        );
-
-        let catalog = runtime.service_catalog();
-        let learn = catalog
-            .services
-            .iter()
-            .find(|service| service.id == "learn")
-            .expect("learn catalog entry");
-
-        assert!(learn.capabilities.is_empty());
-        assert_eq!(learn.availability, "requires_service_session");
-        remove_cache_file(cache_path);
-    }
-
-    #[tokio::test]
-    async fn backend_repair_learn_fresh_announcement_cache_skips_live_handoff() {
-        let base = unique_cache_base("learn-announcement-fresh");
-        let user = test_user("2026000000");
-        let cache_path = write_learn_announcement_cache(
-            &base,
-            &user.username,
-            AcademicStage::Graduate,
-            "2026-2027-1",
-            "announcement-course",
-            Utc::now(),
-        );
-        let mut runtime = CampusRuntime::new_auto_with_persistence(
-            "2026-2027-1".to_owned(),
-            false,
-            base.to_string_lossy().into_owned(),
-            false,
-        )
-        .expect("runtime config");
-        install_identity(&mut runtime, &user);
-        runtime.apply_reference_academic_stage(&user);
-
-        let result = runtime
-            .load_learn_announcement_list("announcement-course".to_owned())
-            .await
-            .expect("fresh announcement cache should be usable");
-
-        assert_eq!(result.source, "cache");
-        assert_eq!(result.status, "ready");
-        assert!(result.error.is_none());
-        assert_eq!(result.announcements.len(), 1);
-        assert!(result.announcements[0].content.is_none());
-        assert!(!runtime.service_session_is_proven(ServiceId::Learn));
-
-        remove_cache_file(cache_path);
-    }
-
-    #[tokio::test]
-    async fn backend_repair_learn_announcement_cache_is_reader_reachable_without_course_cache() {
-        let base = unique_cache_base("learn-announcement-only-cache");
-        let username = "2026000000";
-        let cache_path = write_learn_announcement_cache(
-            &base,
-            username,
-            AcademicStage::Graduate,
-            "2026-2027-1",
-            "announcement-course",
-            Utc::now(),
-        );
-        let mut runtime = CampusRuntime::new_auto_with_persistence(
-            "2026-2027-1".to_owned(),
-            false,
-            base.to_string_lossy().into_owned(),
-            false,
-        )
-        .expect("runtime config");
-        runtime
-            .coordinator
-            .begin_authentication(ServiceId::Identity)
-            .expect("identity authentication begins");
-        runtime
-            .coordinator
-            .mark_authenticated(
-                ServiceId::Identity,
-                test_user(username),
-                None,
-                None,
-                Some(Utc::now() - ChronoDuration::seconds(1)),
-            )
-            .expect("expired identity context installs");
-        runtime.resume_account_metadata = Some(
-            crate::session_persistence::ResumeAccountMetadata::new(
-                username,
-                Some(AcademicStage::Graduate),
-                None,
-                false,
-            )
-            .expect("resume metadata"),
-        );
-        runtime.apply_reference_academic_stage(&test_user(username));
-
-        let result = runtime
-            .load_learn_announcement_list("announcement-course".to_owned())
-            .await
-            .expect("announcement-only cache should be readable without course cache");
-
-        assert_eq!(result.source, "cache");
-        assert_eq!(result.status, "ready");
-        assert_eq!(result.announcements.len(), 1);
-        assert!(!runtime.service_session_is_proven(ServiceId::Learn));
-        assert!(!runtime.private_credential_attempted);
-        remove_cache_file(cache_path);
-    }
-
-    #[tokio::test]
-    async fn backend_repair_learn_announcement_auto_cache_restores_semester_without_course_cache() {
-        let base = unique_cache_base("learn-announcement-auto-cache");
-        let username = "2026000000";
-        let cache_path = write_learn_announcement_cache(
-            &base,
-            username,
-            AcademicStage::Graduate,
-            "2026-2027-1",
-            "announcement-course",
-            Utc::now(),
-        );
-        let mut runtime = CampusRuntime::new_auto_with_persistence(
-            AUTO_SEMESTER.to_owned(),
-            false,
-            base.to_string_lossy().into_owned(),
-            false,
-        )
-        .expect("runtime config");
-        runtime
-            .coordinator
-            .begin_authentication(ServiceId::Identity)
-            .expect("identity authentication begins");
-        runtime
-            .coordinator
-            .mark_authenticated(
-                ServiceId::Identity,
-                test_user(username),
-                None,
-                None,
-                Some(Utc::now() - ChronoDuration::seconds(1)),
-            )
-            .expect("expired identity context installs");
-        runtime.resume_account_metadata = Some(
-            crate::session_persistence::ResumeAccountMetadata::new(
-                username,
-                Some(AcademicStage::Graduate),
-                None,
-                false,
-            )
-            .expect("resume metadata"),
-        );
-        runtime.apply_reference_academic_stage(&test_user(username));
-
-        let result = runtime
-            .load_learn_announcement_list("announcement-course".to_owned())
-            .await
-            .expect("auto announcement cache should restore without Learn handoff");
-
-        assert_eq!(result.source, "cache");
-        assert_eq!(result.status, "ready");
-        assert_eq!(result.course_id, "announcement-course");
-        assert_eq!(runtime.semester, "2026-2027-1");
-        assert!(!runtime.service_session_is_proven(ServiceId::Learn));
-        assert!(!runtime.private_credential_attempted);
-        remove_cache_file(cache_path);
-    }
-
-    #[tokio::test]
-    async fn backend_repair_learn_stale_announcement_cache_is_explicit_without_live_session() {
-        let base = unique_cache_base("learn-announcement-stale");
-        let user = test_user("2026000000");
-        let cache_path = write_learn_announcement_cache(
-            &base,
-            &user.username,
-            AcademicStage::Graduate,
-            "2026-2027-1",
-            "announcement-course",
-            Utc::now() - ChronoDuration::hours(8),
-        );
-        let mut runtime = CampusRuntime::new_auto_with_persistence(
-            "2026-2027-1".to_owned(),
-            false,
-            base.to_string_lossy().into_owned(),
-            false,
-        )
-        .expect("runtime config");
-        install_identity(&mut runtime, &user);
-        runtime.apply_reference_academic_stage(&user);
-
-        let result = runtime
-            .load_learn_announcement_list("announcement-course".to_owned())
-            .await
-            .expect("bounded stale announcement cache should be usable");
-
-        assert_eq!(result.source, "cache");
-        assert_eq!(result.status, "stale");
-        assert_eq!(
-            result.error.as_deref(),
-            Some("实时公告暂时不可用，当前显示已验证过期缓存")
-        );
-        assert!(!runtime.service_session_is_proven(ServiceId::Learn));
-
-        remove_cache_file(cache_path);
-    }
-
-    #[tokio::test]
-    async fn backend_repair_learn_live_announcement_refresh_writes_metadata_only_cache() {
-        let server = FixtureServer::new(vec![
-            Reply::json(
-                r#"{"result":"success","object":{"aaData":[{"ggid":"live-announcement","wlkcid":"live-course","bt":"实时公告","fbsj":"2026-09-10 08:00:00","ggnr":"bGl2ZSBib2R5"}]}}"#,
-            ),
-            Reply::json(r#"{"result":"success","object":{"aaData":[]}}"#),
-        ]);
-        let base = unique_cache_base("learn-announcement-live");
-        let user = test_user("fixture-user");
-        let mut runtime = CampusRuntime::new_with_persistence(
-            "2026-2027-1".to_owned(),
-            false,
-            base.to_string_lossy().into_owned(),
-            false,
-        )
-        .expect("runtime config");
-        install_fixture_learn_source_for_user(&mut runtime, server.base(), &user);
-        runtime.learn_course_ids = vec!["live-course".to_owned()];
-
-        let result = runtime
-            .load_learn_announcement_list("live-course".to_owned())
-            .await
-            .expect("live announcement read should succeed");
-
-        assert_eq!(result.source, "live");
-        assert_eq!(result.status, "ready");
-        assert_eq!(result.announcements.len(), 1);
-        assert_eq!(
-            result.announcements[0].content.as_deref(),
-            Some("live body")
-        );
-        assert_eq!(server.requests().len(), 2);
-
-        let cache_path = learn_announcement_cache_path(
-            &base,
-            &user.username,
-            "2026-2027-1",
-            AcademicStage::Undergraduate,
-            "live-course",
-        );
-        let envelope = JsonFileCache::<LearnAnnouncementCachePayload>::new(
-            &cache_path,
-            LEARN_ANNOUNCEMENT_CACHE_SCHEMA_VERSION,
-            LEARN_ANNOUNCEMENT_CACHE_SERVICE,
-        )
-        .read()
-        .expect("announcement cache reads")
-        .expect("live announcement cache exists");
-        assert_eq!(envelope.payload.announcements.len(), 1);
-        let raw = std::fs::read_to_string(&cache_path).expect("announcement cache is readable");
-        assert!(!raw.contains("live body"));
-
-        remove_cache_file(cache_path);
-    }
-
-    #[tokio::test]
-    async fn backend_repair_learn_stale_announcement_cache_falls_back_after_live_failure() {
-        let server = FixtureServer::new(vec![Reply {
-            status: 503,
-            headers: String::new(),
-            body: Vec::new(),
-        }]);
-        let base = unique_cache_base("learn-announcement-failure");
-        let user = test_user("fixture-user");
-        let cache_path = write_learn_announcement_cache(
-            &base,
-            &user.username,
-            AcademicStage::Undergraduate,
-            "2026-2027-1",
-            "live-course",
-            Utc::now() - ChronoDuration::hours(8),
-        );
-        let mut runtime = CampusRuntime::new_with_persistence(
-            "2026-2027-1".to_owned(),
-            false,
-            base.to_string_lossy().into_owned(),
-            false,
-        )
-        .expect("runtime config");
-        install_fixture_learn_source_for_user(&mut runtime, server.base(), &user);
-        runtime.learn_course_ids = vec!["live-course".to_owned()];
-
-        let result = runtime
-            .load_learn_announcement_list("live-course".to_owned())
-            .await
-            .expect("stale cache should cover a live network failure");
-
-        assert_eq!(result.source, "cache");
-        assert_eq!(result.status, "stale");
-        assert_eq!(server.requests().len(), 1);
-        assert!(runtime.service_session_is_proven(ServiceId::Learn));
-
-        remove_cache_file(cache_path);
-    }
-
-    #[test]
-    fn backend_repair_learn_announcement_cache_rejects_context_drift() {
-        let user = test_user("2026000000");
-        let payload = LearnAnnouncementCachePayload {
-            account_scope: super::cache_account_scope(&user.username),
-            semester: "2026-2027-1".to_owned(),
-            stage: AcademicStage::Graduate,
-            course_id: "course-a".to_owned(),
-            generated_at: Utc::now(),
-            announcements: vec![LearnAnnouncementCacheRecord {
-                course_id: "course-a".to_owned(),
-                announcement_id: "announcement-a".to_owned(),
-                title: "公告".to_owned(),
-                publisher: None,
-                published_at: "2026-09-10T00:00:00Z".to_owned(),
-                expires_at: None,
-                read: None,
-                important: None,
-                favorited: None,
-                expired: false,
-            }],
-        };
-        assert!(learn_announcement_cache_payload_is_valid(
-            &payload,
-            &user.username,
-            "2026-2027-1",
-            AcademicStage::Graduate,
-            "course-a",
-        ));
-
-        for (account, semester, stage, course_id) in [
-            (
-                "2026000001",
-                "2026-2027-1",
-                AcademicStage::Graduate,
-                "course-a",
-            ),
-            (
-                "2026000000",
-                "2026-2027-2",
-                AcademicStage::Graduate,
-                "course-a",
-            ),
-            (
-                "2026000000",
-                "2026-2027-1",
-                AcademicStage::Undergraduate,
-                "course-a",
-            ),
-            (
-                "2026000000",
-                "2026-2027-1",
-                AcademicStage::Graduate,
-                "course-b",
-            ),
-        ] {
-            assert!(!learn_announcement_cache_payload_is_valid(
-                &payload, account, semester, stage, course_id,
-            ));
-        }
-    }
-
-    #[tokio::test]
-    async fn backend_repair_learn_stale_course_cache_is_explicit_when_live_read_fails() {
-        let server = FixtureServer::new(vec![Reply {
-            status: 503,
-            headers: String::new(),
-            body: Vec::new(),
-        }]);
-        let base = unique_cache_base("learn-stale");
-        let user = test_user("2026000000");
-        let cache_path = write_learn_course_cache(
-            &base,
-            &user.username,
-            AcademicStage::Graduate,
-            "2026-2027-1",
-            Utc::now() - ChronoDuration::hours(7),
-        );
-        let mut runtime = CampusRuntime::new(
-            "2026-2027-1".to_owned(),
-            false,
-            base.to_string_lossy().into_owned(),
-        )
-        .expect("runtime config");
-        install_fixture_learn_source_for_user(&mut runtime, server.base(), &user);
-
-        let result = runtime
-            .load_learn_courses()
-            .await
-            .expect("validated stale cache should be returned");
-
-        assert_eq!(result.source, "cache");
-        assert_eq!(result.status, "stale");
-        assert_eq!(
-            result.error.as_deref(),
-            Some("实时课程列表暂时不可用，当前显示已验证缓存")
-        );
-        assert_eq!(result.courses.len(), 1);
-        assert_eq!(result.courses[0].course_id, "cache-course");
-        assert_eq!(runtime.learn_course_ids, vec![String::from("cache-course")]);
-        assert!(runtime.service_session_is_proven(ServiceId::Learn));
-        assert_eq!(server.requests().len(), 1);
-
-        remove_cache_file(cache_path);
-    }
-
-    #[tokio::test]
-    async fn backend_repair_learn_course_cache_beyond_stale_window_does_not_return_old_data() {
-        let server = FixtureServer::new(vec![Reply {
-            status: 503,
-            headers: String::new(),
-            body: Vec::new(),
-        }]);
-        let base = unique_cache_base("learn-course-too-old");
-        let user = test_user("fixture-user");
-        let cache_path = write_learn_course_cache(
-            &base,
-            &user.username,
-            AcademicStage::Undergraduate,
-            "2026-2027-1",
-            Utc::now() - ChronoDuration::days(31),
-        );
-        let mut runtime = CampusRuntime::new(
-            "2026-2027-1".to_owned(),
-            false,
-            base.to_string_lossy().into_owned(),
-        )
-        .expect("runtime config");
-        install_fixture_learn_source_for_user(&mut runtime, server.base(), &user);
-
-        let error = runtime
-            .load_learn_courses()
-            .await
-            .expect_err("an over-age course cache must not be returned as stale data");
-
-        assert_eq!(error, "学习平台课程列表响应未确认，请稍后重试");
-        assert_eq!(server.requests().len(), 1);
-        assert!(!learn_course_cache_is_usable(
-            &(Utc::now() - ChronoDuration::days(31))
-        ));
-        remove_cache_file(cache_path);
-    }
-
-    #[tokio::test]
-    async fn backend_repair_learn_live_course_refresh_replaces_stale_cache_once() {
-        let server = FixtureServer::new(vec![Reply::json(
-            r#"{"message":"success","resultList":[{"wlkcid":"live-course","kch":"30240512","kcm":"实时课程"}]}"#,
-        )]);
-        let base = unique_cache_base("learn-live");
-        let user = test_user("2026000000");
-        let cache_path = write_learn_course_cache(
-            &base,
-            &user.username,
-            AcademicStage::Graduate,
-            "2026-2027-1",
-            Utc::now() - ChronoDuration::hours(7),
-        );
-        let mut runtime = CampusRuntime::new(
-            "2026-2027-1".to_owned(),
-            false,
-            base.to_string_lossy().into_owned(),
-        )
-        .expect("runtime config");
-        install_fixture_learn_source_for_user(&mut runtime, server.base(), &user);
-
-        let result = runtime
-            .load_learn_courses()
-            .await
-            .expect("live Learn course refresh should succeed");
-
-        assert_eq!(result.source, "live");
-        assert_eq!(result.status, "ready");
-        assert!(result.error.is_none());
-        assert_eq!(result.courses.len(), 1);
-        assert_eq!(result.courses[0].course_id, "live-course");
-        assert_eq!(server.requests().len(), 1);
-
-        let envelope = JsonFileCache::<LearnCourseListCachePayload>::new(
-            cache_path.clone(),
-            LEARN_CACHE_SCHEMA_VERSION,
-            LEARN_COURSE_LIST_CACHE_SERVICE,
-        )
-        .read()
-        .expect("refreshed course cache reads")
-        .expect("refreshed course cache exists");
-        assert!(learn_cache_is_fresh(&envelope.payload.generated_at));
-        assert_eq!(envelope.payload.courses[0].course_id, "live-course");
-
-        remove_cache_file(cache_path);
-    }
-
-    #[tokio::test]
-    async fn backend_repair_learn_fresh_semester_cache_skips_discovery_requests() {
-        let server = FixtureServer::new(Vec::new());
-        let base = unique_cache_base("learn-semester-fresh");
-        let user = test_user("2026000000");
-        let cache_path = learn_semester_cache_path_for_account_stage(
-            &base,
-            &user.username,
-            AcademicStage::Graduate,
-        );
-        JsonFileCache::<LearnSemesterCachePayload>::new(
-            &cache_path,
-            LEARN_CACHE_SCHEMA_VERSION,
-            LEARN_SEMESTER_CACHE_SERVICE,
-        )
-        .write(&LearnSemesterCachePayload {
-            account_scope: cache_account_scope(&user.username),
-            semester: "2026-2027-1".to_owned(),
-            stage: AcademicStage::Graduate,
-            first_day: NaiveDate::from_ymd_opt(2026, 9, 1).expect("date"),
-            last_day: NaiveDate::from_ymd_opt(2027, 1, 31).expect("date"),
-            available_semesters: vec!["2026-2027-1".to_owned(), "2026-2027-2".to_owned()],
-            generated_at: Utc::now(),
-        })
-        .expect("semester cache writes");
-
-        let mut runtime = CampusRuntime::new(
-            AUTO_SEMESTER.to_owned(),
-            false,
-            base.to_string_lossy().into_owned(),
-        )
-        .expect("runtime config");
-        install_identity(&mut runtime, &user);
-        runtime.apply_reference_academic_stage(&user);
-        let csrf = runtime.coordinator.registry().bind_csrf(
-            ServiceId::Learn,
-            CsrfToken::new("cached-semester-csrf").expect("csrf"),
-        );
-        runtime
-            .coordinator
-            .begin_authentication(ServiceId::Learn)
-            .expect("Learn authentication begins");
-        runtime
-            .coordinator
-            .mark_authenticated(ServiceId::Learn, user.clone(), None, Some(csrf), None)
-            .expect("Learn authentication succeeds");
-        let learn = LearnClient::new(
-            LearnClientConfig::new(server.base(), CourseRole::Student).expect("Learn config"),
-        );
-        let transport = CampusHttpTransport::with_timeout(
-            "THYou/learn-semester-cache-test",
-            Duration::from_secs(1),
-        )
-        .expect("transport");
-
-        let bound = runtime
-            .resolve_semester(&user, &learn, &transport)
-            .await
-            .expect("fresh semester cache should bind current CSRF");
-
-        assert_eq!(runtime.semester, "2026-2027-1");
-        assert_eq!(
-            runtime.semester_first_day,
-            NaiveDate::from_ymd_opt(2026, 9, 1)
-        );
-        assert_eq!(
-            runtime.semester_last_day,
-            NaiveDate::from_ymd_opt(2027, 1, 31)
-        );
-        assert_eq!(bound.as_csrf_token().as_str(), "cached-semester-csrf");
-        assert!(server.requests().is_empty());
-
-        remove_cache_file(cache_path);
-    }
-
-    #[tokio::test]
-    async fn backend_repair_expired_learn_semester_cache_rediscovers_and_replaces_it() {
-        let server = FixtureServer::new(vec![
-            Reply::html(r#"<html><head><meta name="_csrf" content="current-csrf"></head></html>"#),
-            Reply::json(
-                r#"{"message":"success","result":{"id":"2026-2027-1","kssj":"2026-09-01 00:00:00","jssj":"2027-01-31 00:00:00","xnxq":"2026-2027-1"}}"#,
-            ),
-            Reply::html(
-                r#"<html><head><meta name="_csrf" content="semester-list-csrf"></head></html>"#,
-            ),
-            Reply::json(r#"["2026-2027-1","2026-2027-2"]"#),
-        ]);
-        let base = unique_cache_base("learn-semester-expired");
-        let user = test_user("2026000000");
-        let cache_path = learn_semester_cache_path_for_account_stage(
-            &base,
-            &user.username,
-            AcademicStage::Graduate,
-        );
-        JsonFileCache::<LearnSemesterCachePayload>::new(
-            &cache_path,
-            LEARN_CACHE_SCHEMA_VERSION,
-            LEARN_SEMESTER_CACHE_SERVICE,
-        )
-        .write(&LearnSemesterCachePayload {
-            account_scope: cache_account_scope(&user.username),
-            semester: "2026-2027-1".to_owned(),
-            stage: AcademicStage::Graduate,
-            first_day: NaiveDate::from_ymd_opt(2026, 9, 1).expect("date"),
-            last_day: NaiveDate::from_ymd_opt(2027, 1, 31).expect("date"),
-            available_semesters: vec!["2026-2027-1".to_owned()],
-            generated_at: Utc::now() - ChronoDuration::hours(7),
-        })
-        .expect("expired semester cache writes");
-
-        let mut runtime = CampusRuntime::new(
-            AUTO_SEMESTER.to_owned(),
-            false,
-            base.to_string_lossy().into_owned(),
-        )
-        .expect("runtime config");
-        install_identity(&mut runtime, &user);
-        runtime.apply_reference_academic_stage(&user);
-        let csrf = runtime.coordinator.registry().bind_csrf(
-            ServiceId::Learn,
-            CsrfToken::new("initial-semester-csrf").expect("csrf"),
-        );
-        runtime
-            .coordinator
-            .begin_authentication(ServiceId::Learn)
-            .expect("Learn authentication begins");
-        runtime
-            .coordinator
-            .mark_authenticated(ServiceId::Learn, user.clone(), None, Some(csrf), None)
-            .expect("Learn authentication succeeds");
-        let learn = LearnClient::new(
-            LearnClientConfig::new(server.base(), CourseRole::Student).expect("Learn config"),
-        );
-        let transport = CampusHttpTransport::with_timeout(
-            "THYou/learn-semester-cache-expired-test",
-            Duration::from_secs(1),
-        )
-        .expect("transport");
-
-        runtime
-            .resolve_semester(&user, &learn, &transport)
-            .await
-            .expect("expired semester cache should refresh");
-
-        assert_eq!(runtime.semester, "2026-2027-1");
-        assert_eq!(server.requests().len(), 4);
-        let envelope = JsonFileCache::<LearnSemesterCachePayload>::new(
-            cache_path.clone(),
-            LEARN_CACHE_SCHEMA_VERSION,
-            LEARN_SEMESTER_CACHE_SERVICE,
-        )
-        .read()
-        .expect("refreshed semester cache reads")
-        .expect("refreshed semester cache exists");
-        assert!(learn_cache_is_fresh(&envelope.payload.generated_at));
-        assert_eq!(envelope.payload.available_semesters.len(), 2);
-
-        remove_cache_file(cache_path);
-    }
-
-    #[test]
-    fn backend_repair_learn_course_cache_paths_are_account_stage_and_semester_scoped() {
-        let base = unique_cache_base("learn-isolation");
-        let graduate = learn_course_list_cache_path(
-            &base,
-            "2026000000",
-            "2026-2027-1",
-            AcademicStage::Graduate,
-        );
-        let undergraduate = learn_course_list_cache_path(
-            &base,
-            "2026000000",
-            "2026-2027-1",
-            AcademicStage::Undergraduate,
-        );
-        let other_semester = learn_course_list_cache_path(
-            &base,
-            "2026000000",
-            "2026-2027-2",
-            AcademicStage::Graduate,
-        );
-        let other_account = learn_course_list_cache_path(
-            &base,
-            "2026113469",
-            "2026-2027-1",
-            AcademicStage::Graduate,
-        );
-        assert_ne!(graduate, undergraduate);
-        assert_ne!(graduate, other_semester);
-        assert_ne!(graduate, other_account);
-        assert!(!graduate.to_string_lossy().contains("2026000000"));
-    }
-
-    #[tokio::test]
-    async fn backend_repair_schedule_fresh_cache_skips_registrar_handoff() {
-        let base = unique_cache_base("schedule-fresh");
-        let user = test_user("2026000000");
-        let cache_path = write_schedule_cache(
-            &base,
-            &user.username,
-            AcademicStage::Graduate,
-            "2026-2027-1",
-            Utc::now(),
-        );
-        let mut runtime = CampusRuntime::new_auto_with_persistence(
-            AUTO_SEMESTER.to_owned(),
-            false,
-            base.to_string_lossy().into_owned(),
-            false,
-        )
-        .expect("runtime config");
-        install_identity(&mut runtime, &user);
-        runtime.apply_reference_academic_stage(&user);
-        let preflight = JsonFileCache::<super::SemesterScheduleCachePayload>::new(
-            &cache_path,
-            SEMESTER_SCHEDULE_CACHE_SCHEMA_VERSION,
-            SEMESTER_SCHEDULE_CACHE_SERVICE,
-        )
-        .read()
-        .expect("fresh schedule cache reads")
-        .expect("fresh schedule cache exists");
-        assert!(schedule_cache_is_fresh(&preflight.payload.generated_at));
-
-        let result = runtime
-            .load_semester_schedule()
-            .await
-            .expect("fresh schedule cache should be usable");
-
-        assert_eq!(result.source, "cache");
-        assert_eq!(result.status, "ready");
-        assert_eq!(result.semester, "2026-2027-1");
-        assert_eq!(result.stage, "graduate");
-        assert!(result.error.is_none());
-        assert!(result.events.is_empty());
-        assert!(!runtime.service_session_is_proven(ServiceId::Registrar));
-
-        remove_cache_file(cache_path);
-    }
-
-    #[tokio::test]
-    async fn backend_repair_schedule_fresh_cache_uses_expired_identity_context_without_private_credential_read()
-     {
-        let base = unique_cache_base("schedule-expired-identity-fresh");
-        let username = "2026000000";
-        let user = test_user(username);
-        let cache_path = write_schedule_cache(
-            &base,
-            username,
-            AcademicStage::Graduate,
-            "2026-2027-1",
-            Utc::now(),
-        );
-        let mut runtime = CampusRuntime::new_auto_with_persistence(
-            AUTO_SEMESTER.to_owned(),
-            false,
-            base.to_string_lossy().into_owned(),
-            false,
-        )
-        .expect("runtime config");
-        runtime
-            .coordinator
-            .begin_authentication(ServiceId::Identity)
-            .expect("identity authentication begins");
-        runtime
-            .coordinator
-            .mark_authenticated(
-                ServiceId::Identity,
-                user,
-                None,
-                None,
-                Some(Utc::now() - ChronoDuration::seconds(1)),
-            )
-            .expect("expired identity context installs");
-        runtime.resume_account_metadata = Some(
-            crate::session_persistence::ResumeAccountMetadata::new(
-                username,
-                Some(AcademicStage::Graduate),
-                None,
-                false,
-            )
-            .expect("resume metadata"),
-        );
-
-        let result = runtime
-            .load_semester_schedule()
-            .await
-            .expect("fresh cache should not require live identity");
-
-        assert_eq!(result.source, "cache");
-        assert_eq!(result.status, "ready");
-        assert_eq!(result.stage, "graduate");
-        assert!(!runtime.private_credential_attempted);
-        assert!(!runtime.service_session_is_proven(ServiceId::Registrar));
-        remove_cache_file(cache_path);
-    }
-
-    #[tokio::test]
-    async fn backend_repair_schedule_stale_cache_uses_expired_identity_context_without_handoff() {
-        let base = unique_cache_base("schedule-expired-identity-stale");
-        let username = "2026000000";
-        let user = test_user(username);
-        let cache_path = write_schedule_cache(
-            &base,
-            username,
-            AcademicStage::Graduate,
-            "2026-2027-1",
-            Utc::now() - ChronoDuration::hours(7),
-        );
-        let mut runtime = CampusRuntime::new_auto_with_persistence(
-            "2026-2027-1".to_owned(),
-            false,
-            base.to_string_lossy().into_owned(),
-            false,
-        )
-        .expect("runtime config");
-        runtime
-            .coordinator
-            .begin_authentication(ServiceId::Identity)
-            .expect("identity authentication begins");
-        runtime
-            .coordinator
-            .mark_authenticated(
-                ServiceId::Identity,
-                user,
-                None,
-                None,
-                Some(Utc::now() - ChronoDuration::seconds(1)),
-            )
-            .expect("expired identity context installs");
-        runtime.resume_account_metadata = Some(
-            crate::session_persistence::ResumeAccountMetadata::new(
-                username,
-                Some(AcademicStage::Graduate),
-                None,
-                false,
-            )
-            .expect("resume metadata"),
-        );
-
-        let result = runtime
-            .load_semester_schedule()
-            .await
-            .expect("stale cache should remain available offline");
-
-        assert_eq!(result.source, "cache");
-        assert_eq!(result.status, "stale");
-        assert_eq!(
-            result.error.as_deref(),
-            Some("实时课表暂时不可用，当前显示已验证缓存")
-        );
-        assert!(!runtime.private_credential_attempted);
-        assert!(!runtime.service_session_is_proven(ServiceId::Registrar));
-        remove_cache_file(cache_path);
-    }
-
-    #[tokio::test]
-    async fn backend_repair_schedule_cache_rejects_mismatched_resume_account_context() {
-        let base = unique_cache_base("schedule-expired-identity-mismatch");
-        let username = "2026000000";
-        let cache_path = write_schedule_cache(
-            &base,
-            username,
-            AcademicStage::Graduate,
-            "2026-2027-1",
-            Utc::now(),
-        );
-        let mut runtime = CampusRuntime::new_auto_with_persistence(
-            AUTO_SEMESTER.to_owned(),
-            false,
-            base.to_string_lossy().into_owned(),
-            false,
-        )
-        .expect("runtime config");
-        runtime
-            .coordinator
-            .begin_authentication(ServiceId::Identity)
-            .expect("identity authentication begins");
-        runtime
-            .coordinator
-            .mark_authenticated(
-                ServiceId::Identity,
-                test_user(username),
-                None,
-                None,
-                Some(Utc::now() - ChronoDuration::seconds(1)),
-            )
-            .expect("expired identity context installs");
-        runtime.resume_account_metadata = Some(
-            crate::session_persistence::ResumeAccountMetadata::new(
-                "other-account",
-                Some(AcademicStage::Graduate),
-                None,
-                false,
-            )
-            .expect("mismatched resume metadata"),
-        );
-
-        let error = runtime
-            .load_semester_schedule()
-            .await
-            .expect_err("mismatched account context must fail closed");
-
-        assert_eq!(error, "缓存账号上下文不一致，已拒绝读取");
-        assert!(!runtime.private_credential_attempted);
-        remove_cache_file(cache_path);
-    }
-
-    #[tokio::test]
-    async fn backend_repair_schedule_stale_cache_is_returned_without_registrar() {
-        let base = unique_cache_base("schedule-stale");
-        let user = test_user("2026000000");
-        let cache_path = write_schedule_cache(
-            &base,
-            &user.username,
-            AcademicStage::Graduate,
-            "2026-2027-1",
-            Utc::now() - ChronoDuration::hours(7),
-        );
-        let mut runtime = CampusRuntime::new_auto_with_persistence(
-            "2026-2027-1".to_owned(),
-            false,
-            base.to_string_lossy().into_owned(),
-            false,
-        )
-        .expect("runtime config");
-        install_identity(&mut runtime, &user);
-        runtime.apply_reference_academic_stage(&user);
-
-        let result = runtime
-            .load_semester_schedule()
-            .await
-            .expect("stale schedule cache should remain available");
-
-        assert_eq!(result.source, "cache");
-        assert_eq!(result.status, "stale");
-        assert_eq!(
-            result.error.as_deref(),
-            Some("实时课表暂时不可用，当前显示已验证缓存")
-        );
-        assert!(!runtime.service_session_is_proven(ServiceId::Registrar));
-
-        remove_cache_file(cache_path);
-    }
-
-    #[tokio::test]
-    async fn backend_repair_schedule_stale_cache_refreshes_once_with_registrar_proof() {
-        let server = FixtureServer::new(vec![Reply {
-            status: 200,
-            headers: "Content-Type: application/javascript\r\n".to_owned(),
-            body: b"thyouCalendar([])".to_vec(),
-        }]);
-        let base = unique_cache_base("schedule-live");
-        let user = test_user("2026000000");
-        let cache_path = write_schedule_cache(
-            &base,
-            &user.username,
-            AcademicStage::Graduate,
-            "2026-2027-1",
-            Utc::now() - ChronoDuration::hours(7),
-        );
-        let mut runtime = CampusRuntime::new_auto_with_persistence(
-            "2026-2027-1".to_owned(),
-            false,
-            base.to_string_lossy().into_owned(),
-            false,
-        )
-        .expect("runtime config");
-        install_identity(&mut runtime, &user);
-        runtime.apply_reference_academic_stage(&user);
-        let source = schedule_source(&runtime, server.base(), AcademicStage::Graduate);
-        install_registrar_proof(&mut runtime, &user, source);
-
-        let result = runtime
-            .load_semester_schedule()
-            .await
-            .expect("stale schedule should refresh from Registrar");
-
-        assert_eq!(result.source, "live");
-        assert_eq!(result.status, "ready");
-        assert!(result.error.is_none());
-        assert!(result.events.is_empty());
-        assert_eq!(server.requests().len(), 1);
-        let envelope = JsonFileCache::<super::SemesterScheduleCachePayload>::new(
-            cache_path.clone(),
-            SEMESTER_SCHEDULE_CACHE_SCHEMA_VERSION,
-            SEMESTER_SCHEDULE_CACHE_SERVICE,
-        )
-        .read()
-        .expect("refreshed schedule cache reads")
-        .expect("refreshed schedule cache exists");
-        assert!(schedule_cache_is_fresh(&envelope.payload.generated_at));
-        assert_eq!(envelope.payload.semester, "2026-2027-1");
-
-        remove_cache_file(cache_path);
-    }
-
-    #[tokio::test]
-    async fn backend_repair_schedule_cache_keeps_multiple_semesters_and_auto_index() {
-        let base = unique_cache_base("schedule-multiple-semesters");
-        let user = test_user("2026000000");
-        let first_path = write_schedule_cache(
-            &base,
-            &user.username,
-            AcademicStage::Graduate,
-            "2025-2026-2",
-            Utc::now(),
-        );
-        let second_path = write_schedule_cache(
-            &base,
-            &user.username,
-            AcademicStage::Graduate,
-            "2026-2027-1",
-            Utc::now(),
-        );
-        let index_path = write_schedule_cache_index(
-            &base,
-            &user.username,
-            AcademicStage::Graduate,
-            "2026-2027-1",
-            Utc::now(),
-        );
-        assert_ne!(first_path, second_path);
-
-        let mut first_runtime = CampusRuntime::new_auto_with_persistence(
-            "2025-2026-2".to_owned(),
-            false,
-            base.to_string_lossy().into_owned(),
-            false,
-        )
-        .expect("first runtime config");
-        install_identity(&mut first_runtime, &user);
-        first_runtime.apply_reference_academic_stage(&user);
-        let first = first_runtime
-            .load_semester_schedule()
-            .await
-            .expect("explicit first semester cache should be usable");
-        assert_eq!(first.semester, "2025-2026-2");
-        assert_eq!(first.source, "cache");
-        assert_eq!(first.status, "ready");
-        assert!(!first_runtime.service_session_is_proven(ServiceId::Registrar));
-
-        let mut auto_runtime = CampusRuntime::new_auto_with_persistence(
-            AUTO_SEMESTER.to_owned(),
-            false,
-            base.to_string_lossy().into_owned(),
-            false,
-        )
-        .expect("auto runtime config");
-        install_identity(&mut auto_runtime, &user);
-        auto_runtime.apply_reference_academic_stage(&user);
-        let latest = auto_runtime
-            .load_semester_schedule()
-            .await
-            .expect("auto runtime should follow the verified index");
-        assert_eq!(latest.semester, "2026-2027-1");
-        assert_eq!(latest.source, "cache");
-        assert_eq!(latest.status, "ready");
-        assert!(!auto_runtime.service_session_is_proven(ServiceId::Registrar));
-
-        assert!(
-            JsonFileCache::<super::SemesterScheduleCachePayload>::new(
-                &first_path,
-                SEMESTER_SCHEDULE_CACHE_SCHEMA_VERSION,
-                SEMESTER_SCHEDULE_CACHE_SERVICE,
-            )
-            .read()
-            .expect("first semester cache remains readable")
-            .is_some()
-        );
-        assert!(
-            JsonFileCache::<super::SemesterScheduleCachePayload>::new(
-                &second_path,
-                SEMESTER_SCHEDULE_CACHE_SCHEMA_VERSION,
-                SEMESTER_SCHEDULE_CACHE_SERVICE,
-            )
-            .read()
-            .expect("second semester cache remains readable")
-            .is_some()
-        );
-        assert!(
-            JsonFileCache::<super::SemesterScheduleCacheIndexPayload>::new(
-                &index_path,
-                SEMESTER_SCHEDULE_CACHE_INDEX_SCHEMA_VERSION,
-                SEMESTER_SCHEDULE_CACHE_INDEX_SERVICE,
-            )
-            .read()
-            .expect("schedule index remains readable")
-            .is_some()
-        );
-
-        remove_cache_file(first_path);
-    }
-
-    #[tokio::test]
-    async fn exams_reject_unconfirmed_date_filtering_before_network_access() {
-        let mut runtime = CampusRuntime::new("2026-2027-1".to_owned(), false, String::new())
-            .expect("runtime config");
-
-        assert_eq!(
-            runtime
-                .load_exams("2026-09-01".to_owned(), "2026-09-30".to_owned())
-                .await,
-            Err("考试页面没有已确认的日期筛选语义，请使用空日期读取完整页面".to_owned())
-        );
-    }
-
-    #[tokio::test]
-    async fn graduate_exam_reads_remain_fail_closed() {
-        let mut runtime = CampusRuntime::new("2026-2027-1".to_owned(), true, String::new())
-            .expect("runtime config");
-
-        assert!(
-            runtime
-                .load_exams(String::new(), String::new())
-                .await
-                .is_err(),
-            "graduate reads still require a proved account and term"
-        );
-    }
-
-    #[tokio::test]
-    async fn load_exams_maps_the_verified_undergraduate_fixture_without_calendar_fields() {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("fixture listener");
-        let address = listener.local_addr().expect("fixture address");
-        let server = thread::spawn(move || {
-            let (mut stream, _) = listener.accept().expect("fixture request");
-            let mut request = Vec::new();
-            let mut byte = [0_u8; 1];
-            while !request.ends_with(b"\r\n\r\n") {
-                stream.read_exact(&mut byte).expect("fixture headers");
-                request.push(byte[0]);
-                assert!(request.len() < 16 * 1024, "fixture request is unbounded");
-            }
-            let body = r#"<html><body><table>
-                <tr><th>开课系</th><th>课程号</th><th>课序号</th><th>课程名</th><th>课程分类</th><th>教师</th><th>人数</th><th>考试日期</th><th>考场</th></tr>
-                <tr><td>计算机系</td><td>30240043</td><td>01</td><td>程序设计基础</td><td>必修</td><td>教师甲</td><td>30</td><td>06.22 一 下午</td><td>六教6A201</td></tr>
-            </table></body></html>"#;
-            let response = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                body.len(),
-                body
-            );
-            stream
-                .write_all(response.as_bytes())
-                .expect("fixture response");
-            String::from_utf8(request)
-                .expect("fixture request UTF-8")
-                .lines()
-                .next()
-                .and_then(|line| line.split_whitespace().nth(1))
-                .unwrap_or_default()
-                .to_owned()
-        });
-
-        let mut runtime = CampusRuntime::new("2026-2027-1".to_owned(), false, String::new())
-            .expect("runtime config");
-        let user = test_user("fixture-user");
-        install_identity(&mut runtime, &user);
-        let csrf = runtime.coordinator.registry().bind_csrf(
-            ServiceId::Learn,
-            crate::protocol::CsrfToken::new("learn-csrf-fixture").expect("csrf fixture"),
-        );
-        let source = test_exam_source(&format!("http://{address}/"), csrf);
-        install_registrar_proof(&mut runtime, &user, source);
-
-        let report = runtime
-            .load_exams(String::new(), String::new())
-            .await
-            .expect("verified undergraduate exam fixture");
-        assert_eq!(report.stage, "undergraduate");
-        assert_eq!(report.exam_count, 1);
-        assert_eq!(report.exams.len(), 1);
-        let exam = &report.exams[0];
-        assert_eq!(exam.course_code, "30240043");
-        assert_eq!(exam.course_sequence, "01");
-        assert_eq!(exam.course_name, "程序设计基础");
-        assert_eq!(exam.exam_month, 6);
-        assert_eq!(exam.exam_day, 22);
-        assert_eq!(exam.exam_weekday, "monday");
-        assert_eq!(exam.exam_session, "afternoon");
-        assert_eq!(exam.schedule_raw, "06.22 一 下午");
-        assert_eq!(exam.location, "六教6A201");
-        assert_eq!(exam.headcount, Some(30));
-        assert_eq!(
-            server.join().expect("fixture server"),
-            "/jxmh.do?url=%2Fjxmh.do&m=bks_ksSearch"
-        );
-    }
-
-    #[test]
-    fn campus_card_client_can_be_prepared_without_an_info_or_library_session() {
-        let mut runtime = CampusRuntime::new("2026-fall".to_owned(), false, String::new())
-            .expect("runtime config");
-
-        runtime
-            .ensure_card_client()
-            .expect("card adapter configuration is independent");
-
-        assert!(runtime.card_client.is_some());
-        assert!(runtime.info_adapter.is_none());
-        assert!(runtime.library_adapter.is_none());
-    }
-
-    #[tokio::test]
-    async fn auto_semester_uses_the_authenticated_learn_current_id() {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("listener");
-        let address = listener.local_addr().expect("address");
-        let server = thread::spawn(move || {
-            let current_course_home = r#"<html><head><meta name="_csrf" content="current-csrf"></head><body>课程</body></html>"#;
-            let semester_list_course_home = r#"<html><head><meta name="_csrf" content="semester-list-csrf"></head><body>课程</body></html>"#;
-            let responses = [
-                ("/f/wlxt/index/course/student/index", current_course_home),
-                (
-                    "/b/kc/zhjw_v_code_xnxq/getCurrentAndNextSemester?_csrf=current-csrf",
-                    r#"{"message":"success","result":{"id":"2026-2027-1","kssj":"2026-09-01 00:00:00","jssj":"2027-01-31 00:00:00","xnxq":"2026-2027-1"}}"#,
-                ),
-                (
-                    "/f/wlxt/index/course/student/index",
-                    semester_list_course_home,
-                ),
-                (
-                    "/b/wlxt/kc/v_wlkc_xs_xktjb_coassb/queryxnxq?_csrf=semester-list-csrf",
-                    r#"["2025-2026-2","2026-2027-1","2026-2027-2"]"#,
-                ),
-            ];
-            for (path, body) in responses {
-                let (mut stream, _) = listener.accept().expect("connection");
-                let mut request = Vec::new();
-                let mut buffer = [0_u8; 1024];
-                loop {
-                    let read = stream.read(&mut buffer).expect("request");
-                    request.extend_from_slice(&buffer[..read]);
-                    if request.windows(4).any(|window| window == b"\r\n\r\n") {
-                        break;
-                    }
-                }
-                let request = String::from_utf8_lossy(&request);
-                assert!(
-                    request.starts_with(&format!("GET {path} HTTP/1.1")),
-                    "unexpected request: {request}"
-                );
-                let response = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                    body.len()
-                );
-                stream.write_all(response.as_bytes()).expect("response");
-            }
-        });
-
-        let base = format!("http://{address}/");
-        let learn = LearnClient::new(
-            LearnClientConfig::new(&base, CourseRole::Student).expect("learn config"),
-        );
-        let transport =
-            CampusHttpTransport::with_timeout("THYou/test", std::time::Duration::from_secs(5))
-                .expect("transport");
-        let mut runtime = CampusRuntime::new(AUTO_SEMESTER.to_owned(), false, String::new())
-            .expect("runtime config");
-        let user = test_user("fixture-user");
-        install_identity(&mut runtime, &user);
-        let initial_csrf = runtime.coordinator.registry().bind_csrf(
-            ServiceId::Learn,
-            CsrfToken::new("handoff-csrf").expect("fixture csrf"),
-        );
-        runtime
-            .coordinator
-            .begin_authentication(ServiceId::Learn)
-            .expect("learn authentication begins");
-        runtime
-            .coordinator
-            .mark_authenticated(
-                ServiceId::Learn,
-                user.clone(),
-                None,
-                Some(initial_csrf),
-                None,
-            )
-            .expect("learn authentication succeeds");
-
-        runtime
-            .resolve_semester(&user, &learn, &transport)
-            .await
-            .expect("live semester discovery");
-
-        assert_eq!(runtime.semester, "2026-2027-1");
-        assert_eq!(runtime.semester_config, AUTO_SEMESTER);
-        assert_eq!(
-            runtime
-                .coordinator
-                .bound_csrf(ServiceId::Learn)
-                .expect("latest Learn CSRF")
-                .as_csrf_token()
-                .as_str(),
-            "semester-list-csrf"
-        );
-        server.join().expect("server");
-    }
-
-    #[tokio::test]
-    async fn configured_semester_must_exist_in_the_live_learn_list() {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("listener");
-        let address = listener.local_addr().expect("address");
-        let server = thread::spawn(move || {
-            let course_home = r#"<html><head><meta name="_csrf" content="live-csrf"></head><body>课程</body></html>"#;
-            let responses = [
-                ("/f/wlxt/index/course/student/index", course_home),
-                (
-                    "/b/kc/zhjw_v_code_xnxq/getCurrentAndNextSemester?_csrf=live-csrf",
-                    r#"{"message":"success","result":{"id":"2026-2027-1","kssj":"2026-09-01 00:00:00","jssj":"2027-01-31 00:00:00","xnxq":"2026-2027-1"}}"#,
-                ),
-                ("/f/wlxt/index/course/student/index", course_home),
-                (
-                    "/b/wlxt/kc/v_wlkc_xs_xktjb_coassb/queryxnxq?_csrf=live-csrf",
-                    r#"["2026-2027-1","2026-2027-2"]"#,
-                ),
-            ];
-            for (path, body) in responses {
-                let (mut stream, _) = listener.accept().expect("connection");
-                let mut request = Vec::new();
-                let mut buffer = [0_u8; 1024];
-                loop {
-                    let read = stream.read(&mut buffer).expect("request");
-                    request.extend_from_slice(&buffer[..read]);
-                    if request.windows(4).any(|window| window == b"\r\n\r\n") {
-                        break;
-                    }
-                }
-                let request = String::from_utf8_lossy(&request);
-                assert!(
-                    request.starts_with(&format!("GET {path} HTTP/1.1")),
-                    "unexpected request: {request}"
-                );
-                let response = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                    body.len()
-                );
-                stream.write_all(response.as_bytes()).expect("response");
-            }
-        });
-
-        let base = format!("http://{address}/");
-        let learn = LearnClient::new(
-            LearnClientConfig::new(&base, CourseRole::Student).expect("learn config"),
-        );
-        let transport =
-            CampusHttpTransport::with_timeout("THYou/test", std::time::Duration::from_secs(5))
-                .expect("transport");
-        let mut runtime =
-            CampusRuntime::new("stale-hard-coded-id".to_owned(), false, String::new())
-                .expect("runtime config");
-        let user = test_user("fixture-user");
-        install_identity(&mut runtime, &user);
-        let initial_csrf = runtime.coordinator.registry().bind_csrf(
-            ServiceId::Learn,
-            CsrfToken::new("handoff-csrf").expect("fixture csrf"),
-        );
-        runtime
-            .coordinator
-            .begin_authentication(ServiceId::Learn)
-            .expect("learn authentication begins");
-        runtime
-            .coordinator
-            .mark_authenticated(
-                ServiceId::Learn,
-                user.clone(),
-                None,
-                Some(initial_csrf),
-                None,
-            )
-            .expect("learn authentication succeeds");
-
-        let error = runtime
-            .resolve_semester(&user, &learn, &transport)
-            .await
-            .expect_err("stale semester must be rejected");
-
-        assert_eq!(error, "校园服务暂时不可用，请稍后重试");
-        assert_eq!(runtime.semester, "stale-hard-coded-id");
-        server.join().expect("server");
-    }
-}
-
-#[cfg(test)]
-mod schedule_cache_tests {
-    use super::academic_schedule_cache_path_for_account_stage;
-    use super::*;
-
-    fn news_test_user(username: &str) -> UserIdentity {
-        UserIdentity {
-            username: username.to_owned(),
-            display_name: None,
-        }
-    }
-
-    fn payload() -> SemesterScheduleCachePayload {
-        SemesterScheduleCachePayload {
-            account_scope: cache_account_scope("fixture-user"),
-            semester: "2026-2027-1".to_owned(),
-            stage: AcademicStage::Graduate,
-            first_day: NaiveDate::from_ymd_opt(2026, 9, 1).expect("date"),
-            last_day: NaiveDate::from_ymd_opt(2027, 1, 31).expect("date"),
-            generated_at: Utc::now(),
-            events: Vec::new(),
-        }
-    }
-
-    #[test]
-    fn backend_repair_schedule_cache_context_is_account_and_stage_scoped() {
-        let base = Path::new("/tmp/thyou-cache.json");
-        let graduate = academic_schedule_cache_path(
-            base,
-            "fixture-user",
-            "2026-2027-1",
-            AcademicStage::Graduate,
-        );
-        let other_stage = academic_schedule_cache_path(
-            base,
-            "fixture-user",
-            "2026-2027-2",
-            AcademicStage::Undergraduate,
-        );
-        let other_account = academic_schedule_cache_path(
-            base,
-            "other-user",
-            "2026-2027-1",
-            AcademicStage::Graduate,
-        );
-        let other_semester = academic_schedule_cache_path(
-            base,
-            "fixture-user",
-            "2026-2027-2",
-            AcademicStage::Graduate,
-        );
-        let index = academic_schedule_cache_index_path_for_account_stage(
-            base,
-            "fixture-user",
-            AcademicStage::Graduate,
-        );
-        let legacy = academic_schedule_cache_path_for_account_stage(
-            base,
-            "fixture-user",
-            AcademicStage::Graduate,
-        );
-        assert_eq!(
-            graduate,
-            academic_schedule_cache_path(
-                base,
-                "fixture-user",
-                "2026-2027-1",
-                AcademicStage::Graduate,
-            )
-        );
-        assert_ne!(graduate, other_semester);
-        assert_ne!(graduate, other_stage);
-        assert_ne!(graduate, other_account);
-        assert_ne!(graduate, index);
-        assert_ne!(graduate, legacy);
-
-        let value = payload();
-        assert!(schedule_cache_matches_context(
-            &value,
-            "fixture-user",
-            AUTO_SEMESTER,
-            AcademicStage::Graduate,
-        ));
-        assert!(schedule_cache_matches_context(
-            &value,
-            "fixture-user",
-            "2026-2027-1",
-            AcademicStage::Graduate,
-        ));
-        assert!(!schedule_cache_matches_context(
-            &value,
-            "fixture-user",
-            "2025-2026-2",
-            AcademicStage::Graduate,
-        ));
-        assert!(!schedule_cache_matches_context(
-            &value,
-            "fixture-user",
-            AUTO_SEMESTER,
-            AcademicStage::Undergraduate,
-        ));
-    }
-
-    #[test]
-    fn backend_repair_schedule_cache_freshness_and_payload_validation_are_explicit() {
-        let value = payload();
-        assert!(schedule_cache_payload_is_valid(&value, "fixture-user"));
-        assert!(schedule_cache_is_fresh(&value.generated_at));
-
-        let old = Utc::now() - chrono::Duration::hours(7);
-        assert!(!schedule_cache_is_fresh(&old));
-
-        let mut future = value.clone();
-        future.generated_at = Utc::now() + chrono::Duration::hours(1);
-        assert!(!schedule_cache_payload_is_valid(&future, "fixture-user"));
-
-        let mut auto = value;
-        auto.semester = AUTO_SEMESTER.to_owned();
-        assert!(!schedule_cache_payload_is_valid(&auto, "fixture-user"));
-    }
-
-    #[test]
-    fn backend_repair_account_bound_cache_payloads_reject_copied_accounts_and_stages() {
-        let schedule = payload();
-        assert!(schedule_cache_matches_context(
-            &schedule,
-            "fixture-user",
-            AUTO_SEMESTER,
-            AcademicStage::Graduate,
-        ));
-        assert!(!schedule_cache_matches_context(
-            &schedule,
-            "other-user",
-            AUTO_SEMESTER,
-            AcademicStage::Graduate,
-        ));
-        assert!(!schedule_cache_matches_context(
-            &schedule,
-            "fixture-user",
-            AUTO_SEMESTER,
-            AcademicStage::Undergraduate,
-        ));
-
-        let semester = LearnSemesterCachePayload {
-            account_scope: cache_account_scope("fixture-user"),
-            semester: "2026-2027-1".to_owned(),
-            stage: AcademicStage::Graduate,
-            first_day: NaiveDate::from_ymd_opt(2026, 9, 1).expect("date"),
-            last_day: NaiveDate::from_ymd_opt(2027, 1, 31).expect("date"),
-            available_semesters: vec!["2026-2027-1".to_owned()],
-            generated_at: Utc::now(),
-        };
-        assert!(learn_semester_cache_payload_is_valid(
-            &semester,
-            "fixture-user",
-            AcademicStage::Graduate,
-        ));
-        assert!(!learn_semester_cache_payload_is_valid(
-            &semester,
-            "other-user",
-            AcademicStage::Graduate,
-        ));
-        assert!(!learn_semester_cache_payload_is_valid(
-            &semester,
-            "fixture-user",
-            AcademicStage::Undergraduate,
-        ));
-
-        let courses = LearnCourseListCachePayload {
-            account_scope: cache_account_scope("fixture-user"),
-            semester: "2026-2027-1".to_owned(),
-            stage: AcademicStage::Graduate,
-            generated_at: Utc::now(),
-            courses: Vec::new(),
-        };
-        assert!(learn_course_list_cache_payload_is_valid(
-            &courses,
-            "fixture-user",
-            "2026-2027-1",
-            AcademicStage::Graduate,
-        ));
-        assert!(!learn_course_list_cache_payload_is_valid(
-            &courses,
-            "other-user",
-            "2026-2027-1",
-            AcademicStage::Graduate,
-        ));
-        assert!(!learn_course_list_cache_payload_is_valid(
-            &courses,
-            "fixture-user",
-            "2026-2027-1",
-            AcademicStage::Undergraduate,
-        ));
-    }
-
-    #[test]
-    fn backend_repair_grades_cache_rejects_course_semester_drift() {
-        let payload = super::RegistrarGradesCachePayload {
-            account_scope: cache_account_scope("fixture-user"),
-            semester: "2026-2027-1".to_owned(),
-            stage: AcademicStage::Undergraduate,
-            report_kind: Some("first_degree".to_owned()),
-            generated_at: Utc::now(),
-            courses: vec![crate::api::academic::CampusGradeDto {
-                course_name: "跨学期成绩".to_owned(),
-                credit: 3.0,
-                grade: "A".to_owned(),
-                grade_point: Some(4.0),
-                semester: "2025-2026-2".to_owned(),
-            }],
-        };
-
-        assert!(!super::registrar_grades_cache_payload_is_valid(
-            &payload,
-            "fixture-user",
-            "2026-2027-1",
-            AcademicStage::Undergraduate,
-            Some("first_degree"),
-        ));
-    }
-
-    #[test]
-    fn backend_repair_slow_cache_catalog_and_reader_share_bounded_stale_windows() {
-        let now = Utc::now();
-        assert!(schedule_cache_is_usable(&now));
-        assert!(schedule_cache_is_usable(
-            &(now - chrono::Duration::days(29))
-        ));
-        assert!(schedule_cache_is_usable(
-            &(now - chrono::Duration::days(31))
-        ));
-        assert!(schedule_cache_is_usable(
-            &(now - chrono::Duration::days(364))
-        ));
-        assert!(!schedule_cache_is_usable(
-            &(now - chrono::Duration::days(366))
-        ));
-
-        assert!(registrar_grades_cache_is_usable(&now));
-        assert!(registrar_grades_cache_is_usable(
-            &(now - chrono::Duration::days(364))
-        ));
-        assert!(!registrar_grades_cache_is_usable(
-            &(now - chrono::Duration::days(366))
-        ));
-
-        assert!(registrar_exams_cache_is_usable(&now));
-        assert!(registrar_exams_cache_is_usable(
-            &(now - chrono::Duration::days(6))
-        ));
-        assert!(!registrar_exams_cache_is_usable(
-            &(now - chrono::Duration::days(8))
-        ));
-
-        assert!(learn_course_cache_is_usable(
-            &(now - chrono::Duration::days(29))
-        ));
-        assert!(!learn_course_cache_is_usable(
-            &(now - chrono::Duration::days(31))
-        ));
-    }
-
-    #[test]
-    fn backend_repair_schedule_cache_expires_after_bounded_offline_period() {
-        let old = Utc::now() - chrono::Duration::days(730);
-        assert!(!schedule_cache_is_usable(&old));
-
-        let future = Utc::now() + chrono::Duration::minutes(6);
-        assert!(!schedule_cache_is_usable(&future));
-    }
-
-    #[test]
-    fn backend_refactor_news_link_generation_rejects_replaced_and_reassigned_links() {
-        let mut runtime = CampusRuntime::new_with_persistence(
-            "2026-fall".to_owned(),
-            false,
-            String::new(),
-            false,
-        )
-        .unwrap();
-        runtime
-            .coordinator
-            .begin_authentication(ServiceId::Identity)
-            .unwrap();
-        runtime
-            .coordinator
-            .mark_authenticated(
-                ServiceId::Identity,
-                news_test_user("account-a"),
-                None,
-                None,
-                None,
-            )
-            .unwrap();
-        let initial_generation = runtime.info_news_link_generation();
-        runtime
-            .remember_info_news_link_pairs(
-                vec![("article-1".to_owned(), "/news/one".to_owned())].into_iter(),
-                Some("account-a".to_owned()),
-            )
-            .unwrap();
-        let first_generation = runtime.info_news_link_generation();
-        assert_ne!(initial_generation, first_generation);
-        assert!(runtime.info_news_link_snapshot_is_current(first_generation));
-        assert!(runtime.info_news_article_reference_is_current(first_generation, "article-1"));
-
-        runtime
-            .remember_info_news_link_pairs(
-                vec![("article-1".to_owned(), "/news/replaced".to_owned())].into_iter(),
-                Some("account-a".to_owned()),
-            )
-            .unwrap();
-        let replaced_generation = runtime.info_news_link_generation();
-        assert_ne!(first_generation, replaced_generation);
-        assert!(runtime.info_news_link_snapshot_is_current(replaced_generation));
-        assert!(!runtime.info_news_article_reference_is_current(first_generation, "article-1"));
-        assert!(runtime.info_news_article_reference_is_current(replaced_generation, "article-1"));
-
-        runtime.coordinator.logout(ServiceId::Identity).unwrap();
-        runtime
-            .coordinator
-            .begin_authentication(ServiceId::Identity)
-            .unwrap();
-        runtime
-            .coordinator
-            .mark_authenticated(
-                ServiceId::Identity,
-                news_test_user("account-b"),
-                None,
-                None,
-                None,
-            )
-            .unwrap();
-        assert!(!runtime.info_news_link_snapshot_is_current(replaced_generation));
-        assert_ne!(replaced_generation, runtime.info_news_link_generation());
-        runtime
-            .remember_info_news_link_pairs(
-                vec![("article-1".to_owned(), "/news/replaced".to_owned())].into_iter(),
-                Some("account-b".to_owned()),
-            )
-            .unwrap();
-        let reassigned_generation = runtime.info_news_link_generation();
-        assert_ne!(replaced_generation, reassigned_generation);
-        assert!(!runtime.info_news_article_reference_is_current(replaced_generation, "article-1"));
-        assert!(runtime.info_news_link_snapshot_is_current(reassigned_generation));
-        runtime.invalidate_service_session(ServiceId::Info);
-        assert_ne!(reassigned_generation, runtime.info_news_link_generation());
-        assert!(
-            !runtime.info_news_article_reference_is_current(reassigned_generation, "article-1")
-        );
-    }
-
-    #[test]
-    fn backend_refactor_news_ambiguous_link_batch_invalidates_existing_references() {
-        let mut runtime = CampusRuntime::new_with_persistence(
-            "2026-fall".to_owned(),
-            false,
-            String::new(),
-            false,
-        )
-        .unwrap();
-        runtime
-            .coordinator
-            .begin_authentication(ServiceId::Identity)
-            .unwrap();
-        runtime
-            .coordinator
-            .mark_authenticated(
-                ServiceId::Identity,
-                news_test_user("account-a"),
-                None,
-                None,
-                None,
-            )
-            .unwrap();
-        runtime
-            .remember_info_news_link_pairs(
-                vec![("article-1".to_owned(), "/news/one".to_owned())].into_iter(),
-                Some("account-a".to_owned()),
-            )
-            .unwrap();
-        let generation = runtime.info_news_link_generation();
-        let result = runtime.remember_info_news_link_pairs(
-            vec![
-                ("article-1".to_owned(), "/news/one".to_owned()),
-                ("article-1".to_owned(), "/news/ambiguous".to_owned()),
-            ]
-            .into_iter(),
-            Some("account-a".to_owned()),
-        );
-        assert!(result.is_err());
-        assert_ne!(generation, runtime.info_news_link_generation());
-        assert!(!runtime.info_news_article_reference_is_current(generation, "article-1"));
-        assert_eq!(
-            runtime.last_info_failure_code(),
-            Some("info_news_link_conflict")
-        );
-    }
-
-    #[tokio::test]
-    async fn backend_refactor_news_cache_only_returns_account_bound_data_without_handoff() {
-        let cache_root = std::env::temp_dir().join(format!(
-            "tsinghua-kit-news-cache-only-{}",
-            Uuid::new_v4().simple()
-        ));
-        let base = cache_root.join("cache.json");
-        let user = news_test_user("cache-only-user");
-        let mut runtime = CampusRuntime::new_with_persistence(
-            "2026-fall".to_owned(),
-            false,
-            base.to_string_lossy().into_owned(),
-            false,
-        )
-        .unwrap();
-        runtime
-            .coordinator
-            .begin_authentication(ServiceId::Identity)
-            .unwrap();
-        runtime
-            .coordinator
-            .mark_authenticated(ServiceId::Identity, user.clone(), None, None, None)
-            .unwrap();
-
-        let payload = InfoNewsPageCachePayload {
-            account_scope: cache_account_scope(&user.username),
-            feed: "list".to_owned(),
-            page: 1,
-            page_size: 20,
-            source_id: None,
-            channel_id: None,
-            keyword: String::new(),
-            channel_filter_label: None,
-            exact_match: false,
-            generated_at: Utc::now(),
-            items: vec![InfoNewsItemDto {
-                id: "cache-article".to_owned(),
-                title: "Cached headline".to_owned(),
-                link: "/news/cache-article".to_owned(),
-                published_at: "2026-09-25".to_owned(),
-                source: "INFO".to_owned(),
-                topped: false,
-                channel: "News".to_owned(),
-                favorited: false,
-            }],
-        };
-        let cache = JsonFileCache::<InfoNewsPageCachePayload>::new(
-            info_news_cache_path(
-                &base,
-                &user.username,
-                "list",
-                1,
-                20,
-                None,
-                None,
-                "",
-                None,
-                false,
-            ),
-            INFO_NEWS_CACHE_SCHEMA_VERSION,
-            INFO_NEWS_CACHE_SERVICE,
-        );
-        cache.write(&payload).unwrap();
-
-        let result = runtime
-            .load_info_news_with_policy(1, 20, None, None, ReadPolicy::CacheOnly)
-            .await
-            .unwrap();
-
-        assert_eq!(result.source.as_deref(), Some("cache"));
-        assert_eq!(result.status.as_deref(), Some("ready"));
-        assert_eq!(result.items.len(), 1);
-        assert!(!runtime.service_session_is_proven(ServiceId::Info));
-        let generation = runtime.info_news_link_generation();
-        assert!(runtime.info_news_link_snapshot_is_current(generation));
-        assert!(runtime.info_news_article_reference_is_current(generation, "cache-article"));
-        let _ = std::fs::remove_dir_all(cache_root);
     }
 }

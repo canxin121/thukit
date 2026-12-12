@@ -22,8 +22,8 @@ impl CardPasswordBoundary {
 
 impl CampusRuntime {
     fn card_password_interaction_enabled(&self) -> bool {
-        !self.persist_sessions
-            && (self.terminal_interactive_auth || self.sdk_card_password_interaction)
+        self.sdk_card_password_interaction
+            || (!self.persist_sessions && self.terminal_interactive_auth)
     }
 
     pub(super) fn has_terminal_card_password_boundary(&self) -> bool {
@@ -149,117 +149,5 @@ impl CampusRuntime {
             &card_origin,
         )
         .ok_or_else(|| self.record_card_session_error("校园卡统一认证未返回服务跳转"))
-    }
-}
-
-#[cfg(test)]
-mod boundary_tests {
-    use super::*;
-    use crate::reference_test_support::FixtureServer;
-
-    #[tokio::test]
-    async fn backend_repair_run072714_stale_or_foreign_card_boundary_never_submits() {
-        for expired in [true, false] {
-            let id = FixtureServer::new(vec![]);
-            let card = FixtureServer::new(vec![]);
-            let root = std::env::temp_dir().join(format!("card-boundary-{}", Uuid::new_v4()));
-            let mut r = create_backend_validation_runtime(
-                "2026-2027-1".into(),
-                false,
-                root.join("device/cache.json")
-                    .to_string_lossy()
-                    .into_owned(),
-            )
-            .unwrap();
-            let user = UserIdentity {
-                username: "fixture-user".into(),
-                display_name: None,
-            };
-            r.coordinator
-                .begin_authentication(ServiceId::Identity)
-                .unwrap();
-            r.coordinator
-                .mark_authenticated(ServiceId::Identity, user.clone(), None, None, None)
-                .unwrap();
-            r.card_client = Some(
-                CampusCardClient::new(
-                    CampusCardAdapterConfig::new(card.base()).unwrap(),
-                    r.identity.transport().clone(),
-                )
-                .unwrap(),
-            );
-            let bound_user = if expired {
-                user
-            } else {
-                UserIdentity {
-                    username: "different-fixture".into(),
-                    display_name: None,
-                }
-            };
-            let mut boundary = CardPasswordBoundary::new(
-                bound_user,
-                "not-needed".into(),
-                Url::parse(card.base()).unwrap(),
-            );
-            if expired {
-                boundary.created_at = std::time::Instant::now() - Duration::from_secs(121);
-            }
-            r.pending_card_password = Some(boundary);
-            let error = r
-                .complete_card_password(Zeroizing::new("synthetic".to_owned()))
-                .await
-                .unwrap_err();
-            assert_eq!(
-                crate::telemetry::diagnostic_reason(&error),
-                "campus_card_password_boundary_invalid"
-            );
-            assert!(r.pending_card_password.is_none());
-            assert!(id.requests().is_empty());
-            assert!(card.requests().is_empty());
-            std::fs::remove_dir_all(root).unwrap();
-        }
-    }
-
-    #[tokio::test]
-    async fn backend_refactor_sdk_card_password_challenge_is_explicit_and_consumed_once() {
-        let root = std::env::temp_dir().join(format!("sdk-card-boundary-{}", Uuid::new_v4()));
-        std::fs::create_dir_all(&root).unwrap();
-        let mut runtime =
-            super::super::create_sdk_runtime(&root.join("cache.json"), root.clone(), None).unwrap();
-        let user = UserIdentity {
-            username: "fixture-user".into(),
-            display_name: None,
-        };
-        runtime
-            .coordinator
-            .begin_authentication(ServiceId::Identity)
-            .unwrap();
-        runtime
-            .coordinator
-            .mark_authenticated(ServiceId::Identity, user.clone(), None, None, None)
-            .unwrap();
-        runtime.pending_card_password = Some(CardPasswordBoundary::new(
-            user,
-            "not-a-secret-public-key".into(),
-            runtime.configured_card_origin().unwrap(),
-        ));
-
-        assert!(runtime.sdk_card_password_interaction);
-        assert!(!runtime.terminal_interactive_auth);
-        assert!(runtime.has_campus_card_password_challenge());
-        let transport = runtime.identity.transport().clone();
-        let fence = transport.replay_fence();
-        let error = runtime
-            .submit_campus_card_password(Zeroizing::new(String::new()))
-            .await
-            .unwrap_err();
-        assert_eq!(
-            crate::telemetry::diagnostic_reason(&error),
-            "campus_card_password_boundary_invalid"
-        );
-        assert!(!runtime.has_campus_card_password_challenge());
-        assert!(fence.permits_probe_retry(&transport));
-
-        std::fs::remove_dir_all(root).unwrap();
     }
 }

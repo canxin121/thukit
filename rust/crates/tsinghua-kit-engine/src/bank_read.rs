@@ -17,13 +17,11 @@
 //!   everything that follows: no year is invented, and a caller cannot ask for
 //!   a year the service never offered.
 //! * That year request batches.  Several `year=…` fields may be posted at once
-//!   and the service answers one document holding several month sections.  How
-//!   wide a batch may be is a decision this module owns, because the reference
-//!   client fans three requests out concurrently here and one call would then
-//!   put three requests on the wire at once.  This module splits the years the
-//!   same way but dispatches the batches **sequentially** through the shared
-//!   transport and request gate, so a single call stays inside the gate's
-//!   bounded read dispatch.
+//!   and the service answers one document holding several month sections.  The
+//!   reference partitions offered years into up to three contiguous groups of
+//!   `ceil(year_count / 3)` years.  This module keeps that partition but
+//!   dispatches the batches **sequentially** through the shared transport and
+//!   request gate, so one read stays inside the gate's bounded dispatch.
 //! * Neither domain is read positionally.  The payroll table's header row names
 //!   each column and every column this module reports is located by its
 //!   **header label**, so a table whose columns moved fails as an unexpected
@@ -87,10 +85,8 @@ const MAX_HTML_BYTES: usize = 4 * 1024 * 1024;
 /// The longest JSON body this domain will parse.
 const MAX_JSON_BYTES: usize = 4 * 1024 * 1024;
 
-/// The most years one payroll batch may name.
-const MAX_YEARS_PER_BATCH: usize = 4;
-/// The most batches one payroll read may dispatch.
-const MAX_YEAR_BATCHES: usize = 24;
+/// The reference partitions payroll years into at most three batches.
+const MAX_YEAR_BATCHES: usize = 3;
 /// The most years the service may offer before the form is treated as
 /// unrecognizable rather than walked.
 const MAX_YEARS: usize = 96;
@@ -799,9 +795,10 @@ impl BankPaymentAdapter {
 
     pub async fn read_ledger_with_proof(&self) -> Result<BankPaymentRead, BankPaymentAdapterError> {
         let years = self.read_years().await?;
+        let batch_size = years.len().div_ceil(MAX_YEAR_BATCHES).max(1);
         let mut months: Vec<BankReceiptMonth> = Vec::new();
         let mut batches = 0usize;
-        for batch in years.chunks(MAX_YEARS_PER_BATCH) {
+        for batch in years.chunks(batch_size) {
             batches += 1;
             if batches > MAX_YEAR_BATCHES {
                 return Err(BankPaymentAdapterError::Parse(
@@ -1200,8 +1197,9 @@ fn guard_page(html: &str) -> Result<&str, BankPaymentParseError> {
 /// Parses the years the payroll year form offers.
 ///
 /// The values come from the service's own `<option>` set and are bounded in
-/// both count and length.  An empty set is a failure, not an empty result: this
-/// page exists to offer years, so no options means it did not render.
+/// both count and length. The pinned reference treats any page with no year
+/// options as the valid empty-account result, whether or not an empty `<select>`
+/// remains in the markup.
 pub fn parse_bank_years_html(html: &str) -> Result<Vec<String>, BankPaymentParseError> {
     let trimmed = guard_page(html)?;
     let mut years = Vec::new();
@@ -1220,9 +1218,6 @@ pub fn parse_bank_years_html(html: &str) -> Result<Vec<String>, BankPaymentParse
         if years.len() > MAX_YEARS {
             return Err(BankPaymentParseError::TooManyYears);
         }
-    }
-    if years.is_empty() {
-        return Err(BankPaymentParseError::NoYears);
     }
     Ok(years)
 }
@@ -1261,7 +1256,9 @@ pub fn parse_bank_receipts_html(html: &str) -> Result<BankPaymentLedger, BankPay
     for (index, (month, table)) in headings.into_iter().zip(tables.iter()).enumerate() {
         let positions = receipt_header_positions(table)
             .ok_or(BankPaymentParseError::MissingHeader { table: index })?;
-        let receipts = parse_receipt_rows(table, index, &positions)?;
+        let mut receipts = parse_receipt_rows(table, index, &positions)?;
+        // The Reference returns each month's rows in reverse page order.
+        receipts.reverse();
         months.push(BankReceiptMonth { month, receipts });
     }
     Ok(BankPaymentLedger { months })

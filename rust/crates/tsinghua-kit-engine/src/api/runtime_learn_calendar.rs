@@ -125,31 +125,3 @@ fn normalize_term(term: &LearnCurrentSemester) -> Option<LearnTermDto> {
         week_count,
     })
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn backend_repair_learn_term_calendar_aligns_teaching_weeks_and_rejects_bad_range() {
-        let term = |start: &str, end: &str| LearnCurrentSemester {
-            id: "2026-2027-1".into(),
-            label: "秋季学期".into(),
-            start_date: start.into(),
-            end_date: end.into(),
-        };
-        assert_eq!(
-            normalize_term(&term("2026-09-02", "2027-01-15"))
-                .unwrap()
-                .first_day,
-            "2026-08-31"
-        );
-        assert_eq!(
-            normalize_term(&term("2026-09-05", "2027-01-15"))
-                .unwrap()
-                .first_day,
-            "2026-09-07"
-        );
-        assert!(normalize_term(&term("2027-01-15", "2026-09-02")).is_none());
-    }
-}

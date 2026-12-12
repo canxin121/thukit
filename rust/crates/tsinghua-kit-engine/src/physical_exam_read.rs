@@ -27,10 +27,7 @@ use std::{
     time::Duration,
 };
 
-use reqwest::{
-    StatusCode, Url,
-    header::{CONTENT_TYPE, LOCATION},
-};
+use reqwest::{StatusCode, Url, header::{CONTENT_TYPE, LOCATION}};
 use thiserror::Error;
 
 use crate::campus_html::{self, PageClass};
@@ -369,9 +366,6 @@ pub enum PhysicalExamAdapterError {
     #[error("physical-exam response ended outside the configured mapping")]
     UnexpectedPath,
 
-    #[error("physical-exam response is not a JSON document")]
-    UnexpectedContentType,
-
     #[error("physical-exam INFO/WebVPN session has expired or is not established")]
     SessionExpired,
 
@@ -390,7 +384,6 @@ impl PhysicalExamAdapterError {
             Self::HttpStatus { .. } => "physical_exam_http",
             Self::UnexpectedOrigin => "physical_exam_origin",
             Self::UnexpectedPath => "physical_exam_path",
-            Self::UnexpectedContentType => "physical_exam_content_type",
             Self::SessionExpired => "physical_exam_auth_required",
             Self::UnexpectedDeployment => "physical_exam_template",
             Self::Parse(PhysicalExamParseError::EmptyBody) => "physical_exam_body_empty",
@@ -575,16 +568,16 @@ impl PhysicalExamAdapter {
         let expected_path = endpoint.path().to_owned();
         let response = self
             .transport
-            .send(self.transport.client().get(endpoint))
+            .send(
+                self.transport
+                    .client()
+                    .get(endpoint)
+                    .header(CONTENT_TYPE, "application/x-www-form-urlencoded"),
+            )
             .await
             .map_err(|error| PhysicalExamAdapterError::Transport(TransportError::Request(error)))?;
         let status = response.status();
         let final_url = response.url().clone();
-        let content_type = response
-            .headers()
-            .get(CONTENT_TYPE)
-            .and_then(|value| value.to_str().ok())
-            .map(str::to_owned);
         let location = response
             .headers()
             .get(LOCATION)
@@ -633,7 +626,7 @@ impl PhysicalExamAdapter {
         ) {
             return Err(PhysicalExamAdapterError::SessionExpired);
         }
-        if status != StatusCode::OK {
+        if status != StatusCode::OK && status != StatusCode::CREATED {
             return Err(PhysicalExamAdapterError::HttpStatus { status });
         }
         if final_url.path() != expected_path
@@ -642,9 +635,6 @@ impl PhysicalExamAdapter {
             || !path_within_base(&self.base_url, &final_url)
         {
             return Err(PhysicalExamAdapterError::UnexpectedPath);
-        }
-        if !is_json_content_type(content_type.as_deref()) {
-            return Err(PhysicalExamAdapterError::UnexpectedContentType);
         }
         Ok(body)
     }
@@ -713,10 +703,7 @@ pub fn parse_physical_exam_json(body: &str) -> Result<PhysicalExamReport, Physic
     let Some(object) = root.as_object() else {
         return Err(PhysicalExamParseError::NotObject);
     };
-    let Some(success) = object.get("success").and_then(serde_json::Value::as_str) else {
-        return Err(PhysicalExamParseError::MissingSuccessFlag);
-    };
-    if success == NO_RESULT_FLAG {
+    if object.get("success").and_then(serde_json::Value::as_str) == Some(NO_RESULT_FLAG) {
         return Ok(PhysicalExamReport::empty_report());
     }
 
@@ -813,13 +800,6 @@ fn bounded_text(value: &str) -> Option<String> {
         return None;
     }
     Some(value.chars().take(MAX_MEASUREMENT_CHARS).collect())
-}
-
-fn is_json_content_type(content_type: Option<&str>) -> bool {
-    content_type.is_none_or(|value| {
-        let mime = value.split(';').next().unwrap_or_default().trim();
-        mime.eq_ignore_ascii_case("application/json") || mime.eq_ignore_ascii_case("text/json")
-    })
 }
 
 fn looks_like_login_url(url: &Url) -> bool {

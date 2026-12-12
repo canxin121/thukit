@@ -4,6 +4,7 @@ use std::{fmt, path::PathBuf};
 
 use tsinghua_kit_engine::{
     CourseScore,
+    api::experience::ExperiencePreferencesDto,
     assessment_read::{
         AssessmentAnswers as EngineAssessmentAnswers,
         AssessmentFormView as EngineAssessmentFormView, AssessmentList as EngineAssessmentList,
@@ -260,6 +261,21 @@ impl Client {
         OverviewClient {
             inner: self.inner.overview(),
         }
+    }
+
+    /// Loads account-scoped dashboard and location preferences from this
+    /// Client's verified Identity account. No service request is made.
+    pub fn load_experience_preferences(&self) -> Result<ExperiencePreferencesDto, Error> {
+        self.inner.load_experience_preferences()
+    }
+
+    /// Saves validated dashboard and location preferences for this Client's
+    /// verified Identity account.
+    pub fn save_experience_preferences(
+        &self,
+        preferences: ExperiencePreferencesDto,
+    ) -> Result<ExperiencePreferencesDto, Error> {
+        self.inner.save_experience_preferences(preferences)
     }
 
     /// Borrows read-only library queries through the shared Rust runtime.

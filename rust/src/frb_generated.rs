@@ -40,7 +40,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -358571440;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 76620022;
 
 // Section: executor
 
@@ -3253,6 +3253,57 @@ fn wire__crate__sdk_api__ClientHandle_library_time_windows_impl(
         },
     )
 }
+fn wire__crate__sdk_api__ClientHandle_load_experience_preferences_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "ClientHandle_load_experience_preferences",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ClientHandle>,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::sdk_api::SdkErrorDto>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_that, 0, false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok = crate::sdk_api::ClientHandle::load_experience_preferences(
+                        &*api_that_guard,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__sdk_api__ClientHandle_login_identity_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -5080,6 +5131,60 @@ fn wire__crate__sdk_api__ClientHandle_reserves_search_result_impl(
                     })()
                     .await,
                 )
+            }
+        },
+    )
+}
+fn wire__crate__sdk_api__ClientHandle_save_experience_preferences_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "ClientHandle_save_experience_preferences",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ClientHandle>,
+            >>::sse_decode(&mut deserializer);
+            let api_preferences =
+                <crate::sdk_api::ExperiencePreferencesDto>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::sdk_api::SdkErrorDto>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_that, 0, false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok = crate::sdk_api::ClientHandle::save_experience_preferences(
+                        &*api_that_guard,
+                        api_preferences,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
             }
         },
     )
@@ -7434,6 +7539,22 @@ impl SseDecode for crate::sdk_api::DailyOverviewResultDto {
     }
 }
 
+impl SseDecode for crate::sdk_api::DormitoryLocationPreferenceDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_campus = <Option<String>>::sse_decode(deserializer);
+        let mut var_building = <Option<String>>::sse_decode(deserializer);
+        let mut var_floor = <Option<String>>::sse_decode(deserializer);
+        let mut var_room = <Option<String>>::sse_decode(deserializer);
+        return crate::sdk_api::DormitoryLocationPreferenceDto {
+            campus: var_campus,
+            building: var_building,
+            floor: var_floor,
+            room: var_room,
+        };
+    }
+}
+
 impl SseDecode for crate::sdk_api::ElectricityPaymentHistoryDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -7567,6 +7688,32 @@ impl SseDecode for crate::sdk_api::ExamWeekdayDto {
             6 => crate::sdk_api::ExamWeekdayDto::Sunday,
             7 => crate::sdk_api::ExamWeekdayDto::Unknown,
             _ => unreachable!("Invalid variant for ExamWeekdayDto: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for crate::sdk_api::ExperiencePreferencesDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_compact = <bool>::sse_decode(deserializer);
+        let mut var_autoRefresh = <bool>::sse_decode(deserializer);
+        let mut var_preload = <bool>::sse_decode(deserializer);
+        let mut var_sectionOrder = <Vec<String>>::sse_decode(deserializer);
+        let mut var_hiddenSections = <Vec<String>>::sse_decode(deserializer);
+        let mut var_pinnedServices = <Vec<String>>::sse_decode(deserializer);
+        let mut var_dormitory =
+            <Option<crate::sdk_api::DormitoryLocationPreferenceDto>>::sse_decode(deserializer);
+        let mut var_laundryBuilding =
+            <Option<crate::sdk_api::LaundryBuildingPreferenceDto>>::sse_decode(deserializer);
+        return crate::sdk_api::ExperiencePreferencesDto {
+            compact: var_compact,
+            auto_refresh: var_autoRefresh,
+            preload: var_preload,
+            section_order: var_sectionOrder,
+            hidden_sections: var_hiddenSections,
+            pinned_services: var_pinnedServices,
+            dormitory: var_dormitory,
+            laundry_building: var_laundryBuilding,
         };
     }
 }
@@ -7805,6 +7952,18 @@ impl SseDecode for crate::sdk_api::LaundryBuildingGroupDto {
             key: var_key,
             label: var_label,
             buildings: var_buildings,
+        };
+    }
+}
+
+impl SseDecode for crate::sdk_api::LaundryBuildingPreferenceDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_provider = <String>::sse_decode(deserializer);
+        let mut var_buildingId = <String>::sse_decode(deserializer);
+        return crate::sdk_api::LaundryBuildingPreferenceDto {
+            provider: var_provider,
+            building_id: var_buildingId,
         };
     }
 }
@@ -9767,6 +9926,19 @@ impl SseDecode for Option<crate::sdk_api::CampusCardInteractionDto> {
     }
 }
 
+impl SseDecode for Option<crate::sdk_api::DormitoryLocationPreferenceDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(
+                <crate::sdk_api::DormitoryLocationPreferenceDto>::sse_decode(deserializer),
+            );
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<f64> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -9807,6 +9979,19 @@ impl SseDecode for Option<crate::sdk_api::IdentityLoginResultDto> {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         if (<bool>::sse_decode(deserializer)) {
             return Some(<crate::sdk_api::IdentityLoginResultDto>::sse_decode(
+                deserializer,
+            ));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<crate::sdk_api::LaundryBuildingPreferenceDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::sdk_api::LaundryBuildingPreferenceDto>::sse_decode(
                 deserializer,
             ));
         } else {
@@ -11282,323 +11467,335 @@ fn pde_ffi_dispatcher_primary_impl(
             rust_vec_len,
             data_len,
         ),
-        55 => wire__crate__sdk_api__ClientHandle_login_identity_impl(
+        55 => wire__crate__sdk_api__ClientHandle_load_experience_preferences_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        56 => wire__crate__sdk_api__ClientHandle_logout_all_impl(port, ptr, rust_vec_len, data_len),
-        57 => wire__crate__sdk_api__ClientHandle_logout_identity_impl(
+        56 => wire__crate__sdk_api__ClientHandle_login_identity_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        58 => wire__crate__sdk_api__ClientHandle_logout_self_service_impl(
+        57 => wire__crate__sdk_api__ClientHandle_logout_all_impl(port, ptr, rust_vec_len, data_len),
+        58 => wire__crate__sdk_api__ClientHandle_logout_identity_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        59 => wire__crate__sdk_api__ClientHandle_network_connect_portal_impl(
+        59 => wire__crate__sdk_api__ClientHandle_logout_self_service_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        60 => wire__crate__sdk_api__ClientHandle_network_disconnect_portal_impl(
+        60 => wire__crate__sdk_api__ClientHandle_network_connect_portal_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        61 => wire__crate__sdk_api__ClientHandle_network_portal_observation_impl(
+        61 => wire__crate__sdk_api__ClientHandle_network_disconnect_portal_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        62 => wire__crate__sdk_api__ClientHandle_network_profile_password_for_fill_impl(
+        62 => wire__crate__sdk_api__ClientHandle_network_portal_observation_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        63 => wire__crate__sdk_api__ClientHandle_network_profiles_impl(
+        63 => wire__crate__sdk_api__ClientHandle_network_profile_password_for_fill_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        64 => wire__crate__sdk_api__ClientHandle_new_impl(port, ptr, rust_vec_len, data_len),
-        65 => wire__crate__sdk_api__ClientHandle_news_add_favorite_impl(
+        64 => wire__crate__sdk_api__ClientHandle_network_profiles_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        66 => wire__crate__sdk_api__ClientHandle_news_add_subscription_impl(
+        65 => wire__crate__sdk_api__ClientHandle_new_impl(port, ptr, rust_vec_len, data_len),
+        66 => wire__crate__sdk_api__ClientHandle_news_add_favorite_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        67 => {
+        67 => wire__crate__sdk_api__ClientHandle_news_add_subscription_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        68 => {
             wire__crate__sdk_api__ClientHandle_news_article_impl(port, ptr, rust_vec_len, data_len)
         }
-        68 => {
+        69 => {
             wire__crate__sdk_api__ClientHandle_news_articles_impl(port, ptr, rust_vec_len, data_len)
         }
-        69 => {
+        70 => {
             wire__crate__sdk_api__ClientHandle_news_catalog_impl(port, ptr, rust_vec_len, data_len)
         }
-        70 => wire__crate__sdk_api__ClientHandle_news_favorites_impl(
+        71 => wire__crate__sdk_api__ClientHandle_news_favorites_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        71 => wire__crate__sdk_api__ClientHandle_news_remove_favorite_impl(
+        72 => wire__crate__sdk_api__ClientHandle_news_remove_favorite_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        72 => wire__crate__sdk_api__ClientHandle_news_remove_subscription_impl(
+        73 => wire__crate__sdk_api__ClientHandle_news_remove_subscription_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        73 => {
+        74 => {
             wire__crate__sdk_api__ClientHandle_news_search_impl(port, ptr, rust_vec_len, data_len)
         }
-        74 => wire__crate__sdk_api__ClientHandle_news_subscription_articles_impl(
+        75 => wire__crate__sdk_api__ClientHandle_news_subscription_articles_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        75 => wire__crate__sdk_api__ClientHandle_news_subscriptions_impl(
+        76 => wire__crate__sdk_api__ClientHandle_news_subscriptions_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        76 => {
+        77 => {
             wire__crate__sdk_api__ClientHandle_overview_day_impl(port, ptr, rust_vec_len, data_len)
         }
-        77 => wire__crate__sdk_api__ClientHandle_physical_exam_result_impl(
+        78 => wire__crate__sdk_api__ClientHandle_physical_exam_result_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        78 => wire__crate__sdk_api__ClientHandle_prepare_network_profile_fill_impl(
+        79 => wire__crate__sdk_api__ClientHandle_prepare_network_profile_fill_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        79 => wire__crate__sdk_api__ClientHandle_program_completion_result_impl(
+        80 => wire__crate__sdk_api__ClientHandle_program_completion_result_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        80 => wire__crate__sdk_api__ClientHandle_refresh_self_service_captcha_impl(
+        81 => wire__crate__sdk_api__ClientHandle_refresh_self_service_captcha_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        81 => wire__crate__sdk_api__ClientHandle_registrar_exams_impl(
+        82 => wire__crate__sdk_api__ClientHandle_registrar_exams_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        82 => wire__crate__sdk_api__ClientHandle_registrar_grades_impl(
+        83 => wire__crate__sdk_api__ClientHandle_registrar_grades_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        83 => wire__crate__sdk_api__ClientHandle_registrar_semester_schedule_impl(
+        84 => wire__crate__sdk_api__ClientHandle_registrar_semester_schedule_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        84 => wire__crate__sdk_api__ClientHandle_reserves_detail_result_impl(
+        85 => wire__crate__sdk_api__ClientHandle_reserves_detail_result_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        85 => wire__crate__sdk_api__ClientHandle_reserves_search_result_impl(
+        86 => wire__crate__sdk_api__ClientHandle_reserves_search_result_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        86 => wire__crate__sdk_api__ClientHandle_save_network_profile_impl(
+        87 => wire__crate__sdk_api__ClientHandle_save_experience_preferences_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        87 => wire__crate__sdk_api__ClientHandle_self_service_account_impl(
+        88 => wire__crate__sdk_api__ClientHandle_save_network_profile_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        88 => wire__crate__sdk_api__ClientHandle_self_service_disconnect_device_impl(
+        89 => wire__crate__sdk_api__ClientHandle_self_service_account_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        89 => wire__crate__sdk_api__ClientHandle_self_service_login_phase_impl(
+        90 => wire__crate__sdk_api__ClientHandle_self_service_disconnect_device_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        90 => wire__crate__sdk_api__ClientHandle_self_service_online_devices_impl(
+        91 => wire__crate__sdk_api__ClientHandle_self_service_login_phase_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        91 => wire__crate__sdk_api__ClientHandle_self_service_usage_impl(
+        92 => wire__crate__sdk_api__ClientHandle_self_service_online_devices_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        92 => wire__crate__sdk_api__ClientHandle_send_identity_code_impl(
+        93 => wire__crate__sdk_api__ClientHandle_self_service_usage_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        93 => wire__crate__sdk_api__ClientHandle_service_hall_pending_impl(
+        94 => wire__crate__sdk_api__ClientHandle_send_identity_code_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        94 => wire__crate__sdk_api__ClientHandle_service_hall_phase_details_impl(
+        95 => wire__crate__sdk_api__ClientHandle_service_hall_pending_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        95 => wire__crate__sdk_api__ClientHandle_service_hall_services_impl(
+        96 => wire__crate__sdk_api__ClientHandle_service_hall_phase_details_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        96 => wire__crate__sdk_api__ClientHandle_service_hall_tasks_impl(
+        97 => wire__crate__sdk_api__ClientHandle_service_hall_services_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        97 => wire__crate__sdk_api__ClientHandle_sports_cancel_reservation_impl(
+        98 => wire__crate__sdk_api__ClientHandle_service_hall_tasks_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        98 => wire__crate__sdk_api__ClientHandle_sports_captcha_impl(
+        99 => wire__crate__sdk_api__ClientHandle_sports_cancel_reservation_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        99 => wire__crate__sdk_api__ClientHandle_sports_make_order_impl(
+        100 => wire__crate__sdk_api__ClientHandle_sports_captcha_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        100 => wire__crate__sdk_api__ClientHandle_sports_records_result_impl(
+        101 => wire__crate__sdk_api__ClientHandle_sports_make_order_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        101 => wire__crate__sdk_api__ClientHandle_sports_resources_result_impl(
+        102 => wire__crate__sdk_api__ClientHandle_sports_records_result_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        102 => wire__crate__sdk_api__ClientHandle_start_saved_self_service_login_impl(
+        103 => wire__crate__sdk_api__ClientHandle_sports_resources_result_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        103 => wire__crate__sdk_api__ClientHandle_start_self_service_login_impl(
+        104 => wire__crate__sdk_api__ClientHandle_start_saved_self_service_login_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        104 => wire__crate__sdk_api__ClientHandle_submit_identity_code_impl(
+        105 => wire__crate__sdk_api__ClientHandle_start_self_service_login_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        105 => wire__crate__sdk_api__ClientHandle_submit_self_service_captcha_impl(
+        106 => wire__crate__sdk_api__ClientHandle_submit_identity_code_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        106 => wire__crate__sdk_api__ClientHandle_update_network_profile_impl(
+        107 => wire__crate__sdk_api__ClientHandle_submit_self_service_captcha_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        107 => wire__crate__sdk_api__ClientHandle_water_brand_labels_impl(
+        108 => wire__crate__sdk_api__ClientHandle_update_network_profile_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        108 => {
+        109 => wire__crate__sdk_api__ClientHandle_water_brand_labels_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        110 => {
             wire__crate__sdk_api__ClientHandle_water_user_impl(port, ptr, rust_vec_len, data_len)
         }
-        109 => wire__crate__sdk_api__NetworkProfilePasswordHandle_expose_for_form_impl(
+        111 => wire__crate__sdk_api__NetworkProfilePasswordHandle_expose_for_form_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        110 => wire__crate__sdk_api__PreparedNetworkProfile_form_fields_impl(
+        112 => wire__crate__sdk_api__PreparedNetworkProfile_form_fields_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        111 => wire__crate__sdk_api__laundry_providers_impl(port, ptr, rust_vec_len, data_len),
-        112 => wire__crate__sdk_api__laundry_statuses_impl(port, ptr, rust_vec_len, data_len),
-        113 => wire__crate__sdk_api__suggest_identity_login_stage_impl(
+        113 => wire__crate__sdk_api__laundry_providers_impl(port, ptr, rust_vec_len, data_len),
+        114 => wire__crate__sdk_api__laundry_statuses_impl(port, ptr, rust_vec_len, data_len),
+        115 => wire__crate__sdk_api__suggest_identity_login_stage_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        114 => wire__crate__sdk_api__water_brands_impl(port, ptr, rust_vec_len, data_len),
+        116 => wire__crate__sdk_api__water_brands_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -12611,6 +12808,29 @@ impl flutter_rust_bridge::IntoIntoDart<crate::sdk_api::DailyOverviewResultDto>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::sdk_api::DormitoryLocationPreferenceDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.campus.into_into_dart().into_dart(),
+            self.building.into_into_dart().into_dart(),
+            self.floor.into_into_dart().into_dart(),
+            self.room.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::sdk_api::DormitoryLocationPreferenceDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::sdk_api::DormitoryLocationPreferenceDto>
+    for crate::sdk_api::DormitoryLocationPreferenceDto
+{
+    fn into_into_dart(self) -> crate::sdk_api::DormitoryLocationPreferenceDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::sdk_api::ElectricityPaymentHistoryDto {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -12805,6 +13025,33 @@ impl flutter_rust_bridge::IntoIntoDart<crate::sdk_api::ExamWeekdayDto>
     for crate::sdk_api::ExamWeekdayDto
 {
     fn into_into_dart(self) -> crate::sdk_api::ExamWeekdayDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::sdk_api::ExperiencePreferencesDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.compact.into_into_dart().into_dart(),
+            self.auto_refresh.into_into_dart().into_dart(),
+            self.preload.into_into_dart().into_dart(),
+            self.section_order.into_into_dart().into_dart(),
+            self.hidden_sections.into_into_dart().into_dart(),
+            self.pinned_services.into_into_dart().into_dart(),
+            self.dormitory.into_into_dart().into_dart(),
+            self.laundry_building.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::sdk_api::ExperiencePreferencesDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::sdk_api::ExperiencePreferencesDto>
+    for crate::sdk_api::ExperiencePreferencesDto
+{
+    fn into_into_dart(self) -> crate::sdk_api::ExperiencePreferencesDto {
         self
     }
 }
@@ -13122,6 +13369,27 @@ impl flutter_rust_bridge::IntoIntoDart<crate::sdk_api::LaundryBuildingGroupDto>
     for crate::sdk_api::LaundryBuildingGroupDto
 {
     fn into_into_dart(self) -> crate::sdk_api::LaundryBuildingGroupDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::sdk_api::LaundryBuildingPreferenceDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.provider.into_into_dart().into_dart(),
+            self.building_id.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::sdk_api::LaundryBuildingPreferenceDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::sdk_api::LaundryBuildingPreferenceDto>
+    for crate::sdk_api::LaundryBuildingPreferenceDto
+{
+    fn into_into_dart(self) -> crate::sdk_api::LaundryBuildingPreferenceDto {
         self
     }
 }
@@ -16871,6 +17139,16 @@ impl SseEncode for crate::sdk_api::DailyOverviewResultDto {
     }
 }
 
+impl SseEncode for crate::sdk_api::DormitoryLocationPreferenceDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Option<String>>::sse_encode(self.campus, serializer);
+        <Option<String>>::sse_encode(self.building, serializer);
+        <Option<String>>::sse_encode(self.floor, serializer);
+        <Option<String>>::sse_encode(self.room, serializer);
+    }
+}
+
 impl SseEncode for crate::sdk_api::ElectricityPaymentHistoryDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -16963,6 +17241,26 @@ impl SseEncode for crate::sdk_api::ExamWeekdayDto {
                     unimplemented!("");
                 }
             },
+            serializer,
+        );
+    }
+}
+
+impl SseEncode for crate::sdk_api::ExperiencePreferencesDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.compact, serializer);
+        <bool>::sse_encode(self.auto_refresh, serializer);
+        <bool>::sse_encode(self.preload, serializer);
+        <Vec<String>>::sse_encode(self.section_order, serializer);
+        <Vec<String>>::sse_encode(self.hidden_sections, serializer);
+        <Vec<String>>::sse_encode(self.pinned_services, serializer);
+        <Option<crate::sdk_api::DormitoryLocationPreferenceDto>>::sse_encode(
+            self.dormitory,
+            serializer,
+        );
+        <Option<crate::sdk_api::LaundryBuildingPreferenceDto>>::sse_encode(
+            self.laundry_building,
             serializer,
         );
     }
@@ -17132,6 +17430,14 @@ impl SseEncode for crate::sdk_api::LaundryBuildingGroupDto {
         <String>::sse_encode(self.key, serializer);
         <String>::sse_encode(self.label, serializer);
         <Vec<crate::sdk_api::LaundryBuildingDto>>::sse_encode(self.buildings, serializer);
+    }
+}
+
+impl SseEncode for crate::sdk_api::LaundryBuildingPreferenceDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.provider, serializer);
+        <String>::sse_encode(self.building_id, serializer);
     }
 }
 
@@ -18571,6 +18877,16 @@ impl SseEncode for Option<crate::sdk_api::CampusCardInteractionDto> {
     }
 }
 
+impl SseEncode for Option<crate::sdk_api::DormitoryLocationPreferenceDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::sdk_api::DormitoryLocationPreferenceDto>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<f64> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -18607,6 +18923,16 @@ impl SseEncode for Option<crate::sdk_api::IdentityLoginResultDto> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <crate::sdk_api::IdentityLoginResultDto>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<crate::sdk_api::LaundryBuildingPreferenceDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::sdk_api::LaundryBuildingPreferenceDto>::sse_encode(value, serializer);
         }
     }
 }

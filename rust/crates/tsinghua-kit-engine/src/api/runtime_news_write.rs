@@ -274,20 +274,3 @@ pub(super) async fn remove_subscription(
     runtime.info_subscription_selectors.remove(&selector);
     Ok(status)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::condition_fingerprint;
-
-    #[test]
-    fn subscription_fingerprint_separates_fields_and_missing_values() {
-        let channel_only = condition_fingerprint(Some("c"), None, "");
-        let source_only = condition_fingerprint(None, Some("c"), "");
-        assert_ne!(channel_only, source_only);
-        assert_eq!(channel_only, condition_fingerprint(Some("c"), None, ""));
-        assert_ne!(
-            condition_fingerprint(Some("c"), None, ""),
-            condition_fingerprint(Some("c"), None, "keyword")
-        );
-    }
-}

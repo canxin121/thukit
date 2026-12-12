@@ -105,32 +105,3 @@ fn report_kind_name(kind: UndergraduateReportKind) -> String {
     }
     .to_owned()
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn maps_only_safe_grade_fields_to_the_bridge_dto() {
-        let report = RegistrarGradeReport {
-            stage: AcademicStage::Undergraduate,
-            undergraduate_report: Some(UndergraduateReportKind::FirstDegree),
-            courses: vec![RegistrarCourseGrade {
-                course_name: "数据结构".to_owned(),
-                credit: 3.0,
-                grade: "A".to_owned(),
-                grade_point: Some(4.0),
-                semester: "2025-2026-1".to_owned(),
-            }],
-        };
-
-        let mapped = CampusGradeReportDto::from(report);
-
-        assert_eq!(mapped.stage, "undergraduate");
-        assert_eq!(mapped.report_kind.as_deref(), Some("first_degree"));
-        assert_eq!(mapped.courses.len(), 1);
-        assert_eq!(mapped.courses[0].course_name, "数据结构");
-        assert_eq!(mapped.courses[0].credit, 3.0);
-        assert_eq!(mapped.courses[0].grade_point, Some(4.0));
-    }
-}

@@ -132,17 +132,47 @@ pub(super) fn ready_batch(
 ) -> Vec<&CheckSpec> {
     if options.mode == ExecutionMode::App {
         ready.sort_by_key(|spec| priority(spec.id));
-        if let Some(first) = ready.first() {
-            let best = priority(first.id);
-            let handoff = first.id.ends_with("_session") || first.id == "portal_bootstrap";
-            ready.retain(|spec| priority(spec.id) == best);
-            if handoff {
-                ready.truncate(1);
-            }
+        if ready
+            .first()
+            .is_some_and(|spec| spec.id.ends_with("_session") || spec.id == "portal_bootstrap")
+        {
+            ready.truncate(1);
+        } else if let Some(handoff) = ready
+            .iter()
+            .position(|spec| spec.id.ends_with("_session") || spec.id == "portal_bootstrap")
+        {
+            ready.truncate(handoff);
         }
     }
     ready.truncate(options.concurrency);
     ready
+}
+
+fn dependency_chain_contains(case_id: &str, target: &str) -> bool {
+    CHECKS
+        .iter()
+        .find(|spec| spec.id == case_id)
+        .is_some_and(|spec| {
+            spec.dependencies.iter().any(|dependency| {
+                *dependency == target || dependency_chain_contains(dependency, target)
+            })
+        })
+}
+
+fn portal_bootstrap_is_only_needed_for_skipped_usereg(
+    cases: &std::collections::BTreeMap<String, CheckResult>,
+) -> bool {
+    cases.contains_key("usereg_session")
+        && !cases.keys().any(|id| {
+            id != "portal_bootstrap"
+                && CHECKS
+                    .iter()
+                    .find(|spec| spec.id == id)
+                    .is_some_and(|spec| {
+                        spec.service != "usereg"
+                            && dependency_chain_contains(spec.id, "portal_bootstrap")
+                    })
+        })
 }
 
 /// Poll futures in priority/FIFO order, without detached tasks. Dropping this
@@ -234,6 +264,14 @@ pub(super) async fn execute(
                     .or_else(|| {
                         (spec.service == "usereg" && !include_usereg)
                             .then_some("optional_login_not_selected")
+                    })
+                    .or_else(|| {
+                        (spec.id == "portal_bootstrap"
+                            && !include_usereg
+                            && portal_bootstrap_is_only_needed_for_skipped_usereg(
+                                &context.report.report.cases,
+                            ))
+                        .then_some("optional_login_not_selected")
                     });
                 if skipped.is_some() || terminal_failure {
                     let (status, reason) = if let Some(reason) = skipped {
