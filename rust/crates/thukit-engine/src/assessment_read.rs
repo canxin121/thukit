@@ -2104,21 +2104,25 @@ pub fn parse_assessment_list_html(html: &str) -> Result<AssessmentListRows, Asse
             }
             let index = rows.len();
             let cells = campus_html::direct_children(row.inner(), "td")?;
-            if cells.len() < MIN_ROW_CELLS {
+            let (name_idx, evaluated_idx, action_idx) = if cells.len() >= MIN_ROW_CELLS {
+                (NAME_CELL, EVALUATED_CELL, ACTION_CELL)
+            } else if cells.len() == 6 {
+                (2, 4, 5)
+            } else {
                 return Err(AssessmentParseError::UnrecognizedRow { row: index });
-            }
-            let name = cells[NAME_CELL].text();
+            };
+            let name = cells[name_idx].text();
             if name.is_empty() {
                 return Err(AssessmentParseError::MissingName { row: index });
             }
-            let route = action_route(&cells[ACTION_CELL])
+            let route = action_route(&cells[action_idx])
                 .ok_or(AssessmentParseError::MissingAction { row: index })?;
             if route_parts(&route).is_none() {
                 return Err(AssessmentParseError::InvalidRoute { row: index });
             }
             rows.push(AssessmentRow {
                 name: bounded_name(&name),
-                evaluated: cells[EVALUATED_CELL].text() == EVALUATED_TEXT,
+                evaluated: cells[evaluated_idx].text() == EVALUATED_TEXT,
                 route,
             });
         }
@@ -2136,16 +2140,26 @@ pub fn parse_assessment_list_html(html: &str) -> Result<AssessmentListRows, Asse
 /// reworded action is a missing action rather than a sliced-up fragment.
 fn action_route(cell: &RawElement) -> Option<String> {
     let source = cell.inner();
-    let start = source.find(ACTION_CALL_OPEN)? + ACTION_CALL_OPEN.len();
-    let end = source[start..].find(ACTION_CALL_CLOSE)? + start;
-    if end <= start {
+    let (raw, unescape_amp) = if let Some(s) = source.find(ACTION_CALL_OPEN) {
+        let start = s + ACTION_CALL_OPEN.len();
+        let end = source[start..].find(ACTION_CALL_CLOSE)? + start;
+        (&source[start..end], false)
+    } else if let Some(s) = source.find("Body(&#39;") {
+        let start = s + "Body(&#39;".len();
+        let end = source[start..].find("&#39;) })")? + start;
+        (&source[start..end], true)
+    } else {
         return None;
-    }
-    let route = source[start..end].trim();
+    };
+    let route = if unescape_amp {
+        raw.trim().replace("&amp;", "&")
+    } else {
+        raw.trim().to_owned()
+    };
     if route.is_empty() || route.len() > MAX_ROUTE_CHARS {
         return None;
     }
-    Some(route.to_owned())
+    Some(route)
 }
 
 /// Keeps one course name inside the bounded public shape.
@@ -2169,6 +2183,26 @@ fn bounded_name(value: &str) -> String {
 ///
 /// A page that fails these is a changed deployment, not a form with fewer
 /// fields.
+
+fn scan_nested_with_class(
+    body: &str,
+    tag: &str,
+    class: &str,
+) -> Result<Vec<RawElement>, ScanError> {
+    let mut found = Vec::new();
+    let mut stack = vec![body.to_owned()];
+    while let Some(fragment) = stack.pop() {
+        for element in campus_html::scan(&fragment, tag)? {
+            if element.has_class(class) {
+                found.push(element);
+            } else {
+                stack.push(element.inner().to_owned());
+            }
+        }
+    }
+    Ok(found)
+}
+
 pub(crate) fn parse_assessment_form_html(
     html: &str,
 ) -> Result<AssessmentFormBody, AssessmentParseError> {
@@ -2176,13 +2210,24 @@ pub(crate) fn parse_assessment_form_html(
     let basics = campus_html::scan_with_id(trimmed, "div", BASICS_CONTAINER_ID)?
         .into_iter()
         .next()
+        .or_else(|| {
+            campus_html::scan_with_id(trimmed, "form", BASICS_CONTAINER_ID)
+                .ok()
+                .and_then(|v| v.into_iter().next())
+        })
         .ok_or(AssessmentParseError::MissingForm)?
         .inner()
         .to_owned();
     let transaction = transaction_fields(&basics)?;
     let suggestion = overall_suggestion(trimmed)?;
     let (score_name, score) = overall_score(trimmed)?;
-    let panes = campus_html::scan_with_class(trimmed, "div", PERSON_TABLE_CONTAINER_CLASS)?;
+    let mut panes = campus_html::scan_with_class(trimmed, "div", PERSON_TABLE_CONTAINER_CLASS)?;
+    if panes.is_empty() {
+        panes = scan_nested_with_class(&basics, "div", PERSON_TABLE_CONTAINER_CLASS)?;
+    }
+    if panes.is_empty() {
+        panes = scan_nested_with_class(trimmed, "div", PERSON_TABLE_CONTAINER_CLASS)?;
+    }
     let teachers = parse_person_tables(panes.first(), AssessmentPersonRole::Teacher)?;
     let assistants = parse_person_tables(panes.get(2), AssessmentPersonRole::Assistant)?;
     if teachers.is_empty() && assistants.is_empty() {
@@ -2242,10 +2287,13 @@ fn transaction_fields(fragment: &str) -> Result<Vec<AssessmentFormField>, Assess
             value: value.to_owned(),
         });
     }
-    if !fields
+    let has_wjid = fields
         .iter()
-        .any(|field| field.name.eq_ignore_ascii_case(SUBMIT_TOKEN_NAME))
-    {
+        .any(|field| field.name.eq_ignore_ascii_case(SUBMIT_TOKEN_NAME));
+    let has_grad_keys = fields.iter().any(|f| f.name == "kch")
+        && fields.iter().any(|f| f.name == "kxh")
+        && fields.iter().any(|f| f.name == "kcpgjgDtos[0].xnxq");
+    if !has_wjid && !has_grad_keys {
         return Err(AssessmentParseError::MissingForm);
     }
     Ok(fields)

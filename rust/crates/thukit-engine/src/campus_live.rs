@@ -286,8 +286,8 @@ pub struct CampusLiveDataSource {
     registrar: RegistrarClient,
     config: CampusLiveConfig,
     todo_source: DynCampusTodoSource,
-    learn_csrf: Option<BoundCsrfToken>,
-    learn_csrf_parameter: Option<String>,
+    pub(crate) learn_csrf: Option<BoundCsrfToken>,
+    pub(crate) learn_csrf_parameter: Option<String>,
     overview_learn_available: bool,
     overview_registrar_available: bool,
 }

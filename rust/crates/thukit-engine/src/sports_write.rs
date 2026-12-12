@@ -1362,3 +1362,276 @@ fn path_contains_encoded_escape(path: &str) -> bool {
     let lower = path.to_ascii_lowercase();
     lower.contains("%2e") || lower.contains("%2f") || lower.contains("%5c") || lower.contains("%25")
 }
+
+// ---------------------------------------------------------------------------
+// New Tsinghua Sports Venue System (`https://www.sports.tsinghua.edu.cn/venue/site`)
+// ---------------------------------------------------------------------------
+
+pub const VENUE_API_BASE_URL: &str = "https://www.sports.tsinghua.edu.cn/venue/site";
+pub const VENUE_ADD_RESERVE_PATH: &str = "/api/reserve/addReserve";
+pub const VENUE_CANCEL_RESERVE_PATH: &str = "/api/reserve/cancelReserve";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VenueReserveTimeRange {
+    pub start_time: String,
+    pub end_time: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VenueAddReserveRequest {
+    pub scene_uuid: String,
+    pub scene_use_type: Option<String>,
+    pub site_uuid: String,
+    pub site_type: Option<String>,
+    /// One of `"CURRENT_RESERVE"`, `"PERIOD_RESERVE"`, or `"CROSS_RESERVE"`.
+    pub resv_kind: String,
+    pub resv_member: Vec<String>,
+    pub reserve_time: Vec<VenueReserveTimeRange>,
+    pub pay_type: Option<String>,
+    pub purchase_uuid: Option<String>,
+    pub lock_key: Option<String>,
+    pub ignore_error: Option<u32>,
+    pub captcha: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VenueAddReserveReceipt {
+    pub outcome: SportsWriteOutcome,
+    pub resv_ids: Vec<String>,
+    pub has_period_conflict: bool,
+    pub code: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VenueCancelReserveReceipt {
+    pub outcome: SportsWriteOutcome,
+    pub code: Option<i64>,
+}
+
+impl SportsWriteAdapter {
+    fn build_venue_signed_url(api_path: &str) -> Result<Url, SportsWriteAdapterError> {
+        let mut url = Url::parse(&format!("{VENUE_API_BASE_URL}{api_path}"))
+            .map_err(|_| SportsWriteAdapterError::InvalidBaseUrl)?;
+        crate::sports_read::append_venue_sign_query(&mut url);
+        Ok(url)
+    }
+
+    /// Submits a reservation on the new venue system (`POST /api/reserve/addReserve`).
+    ///
+    /// Dispatched strictly once via `execute_once_exclusive` without retries.
+    pub async fn venue_add_reserve(
+        &self,
+        venue_token: &str,
+        req: &VenueAddReserveRequest,
+    ) -> Result<VenueAddReserveReceipt, SportsWriteAdapterError> {
+        if venue_token.trim().is_empty() {
+            return Err(SportsWriteAdapterError::SessionExpired);
+        }
+        let url = Self::build_venue_signed_url(VENUE_ADD_RESERVE_PATH)?;
+        let reserve_time: Vec<serde_json::Value> = req
+            .reserve_time
+            .iter()
+            .map(|r| {
+                serde_json::json!({
+                    "startTime": r.start_time,
+                    "endTime": r.end_time,
+                })
+            })
+            .collect();
+        let mut payload = serde_json::json!({
+            "sceneUuid": req.scene_uuid,
+            "siteUuid": req.site_uuid,
+            "resvKind": req.resv_kind,
+            "resvMember": req.resv_member,
+            "reserveTime": reserve_time,
+            "ignoreError": req.ignore_error.unwrap_or(0),
+        });
+        if let Some(obj) = payload.as_object_mut() {
+            if let Some(v) = &req.scene_use_type {
+                obj.insert("sceneUseType".to_owned(), serde_json::json!(v));
+            }
+            if let Some(v) = &req.site_type {
+                obj.insert("siteType".to_owned(), serde_json::json!(v));
+            }
+            if let Some(v) = &req.pay_type {
+                obj.insert("payType".to_owned(), serde_json::json!(v));
+            }
+            if let Some(v) = &req.purchase_uuid {
+                obj.insert("purchaseUuid".to_owned(), serde_json::json!(v));
+            }
+            if let Some(v) = &req.lock_key {
+                obj.insert("lockKey".to_owned(), serde_json::json!(v));
+            }
+            if let Some(v) = &req.captcha {
+                obj.insert("captcha".to_owned(), serde_json::json!(v));
+            }
+        }
+        let body = serde_json::to_vec(&payload)
+            .map_err(|_| SportsWriteAdapterError::WriteOperation)?;
+        let request = self
+            .transport
+            .client()
+            .post(url)
+            .header(reqwest::header::ACCEPT, "application/json")
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .header("token", venue_token)
+            .body(body)
+            .build()
+            .map_err(|_| SportsWriteAdapterError::WriteOperation)?;
+
+        let Ok(response) = self
+            .transport
+            .execute_once_exclusive(self.transport.client(), request)
+            .await
+        else {
+            return Ok(VenueAddReserveReceipt {
+                outcome: SportsWriteOutcome::Unrecognized,
+                resv_ids: Vec::new(),
+                has_period_conflict: false,
+                code: None,
+            });
+        };
+
+        let status = response.status();
+        if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
+            return Ok(VenueAddReserveReceipt {
+                outcome: SportsWriteOutcome::LoginRequired,
+                resv_ids: Vec::new(),
+                has_period_conflict: false,
+                code: None,
+            });
+        }
+        if !status.is_success() {
+            return Err(SportsWriteAdapterError::HttpStatus { status });
+        }
+        let Ok(text) = response.text().await else {
+            return Ok(VenueAddReserveReceipt {
+                outcome: SportsWriteOutcome::Unrecognized,
+                resv_ids: Vec::new(),
+                has_period_conflict: false,
+                code: None,
+            });
+        };
+        let Ok(json) = serde_json::from_str::<serde_json::Value>(&text) else {
+            return Ok(VenueAddReserveReceipt {
+                outcome: SportsWriteOutcome::Unrecognized,
+                resv_ids: Vec::new(),
+                has_period_conflict: false,
+                code: None,
+            });
+        };
+        if crate::sports_read::venue_json_is_auth_expired(&json) {
+            return Ok(VenueAddReserveReceipt {
+                outcome: SportsWriteOutcome::LoginRequired,
+                resv_ids: Vec::new(),
+                has_period_conflict: false,
+                code: json.get("code").and_then(|v| v.as_i64()),
+            });
+        }
+        let code = json.get("code").and_then(|v| v.as_i64());
+        let resv_ids = json
+            .get("data")
+            .and_then(|d| d.get("resvIds"))
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|item| item.as_str().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let has_period_conflict = json
+            .get("data")
+            .and_then(|d| d.get("periodResvConflict"))
+            .and_then(|v| v.as_array())
+            .map(|arr| !arr.is_empty())
+            .unwrap_or(false);
+        let outcome = match code {
+            Some(0) => SportsWriteOutcome::Accepted,
+            Some(_) => SportsWriteOutcome::Refused,
+            None => SportsWriteOutcome::Unrecognized,
+        };
+        Ok(VenueAddReserveReceipt {
+            outcome,
+            resv_ids,
+            has_period_conflict,
+            code,
+        })
+    }
+
+    /// Cancels a reservation on the new venue system (`POST /api/reserve/cancelReserve`).
+    ///
+    /// Dispatched strictly once via `execute_once_exclusive` without retries.
+    pub async fn venue_cancel_reserve(
+        &self,
+        venue_token: &str,
+        resv_uuid: &str,
+    ) -> Result<VenueCancelReserveReceipt, SportsWriteAdapterError> {
+        if venue_token.trim().is_empty() {
+            return Err(SportsWriteAdapterError::SessionExpired);
+        }
+        if resv_uuid.trim().is_empty() {
+            return Err(SportsWriteAdapterError::WriteOperation);
+        }
+        let url = Self::build_venue_signed_url(VENUE_CANCEL_RESERVE_PATH)?;
+        let payload = serde_json::json!({ "resvUuid": resv_uuid });
+        let body = serde_json::to_vec(&payload)
+            .map_err(|_| SportsWriteAdapterError::WriteOperation)?;
+        let request = self
+            .transport
+            .client()
+            .post(url)
+            .header(reqwest::header::ACCEPT, "application/json")
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .header("token", venue_token)
+            .body(body)
+            .build()
+            .map_err(|_| SportsWriteAdapterError::WriteOperation)?;
+
+        let Ok(response) = self
+            .transport
+            .execute_once_exclusive(self.transport.client(), request)
+            .await
+        else {
+            return Ok(VenueCancelReserveReceipt {
+                outcome: SportsWriteOutcome::Unrecognized,
+                code: None,
+            });
+        };
+
+        let status = response.status();
+        if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
+            return Ok(VenueCancelReserveReceipt {
+                outcome: SportsWriteOutcome::LoginRequired,
+                code: None,
+            });
+        }
+        if !status.is_success() {
+            return Err(SportsWriteAdapterError::HttpStatus { status });
+        }
+        let Ok(text) = response.text().await else {
+            return Ok(VenueCancelReserveReceipt {
+                outcome: SportsWriteOutcome::Unrecognized,
+                code: None,
+            });
+        };
+        let Ok(json) = serde_json::from_str::<serde_json::Value>(&text) else {
+            return Ok(VenueCancelReserveReceipt {
+                outcome: SportsWriteOutcome::Unrecognized,
+                code: None,
+            });
+        };
+        if crate::sports_read::venue_json_is_auth_expired(&json) {
+            return Ok(VenueCancelReserveReceipt {
+                outcome: SportsWriteOutcome::LoginRequired,
+                code: json.get("code").and_then(|v| v.as_i64()),
+            });
+        }
+        let code = json.get("code").and_then(|v| v.as_i64());
+        let outcome = match code {
+            Some(0) => SportsWriteOutcome::Accepted,
+            Some(_) => SportsWriteOutcome::Refused,
+            None => SportsWriteOutcome::Unrecognized,
+        };
+        Ok(VenueCancelReserveReceipt { outcome, code })
+    }
+}

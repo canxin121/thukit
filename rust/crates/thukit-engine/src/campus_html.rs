@@ -269,7 +269,11 @@ fn decode_entities(value: &str) -> String {
     while let Some(position) = remainder.find('&') {
         out.push_str(&remainder[..position]);
         remainder = &remainder[position..];
-        let window = &remainder[..remainder.len().min(32)];
+        let mut end = remainder.len().min(32);
+        while end > 0 && !remainder.is_char_boundary(end) {
+            end -= 1;
+        }
+        let window = &remainder[..end];
         let Some(semicolon) = window.find(';') else {
             out.push('&');
             remainder = &remainder[1..];

@@ -362,7 +362,6 @@ impl DormElectricityAdapterError {
             Self::Parse(DormElectricityParseError::EmptyHistoryStatus { .. }) => {
                 "electricity_history_status"
             }
-            Self::Parse(_) => "electricity_parse",
         }
     }
     pub fn is_session_expired(&self) -> bool {
@@ -806,10 +805,12 @@ fn parse_history_table_inner(
 
         let sequence = if columns[1].is_empty() {
             None
+        } else if !columns[1].chars().all(|ch| ch.is_ascii_digit()) {
+            return Err(DormElectricityParseError::InvalidHistorySequence { row: row_index });
         } else {
-            Some(columns[1].parse::<u64>().map_err(|_| {
-                DormElectricityParseError::InvalidHistorySequence { row: row_index }
-            })?)
+            // Order numbers can exceed u64::MAX (e.g. 21-digit WeChat order IDs);
+            // the full string is preserved in `source_columns[1]`.
+            columns[1].parse::<u64>().ok()
         };
         if columns[2].is_empty() || !valid_legacy_timestamp(&columns[2]) {
             return Err(DormElectricityParseError::InvalidHistoryTimestamp { row: row_index });

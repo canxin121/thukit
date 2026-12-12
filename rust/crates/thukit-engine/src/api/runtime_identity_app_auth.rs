@@ -42,6 +42,53 @@ fn service_stage(target: ServiceSecondFactorTarget) -> Option<(&'static str, &'s
     }
 }
 
+
+fn pinned_campus_origins_for_mapping(mapping: &Url) -> Vec<Url> {
+    let mut origins = Vec::new();
+    let path = mapping.path();
+    let hosts: &[&str] = if path.starts_with("/http/77726476706e69737468656265737421e2f2529935266d43300480aed641303c455d43259619a3eaf6eebb99") {
+        &["http://reserves.lib.tsinghua.edu.cn", "https://reserves.lib.tsinghua.edu.cn"]
+    } else if path.starts_with("/https/77726476706e69737468656265737421f3f643d22b396a1e6a1b80a29f5d363409e413829737d1") {
+        &["https://cab.lib.tsinghua.edu.cn", "http://cab.lib.tsinghua.edu.cn"]
+    } else if path.starts_with("/https/77726476706e69737468656265737421e3f24088693c6152301c9aa596522b204c02212b859d0a19") {
+        &["http://seat.lib.tsinghua.edu.cn", "https://seat.lib.tsinghua.edu.cn"]
+    } else {
+        &[]
+    };
+    for raw in hosts {
+        if let Ok(url) = Url::parse(raw) {
+            origins.push(url);
+        }
+    }
+    origins
+}
+
+fn rebase_campus_callback_to_mapping(candidate: &Url, mapping: &Url) -> Option<Url> {
+    let allowed = pinned_campus_origins_for_mapping(mapping);
+    if !allowed.iter().any(|origin| same_origin(candidate, origin)) {
+        return None;
+    }
+    if !candidate.username().is_empty()
+        || candidate.password().is_some()
+        || candidate.fragment().is_some()
+        || candidate.path().len() > 2048
+        || candidate.path().contains(['\\', '\r', '\n'])
+        || candidate
+            .query()
+            .is_some_and(|q| q.len() > 8192 || q.contains(['\r', '\n']))
+    {
+        return None;
+    }
+    let mut target = mapping.clone();
+    target.set_path(&format!(
+        "{}{}",
+        mapping.path().trim_end_matches('/'),
+        candidate.path()
+    ));
+    target.set_query(candidate.query());
+    mapped_target_url(&target, mapping).then_some(target)
+}
+
 fn response_candidate(
     client: &IdentityClient,
     mapping: &Url,
@@ -55,6 +102,9 @@ fn response_candidate(
         return Some(final_url.clone());
     }
     if let Some(location) = redirect_location {
+        if let Some(rebased) = rebase_campus_callback_to_mapping(location, mapping) {
+            return Some(rebased);
+        }
         let is_webvpn_other_navigation = webvpn_other_navigation_url_allowed(location, config);
         if accepted_specific_target_url(location, client, mapping, config)
             || (same_origin(final_url, config.webvpn_origin()) && is_webvpn_other_navigation)
@@ -70,11 +120,12 @@ fn response_candidate(
     if evidence.failure.is_some()
         || evidence.has_login_form
         || evidence.second_factor_marker.is_some()
+        || client.service_check_single_action(final_url, body).is_some()
     {
         return None;
     }
     let identity_origin = client.config().base_url.clone();
-    [
+    if let Some(found) = [
         identity_origin,
         config.oauth_origin().clone(),
         config.webvpn_origin().clone(),
@@ -88,7 +139,16 @@ fn response_candidate(
                     || (same_origin(final_url, config.webvpn_origin())
                         && webvpn_other_navigation_url_allowed(candidate, config))
             })
-    })
+    }) {
+        return Some(found);
+    }
+    pinned_campus_origins_for_mapping(mapping)
+        .iter()
+        .find_map(|origin| {
+            client
+                .first_static_redirect_url_for_origin(final_url, body, origin)
+                .and_then(|candidate| rebase_campus_callback_to_mapping(&candidate, mapping))
+        })
 }
 
 fn accepted_target_url(
@@ -205,14 +265,13 @@ fn reference_identity_handoff_url(
         Some(query) => format!("{}?{query}", candidate.path()),
         None => candidate.path().to_owned(),
     };
-    {
-        let mut query = broker.query_pairs_mut();
-        query
-            .append_pair("scheme", candidate.scheme())
-            .append_pair("host", candidate.host_str()?)
-            .append_pair("port", &candidate.port_or_known_default()?.to_string())
-            .append_pair("uri", &uri);
-    }
+    let safe_uri = uri.replace('&', "%26");
+    broker.set_query(Some(&format!(
+        "scheme={}&host={}&port={}&uri={safe_uri}",
+        candidate.scheme(),
+        candidate.host_str()?,
+        candidate.port_or_known_default()?,
+    )));
     accepted_target_url(&broker, client, mapping, config).then_some(broker)
 }
 
@@ -652,7 +711,10 @@ fn reference_webvpn_handoff_completed(
     mapping: &Url,
     config: &WebVpnIdentityConfig,
 ) -> bool {
-    if !status.is_success() || !same_origin(url, config.webvpn_origin()) {
+    if !status.is_success()
+        || !same_origin(url, config.webvpn_origin())
+        || url.path().starts_with("/wengine-vpn/failed")
+    {
         return false;
     }
     if mapped_target_url(url, mapping) {
@@ -927,6 +989,33 @@ impl CampusRuntime {
         }
         if !page.status.is_success() {
             return Err(self.record_business_failure(service, stage, "identity_http"));
+        }
+        if let Some(response) = self
+            .identity
+            .identity()
+            .continue_service_check_single(&page, &self.fingerprint)
+            .await
+            .map_err(|_| self.record_business_failure(service, stage, "identity_network"))?
+        {
+            self.recovery.target_handoffs.insert(target);
+            let response_evidence = client.parse_login_page(response.body());
+            if response_evidence.second_factor_marker.is_some() {
+                return self.pause_for_service_second_factor(target).await;
+            }
+            if let Some(failure) = response_evidence.failure.as_ref() {
+                failure.trace_safe_diagnostic();
+            }
+            let Some(candidate) = selected_handoff(&client, &response, mapping.clone(), &config)
+            else {
+                return Err(self.record_business_failure(
+                    service,
+                    stage,
+                    "identity_target_unconfirmed",
+                ));
+            };
+            return self
+                .finish_identity_app_handoff(user, target, candidate, mapping)
+                .await;
         }
         let evidence = client.parse_login_page(page.body());
         if evidence.second_factor_marker.is_some() {

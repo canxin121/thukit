@@ -10669,6 +10669,7 @@ impl CampusRuntime {
         crate::telemetry::observe("physical_exam", "load_physical_exam_result", async {
             self.allow_live_operation()?;
             let user = self.ensure_identity_user_for_live_read().await?;
+            self.apply_reference_academic_stage(&user);
             match self.ensure_physical_exam_reader_session(&user).await {
                 Ok(()) => {}
                 Err(error) => return Err(error),
@@ -13945,10 +13946,14 @@ impl CampusRuntime {
         let outcome = self.finish_authenticated_inner(result).await;
         self.advance_login_services().await;
         // The primary password is needed only while completing this explicit
-        // authentication boundary. Later target-service recovery must use the
-        // one-shot private-vault boundary below instead of retaining plaintext in
-        // the Runtime for the rest of the process lifetime.
-        self.primary_password = None;
+        // authentication boundary. In standalone verifier mode (`!persist_sessions`),
+        // the short-lived process has no private credential vault and must still
+        // establish downstream target sessions (portal, electricity, campus card,
+        // reserves, library room) in the same run, so keep `primary_password` in
+        // memory until the verifier runtime is dropped.
+        if self.persist_sessions {
+            self.primary_password = None;
+        }
         outcome
     }
 
@@ -15911,21 +15916,29 @@ impl CampusRuntime {
         crate::telemetry::observe("program", "load_program_completion_result", async {
             self.allow_live_operation()?;
             let user = self.ensure_identity_user_for_live_read().await?;
+            self.apply_reference_academic_stage(&user);
+            let is_graduate = self.stage == AcademicStage::Graduate;
+            let roam_target = if is_graduate {
+                crate::program_read::GRADUATE_PROGRAM_WEBVPN_TARGET
+            } else {
+                crate::program_read::PROGRAM_WEBVPN_TARGET
+            };
             self.ensure_program_reader_session(&user).await?;
 
             let mut result = {
                 let Some(adapter) = self.program_adapter.as_ref() else {
                     return self.fail("培养方案服务会话未建立");
                 };
-                adapter.read_completion_with_proof().await
+                if is_graduate {
+                    adapter.read_graduate_completion_with_proof().await
+                } else {
+                    adapter.read_completion_with_proof().await
+                }
             };
             if result.is_err() {
                 let first_read_expired =
                     matches!(&result, Err(error) if error.is_session_expired());
-                if let Err(reason) = self
-                    .roam_default_after_read_failure(crate::program_read::PROGRAM_WEBVPN_TARGET)
-                    .await
-                {
+                if let Err(reason) = self.roam_default_after_read_failure(roam_target).await {
                     if first_read_expired {
                         self.invalidate_program_session();
                     }
@@ -15934,7 +15947,11 @@ impl CampusRuntime {
                 let Some(adapter) = self.program_adapter.as_ref() else {
                     return self.fail("培养方案服务会话未建立");
                 };
-                result = adapter.read_completion_with_proof().await;
+                result = if is_graduate {
+                    adapter.read_graduate_completion_with_proof().await
+                } else {
+                    adapter.read_completion_with_proof().await
+                };
             }
             if matches!(&result, Err(error) if error.is_session_expired()) {
                 self.invalidate_program_session();
@@ -16879,11 +16896,114 @@ impl CampusRuntime {
         base_url.set_path(mapping.path());
         base_url.set_query(None);
         base_url.set_fragment(None);
-        let adapter =
+        let mut adapter =
             SportsAdapter::try_with_transport(base_url, self.identity.transport().clone())
                 .map_err(|error| self.record_error(format!("sports adapter: {error}")))?;
+        if let Ok(token) = self.establish_sports_venue_token(&adapter).await {
+            adapter.set_venue_token(token);
+        }
         self.sports_adapter = Some(adapter);
         Ok(())
+    }
+
+    async fn establish_sports_venue_token(
+        &self,
+        adapter: &SportsAdapter,
+    ) -> Result<String, String> {
+        let mut current_url = adapter
+            .fetch_venue_cas_login_url()
+            .await
+            .map_err(|e| format!("sports_venue_cas_list: {e}"))?;
+        let transport = self.identity.transport();
+
+        for _ in 0..12 {
+            if current_url.host_str() == Some("www.sports.tsinghua.edu.cn")
+                && current_url.path().ends_with("/login.html")
+            {
+                let mut uni_token = None;
+                let mut ext_info = String::new();
+                for (k, v) in current_url.query_pairs() {
+                    if k == "uniToken" && !v.is_empty() {
+                        uni_token = Some(v.into_owned());
+                    } else if k == "extInfo" {
+                        ext_info = v.into_owned();
+                    }
+                }
+                if let Some(uni_token) = uni_token {
+                    return adapter
+                        .exchange_venue_cas_token(&uni_token, &ext_info)
+                        .await
+                        .map_err(|e| format!("sports_venue_cas_token: {e}"));
+                }
+            }
+
+            let response = transport
+                .send(transport.client().get(current_url.clone()))
+                .await
+                .map_err(|e| format!("sports_venue_sso_http: {e}"))?;
+            let status = response.status();
+            let final_url = response.url().clone();
+            let location = response
+                .headers()
+                .get(reqwest::header::LOCATION)
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| final_url.join(v).ok());
+            let body = crate::telemetry::timing::read_text(response)
+                .await
+                .map_err(|e| format!("sports_venue_sso_body: {e}"))?;
+
+            if let Some(next_url) = location {
+                current_url = next_url;
+                continue;
+            }
+            if final_url.host_str() == Some("www.sports.tsinghua.edu.cn")
+                && final_url.path().ends_with("/login.html")
+            {
+                current_url = final_url;
+                continue;
+            }
+            if final_url.host_str() == Some("id.tsinghua.edu.cn") {
+                let page = crate::identity_execution::IdentityHttpResponse::from_service_navigation(
+                    status,
+                    final_url.clone(),
+                    None,
+                    body,
+                );
+                if let Some(checked) = self
+                    .identity
+                    .identity()
+                    .continue_service_check_single(&page, &self.fingerprint)
+                    .await
+                    .map_err(|e| format!("sports_venue_check_single: {e}"))?
+                {
+                    if let Some(next_url) = checked.redirect_location {
+                        current_url = next_url;
+                        continue;
+                    }
+
+                    if let Some(href) = crate::campus_html::scan(checked.body(), "a")
+                        .ok()
+                        .and_then(|anchors| {
+                            anchors.into_iter().find_map(|a| {
+                                let href = a.attr("href")?;
+                                if href.contains("sports.tsinghua.edu.cn") {
+                                    checked.final_url.join(href).ok()
+                                } else {
+                                    None
+                                }
+                            })
+                        })
+                    {
+                        current_url = href;
+                        continue;
+                    }
+                    current_url = checked.final_url;
+                    continue;
+                }
+            }
+            break;
+        }
+        Err("sports_venue_sso_incomplete".to_owned())
     }
 
     /// Reads one venue's limits, configured phone number, and slot list for one
@@ -22853,5 +22973,52 @@ fn trusted_device_status_name(status: TrustedDeviceStatus) -> &'static str {
         TrustedDeviceStatus::Rejected => "rejected",
         TrustedDeviceStatus::InvalidResponse => "invalid_response",
         TrustedDeviceStatus::RequestFailed => "request_failed",
+    }
+}
+
+impl CampusRuntime {
+    pub(crate) fn shared_transport(&self) -> crate::CampusHttpTransport {
+        self.identity.transport().clone()
+    }
+
+    pub(crate) fn learn_write_context(
+        &self,
+    ) -> Option<(crate::learn_write::LearnWriteAdapter, crate::session::BoundCsrfToken)> {
+        let source = self.learn_source.as_ref()?;
+        let csrf = source.learn_csrf.clone()?;
+        let adapter = crate::learn_write::LearnWriteAdapter::new(
+            source.learn().clone(),
+            source.registrar().transport().clone(),
+        );
+        let adapter = match source.learn_csrf_parameter.as_deref() {
+            Some(param) => adapter.with_csrf_parameter(param).ok()?,
+            None => adapter,
+        };
+        Some((adapter, csrf))
+    }
+
+    pub(crate) fn library_room_write_adapter(
+        &self,
+    ) -> Result<
+        crate::library_room_write::LibraryRoomWriteAdapter,
+        crate::library_room_write::LibraryRoomWriteError,
+    > {
+        let Some(adapter) = self.library_room_adapter.as_ref() else {
+            return Err(crate::library_room_write::LibraryRoomWriteError::SessionExpired);
+        };
+        let config = crate::library_room_read::LibraryRoomAdapterConfig::new(adapter.base_url().as_str())
+            .map_err(|_| crate::library_room_write::LibraryRoomWriteError::InvalidBaseUrl)?;
+        crate::library_room_write::LibraryRoomWriteAdapter::try_with_transport(
+            config,
+            adapter.transport().clone(),
+        )
+    }
+
+    pub(crate) fn sports_adapter(&self) -> Option<&crate::sports_read::SportsAdapter> {
+        self.sports_adapter.as_ref()
+    }
+
+    pub(crate) fn program_adapter(&self) -> Option<&crate::program_read::ProgramAdapter> {
+        self.program_adapter.as_ref()
     }
 }

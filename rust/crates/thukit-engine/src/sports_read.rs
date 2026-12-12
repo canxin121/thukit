@@ -606,6 +606,7 @@ pub struct SportsAdapter {
     transport: CampusHttpTransport,
     profile: SportsProfile,
     binding: u64,
+    venue_token: Option<String>,
 }
 
 impl SportsAdapter {
@@ -624,7 +625,12 @@ impl SportsAdapter {
             transport,
             profile: SportsProfile::standard(),
             binding: NEXT_SPORTS_ADAPTER_BINDING.fetch_add(1, Ordering::Relaxed),
+            venue_token: None,
         })
+    }
+
+    pub fn venue_token(&self) -> Option<&str> {
+        self.venue_token.as_deref()
     }
 
     pub fn transport(&self) -> &CampusHttpTransport {
@@ -665,6 +671,346 @@ impl SportsAdapter {
     /// module dispatches them **sequentially** through the shared transport and
     /// request gate, so one call stays inside the gate's bounded read
     /// dispatch.
+    pub fn set_venue_token(&mut self, token: String) {
+        self.venue_token = Some(token);
+    }
+
+    pub fn has_venue_token(&self) -> bool {
+        self.venue_token.is_some()
+    }
+
+    pub async fn fetch_venue_cas_login_url(&self) -> Result<Url, SportsAdapterError> {
+        let mut url = Url::parse("https://www.sports.tsinghua.edu.cn/venue/site/cas/address/list")
+            .map_err(|_| SportsAdapterError::InvalidBaseUrl)?;
+        append_venue_sign_query(&mut url);
+        url.query_pairs_mut()
+            .append_pair(
+                "redirectUrl",
+                "https://www.sports.tsinghua.edu.cn/venue/login.html",
+            )
+            .append_pair("queryParam", "typeCode=1");
+        let response = self
+            .transport
+            .send(self.transport.client().get(url))
+            .await
+            .map_err(|error| SportsAdapterError::Transport(TransportError::Request(error)))?;
+        let status = response.status();
+        let body = crate::telemetry::timing::read_text(response)
+            .await
+            .map_err(|error| SportsAdapterError::Transport(TransportError::Decode(error)))?;
+        if !status.is_success() {
+            return Err(SportsAdapterError::HttpStatus { status });
+        }
+        let json: serde_json::Value =
+            serde_json::from_str(&body).map_err(|_| SportsAdapterError::UnexpectedDeployment)?;
+        if json.get("code").and_then(|v| v.as_i64()) != Some(0) {
+            return Err(SportsAdapterError::UnexpectedDeployment);
+        }
+        let first = json
+            .get("data")
+            .and_then(|v| v.as_array())
+            .and_then(|arr| arr.first())
+            .and_then(|v| v.as_str())
+            .ok_or(SportsAdapterError::UnexpectedDeployment)?;
+        Url::parse(first).map_err(|_| SportsAdapterError::UnexpectedOrigin)
+    }
+
+    pub async fn exchange_venue_cas_token(
+        &self,
+        uni_token: &str,
+        ext_info: &str,
+    ) -> Result<String, SportsAdapterError> {
+        let mut url = Url::parse("https://www.sports.tsinghua.edu.cn/venue/site/cas/token")
+            .map_err(|_| SportsAdapterError::InvalidBaseUrl)?;
+        append_venue_sign_query(&mut url);
+        let payload = serde_json::json!({
+            "platForm": "CAS",
+            "client": "PC",
+            "token": uni_token,
+            "extInfo": ext_info,
+        });
+        let response = self
+            .transport
+            .send(self.transport.client().post(url).json(&payload))
+            .await
+            .map_err(|error| SportsAdapterError::Transport(TransportError::Request(error)))?;
+        let status = response.status();
+        let body = crate::telemetry::timing::read_text(response)
+            .await
+            .map_err(|error| SportsAdapterError::Transport(TransportError::Decode(error)))?;
+        if !status.is_success() {
+            return Err(SportsAdapterError::HttpStatus { status });
+        }
+        let json: serde_json::Value =
+            serde_json::from_str(&body).map_err(|_| SportsAdapterError::UnexpectedDeployment)?;
+        if json.get("code").and_then(|v| v.as_i64()) != Some(0) {
+            return Err(SportsAdapterError::SessionExpired);
+        }
+        json.get("data")
+            .and_then(|d| d.get("token"))
+            .and_then(|v| v.as_str())
+            .map(str::to_owned)
+            .ok_or(SportsAdapterError::SessionExpired)
+    }
+
+    async fn venue_api_get(
+        &self,
+        path: &str,
+        token: &str,
+    ) -> Result<serde_json::Value, SportsAdapterError> {
+        let mut url = Url::parse(&format!(
+            "https://www.sports.tsinghua.edu.cn/venue/site{path}"
+        ))
+        .map_err(|_| SportsAdapterError::InvalidBaseUrl)?;
+        append_venue_sign_query(&mut url);
+        let response = self
+            .transport
+            .send(self.transport.client().get(url).header("token", token))
+            .await
+            .map_err(|error| SportsAdapterError::Transport(TransportError::Request(error)))?;
+        let status = response.status();
+        let body = crate::telemetry::timing::read_text(response)
+            .await
+            .map_err(|error| SportsAdapterError::Transport(TransportError::Decode(error)))?;
+        if !status.is_success() {
+            return Err(SportsAdapterError::HttpStatus { status });
+        }
+        let json: serde_json::Value =
+            serde_json::from_str(&body).map_err(|_| SportsAdapterError::UnexpectedDeployment)?;
+        if venue_json_is_auth_expired(&json) {
+            return Err(SportsAdapterError::SessionExpired);
+        }
+        if json.get("code").and_then(|v| v.as_i64()) != Some(0) {
+            return Err(SportsAdapterError::UnexpectedDeployment);
+        }
+        Ok(json)
+    }
+
+    async fn venue_api_post(
+        &self,
+        path: &str,
+        token: &str,
+        payload: &serde_json::Value,
+    ) -> Result<serde_json::Value, SportsAdapterError> {
+        let mut url = Url::parse(&format!(
+            "https://www.sports.tsinghua.edu.cn/venue/site{path}"
+        ))
+        .map_err(|_| SportsAdapterError::InvalidBaseUrl)?;
+        append_venue_sign_query(&mut url);
+        let response = self
+            .transport
+            .send(
+                self.transport
+                    .client()
+                    .post(url)
+                    .header("token", token)
+                    .json(payload),
+            )
+            .await
+            .map_err(|error| SportsAdapterError::Transport(TransportError::Request(error)))?;
+        let status = response.status();
+        let body = crate::telemetry::timing::read_text(response)
+            .await
+            .map_err(|error| SportsAdapterError::Transport(TransportError::Decode(error)))?;
+        if !status.is_success() {
+            return Err(SportsAdapterError::HttpStatus { status });
+        }
+        let json: serde_json::Value =
+            serde_json::from_str(&body).map_err(|_| SportsAdapterError::UnexpectedDeployment)?;
+        if venue_json_is_auth_expired(&json) {
+            return Err(SportsAdapterError::SessionExpired);
+        }
+        if json.get("code").and_then(|v| v.as_i64()) != Some(0) {
+            return Err(SportsAdapterError::UnexpectedDeployment);
+        }
+        Ok(json)
+    }
+
+    async fn read_venue_resources_with_proof(
+        &self,
+        token: &str,
+        gym_id: &str,
+        item_id: &str,
+        date: &str,
+    ) -> Result<SportsResourcesRead, SportsAdapterError> {
+        let scenes_json = self.venue_api_get("/api/site/scene/list", token).await?;
+        let scenes = scenes_json
+            .get("data")
+            .and_then(|v| v.as_array())
+            .ok_or(SportsAdapterError::UnexpectedDeployment)?;
+
+        let mut data = Vec::new();
+        for scene in scenes.iter().take(6) {
+            let scene_uuid = scene
+                .get("sceneUuid")
+                .or_else(|| scene.get("uuid"))
+                .and_then(|v| v.as_str())
+                .unwrap_or_default();
+            let site_vos = scene
+                .get("siteVoList")
+                .and_then(|v| v.as_array())
+                .cloned()
+                .unwrap_or_default();
+            for vo in site_vos.iter().take(4) {
+                let class_type_uuid = vo.get("uuid").and_then(|v| v.as_str()).unwrap_or_default();
+                let class_type_enum = vo
+                    .get("siteType")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default();
+                if scene_uuid.is_empty() || class_type_uuid.is_empty() {
+                    continue;
+                }
+                let payload = serde_json::json!({
+                    "classTypeUuid": class_type_uuid,
+                    "classTypeEnum": class_type_enum,
+                    "sceneUuid": scene_uuid,
+                    "reserveDate": date,
+                    "pageSize": 20,
+                    "pageNum": 1,
+                    "resvKind": "CURRENT_RESERVE",
+                });
+                let Ok(page_json) = self
+                    .venue_api_post("/api/reserve/current/page", token, &payload)
+                    .await
+                else {
+                    continue;
+                };
+                if let Some(items) = page_json.get("data").and_then(|v| v.as_array()) {
+                    for item in items {
+                        let field_name = item
+                            .get("name")
+                            .or_else(|| item.get("siteName"))
+                            .or_else(|| item.get("roomName"))
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("场地")
+                            .to_owned();
+                        let res_id = item
+                            .get("uuid")
+                            .or_else(|| item.get("siteUuid"))
+                            .or_else(|| item.get("id"))
+                            .and_then(|v| v.as_str())
+                            .unwrap_or_default()
+                            .to_owned();
+                        let open_time = item
+                            .get("openTime")
+                            .or_else(|| item.get("timeRange"))
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("全天")
+                            .to_owned();
+                        if !res_id.is_empty() {
+                            data.push(SportsResource {
+                                res_id: res_id.clone(),
+                                res_hash: res_id,
+                                time_session: open_time,
+                                field_name,
+                                overlay_size: None,
+                                can_net_book: true,
+                                cost: None,
+                                book_id: None,
+                                locked: Some(false),
+                                user_type: None,
+                                payment_status: None,
+                                gym_id: gym_id.to_owned(),
+                                item_id: item_id.to_owned(),
+                                date: date.to_owned(),
+                                selector: None,
+                            });
+                        }
+                    }
+                }
+                if !data.is_empty() {
+                    break;
+                }
+            }
+            if !data.is_empty() {
+                break;
+            }
+        }
+
+        Ok(SportsResourcesRead {
+            value: SportsResources {
+                count: 2,
+                init: 2,
+                phone: None,
+                data,
+            },
+            proof: self.business_proof(SportsOperation::ReadResources),
+        })
+    }
+
+    async fn read_venue_records_with_proof(
+        &self,
+        token: &str,
+    ) -> Result<SportsRecordsRead, SportsAdapterError> {
+        let payload = serde_json::json!({
+            "resvStatus": "",
+            "resvCheckStatus": "",
+            "pageSize": 50,
+            "pageNum": 1,
+            "containsActivity": false,
+        });
+        let json = self
+            .venue_api_post("/api/reserve/reserveRecord", token, &payload)
+            .await?;
+        let mut records = Vec::new();
+        if let Some(items) = json.get("data").and_then(|v| v.as_array()) {
+            for item in items {
+                let name = item
+                    .get("sceneName")
+                    .or_else(|| item.get("siteName"))
+                    .or_else(|| item.get("venueName"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("体育场馆")
+                    .to_owned();
+                let field = item
+                    .get("siteName")
+                    .or_else(|| item.get("roomName"))
+                    .or_else(|| item.get("devName"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_owned();
+                let time = item
+                    .get("resvTime")
+                    .or_else(|| item.get("timeRange"))
+                    .or_else(|| item.get("startTime"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_owned();
+                let price = item
+                    .get("fee")
+                    .or_else(|| item.get("amount"))
+                    .map(|v| v.to_string())
+                    .unwrap_or_else(|| "0".to_owned());
+                let method = item
+                    .get("resvStatusName")
+                    .or_else(|| item.get("statusName"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or(PAID_METHOD)
+                    .to_owned();
+                let book_id = item
+                    .get("uuid")
+                    .or_else(|| item.get("resvUuid"))
+                    .and_then(|v| v.as_str())
+                    .map(str::to_owned);
+                records.push(SportsReservationRecord {
+                    name,
+                    field,
+                    time,
+                    price,
+                    method,
+                    book_timestamp: None,
+                    book_id,
+                    pay_id: None,
+                    selector: None,
+                });
+            }
+        }
+        Ok(SportsRecordsRead {
+            value: records,
+            proof: self.business_proof(SportsOperation::ReadRecords),
+        })
+    }
+
     pub async fn read_resources(
         &self,
         gym_id: &str,
@@ -682,6 +1028,11 @@ impl SportsAdapter {
         item_id: &str,
         date: &str,
     ) -> Result<SportsResourcesRead, SportsAdapterError> {
+        if let Some(token) = self.venue_token.as_deref() {
+            return self
+                .read_venue_resources_with_proof(token, gym_id, item_id, date)
+                .await;
+        }
         let requests = self.profile.resources_requests(gym_id, item_id, date)?;
         let book = self.get(&requests[0]).await?;
         let limits = parse_sports_limits_html(&book).map_err(Self::map_parse_error)?;
@@ -710,6 +1061,9 @@ impl SportsAdapter {
     }
 
     pub async fn read_records_with_proof(&self) -> Result<SportsRecordsRead, SportsAdapterError> {
+        if let Some(token) = self.venue_token.as_deref() {
+            return self.read_venue_records_with_proof(token).await;
+        }
         let requests = self.profile.records_requests();
         let unpaid = self.get(&requests[0]).await?;
         let mut records =
@@ -1474,5 +1828,260 @@ fn hex_value(value: u8) -> Option<u8> {
         b'a'..=b'f' => Some(value - b'a' + 10),
         b'A'..=b'F' => Some(value - b'A' + 10),
         _ => None,
+    }
+}
+
+const VENUE_APP_ID: &str = "1497016617475903488";
+
+fn venue_sign_key() -> String {
+    let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+    let n: String = [28usize, 56, 52, 27, 29, 60, 28]
+        .iter()
+        .map(|&idx| alphabet[idx] as char)
+        .collect();
+    let t = "752769392d3907";
+    let mut a = Vec::new();
+    let mut r = Vec::new();
+    for (idx, ch) in t.chars().enumerate() {
+        if idx % 2 == 0 {
+            a.push(ch);
+        } else {
+            r.push(ch);
+        }
+    }
+    let mut c = [7u8, 6, 7, 5, 3, 5];
+    let i = [7u8, 2, 9, 2, 2];
+    c.reverse();
+    let mut u = String::new();
+    for (idx, &val) in c.iter().enumerate() {
+        u.push_str(&val.to_string());
+        if let Some(&iv) = i.get(idx) {
+            u.push_str(&iv.to_string());
+        }
+    }
+    r.reverse();
+    let mut s = String::new();
+    for (ac, rc) in a.into_iter().zip(r.into_iter()) {
+        s.push(ac);
+        s.push(rc);
+    }
+    format!("{u}{n}{s}")
+}
+
+pub(crate) fn append_venue_sign_query(url: &mut Url) {
+    use md5::{Digest, Md5};
+    let ts = chrono::Utc::now().timestamp_millis().to_string();
+    let nonce = uuid::Uuid::new_v4().simple().to_string();
+    let key = venue_sign_key();
+    let raw = format!("appId={VENUE_APP_ID}&nonce={nonce}&timeStamp={ts}&key={key}");
+    let mut hasher = Md5::new();
+    hasher.update(raw.as_bytes());
+    let sign = format!("{:x}", hasher.finalize());
+    url.query_pairs_mut()
+        .append_pair("appId", VENUE_APP_ID)
+        .append_pair("timeStamp", &ts)
+        .append_pair("nonce", &nonce)
+        .append_pair("sign", &sign);
+}
+
+pub(crate) fn venue_json_is_auth_expired(json: &serde_json::Value) -> bool {
+    let code = json.get("code").and_then(|v| v.as_i64());
+    let err_code = json.get("errorCode").and_then(|v| v.as_i64());
+    matches!(code, Some(300 | 301 | 401))
+        || matches!(
+            err_code,
+            Some(
+                1030002
+                    | 1130001
+                    | 1130002
+                    | 1130008
+                    | 1130009
+                    | 11300011
+                    | 11300012
+                    | 11300013
+            )
+        )
+}
+
+/// One date entry from `/api/reserve/current/period`.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct VenuePeriodSlot {
+    pub current_date: String,
+    pub available: bool,
+    pub open_ranges: Vec<(String, String)>,
+}
+
+/// One credit-score record from `/api/user/getUserCredit`.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct VenueCreditRecord {
+    pub scene_name: String,
+    pub occur_date: String,
+    pub score: i64,
+    pub kind_type: String,
+    pub active: bool,
+    pub memo: String,
+}
+
+/// One historical reservation from `/api/reserve/historyRecord`.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct VenueHistoryRecord {
+    pub resv_uuid: String,
+    pub scene_name: String,
+    pub site_names: Vec<String>,
+    pub title: String,
+    pub resv_time: String,
+    pub status: String,
+}
+
+impl SportsAdapter {
+    /// Reads period availability (`/api/reserve/current/period`) on the new venue system.
+    pub async fn read_venue_period_availability(
+        &self,
+        scene_uuid: &str,
+        site_uuid: &str,
+        site_type: &str,
+        start_date: &str,
+        end_date: &str,
+        start_time: &str,
+        end_time: &str,
+    ) -> Result<Vec<VenuePeriodSlot>, SportsAdapterError> {
+        let token = self
+            .venue_token
+            .as_deref()
+            .ok_or(SportsAdapterError::SessionExpired)?;
+        let payload = serde_json::json!({
+            "sceneUuid": scene_uuid,
+            "siteUuid": site_uuid,
+            "siteType": site_type,
+            "resvKind": "PERIOD_RESERVE",
+            "reserveStartDate": start_date,
+            "reserveEndDate": end_date,
+            "startTime": start_time,
+            "endTime": end_time,
+        });
+        let json = self
+            .venue_api_post("/api/reserve/current/period", token, &payload)
+            .await?;
+        let mut out = Vec::new();
+        if let Some(groups) = json
+            .get("data")
+            .and_then(|d| d.get("groupReserveVos"))
+            .and_then(|v| v.as_array())
+        {
+            for g in groups {
+                let current_date = g
+                    .get("currentDate")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default()
+                    .to_owned();
+                let available = g
+                    .get("reserveStatus")
+                    .and_then(|r| r.get("reserveStatus"))
+                    .and_then(|v| v.as_str())
+                    == Some("Y");
+                let mut open_ranges = Vec::new();
+                if let Some(times) = g
+                    .get("openRule")
+                    .and_then(|r| r.get("openTime"))
+                    .and_then(|v| v.as_array())
+                {
+                    for t in times {
+                        let s = t.get("startTime").and_then(|v| v.as_str()).unwrap_or_default();
+                        let e = t.get("endTime").and_then(|v| v.as_str()).unwrap_or_default();
+                        if !s.is_empty() && !e.is_empty() {
+                            open_ranges.push((s.to_owned(), e.to_owned()));
+                        }
+                    }
+                }
+                out.push(VenuePeriodSlot {
+                    current_date,
+                    available,
+                    open_ranges,
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    /// Reads personal credit-score records (`/api/user/getUserCredit`) on the new venue system.
+    pub async fn read_venue_user_credit(
+        &self,
+        page_num: u32,
+        page_size: u32,
+    ) -> Result<Vec<VenueCreditRecord>, SportsAdapterError> {
+        let token = self
+            .venue_token
+            .as_deref()
+            .ok_or(SportsAdapterError::SessionExpired)?;
+        let path = format!("/api/user/getUserCredit?pageNum={page_num}&pageSize={page_size}");
+        let json = self.venue_api_get(&path, token).await?;
+        let mut out = Vec::new();
+        if let Some(items) = json.get("data").and_then(|v| v.as_array()) {
+            for item in items {
+                out.push(VenueCreditRecord {
+                    scene_name: item.get("sceneName").and_then(|v| v.as_str()).unwrap_or_default().to_owned(),
+                    occur_date: item.get("occurDate").and_then(|v| v.as_str()).unwrap_or_default().to_owned(),
+                    score: item.get("thisUseScore").and_then(|v| v.as_i64()).unwrap_or(0),
+                    kind_type: item.get("kindType").and_then(|v| v.as_str()).unwrap_or_default().to_owned(),
+                    active: item.get("status").and_then(|v| v.as_str()) == Some("Y"),
+                    memo: item.get("memo").and_then(|v| v.as_str()).unwrap_or_default().to_owned(),
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    /// Reads historical reservations (`/api/reserve/historyRecord`) on the new venue system.
+    pub async fn read_venue_history_records(
+        &self,
+        year: &str,
+        start_date: &str,
+        end_date: &str,
+        page_num: u32,
+        page_size: u32,
+    ) -> Result<Vec<VenueHistoryRecord>, SportsAdapterError> {
+        let token = self
+            .venue_token
+            .as_deref()
+            .ok_or(SportsAdapterError::SessionExpired)?;
+        let payload = serde_json::json!({
+            "pageSize": page_size,
+            "pageNum": page_num,
+            "year": year,
+            "range": {
+                "startTime": start_date,
+                "endTime": end_date,
+            }
+        });
+        let json = self
+            .venue_api_post("/api/reserve/historyRecord", token, &payload)
+            .await?;
+        let mut out = Vec::new();
+        if let Some(items) = json.get("data").and_then(|v| v.as_array()) {
+            for item in items {
+                let site_names = item
+                    .get("siteVoList")
+                    .and_then(|v| v.as_array())
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|s| s.get("siteName").and_then(|v| v.as_str()).map(str::to_owned))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let status = item
+                    .get("resvStatus")
+                    .map(|v| v.as_str().map(str::to_owned).unwrap_or_else(|| v.to_string()))
+                    .unwrap_or_default();
+                out.push(VenueHistoryRecord {
+                    resv_uuid: item.get("resvUuid").and_then(|v| v.as_str()).unwrap_or_default().to_owned(),
+                    scene_name: item.get("sceneName").and_then(|v| v.as_str()).unwrap_or_default().to_owned(),
+                    site_names,
+                    title: item.get("title").and_then(|v| v.as_str()).unwrap_or_default().to_owned(),
+                    resv_time: item.get("resvTime").and_then(|v| v.as_str()).unwrap_or_default().to_owned(),
+                    status,
+                });
+            }
+        }
+        Ok(out)
     }
 }

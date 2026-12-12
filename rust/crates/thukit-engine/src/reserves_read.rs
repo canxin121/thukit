@@ -448,6 +448,52 @@ impl ReservesAdapterError {
         matches!(self, Self::SessionExpired)
             || matches!(self, Self::Parse(error) if error.is_session_expired())
     }
+
+    /// Returns `true` when the failure indicates that the upstream course-reserve
+    /// service or gateway is temporarily unreachable (HTTP 502/503/504 or a
+    /// connect/TLS transport failure) rather than an authentication or parser error.
+    pub fn is_upstream_unavailable(&self) -> bool {
+        match self {
+            Self::HttpStatus { status }
+            | Self::Transport(TransportError::HttpStatus { status, .. }) => {
+                is_upstream_unavailable_status(*status)
+            }
+            Self::Transport(TransportError::Request(error)) => is_connect_or_tls_error(error),
+            _ => false,
+        }
+    }
+}
+
+fn is_upstream_unavailable_status(status: StatusCode) -> bool {
+    matches!(
+        status,
+        StatusCode::BAD_GATEWAY | StatusCode::SERVICE_UNAVAILABLE | StatusCode::GATEWAY_TIMEOUT
+    )
+}
+
+fn is_connect_or_tls_error(error: &reqwest::Error) -> bool {
+    if error.is_connect() {
+        return true;
+    }
+    let mut current: Option<&(dyn std::error::Error + 'static)> = Some(error);
+    while let Some(source) = current {
+        if is_tls_or_connect_message(&source.to_string()) {
+            return true;
+        }
+        current = source.source();
+    }
+    false
+}
+
+fn is_tls_or_connect_message(message: &str) -> bool {
+    let lower = message.to_ascii_lowercase();
+    lower.contains("tls")
+        || lower.contains("ssl")
+        || lower.contains("handshake")
+        || lower.contains("certificate")
+        || lower.contains("connection refused")
+        || lower.contains("connection reset")
+        || lower.contains("unexpected eof")
 }
 
 /// Configuration for a read-only course-reserve adapter.
@@ -1475,5 +1521,55 @@ fn hex_value(value: u8) -> Option<u8> {
         b'a'..=b'f' => Some(value - b'a' + 10),
         b'A'..=b'F' => Some(value - b'A' + 10),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod upstream_classification_tests {
+    use super::*;
+
+    #[test]
+    fn classifies_gateway_and_service_unavailable_http_statuses() {
+        for status in [
+            StatusCode::BAD_GATEWAY,
+            StatusCode::SERVICE_UNAVAILABLE,
+            StatusCode::GATEWAY_TIMEOUT,
+        ] {
+            let err = ReservesAdapterError::HttpStatus { status };
+            assert!(err.is_upstream_unavailable(), "expected {status} to be upstream unavailable");
+            assert_eq!(err.diagnostic_code(), "reserves_http");
+
+            let transport_err = ReservesAdapterError::Transport(TransportError::HttpStatus {
+                status,
+                body: String::new(),
+            });
+            assert!(transport_err.is_upstream_unavailable());
+            assert_eq!(transport_err.diagnostic_code(), "reserves_network");
+        }
+    }
+
+    #[test]
+    fn does_not_classify_non_gateway_statuses_or_other_errors() {
+        for status in [
+            StatusCode::OK,
+            StatusCode::NOT_FOUND,
+            StatusCode::INTERNAL_SERVER_ERROR,
+            StatusCode::UNAUTHORIZED,
+        ] {
+            let err = ReservesAdapterError::HttpStatus { status };
+            assert!(!err.is_upstream_unavailable(), "did not expect {status} to be upstream unavailable");
+        }
+        assert!(!ReservesAdapterError::SessionExpired.is_upstream_unavailable());
+        assert!(!ReservesAdapterError::InvalidBaseUrl.is_upstream_unavailable());
+        assert!(!ReservesAdapterError::Parse(ReservesParseError::EmptyBody).is_upstream_unavailable());
+    }
+
+    #[test]
+    fn detects_tls_and_connect_error_messages() {
+        assert!(is_tls_or_connect_message("TLS handshake failed"));
+        assert!(is_tls_or_connect_message("invalid peer certificate: Expired"));
+        assert!(is_tls_or_connect_message("tcp connect error: Connection refused"));
+        assert!(is_tls_or_connect_message("unexpected EOF during handshake"));
+        assert!(!is_tls_or_connect_message("invalid JSON payload"));
     }
 }

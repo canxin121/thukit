@@ -53,7 +53,7 @@ use crate::campus_html::{self, PageClass, RawElement, ScanError};
 use crate::library_read::{
     LIBRARY_HOME_PATH, LIBRARY_SOCKET_STATUS_ORIGIN, LIBRARY_SOCKET_STATUS_PATH,
     LibraryAdapterError, LibraryRequestError, LibrarySessionPrerequisite,
-    is_library_login_response, looks_like_html, normalize_socket_base_url, path_within_base,
+    is_library_html_login_response, is_library_login_response, looks_like_html, normalize_socket_base_url, path_within_base,
     query_matches, redirect_leaves_origin, resolve_location, same_origin, validate_socket_base_url,
 };
 use crate::transport::{CampusHttpTransport, CampusTextResponse, TransportError};
@@ -1087,7 +1087,7 @@ impl LibraryWriteAdapter {
             });
         if response.status == StatusCode::UNAUTHORIZED
             || response.status == StatusCode::FORBIDDEN
-            || is_library_login_response(&response)
+            || is_library_html_login_response(&response)
             || blocked_login_redirect
         {
             return Err(LibraryAdapterError::SessionExpired);

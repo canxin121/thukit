@@ -2414,6 +2414,50 @@ pub(crate) fn is_library_login_response(response: &CampusTextResponse) -> bool {
     body_signal || url_signal
 }
 
+/// Login check for endpoints that legitimately return HTML through WebVPN
+/// (such as `/home/web/f_second` and `/user/index/book`). Unlike JSON APIs,
+/// WebVPN-wrapped HTML pages always contain `"webvpn"` and `<input>`/`<title>`
+/// elements even when authenticated, so only explicit Identity/session markers
+/// or login URLs indicate an expired session.
+pub(crate) fn is_library_html_login_response(response: &CampusTextResponse) -> bool {
+    let body = strip_utf8_bom(&response.body);
+    let lower = body.trim_start().to_ascii_lowercase();
+    let identity_form = contains_any(
+        &lower,
+        &[
+            "name=\"i_user\"",
+            "name='i_user'",
+            "id=\"i_user\"",
+            "id='i_user'",
+        ],
+    ) && contains_any(
+        &lower,
+        &[
+            "name=\"i_pass\"",
+            "name='i_pass'",
+            "id=\"i_pass\"",
+            "id='i_pass'",
+        ],
+    );
+    let explicit_session_marker = contains_any(
+        &lower,
+        &[
+            "登录失效",
+            "会话已过期",
+            "请先登录",
+            "重新登录",
+            "session expired",
+            "login required",
+            "authentication required",
+        ],
+    );
+    let login_route_marker = lower.contains("/do/off/ui/auth/login");
+    identity_form
+        || explicit_session_marker
+        || login_route_marker
+        || looks_like_login_url(&response.final_url)
+}
+
 pub(crate) fn looks_like_login_location(base_url: &Url, location: &str) -> bool {
     let Ok(url) = Url::parse(location).or_else(|_| base_url.join(location)) else {
         return false;

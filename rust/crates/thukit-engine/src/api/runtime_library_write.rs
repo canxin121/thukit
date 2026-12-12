@@ -87,7 +87,18 @@ impl ReservationReadError {
         // that wrapper retries the token GET after any read/parse failure. The
         // outer booking-record wrapper has no roaming policy, so record-page
         // failures remain outside this recovery branch.
-        matches!(self, Self::AccessToken(_))
+        matches!(
+            self,
+            Self::AccessToken(_)
+                | Self::RecordPage(
+                    crate::library_read::LibraryAdapterError::SessionExpired
+                        | crate::library_read::LibraryAdapterError::WriteParse(
+                            crate::library_write::LibraryWriteParseError::MissingTable
+                                | crate::library_write::LibraryWriteParseError::LoginHtml
+                                | crate::library_write::LibraryWriteParseError::ExpiredHtml
+                        )
+                )
+        )
     }
 
     fn is_session_expired(&self) -> bool {

@@ -38,9 +38,16 @@ use crate::transport::{CampusHttpTransport, TransportError};
 /// reports.  It is a route-profile input, not a URL and not a credential.
 pub const PROGRAM_WEBVPN_TARGET: &str = "287C0C6D90ABB364CD5FDF1495199962";
 
+/// The graduate registrar roaming selector for degree-program completion.
+pub const GRADUATE_PROGRAM_WEBVPN_TARGET: &str = "BEABB32641DC4EC3510B048BAF42471A";
+
 /// The completion report behind the selector above.
 pub const PROGRAM_COMPLETION_PATH: &str = "/jhBks.by_fascjgmxb_gr.do";
 pub const PROGRAM_COMPLETION_QUERY: &str = "m=queryFaScjgmx_gr&xsViewFlag=pyfa&pathContent=%E5%9F%B9%E5%85%BB%E6%96%B9%E6%A1%88%E5%AE%8C%E6%88%90%E6%83%85%E5%86%B5";
+
+/// The graduate completion report on the shared registrar host.
+pub const GRADUATE_PROGRAM_COMPLETION_PATH: &str = "/jxmh.do";
+pub const GRADUATE_PROGRAM_COMPLETION_QUERY: &str = "url=/jxmh.do&m=yjs_grpyjhzd_grpyjhwcqk";
 
 /// The plan index that names the plan identifier used by the full report.
 pub const PROGRAM_LIST_PATH: &str = "/jhBks.vjhBksPyfabBs.do";
@@ -140,6 +147,17 @@ impl ProgramProfile {
             path: PROGRAM_COMPLETION_PATH,
             query: PROGRAM_COMPLETION_QUERY.to_owned(),
             webvpn_target: PROGRAM_WEBVPN_TARGET,
+            session_prerequisite: ProgramSessionPrerequisite::ExistingInfoWebVpnSession,
+        }
+    }
+
+    pub fn graduate_completion_request(self) -> ProgramRequestPlan {
+        ProgramRequestPlan {
+            operation: ProgramOperation::ReadCompletion,
+            method: ProgramMethod::Get,
+            path: GRADUATE_PROGRAM_COMPLETION_PATH,
+            query: GRADUATE_PROGRAM_COMPLETION_QUERY.to_owned(),
+            webvpn_target: GRADUATE_PROGRAM_WEBVPN_TARGET,
             session_prerequisite: ProgramSessionPrerequisite::ExistingInfoWebVpnSession,
         }
     }
@@ -555,6 +573,18 @@ impl ProgramAdapter {
         })
     }
 
+    pub async fn read_graduate_completion_with_proof(
+        &self,
+    ) -> Result<ProgramCompletionRead, ProgramAdapterError> {
+        let plan = self.profile.graduate_completion_request();
+        let body = self.execute(&plan).await?;
+        let value = parse_graduate_program_completion_html(&body).map_err(Self::map_parse_error)?;
+        Ok(ProgramCompletionRead {
+            value,
+            proof: self.business_proof(ProgramOperation::ReadCompletion),
+        })
+    }
+
     /// Reads the service-assigned plan identifier needed by the full report.
     pub async fn read_plan_id(&self) -> Result<u64, ProgramAdapterError> {
         let plan = self.profile.plan_id_request();
@@ -567,6 +597,36 @@ impl ProgramAdapter {
         self.read_full_plan_with_proof(plan_id)
             .await
             .map(|read| read.value)
+    }
+
+
+    /// Reads the graduate full plan by mapping `yjs_grpyjhzd_grpyjhwcqk` into [`FullProgram`].
+    pub async fn read_graduate_full_plan_with_proof(
+        &self,
+    ) -> Result<FullProgramRead, ProgramAdapterError> {
+        let completion = self.read_graduate_completion_with_proof().await?;
+        let course_sets = completion
+            .value
+            .course_sets
+            .into_iter()
+            .map(|set| CourseSetFull {
+                name: set.name,
+                kind: set.kind,
+                courses: set
+                    .courses
+                    .into_iter()
+                    .map(|c| CourseFull {
+                        course_id: c.course_id,
+                        name: c.name,
+                        credit: c.credit,
+                    })
+                    .collect(),
+            })
+            .collect();
+        Ok(FullProgramRead {
+            value: FullProgram { course_sets },
+            proof: self.business_proof(ProgramOperation::ReadFullPlan),
+        })
     }
 
     pub async fn read_full_plan_with_proof(
@@ -756,6 +816,239 @@ pub fn parse_program_plan_id_html(html: &str) -> Result<u64, ProgramParseError> 
     digits
         .parse::<u64>()
         .map_err(|_| ProgramParseError::InvalidField { field: "plan_id" })
+}
+
+/// Parses the graduate completion report (`yjs_grpyjhzd_grpyjhwcqk`).
+pub fn parse_graduate_program_completion_html(
+    html: &str,
+) -> Result<ProgramCompletion, ProgramParseError> {
+    let text = guarded_text(html)?;
+    if !text.contains("课程号") && !text.contains("研究生培养计划") && !text.contains("拟完成") {
+        return Err(ProgramParseError::MissingMarker {
+            marker: "研究生培养计划",
+        });
+    }
+
+    let mut all_tables = Vec::new();
+    let mut stack = campus_html::scan(html, "table")?;
+    while let Some(table) = stack.pop() {
+        let nested = campus_html::scan(table.inner(), "table")?;
+        if nested.is_empty() {
+            all_tables.push(table);
+        } else {
+            for child in nested {
+                stack.push(child);
+            }
+            all_tables.push(table);
+        }
+        if all_tables.len() > 256 {
+            break;
+        }
+    }
+    let mut header_table_rows = None;
+    for table in all_tables {
+        let trs = campus_html::scan(table.inner(), "tr")?;
+        if trs.len() < 2 {
+            continue;
+        }
+        let has_header = trs.iter().any(|tr| {
+            let t = campus_html::element_text(tr.inner());
+            t.contains("课程号") && t.contains("课程名") && t.contains("学分")
+        });
+        if has_header {
+            header_table_rows = Some(trs);
+            break;
+        }
+    }
+    let Some(rows) = header_table_rows else {
+        return Err(ProgramParseError::MissingCompletionTable);
+    };
+
+    let parse_group_header = |raw: &str| -> (String, CourseSetKind, Option<f64>, Option<f64>) {
+        let collapsed: String = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+        let name = collapsed
+            .split("拟完成")
+            .next()
+            .unwrap_or(&collapsed)
+            .split("已选修")
+            .next()
+            .unwrap_or(&collapsed)
+            .split("已获得")
+            .next()
+            .unwrap_or(&collapsed)
+            .trim()
+            .to_owned();
+        let name = if name.is_empty() {
+            "培养计划".to_owned()
+        } else {
+            name
+        };
+        let kind = if name.contains("非学位") || name.contains("任选") || name.contains("选修") {
+            CourseSetKind::Elective
+        } else if name.contains("限选") {
+            CourseSetKind::Restricted
+        } else if name.contains("方案外") || name.contains("计划外") {
+            CourseSetKind::Excluded
+        } else {
+            CourseSetKind::Compulsory
+        };
+        let required_credit = number_after(&collapsed, "拟完成：")
+            .or_else(|_| number_after(&collapsed, "拟完成:"))
+            .ok();
+        let completed_credit = number_after(&collapsed, "已获得：")
+            .or_else(|_| number_after(&collapsed, "已获得:"))
+            .ok();
+        (name, kind, required_credit, completed_credit)
+    };
+
+    let mut course_sets: Vec<CourseSetCompletion> = Vec::new();
+    let mut course_count = 0usize;
+
+    for row in &rows {
+        let mut cells = campus_html::direct_children(row.inner(), "td")?;
+        if cells.is_empty() {
+            cells = campus_html::direct_children(row.inner(), "th")?;
+        }
+        if cells.is_empty() {
+            continue;
+        }
+        let texts: Vec<String> = cells
+            .iter()
+            .map(|c| c.text().split_whitespace().collect::<Vec<_>>().join(" "))
+            .collect();
+
+        // Skip table header row
+        if texts.iter().any(|t| t == "课程号") && texts.iter().any(|t| t == "课程名") {
+            continue;
+        }
+
+        // Group banner cell (either standalone 1-cell row or leading rowspan cell)
+        if texts[0].contains("拟完成") || texts[0].contains("已获得") {
+            let (name, kind, required_credit, completed_credit) = parse_group_header(&texts[0]);
+            if course_sets.len() >= MAX_COURSE_SETS {
+                return Err(ProgramParseError::TooLarge);
+            }
+            let full_completed = match (required_credit, completed_credit) {
+                (Some(req), Some(done)) => done + f64::EPSILON >= req,
+                _ => false,
+            };
+            course_sets.push(CourseSetCompletion {
+                name,
+                kind,
+                required_credit,
+                completed_credit,
+                required_course_count: None,
+                completed_course_count: None,
+                full_completed,
+                courses: Vec::new(),
+            });
+            if texts.len() < 7 {
+                continue;
+            }
+        }
+
+        if texts.len() < 7 {
+            continue;
+        }
+
+        // Trailing 7 columns are always: 课程号, 课程名, 学分, 考核方式, 成绩, 绩点, 学年学期
+        let base = texts.len() - 7;
+        let course_id = texts[base].trim().to_owned();
+        let name = texts[base + 1].trim().to_owned();
+        if course_id.is_empty()
+            || name.is_empty()
+            || !course_id.chars().all(|c| c.is_ascii_alphanumeric())
+        {
+            continue;
+        }
+        let credit = texts[base + 2].trim().parse::<f64>().unwrap_or(0.0);
+        let raw_grade = texts[base + 4].trim();
+        let raw_point = texts[base + 5].trim();
+        let point = raw_point.parse::<f64>().ok();
+
+        let (grade, state) = if raw_grade.is_empty()
+            || raw_grade == "-"
+            || raw_grade == "--"
+            || raw_grade.contains("未修")
+            || raw_grade == "W"
+            || raw_grade == "F"
+            || raw_grade == "I"
+        {
+            (None, CourseState::NotCompleted)
+        } else if raw_grade.contains("已选") || raw_grade.contains("在修") {
+            (Some(raw_grade.to_owned()), CourseState::Elected)
+        } else {
+            (Some(raw_grade.to_owned()), CourseState::Completed)
+        };
+
+        if course_sets.is_empty() {
+            let group_name = if base > 0 && !texts[base - 1].is_empty() {
+                texts[base - 1].clone()
+            } else {
+                "培养计划".to_owned()
+            };
+            course_sets.push(CourseSetCompletion {
+                name: group_name,
+                kind: CourseSetKind::Compulsory,
+                required_credit: None,
+                completed_credit: None,
+                required_course_count: None,
+                completed_course_count: None,
+                full_completed: false,
+                courses: Vec::new(),
+            });
+        }
+        if course_count >= MAX_COURSES {
+            return Err(ProgramParseError::TooLarge);
+        }
+        course_count += 1;
+        course_sets.last_mut().unwrap().courses.push(CourseCompletion {
+            course_id,
+            name,
+            credit,
+            point,
+            grade,
+            state,
+        });
+    }
+
+    if course_sets.is_empty() || course_count == 0 {
+        return Err(ProgramParseError::EmptyCompletionTable);
+    }
+
+    let mut compulsory_credit = 0.0;
+    let mut restricted_credit = 0.0;
+    let mut elective_credit = 0.0;
+    let mut excluded_credit_sum = 0.0;
+    let mut has_excluded = false;
+    for set in &course_sets {
+        let done = set.completed_credit.unwrap_or_else(|| {
+            set.courses
+                .iter()
+                .filter(|c| c.state == CourseState::Completed)
+                .map(|c| c.credit)
+                .sum()
+        });
+        match set.kind {
+            CourseSetKind::Compulsory => compulsory_credit += done,
+            CourseSetKind::Restricted => restricted_credit += done,
+            CourseSetKind::Elective => elective_credit += done,
+            CourseSetKind::Excluded => {
+                excluded_credit_sum += done;
+                has_excluded = true;
+            }
+        }
+    }
+
+    Ok(ProgramCompletion {
+        completed_credit: compulsory_credit + restricted_credit + elective_credit,
+        compulsory_credit,
+        restricted_credit,
+        elective_credit,
+        duplicated_courses: Vec::new(),
+        excluded_credit: has_excluded.then_some(excluded_credit_sum),
+        course_sets,
+    })
 }
 
 /// Parses the completion report: the labeled summary block plus every course
