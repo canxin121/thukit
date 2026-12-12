@@ -301,6 +301,7 @@ pub struct Client {
     library_reservation_generation: u64,
     classroom_generation: u64,
     network_profiles: NetworkProfileStore,
+    pub(crate) service_cache: crate::service_cache::ServiceCache,
 }
 
 /// Controls whether the Identity-bound shared cookie snapshot can be restored
@@ -474,6 +475,11 @@ impl ClientBuilder {
         Ok(Client {
             runtime,
             credential_storage_enabled,
+            service_cache: if remove_cache_on_drop {
+                crate::service_cache::ServiceCache::memory_only()
+            } else {
+                crate::service_cache::ServiceCache::with_directory(cache_root.join("service_cache"))
+            },
             cache_root,
             remove_cache_on_drop,
             instance_id: uuid::Uuid::new_v4(),
@@ -505,6 +511,21 @@ impl Client {
     }
 
     /// Returns the Identity and SelfService status owned by this client.
+    pub fn service_cache(&self) -> &crate::service_cache::ServiceCache {
+        &self.service_cache
+    }
+
+    pub(crate) fn current_cache_scope(&self) -> crate::service_cache::CacheScope {
+        let status = self.runtime.auth_status();
+        let username = status
+            .identity()
+            .username()
+            .filter(|u| !u.trim().is_empty())
+            .unwrap_or("__anonymous__")
+            .to_owned();
+        crate::service_cache::CacheScope::Account(username)
+    }
+
     pub fn auth_status(&self) -> AuthStatus {
         self.runtime.auth_status()
     }
@@ -852,6 +873,9 @@ impl Client {
 
     /// Explicitly closes every authenticated service session in this client.
     pub fn logout_all(&mut self) -> Result<AuthStatus, Error> {
+        if let Some(username) = self.runtime.auth_status().identity().username() {
+            self.service_cache.clear_account(username);
+        }
         self.invalidate_learn_references();
         self.invalidate_service_hall_references();
         self.invalidate_library_references();
@@ -866,6 +890,9 @@ impl Client {
     /// SelfService account remains visible as expired because its shared
     /// Identity/WebVPN access route is no longer available.
     pub fn logout_identity(&mut self) -> Result<AuthStatus, Error> {
+        if let Some(username) = self.runtime.auth_status().identity().username() {
+            self.service_cache.clear_account(username);
+        }
         self.invalidate_learn_references();
         self.invalidate_service_hall_references();
         self.invalidate_library_references();

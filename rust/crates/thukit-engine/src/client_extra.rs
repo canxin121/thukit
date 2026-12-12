@@ -75,6 +75,7 @@ impl Client {
     pub fn hall(&mut self) -> HallClient<'_> {
         HallClient {
             runtime: &mut self.runtime,
+            service_cache: &self.service_cache,
         }
     }
 
@@ -82,6 +83,7 @@ impl Client {
     pub fn career(&mut self) -> CareerClient<'_> {
         CareerClient {
             runtime: &mut self.runtime,
+            service_cache: &self.service_cache,
         }
     }
 
@@ -89,13 +91,17 @@ impl Client {
     pub fn library_traffic(&mut self) -> LibraryTrafficClient<'_> {
         LibraryTrafficClient {
             runtime: &mut self.runtime,
+            service_cache: &self.service_cache,
         }
     }
 
     /// Borrows the Tsinghua Library ShuiMu Search / My Library (Primo) client.
     pub fn discover_lib(&mut self) -> DiscoverLibClient<'_> {
+        let cache_scope = self.current_cache_scope();
         DiscoverLibClient {
             runtime: &mut self.runtime,
+            service_cache: &self.service_cache,
+            cache_scope,
             jwt: None,
         }
     }
@@ -106,8 +112,11 @@ impl Client {
     /// cookie-bearing transport; call [`CloudClient::with_token`],
     /// [`CloudClient::with_bearer`], or [`CloudClient::anonymous`] to override.
     pub fn cloud(&mut self) -> CloudClient<'_> {
+        let cache_scope = self.current_cache_scope();
         CloudClient {
             runtime: &mut self.runtime,
+            service_cache: &self.service_cache,
+            cache_scope,
             auth: CloudAuth::SessionCookie,
         }
     }
@@ -115,8 +124,11 @@ impl Client {
     /// Borrows the Tsinghua Hetang Yuketang (`pro.yuketang.cn`) read client,
     /// reusing the client's shared cookie-bearing transport.
     pub fn yuketang(&mut self) -> YuketangClient<'_> {
+        let cache_scope = self.current_cache_scope();
         YuketangClient {
             runtime: &mut self.runtime,
+            service_cache: &self.service_cache,
+            cache_scope,
         }
     }
 
@@ -124,8 +136,11 @@ impl Client {
     ///
     /// Supply the Coremail session identifier via [`MailClient::with_sid`].
     pub fn mail(&mut self) -> MailClient<'_> {
+        let cache_scope = self.current_cache_scope();
         MailClient {
             runtime: &mut self.runtime,
+            service_cache: &self.service_cache,
+            cache_scope,
             sid: None,
         }
     }
@@ -133,15 +148,21 @@ impl Client {
     /// Borrows the Web Learning (`learn.tsinghua.edu.cn`) write client, reusing
     /// the runtime's established Learn session and bound CSRF token.
     pub fn learn_write(&mut self) -> LearnWriteClient<'_> {
+        let cache_scope = self.current_cache_scope();
         LearnWriteClient {
             runtime: &mut self.runtime,
+            service_cache: &self.service_cache,
+            cache_scope,
         }
     }
 
     /// Borrows the CAB study-room booking and cancellation client.
     pub fn library_room_write(&mut self) -> LibraryRoomWriteClient<'_> {
+        let cache_scope = self.current_cache_scope();
         LibraryRoomWriteClient {
             runtime: &mut self.runtime,
+            service_cache: &self.service_cache,
+            cache_scope,
             base_url_override: None,
         }
     }
@@ -149,8 +170,11 @@ impl Client {
     /// Borrows the new sports-venue (`venue/site`) period availability, credit,
     /// history, booking, and cancellation client.
     pub fn sports_venue(&mut self) -> SportsVenueClient<'_> {
+        let cache_scope = self.current_cache_scope();
         SportsVenueClient {
             runtime: &mut self.runtime,
+            service_cache: &self.service_cache,
+            cache_scope,
             venue_token_override: None,
         }
     }
@@ -186,6 +210,7 @@ impl Client {
 /// Read-only client for Tsinghua Arts Education Center / New Tsinghua Xuetang.
 pub struct HallClient<'client> {
     runtime: &'client mut CampusRuntime,
+    pub(crate) service_cache: &'client crate::service_cache::ServiceCache,
 }
 
 impl HallClient<'_> {
@@ -237,6 +262,7 @@ impl HallClient<'_> {
 /// Read-only client for Tsinghua Student Career Development Center.
 pub struct CareerClient<'client> {
     runtime: &'client mut CampusRuntime,
+    pub(crate) service_cache: &'client crate::service_cache::ServiceCache,
 }
 
 impl CareerClient<'_> {
@@ -284,6 +310,7 @@ impl CareerClient<'_> {
 /// Read-only client for Tsinghua Library real-time headcount and seat occupancy.
 pub struct LibraryTrafficClient<'client> {
     runtime: &'client mut CampusRuntime,
+    pub(crate) service_cache: &'client crate::service_cache::ServiceCache,
 }
 
 impl LibraryTrafficClient<'_> {
@@ -331,6 +358,8 @@ impl LibraryTrafficClient<'_> {
 /// Client for Tsinghua Library ShuiMu Search and My Library (Primo).
 pub struct DiscoverLibClient<'client> {
     runtime: &'client mut CampusRuntime,
+    pub(crate) service_cache: &'client crate::service_cache::ServiceCache,
+    pub(crate) cache_scope: crate::service_cache::CacheScope,
     jwt: Option<String>,
 }
 
@@ -471,6 +500,8 @@ impl DiscoverLibClient<'_> {
 /// Read-only client for Tsinghua Cloud Drive (Seafile Pro Web API).
 pub struct CloudClient<'client> {
     runtime: &'client mut CampusRuntime,
+    pub(crate) service_cache: &'client crate::service_cache::ServiceCache,
+    pub(crate) cache_scope: crate::service_cache::CacheScope,
     auth: CloudAuth,
 }
 
@@ -580,6 +611,8 @@ impl CloudClient<'_> {
 /// Read-only client for Tsinghua Hetang Yuketang (`pro.yuketang.cn`).
 pub struct YuketangClient<'client> {
     runtime: &'client mut CampusRuntime,
+    pub(crate) service_cache: &'client crate::service_cache::ServiceCache,
+    pub(crate) cache_scope: crate::service_cache::CacheScope,
 }
 
 impl YuketangClient<'_> {
@@ -655,6 +688,8 @@ impl YuketangClient<'_> {
 /// Read-only client for Tsinghua Student Mail (Coremail XT5).
 pub struct MailClient<'client> {
     runtime: &'client mut CampusRuntime,
+    pub(crate) service_cache: &'client crate::service_cache::ServiceCache,
+    pub(crate) cache_scope: crate::service_cache::CacheScope,
     sid: Option<String>,
 }
 
@@ -723,6 +758,8 @@ impl MailClient<'_> {
 /// Reuses the runtime's established Learn session and bound CSRF token.
 pub struct LearnWriteClient<'client> {
     runtime: &'client mut CampusRuntime,
+    pub(crate) service_cache: &'client crate::service_cache::ServiceCache,
+    pub(crate) cache_scope: crate::service_cache::CacheScope,
 }
 
 impl LearnWriteClient<'_> {
@@ -798,6 +835,8 @@ impl LearnWriteClient<'_> {
 /// Write client for CAB study-room reservations and cancellations.
 pub struct LibraryRoomWriteClient<'client> {
     runtime: &'client mut CampusRuntime,
+    pub(crate) service_cache: &'client crate::service_cache::ServiceCache,
+    pub(crate) cache_scope: crate::service_cache::CacheScope,
     base_url_override: Option<String>,
 }
 
@@ -862,6 +901,8 @@ impl LibraryRoomWriteClient<'_> {
 /// present, or accepts an explicit token via [`SportsVenueClient::with_venue_token`].
 pub struct SportsVenueClient<'client> {
     runtime: &'client mut CampusRuntime,
+    pub(crate) service_cache: &'client crate::service_cache::ServiceCache,
+    pub(crate) cache_scope: crate::service_cache::CacheScope,
     venue_token_override: Option<String>,
 }
 

@@ -37,6 +37,8 @@ pub mod learn_ics;
 pub mod course_selection_read;
 pub mod cloud_write;
 pub mod client_extra;
+pub mod client_cached;
+pub mod service_cache;
 pub mod campus_bus_read;
 pub mod classroom_read;
 pub mod classrooms_api;

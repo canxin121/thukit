@@ -431,6 +431,12 @@ pub mod campus_bus {
     pub use thukit_engine::campus_bus_read::*;
 }
 
+/// Unified two-tier (memory + disk) Stale-While-Revalidate cache engine and domain TTL tiers.
+pub mod service_cache {
+    pub use thukit_engine::client_cached::{cache_keys, cache_tiers};
+    pub use thukit_engine::service_cache::*;
+}
+
 /// The standard result type for public SDK operations.
 pub type Result<T> = std::result::Result<T, Error>;
 
