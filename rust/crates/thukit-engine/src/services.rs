@@ -208,7 +208,7 @@ impl CampusDataSource for FixtureCampusService {
             })
             .cloned()
             .collect::<Vec<_>>();
-        sort_todos(&mut todos);
+        sort_todos(&mut todos, Utc::now());
         Ok(todos)
     }
 
@@ -242,7 +242,8 @@ impl CampusDataSource for FixtureCampusService {
             .filter(|todo| !todo.status.is_closed())
             .cloned()
             .collect::<Vec<_>>();
-        sort_todos(&mut upcoming_todos);
+        let now = Utc::now();
+        sort_todos(&mut upcoming_todos, now);
 
         let next_schedule = data
             .schedule
@@ -253,7 +254,7 @@ impl CampusDataSource for FixtureCampusService {
 
         Ok(CampusOverview {
             date,
-            generated_at: Utc::now(),
+            generated_at: now,
             semester: data.semester,
             course_count: count_as_u32(data.courses.len()),
             pending_todo_count: count_as_u32(pending_todo_count),
@@ -308,15 +309,34 @@ fn ensure_fixture_build() -> Result<(), ServiceError> {
     })
 }
 
-fn sort_todos(todos: &mut [TodoItem]) {
+pub(crate) fn sort_todos(todos: &mut [TodoItem], now: DateTime<Utc>) {
     todos.sort_by(|left, right| {
         left.status
             .is_closed()
             .cmp(&right.status.is_closed())
-            .then_with(|| right.priority.rank().cmp(&left.priority.rank()))
-            .then_with(|| compare_optional_dates(left.due_at, right.due_at))
-            .then_with(|| left.created_at.cmp(&right.created_at))
+            .then_with(|| {
+                let left_overdue = is_overdue(left, now);
+                let right_overdue = is_overdue(right, now);
+                left_overdue.cmp(&right_overdue).then_with(|| {
+                    if left_overdue {
+                        right
+                            .due_at
+                            .cmp(&left.due_at)
+                            .then_with(|| right.created_at.cmp(&left.created_at))
+                            .then_with(|| left.title.cmp(&right.title))
+                    } else {
+                        compare_optional_dates(left.due_at, right.due_at)
+                            .then_with(|| right.priority.rank().cmp(&left.priority.rank()))
+                            .then_with(|| left.created_at.cmp(&right.created_at))
+                            .then_with(|| left.title.cmp(&right.title))
+                    }
+                })
+            })
     });
+}
+
+fn is_overdue(todo: &TodoItem, now: DateTime<Utc>) -> bool {
+    todo.due_at.is_some_and(|due_at| due_at < now)
 }
 
 fn compare_optional_dates(
@@ -333,4 +353,124 @@ fn compare_optional_dates(
 
 fn count_as_u32(value: usize) -> u32 {
     value.try_into().unwrap_or(u32::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::{Duration, TimeZone, Utc};
+    use uuid::Uuid;
+
+    use super::sort_todos;
+    use crate::domain::{TodoItem, TodoPriority, TodoStatus};
+
+    fn make_todo(
+        title: &str,
+        status: TodoStatus,
+        priority: TodoPriority,
+        due_at: Option<chrono::DateTime<Utc>>,
+        created_at: chrono::DateTime<Utc>,
+    ) -> TodoItem {
+        TodoItem {
+            id: Uuid::new_v4(),
+            title: title.to_owned(),
+            description: None,
+            status,
+            priority,
+            due_at,
+            course_id: None,
+            created_at,
+            updated_at: created_at,
+        }
+    }
+
+    #[test]
+    fn sort_todos_orders_unexpired_before_expired_and_closed() {
+        let now = Utc.with_ymd_and_hms(2026, 4, 12, 12, 0, 0).unwrap();
+        let mut todos = vec![
+            make_todo(
+                "closed-soon",
+                TodoStatus::Completed,
+                TodoPriority::Urgent,
+                Some(now + Duration::hours(1)),
+                now - Duration::days(1),
+            ),
+            make_todo(
+                "expired-months-ago",
+                TodoStatus::Pending,
+                TodoPriority::Urgent,
+                Some(now - Duration::days(60)),
+                now - Duration::days(70),
+            ),
+            make_todo(
+                "expired-yesterday-older",
+                TodoStatus::Pending,
+                TodoPriority::Low,
+                Some(now - Duration::days(1)),
+                now - Duration::days(10),
+            ),
+            make_todo(
+                "expired-yesterday-newer-b",
+                TodoStatus::Pending,
+                TodoPriority::Low,
+                Some(now - Duration::days(1)),
+                now - Duration::days(2),
+            ),
+            make_todo(
+                "expired-yesterday-newer-a",
+                TodoStatus::Pending,
+                TodoPriority::Low,
+                Some(now - Duration::days(1)),
+                now - Duration::days(2),
+            ),
+            make_todo(
+                "undated-open",
+                TodoStatus::Pending,
+                TodoPriority::Urgent,
+                None,
+                now - Duration::days(1),
+            ),
+            make_todo(
+                "due-next-week-normal",
+                TodoStatus::Pending,
+                TodoPriority::Normal,
+                Some(now + Duration::days(7)),
+                now - Duration::days(2),
+            ),
+            make_todo(
+                "due-next-week-high",
+                TodoStatus::Pending,
+                TodoPriority::High,
+                Some(now + Duration::days(7)),
+                now - Duration::days(1),
+            ),
+            make_todo(
+                "due-in-12h",
+                TodoStatus::Pending,
+                TodoPriority::Urgent,
+                Some(now + Duration::hours(12)),
+                now - Duration::days(3),
+            ),
+        ];
+
+        sort_todos(&mut todos, now);
+
+        let titles = todos
+            .iter()
+            .map(|todo| todo.title.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            titles,
+            vec![
+                "due-in-12h",
+                "due-next-week-high",
+                "due-next-week-normal",
+                "undated-open",
+                "expired-yesterday-newer-a",
+                "expired-yesterday-newer-b",
+                "expired-yesterday-older",
+                "expired-months-ago",
+                "closed-soon",
+            ]
+        );
+    }
 }

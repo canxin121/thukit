@@ -658,47 +658,58 @@ impl CampusLiveDataSource {
         &self,
         date: NaiveDate,
         courses: Vec<Course>,
-        mut schedule: Vec<ScheduleItem>,
+        schedule: Vec<ScheduleItem>,
         todos: Vec<TodoItem>,
     ) -> Result<CampusOverview, ServiceError> {
-        let _ = DateRange::for_date(date)?;
-        let timezone = self.config.timezone()?;
-        schedule.sort_by_key(|item| item.starts_at);
-
-        let mut today_schedule = schedule
-            .iter()
-            .filter(|item| item.starts_at.with_timezone(&timezone).date_naive() == date)
-            .cloned()
-            .collect::<Vec<_>>();
-        today_schedule.sort_by_key(|item| item.starts_at);
-
-        let pending_todo_count = todos.iter().filter(|todo| !todo.status.is_closed()).count();
-        let completed_todo_count = todos.iter().filter(|todo| todo.status.is_closed()).count();
-
-        let mut upcoming_todos = todos
-            .into_iter()
-            .filter(|todo| !todo.status.is_closed())
-            .collect::<Vec<_>>();
-        sort_todos(&mut upcoming_todos);
-        // Consumers choose their preview size. Keep every verified open
-        // assignment so later deadlines remain available to the calendar.
-
-        let next_schedule = schedule
-            .into_iter()
-            .find(|item| item.starts_at.with_timezone(&timezone).date_naive() >= date);
-
-        Ok(CampusOverview {
-            date,
-            generated_at: Utc::now(),
-            semester: Some(self.config.semester.clone()),
-            course_count: count_as_u32(courses.len()),
-            pending_todo_count: count_as_u32(pending_todo_count),
-            completed_todo_count: count_as_u32(completed_todo_count),
-            today_schedule,
-            upcoming_todos,
-            next_schedule,
-        })
+        aggregate_overview_at(&self.config, date, courses, schedule, todos, Utc::now())
     }
+}
+
+fn aggregate_overview_at(
+    config: &CampusLiveConfig,
+    date: NaiveDate,
+    courses: Vec<Course>,
+    mut schedule: Vec<ScheduleItem>,
+    todos: Vec<TodoItem>,
+    now: DateTime<Utc>,
+) -> Result<CampusOverview, ServiceError> {
+    let _ = DateRange::for_date(date)?;
+    let timezone = config.timezone()?;
+    schedule.sort_by_key(|item| item.starts_at);
+
+    let mut today_schedule = schedule
+        .iter()
+        .filter(|item| item.starts_at.with_timezone(&timezone).date_naive() == date)
+        .cloned()
+        .collect::<Vec<_>>();
+    today_schedule.sort_by_key(|item| item.starts_at);
+
+    let pending_todo_count = todos.iter().filter(|todo| !todo.status.is_closed()).count();
+    let completed_todo_count = todos.iter().filter(|todo| todo.status.is_closed()).count();
+
+    let mut upcoming_todos = todos
+        .into_iter()
+        .filter(|todo| !todo.status.is_closed())
+        .collect::<Vec<_>>();
+    sort_todos(&mut upcoming_todos, now);
+    // Consumers choose their preview size. Keep every verified open
+    // assignment so later deadlines remain available to the calendar.
+
+    let next_schedule = schedule
+        .into_iter()
+        .find(|item| item.starts_at.with_timezone(&timezone).date_naive() >= date);
+
+    Ok(CampusOverview {
+        date,
+        generated_at: now,
+        semester: Some(config.semester.clone()),
+        course_count: count_as_u32(courses.len()),
+        pending_todo_count: count_as_u32(pending_todo_count),
+        completed_todo_count: count_as_u32(completed_todo_count),
+        today_schedule,
+        upcoming_todos,
+        next_schedule,
+    })
 }
 
 #[async_trait]
@@ -960,27 +971,8 @@ fn schedule_kind(category: Option<&str>, has_course_code: bool) -> ScheduleKind 
     }
 }
 
-fn sort_todos(todos: &mut [TodoItem]) {
-    todos.sort_by(|left, right| {
-        left.status
-            .is_closed()
-            .cmp(&right.status.is_closed())
-            .then_with(|| right.priority.rank().cmp(&left.priority.rank()))
-            .then_with(|| compare_optional_dates(left.due_at, right.due_at))
-            .then_with(|| left.created_at.cmp(&right.created_at))
-    });
-}
-
-fn compare_optional_dates(
-    left: Option<DateTime<Utc>>,
-    right: Option<DateTime<Utc>>,
-) -> std::cmp::Ordering {
-    match (left, right) {
-        (Some(left), Some(right)) => left.cmp(&right),
-        (Some(_), None) => std::cmp::Ordering::Less,
-        (None, Some(_)) => std::cmp::Ordering::Greater,
-        (None, None) => std::cmp::Ordering::Equal,
-    }
+fn sort_todos(todos: &mut [TodoItem], now: DateTime<Utc>) {
+    crate::services::sort_todos(todos, now);
 }
 
 fn count_as_u32(value: usize) -> u32 {
@@ -1047,5 +1039,116 @@ fn map_registrar_error(error: RegistrarClientError) -> ServiceError {
             service: crate::protocol::ServiceId::Registrar,
         },
         other => adapter_error_with_source("registrar response could not be mapped", other),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::{Duration, NaiveDate, TimeZone, Utc};
+    use uuid::Uuid;
+
+    use super::{CampusLiveConfig, aggregate_overview_at};
+    use crate::{
+        domain::{TodoItem, TodoPriority, TodoStatus},
+        protocol::AcademicStage,
+    };
+
+    fn make_todo(
+        title: &str,
+        status: TodoStatus,
+        priority: TodoPriority,
+        due_at: Option<chrono::DateTime<Utc>>,
+        created_at: chrono::DateTime<Utc>,
+    ) -> TodoItem {
+        TodoItem {
+            id: Uuid::new_v4(),
+            title: title.to_owned(),
+            description: None,
+            status,
+            priority,
+            due_at,
+            course_id: None,
+            created_at,
+            updated_at: created_at,
+        }
+    }
+
+    #[test]
+    fn aggregate_overview_keeps_expired_open_todos_after_upcoming_soonest_first() {
+        let now = Utc.with_ymd_and_hms(2026, 4, 12, 12, 0, 0).unwrap();
+        let config = CampusLiveConfig::new("2025-2026-2", AcademicStage::Undergraduate);
+        let todos = vec![
+            make_todo(
+                "Expired months ago",
+                TodoStatus::Pending,
+                TodoPriority::Urgent,
+                Some(now - Duration::days(60)),
+                now - Duration::days(70),
+            ),
+            make_todo(
+                "Expired yesterday",
+                TodoStatus::Pending,
+                TodoPriority::Low,
+                Some(now - Duration::days(1)),
+                now - Duration::days(5),
+            ),
+            make_todo(
+                "Due next week",
+                TodoStatus::Pending,
+                TodoPriority::Normal,
+                Some(now + Duration::days(7)),
+                now - Duration::days(2),
+            ),
+            make_todo(
+                "Due in 24h",
+                TodoStatus::Pending,
+                TodoPriority::Urgent,
+                Some(now + Duration::hours(12)),
+                now - Duration::days(3),
+            ),
+            make_todo(
+                "Undated open",
+                TodoStatus::Pending,
+                TodoPriority::High,
+                None,
+                now - Duration::days(1),
+            ),
+            make_todo(
+                "Completed assignment",
+                TodoStatus::Completed,
+                TodoPriority::Normal,
+                Some(now + Duration::hours(6)),
+                now - Duration::days(4),
+            ),
+        ];
+
+        let overview = aggregate_overview_at(
+            &config,
+            NaiveDate::from_ymd_opt(2026, 4, 12).unwrap(),
+            Vec::new(),
+            Vec::new(),
+            todos,
+            now,
+        )
+        .expect("overview should aggregate");
+
+        assert_eq!(overview.pending_todo_count, 5);
+        assert_eq!(overview.completed_todo_count, 1);
+
+        let titles = overview
+            .upcoming_todos
+            .iter()
+            .map(|todo| todo.title.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            titles,
+            vec![
+                "Due in 24h",
+                "Due next week",
+                "Undated open",
+                "Expired yesterday",
+                "Expired months ago",
+            ]
+        );
     }
 }

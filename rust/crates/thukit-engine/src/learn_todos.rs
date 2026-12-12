@@ -9,10 +9,7 @@
 //! LearnX integration.  The request and response code below is an independent
 //! Rust implementation; no source or assets are copied from those projects.
 
-use std::{
-    cmp::Ordering,
-    collections::{HashMap, HashSet},
-};
+use std::collections::{HashMap, HashSet};
 
 use async_trait::async_trait;
 use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime, TimeZone, Utc};
@@ -811,7 +808,7 @@ impl LearnTodoSource {
                 .due_before
                 .is_none_or(|due_before| todo.due_at.is_some_and(|due_at| due_at < due_before))
         });
-        sort_todos(&mut todos);
+        sort_todos(&mut todos, Utc::now());
         Ok(CampusTodoReadReport {
             items: todos,
             failures,
@@ -978,14 +975,15 @@ fn map_homework_record(
         .or(record.created_at)
         .unwrap_or(created_at);
     let status = record.bucket.status();
+    let due_at = record.due_at.or(record.late_due_at);
 
     Some(TodoItem {
         id: stable_uuid("learn-homework", identity),
         title: title.to_owned(),
         description: course_title.map(|title| format!("课程：{}", title.trim())),
         status,
-        priority: priority_for(record.due_at, status),
-        due_at: record.due_at.or(record.late_due_at),
+        priority: priority_for(due_at, status),
+        due_at,
         course_id: Some(course_id),
         created_at,
         updated_at,
@@ -993,14 +991,24 @@ fn map_homework_record(
 }
 
 fn priority_for(due_at: Option<DateTime<Utc>>, status: TodoStatus) -> TodoPriority {
+    priority_for_at(due_at, status, Utc::now())
+}
+
+fn priority_for_at(
+    due_at: Option<DateTime<Utc>>,
+    status: TodoStatus,
+    now: DateTime<Utc>,
+) -> TodoPriority {
     if status.is_closed() {
         return TodoPriority::Normal;
     }
     let Some(due_at) = due_at else {
         return TodoPriority::Normal;
     };
-    let remaining = due_at.signed_duration_since(Utc::now());
-    if remaining <= chrono::Duration::hours(24) {
+    let remaining = due_at.signed_duration_since(now);
+    if remaining < chrono::Duration::zero() {
+        TodoPriority::Low
+    } else if remaining <= chrono::Duration::hours(24) {
         TodoPriority::Urgent
     } else if remaining <= chrono::Duration::days(3) {
         TodoPriority::High
@@ -1030,24 +1038,8 @@ pub(crate) fn stable_uuid(namespace: &str, value: &str) -> Uuid {
     Uuid::from_u128((u128::from(high) << 64) | u128::from(low))
 }
 
-fn sort_todos(todos: &mut [TodoItem]) {
-    todos.sort_by(|left, right| {
-        left.status
-            .is_closed()
-            .cmp(&right.status.is_closed())
-            .then_with(|| right.priority.rank().cmp(&left.priority.rank()))
-            .then_with(|| compare_optional_dates(left.due_at, right.due_at))
-            .then_with(|| left.created_at.cmp(&right.created_at))
-    });
-}
-
-fn compare_optional_dates(left: Option<DateTime<Utc>>, right: Option<DateTime<Utc>>) -> Ordering {
-    match (left, right) {
-        (Some(left), Some(right)) => left.cmp(&right),
-        (Some(_), None) => Ordering::Less,
-        (None, Some(_)) => Ordering::Greater,
-        (None, None) => Ordering::Equal,
-    }
+fn sort_todos(todos: &mut [TodoItem], now: DateTime<Utc>) {
+    crate::services::sort_todos(todos, now);
 }
 
 fn parse_optional_datetime(
@@ -1283,4 +1275,126 @@ fn provider_failures_to_service(failures: &[CampusTodoProviderFailure]) -> Servi
         "learning todo providers failed: {} ({kinds})",
         failures.len()
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::{Duration, TimeZone, Utc};
+    use uuid::Uuid;
+
+    use super::{
+        HomeworkBucket, LearnHomeworkRecord, map_homework_record, priority_for_at, sort_todos,
+    };
+    use crate::domain::{TodoItem, TodoPriority, TodoStatus};
+
+    #[test]
+    fn priority_for_downgrades_expired_homework_to_low() {
+        let now = Utc.with_ymd_and_hms(2026, 4, 12, 12, 0, 0).unwrap();
+
+        assert_eq!(
+            priority_for_at(Some(now - Duration::days(60)), TodoStatus::Pending, now),
+            TodoPriority::Low
+        );
+        assert_eq!(
+            priority_for_at(Some(now - Duration::seconds(1)), TodoStatus::Pending, now),
+            TodoPriority::Low
+        );
+        assert_eq!(
+            priority_for_at(Some(now), TodoStatus::Pending, now),
+            TodoPriority::Urgent
+        );
+        assert_eq!(
+            priority_for_at(Some(now + Duration::hours(24)), TodoStatus::Pending, now),
+            TodoPriority::Urgent
+        );
+        assert_eq!(
+            priority_for_at(Some(now + Duration::hours(48)), TodoStatus::Pending, now),
+            TodoPriority::High
+        );
+        assert_eq!(
+            priority_for_at(Some(now + Duration::days(3)), TodoStatus::Pending, now),
+            TodoPriority::High
+        );
+        assert_eq!(
+            priority_for_at(Some(now + Duration::days(7)), TodoStatus::Pending, now),
+            TodoPriority::Normal
+        );
+        assert_eq!(
+            priority_for_at(None, TodoStatus::Pending, now),
+            TodoPriority::Normal
+        );
+        assert_eq!(
+            priority_for_at(Some(now - Duration::days(5)), TodoStatus::Completed, now),
+            TodoPriority::Normal
+        );
+    }
+
+    #[test]
+    fn expired_homework_from_months_ago_sorts_after_upcoming_deadlines() {
+        let now = Utc::now();
+        let course_id = Uuid::new_v4();
+
+        let make_record = |id: &str, title: &str, due_at: chrono::DateTime<Utc>| {
+            LearnHomeworkRecord {
+                student_id: Some(id.to_owned()),
+                base_id: None,
+                title: Some(title.to_owned()),
+                due_at: Some(due_at),
+                late_due_at: None,
+                submitted_at: None,
+                graded_at: None,
+                created_at: Some(due_at - Duration::days(7)),
+                bucket: HomeworkBucket::Pending,
+            }
+        };
+
+        let expired_old = map_homework_record(
+            make_record("hw-old", "Expired 2 months ago", now - Duration::days(60)),
+            course_id,
+            Some("Algorithms"),
+        )
+        .expect("expired record should map");
+        let expired_recent = map_homework_record(
+            make_record("hw-recent", "Expired 2 days ago", now - Duration::days(2)),
+            course_id,
+            Some("Algorithms"),
+        )
+        .expect("recent expired record should map");
+        let due_next_week = map_homework_record(
+            make_record("hw-week", "Due next week", now + Duration::days(7)),
+            course_id,
+            Some("Algorithms"),
+        )
+        .expect("next-week record should map");
+        let due_in_24h = map_homework_record(
+            make_record("hw-24h", "Due in 12 hours", now + Duration::hours(12)),
+            course_id,
+            Some("Algorithms"),
+        )
+        .expect("24h record should map");
+
+        assert_ne!(expired_old.priority, TodoPriority::Urgent);
+        assert_eq!(expired_old.priority, TodoPriority::Low);
+        assert_eq!(expired_recent.priority, TodoPriority::Low);
+        assert_eq!(due_in_24h.priority, TodoPriority::Urgent);
+        assert_eq!(due_next_week.priority, TodoPriority::Normal);
+
+        let mut todos: Vec<TodoItem> =
+            vec![expired_old, due_next_week, expired_recent, due_in_24h];
+        sort_todos(&mut todos, now);
+
+        let titles = todos
+            .iter()
+            .map(|todo| todo.title.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            titles,
+            vec![
+                "Due in 12 hours",
+                "Due next week",
+                "Expired 2 days ago",
+                "Expired 2 months ago",
+            ]
+        );
+    }
 }

@@ -2637,6 +2637,19 @@ fn decode_entity(entity: &str) -> Result<Option<char>, String> {
         "quot" => Some('"'),
         "apos" => Some('\''),
         "nbsp" => Some(' '),
+        "mdash" => Some('—'),
+        "ndash" => Some('–'),
+        "ldquo" => Some('“'),
+        "rdquo" => Some('”'),
+        "lsquo" => Some('‘'),
+        "rsquo" => Some('’'),
+        "hellip" => Some('…'),
+        "middot" => Some('·'),
+        "bull" => Some('•'),
+        "times" => Some('×'),
+        "copy" => Some('©'),
+        "reg" => Some('®'),
+        "ensp" | "emsp" | "thinsp" => Some(' '),
         _ if entity.starts_with("#x") || entity.starts_with("#X") => {
             let value = u32::from_str_radix(&entity[2..], 16)
                 .map_err(|_| "invalid hexadecimal HTML entity".to_owned())?;
