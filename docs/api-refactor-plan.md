@@ -1,6 +1,6 @@
 # TsinghuaKit 公共 API 与工程组织重构方案
 
-状态：重构实施中。当前明确采用普通 JSON 文件：默认只在内存；用户逐项启用后，TsinghuaKit 将凭据、Identity 会话快照和 NetworkProfile 写入宿主选择的目录。文件不加密，也不调用 Keychain、Keystore、Flutter Secure Storage 或其它系统凭据存储；Unix 下目录/文件权限为 `0700`/`0600`。读取该文件的同一 OS 用户进程仍可直接取得内容。Identity 与 SelfService 账号域分开保存，记住密码默认关闭。较早章节中的加密文件方案属于历史实现或已废弃提案，以本段与第 50 节的当前决定为准。THYou App 仍在迁移旧 Runtime，具体状态以本节的 SDK/App 集成记录为准；Portal/Tsinghua Secure 是本机网络输入/操作，不是第三个账号。App 的 72 个旧 gateway 方法逐项映射见 [Flutter API 迁移矩阵](flutter-api-migration-matrix.md)。
+状态：重构实施中。当前明确采用普通 JSON 文件：默认只在内存；用户逐项启用后，TsinghuaKit 将凭据、Identity 会话快照和 NetworkProfile 写入宿主选择的目录。文件不加密，也不调用 Keychain、Keystore、Flutter Secure Storage 或其它系统凭据存储；Unix 下目录/文件权限为 `0700`/`0600`。读取该文件的同一 OS 用户进程仍可直接取得内容。Identity 与 SelfService 账号域分开保存，记住密码默认关闭。较早章节中的加密文件方案属于历史实现或已废弃提案，以本段与第 50 节的当前决定为准。THUdo App 仍在迁移旧 Runtime，具体状态以本节的 SDK/App 集成记录为准；Portal/Tsinghua Secure 是本机网络输入/操作，不是第三个账号。App 的 72 个旧 gateway 方法逐项映射见 [Flutter API 迁移矩阵](flutter-api-migration-matrix.md)。
 
 Cargo workspace 已拆成 `tsinghua_kit` 公共 SDK、`tsinghua_kit_engine` 内部协议实现和 `tsinghua_kit_ffi` 兼容桥接包。SDK 已不依赖 Flutter 或 FRB，并通过 engine 持有实际 Rust Runtime；FRB 生成代码仍留在定义兼容 DTO 的 FFI crate 中，避免只 re-export 远端类型而触发 orphan-rule 编译错误。当前工作树的 SDK 提供两个 Auth 账号域、网上服务大厅待办、SelfService 账号/设备/用量只读查询、INFO 新闻读取、Learn 课程/公告/作业/资料/讨论读取及资料保存、Registrar 课表/成绩/考试、校历/学期时间线、图书馆场馆/楼层/分区/时段/座位/插座只读查询、教室楼栋和周状态，以及校园卡账户和完整有界交易读取、电费余额与缴费记录读取。校园卡目标密码按一次性服务交互处理，仍属于统一身份派生 handoff，不是第三个账号域。公开 API 仍是逐批推进的垂直切片，不代表所有服务、Flutter 包或 App 已迁移。
 
@@ -8,7 +8,7 @@ Flutter facade 继续保留 `tsinghua_kit.dart` 作为便捷总入口，并新�
 
 Rust crate 也按单一入口策略收口：根路径只重导出 `Client`、`ClientBuilder`、`Error` 与 `Result`；缓存、凭据、Identity 快照和 NetworkProfile 持久化策略归入 `config`，服务 DTO、查询策略、引用和领域 Client 只从对应的 `auth`、`network`、`service_hall`、`self_service`、`news`、`learn`、`registrar`、`calendar`、`library`、`classrooms`、`campus_card`、`electricity` 与 `read` 模块导入。Flutter FFI crate 按新的路径导入配置，但 bridge DTO 和 FRB 生成绑定不暴露给普通 Rust 消费者。
 
-当前实现进度：外部 Rust 门面提供 `Client`、`ClientBuilder`、`auth().identity()`、`auth().self_service()`、双账号状态、结构化错误、`ReadResult`、service-hall 待办/目录/已办、草稿、抄送、阶段事项与阶段详情、SelfService 只读查询、INFO 新闻目录/列表/搜索/详情/收藏/订阅及订阅文章页，以及 Learn 课程目录、课程公告、作业列表/详情、课程资料/分类、讨论和资料保存，以及图书馆场馆、楼层、分区、开放时段、座位和插座只读查询、教室楼栋和周状态读取，以及校园卡账户和完整有界交易读取、来源感知的电费余额与缴费记录读取。设备断开通过不透明 `DeviceRef` 显式选择，新闻详情通过不透明 `ArticleRef` 选择；来源与栏目筛选通过不透明目录引用选择，订阅文章通过不透明 `NewsSubscriptionRef` 选择。Learn 的 `CourseRef`、`HomeworkRef` 和 `CourseFileRef` 绑定创建它们的 Client 与当前目录代次；作业和资料引用另有五分钟本地时效，过期或跨 Client 使用在认证 handoff 和 HTTP 之前被拒绝，资料保存还会由 Runtime 重读目录并绑定 Identity 账号和 Cookie jar。校园卡流水范围只接受不超过 31 天的日期，所有分页完整成功后才返回；流水 ID 留在 Rust 内部去重，账户/交易结果保留真实 live/cache 来源、新鲜度与观测时间。首次卡片 handoff 若要目标密码，SDK 返回稳定 `InteractionRequired` 并提供当前 Client 的 `PasswordRequired` 提示；密码挑战限时、绑定 Identity 用户及固定卡片来源，一次性消费后才提交，临时密码输入和 wire 密文均零化。卡片二次认证从 `auth().identity().interaction()` 查询方法并通过显式 code flow 完成，不自动重登或重放原读取。Registrar facade 提供来源感知的整学期课表、成绩和完整考试报告；校历 facade 提供 Learn 当前/后续学期时间线及类型化选择的学校校历图片。课表、成绩和考试缓存来源及新鲜度保留在 `ReadResult`，研究生考试区间按原始标签呈现；学期时间线日期、周一对齐规则和图片响应在 SDK 映射边界再次验证。课程目录与公告保留 Runtime 验证的实时/缓存来源、新鲜度和观测时间；作业、讨论、资料与分类明确只从实时接口读取。讨论和资料目录到 200 条上限时用 `ReadCoverage::Partial(ReadLimitReached)` 表达，不伪装为完整；保存资料要求调用者明确提供目标路径，Runtime 检查路径并拒绝覆盖既有文件。新闻分页和搜索输入经过校验，缓存读取策略及来源、新鲜度、观测时间保留在结构化结果中；新闻目录明确报告栏目集合完整或不完整，收藏集合只有完整分页后才返回。校方 URL、文章/课程/作业/文件 ID、筛选器 ID、各类 selector、订阅关键词、错误文本、公告/讨论/资料正文、HTML 和作业答案正文不会出现在引用或结果的 `Debug` 输出中。兼容 FFI 的下标操作仍留在内部。门面将 engine 的 `CampusRuntime` 与借用型服务实现包在 SDK crate 内，外部 Rust 消费者不直接依赖这些实现类型。一个 Client 只持有一个 Runtime，登录与验证码经同一个受控 transport 串行执行；默认会话仅驻留内存，临时缓存目录随 Client 释放。THOS 保留首页计数、退回事项合并、完整分页和 60 秒账号绑定缓存；SDK facade 统一暴露服务目录、四类类型化列表和由完整阶段列表产生的短期详情引用。SelfService 业务结果绑定第二个账号槽；仅迁入从当前 DeviceRef 明确选择的设备断开，其它写操作不公开。网络 facade 现支持 Portal/EAP 资料 CRUD、显式密码填入、memory-only 和宿主选择目录的普通 JSON 文件。Identity cookie 快照也是独立的 JSON 目录选项。新的 Flutter `0.2.0-alpha.1` facade 已桥接双账号 Auth 登录/状态、Identity 与 SelfService 单域退出、显式全部退出、本机网络资料 CRUD、显式表单准备和显式密码填入；Identity 单域退出会撤销派生服务证明，并在尚有共享通道依赖时保留 SelfService 选择为 `Expired`。旧兼容 Runtime 的全局 logout 语义仍不变。未知二次认证方式保留为 `unknown`，在提交前明确拒绝，不映射到其它方式。macOS 临时消费者已通过 FFI 初始化、双账号状态、分域退出、Rust 错误到公开异常的映射，以及 service-hall、SelfService、Registrar、Calendar、INFO 和 Learn 的无会话/无效输入门禁。service-hall 现已桥接 pending、完整服务目录、四种任务视图与 Client 绑定的阶段详情；SelfService 已桥接账号/设备/用量和不透明 DeviceRef 断开；Registrar 已桥接课表、成绩、考试，Calendar 已桥接 Learn 学期和学校校历图片，INFO 已桥接目录、分页、搜索、详情、收藏和订阅读取；Learn 已桥接课程、公告、作业、作业详情、资料、分类、讨论和显式路径保存。仍待实现：SelfService 跨进程会话恢复、SystemWifiEap 系统配置和其它上下文句柄；Auth credential vault 按逐次 opt-in 写入宿主目录中的普通 JSON，不接入 Keychain/Keystore。Portal connector 已接入 Rust 与 Flutter facade。Library、Classroom、CampusCard、Electricity 的首批 Dart/FRB facade 已接入，但 THYou App 仍锁定旧 `v0.1.1` bridge，尚未迁移到新 facade。更多 THOS 写入能力及能力目录仍待迁入。TUNet 不进入账号恢复链，仍作为本地网络操作处理。
+当前实现进度：外部 Rust 门面提供 `Client`、`ClientBuilder`、`auth().identity()`、`auth().self_service()`、双账号状态、结构化错误、`ReadResult`、service-hall 待办/目录/已办、草稿、抄送、阶段事项与阶段详情、SelfService 只读查询、INFO 新闻目录/列表/搜索/详情/收藏/订阅及订阅文章页，以及 Learn 课程目录、课程公告、作业列表/详情、课程资料/分类、讨论和资料保存，以及图书馆场馆、楼层、分区、开放时段、座位和插座只读查询、教室楼栋和周状态读取，以及校园卡账户和完整有界交易读取、来源感知的电费余额与缴费记录读取。设备断开通过不透明 `DeviceRef` 显式选择，新闻详情通过不透明 `ArticleRef` 选择；来源与栏目筛选通过不透明目录引用选择，订阅文章通过不透明 `NewsSubscriptionRef` 选择。Learn 的 `CourseRef`、`HomeworkRef` 和 `CourseFileRef` 绑定创建它们的 Client 与当前目录代次；作业和资料引用另有五分钟本地时效，过期或跨 Client 使用在认证 handoff 和 HTTP 之前被拒绝，资料保存还会由 Runtime 重读目录并绑定 Identity 账号和 Cookie jar。校园卡流水范围只接受不超过 31 天的日期，所有分页完整成功后才返回；流水 ID 留在 Rust 内部去重，账户/交易结果保留真实 live/cache 来源、新鲜度与观测时间。首次卡片 handoff 若要目标密码，SDK 返回稳定 `InteractionRequired` 并提供当前 Client 的 `PasswordRequired` 提示；密码挑战限时、绑定 Identity 用户及固定卡片来源，一次性消费后才提交，临时密码输入和 wire 密文均零化。卡片二次认证从 `auth().identity().interaction()` 查询方法并通过显式 code flow 完成，不自动重登或重放原读取。Registrar facade 提供来源感知的整学期课表、成绩和完整考试报告；校历 facade 提供 Learn 当前/后续学期时间线及类型化选择的学校校历图片。课表、成绩和考试缓存来源及新鲜度保留在 `ReadResult`，研究生考试区间按原始标签呈现；学期时间线日期、周一对齐规则和图片响应在 SDK 映射边界再次验证。课程目录与公告保留 Runtime 验证的实时/缓存来源、新鲜度和观测时间；作业、讨论、资料与分类明确只从实时接口读取。讨论和资料目录到 200 条上限时用 `ReadCoverage::Partial(ReadLimitReached)` 表达，不伪装为完整；保存资料要求调用者明确提供目标路径，Runtime 检查路径并拒绝覆盖既有文件。新闻分页和搜索输入经过校验，缓存读取策略及来源、新鲜度、观测时间保留在结构化结果中；新闻目录明确报告栏目集合完整或不完整，收藏集合只有完整分页后才返回。校方 URL、文章/课程/作业/文件 ID、筛选器 ID、各类 selector、订阅关键词、错误文本、公告/讨论/资料正文、HTML 和作业答案正文不会出现在引用或结果的 `Debug` 输出中。兼容 FFI 的下标操作仍留在内部。门面将 engine 的 `CampusRuntime` 与借用型服务实现包在 SDK crate 内，外部 Rust 消费者不直接依赖这些实现类型。一个 Client 只持有一个 Runtime，登录与验证码经同一个受控 transport 串行执行；默认会话仅驻留内存，临时缓存目录随 Client 释放。THOS 保留首页计数、退回事项合并、完整分页和 60 秒账号绑定缓存；SDK facade 统一暴露服务目录、四类类型化列表和由完整阶段列表产生的短期详情引用。SelfService 业务结果绑定第二个账号槽；仅迁入从当前 DeviceRef 明确选择的设备断开，其它写操作不公开。网络 facade 现支持 Portal/EAP 资料 CRUD、显式密码填入、memory-only 和宿主选择目录的普通 JSON 文件。Identity cookie 快照也是独立的 JSON 目录选项。新的 Flutter `0.2.0-alpha.1` facade 已桥接双账号 Auth 登录/状态、Identity 与 SelfService 单域退出、显式全部退出、本机网络资料 CRUD、显式表单准备和显式密码填入；Identity 单域退出会撤销派生服务证明，并在尚有共享通道依赖时保留 SelfService 选择为 `Expired`。旧兼容 Runtime 的全局 logout 语义仍不变。未知二次认证方式保留为 `unknown`，在提交前明确拒绝，不映射到其它方式。macOS 临时消费者已通过 FFI 初始化、双账号状态、分域退出、Rust 错误到公开异常的映射，以及 service-hall、SelfService、Registrar、Calendar、INFO 和 Learn 的无会话/无效输入门禁。service-hall 现已桥接 pending、完整服务目录、四种任务视图与 Client 绑定的阶段详情；SelfService 已桥接账号/设备/用量和不透明 DeviceRef 断开；Registrar 已桥接课表、成绩、考试，Calendar 已桥接 Learn 学期和学校校历图片，INFO 已桥接目录、分页、搜索、详情、收藏和订阅读取；Learn 已桥接课程、公告、作业、作业详情、资料、分类、讨论和显式路径保存。仍待实现：SelfService 跨进程会话恢复、SystemWifiEap 系统配置和其它上下文句柄；Auth credential vault 按逐次 opt-in 写入宿主目录中的普通 JSON，不接入 Keychain/Keystore。Portal connector 已接入 Rust 与 Flutter facade。Library、Classroom、CampusCard、Electricity 的首批 Dart/FRB facade 已接入，但 THUdo App 仍锁定旧 `v0.1.1` bridge，尚未迁移到新 facade。更多 THOS 写入能力及能力目录仍待迁入。TUNet 不进入账号恢复链，仍作为本地网络操作处理。
 
 Learn facade 还包括课程资料、资料分类、讨论列表和显式资料保存。资料/讨论列表保留最多 200 条的服务限制；确认达到边界时结果成功但覆盖状态为 `Partial(ReadLimitReached)`。资料保存引用来自最近一次列表，限定 Client、课程目录代次和五分钟时效，并在 Runtime 中按固定 Learn 路径重新核对文件后才保存；调用者必须提供目标路径，既有文件不会被覆盖。讨论时间仍以学校返回的显示标签呈现，不对没有时区证据的字符串擅自转换为 UTC。`courses()` 与 `announcements()` 沿用 Runtime 已有的 fresh-cache 优先与 stale fallback 行为，公共调用者暂时不能指定 `ReadPolicy`；作业、资料、讨论与详情没有缓存，都是显式实时读取。旧 Runtime 这几条入口仍返回 `String`，因此 facade 只会根据 Identity 状态报告登录/交互错误，其他失败使用明确但较粗的 `ServiceUnavailable`；不可在 SDK 层匹配中文错误来伪造网络、限流、会话过期等细分类别。学期时间线和图片校历已进入独立 `calendar()` facade，但旧 Runtime 错误分类仍较粗；下一步应将错误分类移动到协议错误产生位置，并继续迁移其余旧 `String` 接口。
 
@@ -83,7 +83,7 @@ App 的 `lib/data/campus_runtime.dart` 因而有大量字符串状态校验，�
 
 ### 2.5 库仍默认绑定具体 App
 
-`create_runtime` 调用 `init_app_logging`；后者尝试注册进程级 tracing subscriber，并选择 THYou 日志目录。持久化路径在 macOS 上直接使用 `com.thyou.thyou` 容器，在其他平台也使用 THYou 名称。
+`create_runtime` 调用 `init_app_logging`；后者尝试注册进程级 tracing subscriber，并选择 THUdo 日志目录。持久化路径在 macOS 上直接使用 `com.thyou.thyou` 容器，在其他平台也使用 THUdo 名称。
 
 `cache_path` 表面可配置，但生产入口必须位于固定应用私有根目录下。这一限制本身有保护作用；问题是外部宿主无法声明自己的合法私有根目录。
 
@@ -375,20 +375,20 @@ SDK 仅发出 `tracing` 事件，不主动注册宿主全局 subscriber。CLI �
 
 存储至少区分：按认证域/账号隔离的业务缓存、受控会话快照、信任设备元数据、两个认证域各自的可选凭据、本机 Portal/EAP 连接资料及其各自可选密码。即使四种用途使用相同 username，也使用不同存储键和用途字段。OS 原生 Wi-Fi 凭据不由 SDK 资料记录代替；更改应用资料不能隐式覆写 OS 配置。不能把上述用途合并为一个可随意导出的 `ClientState` JSON。默认使用内存，宿主选择持久化后仍须遵守各项 opt-in。
 
-### 8.2 THYou 迁移需要专门兼容路径
+### 8.2 THUdo 迁移需要专门兼容路径
 
-当前 `THYou` 字符串不全是品牌文案。部分是目录名、环境变量兼容项、加密附加认证数据/格式域的一部分。全局替换会让已保存的数据无法验证，或者破坏账号隔离。
+当前 `THUdo` 字符串不全是品牌文案。部分是目录名、环境变量兼容项、加密附加认证数据/格式域的一部分。全局替换会让已保存的数据无法验证，或者破坏账号隔离。
 
-THYou 的旧目录、加密格式、设备指纹和注销 lease 由显式的旧存储迁移器处理：只在匹配的宿主命名空间内读取，校验账号与格式后决定迁移；失败明确报告，不静默重新登录、不复制原始凭据到新日志。
+THUdo 的旧目录、加密格式、设备指纹和注销 lease 由显式的旧存储迁移器处理：只在匹配的宿主命名空间内读取，校验账号与格式后决定迁移；失败明确报告，不静默重新登录、不复制原始凭据到新日志。
 
-通用 SDK 不默认扫描 THYou 或其他 App 容器。旧环境变量只在 THYou 兼容入口/CLI 参数层映射到新配置，不能成为所有 SDK 消费者的隐式配置源。
+通用 SDK 不默认扫描 THUdo 或其他 App 容器。旧环境变量只在 THUdo 兼容入口/CLI 参数层映射到新配置，不能成为所有 SDK 消费者的隐式配置源。
 
 ### 8.3 页面功能放回应用层，业务聚合保留在 Rust
 
 - 图标 key、本地化 key、默认可见性、首页紧凑模式和区块排序属于应用展示配置。
 - `overview` 的跨服务读取与部分失败聚合若 App 仍需要，保留在薄的应用 Rust 适配层中，调用 SDK 的业务方法；不要重新复制网络/认证实现。
 - 页面偏好如果沿用 Rust 持久化，也放在应用 Rust 适配层；它不必成为通用 SDK 的公开业务类型。
-- 过渡期 FFI 可保留独立标识的 `legacy`/应用兼容模块，帮助现有 App 迁移。最终通用 Flutter 包不能以 THYou 首页模型作为主要入口。
+- 过渡期 FFI 可保留独立标识的 `legacy`/应用兼容模块，帮助现有 App 迁移。最终通用 Flutter 包不能以 THUdo 首页模型作为主要入口。
 
 这不是要把校园业务逻辑搬到 Flutter。Flutter 仍只负责显示、用户输入和高层调用；数据来源、账号绑定、缓存有效性与会话恢复继续由 Rust 决定。
 
@@ -598,7 +598,7 @@ Rustdoc 内部导航使用可校验的 intra-doc links。共享 README 作为 cr
 | 所有接口统一成任意 JSON/通用 request 方法 | 不采用；会失去输入、来源、凭据与业务完整性的边界 |
 | 同时引入 actor、插件注册系统和每服务独立 runtime | 暂不采用；先维持单一 Runtime、双账号作用域与有界读取语义 |
 | 删除旧测试来实现 API 私有化 | 不采用；迁移测试位置，保留其协议经验和失败样本 |
-| 全局把 THYou 字符串替换成 TsinghuaKit | 不采用；文案、宿主目录、环境配置、加密格式分开处理 |
+| 全局把 THUdo 字符串替换成 TsinghuaKit | 不采用；文案、宿主目录、环境配置、加密格式分开处理 |
 | 通过隐藏 Rustdoc 项目来减少 API 数量 | 不足以收窄 Rust/FRB 实际导出，需要可见性、包边界和生成结果一起处理 |
 
 完成重构的判断标准是：新的 Rust 或 Flutter 使用者能理解一个 Client 中两个账号域与本机连接资料的区别，分辨需要登录、需要交互、暂时失败、缓存结果与完整空结果；服务句柄不会额外创建重复的账号会话。维护者修改校方解析器时，也无需连带修改所有外部使用者的类型依赖。
@@ -874,7 +874,7 @@ engine 三项资料/密码定向测试及 SDK 外部 API 一项测试通过，�
 
 FRB Dart/Rust 文件由仓库锁定的 `flutter_rust_bridge_codegen` 生成。本轮新增 Rust FFI 单测覆盖部分读取元数据、stale fallback 来源/失败码、selector 与内容 Debug 脱敏，以及未登录时在读取前返回认证错误。另修正既有 `registrar_exam_contract` 集成测试：测试现在经公共 crate 导入已公开模块，不再用路径直接编译依赖 crate 私有 `crate::telemetry` 的源码；该目标 17 项通过。
 
-验证：FRB codegen 通过；两个待办 FFI library 定向测试通过；Dart facade 静态分析通过。临时 macOS 消费者的待办方法现已完成联调，并通过类型化未登录门禁验证。README 与账号/网络设计文档已更新这一切片。THYou App 仍锁定 `v0.1.1`；不能为只迁移待办而另起一个 Client，接下来需要在同一 handle 上补齐其余 App 必需服务，再迁移旧 gateway 并删除 App 自带生成桥接。
+验证：FRB codegen 通过；两个待办 FFI library 定向测试通过；Dart facade 静态分析通过。临时 macOS 消费者的待办方法现已完成联调，并通过类型化未登录门禁验证。README 与账号/网络设计文档已更新这一切片。THUdo App 仍锁定 `v0.1.1`；不能为只迁移待办而另起一个 Client，接下来需要在同一 handle 上补齐其余 App 必需服务，再迁移旧 gateway 并删除 App 自带生成桥接。
 
 ## 31. 2026-09-25 网上服务大厅完整只读查询 Flutter facade
 
@@ -884,7 +884,7 @@ FRB 不传输 THOS selector。阶段任务 DTO 仅携带由当前 ClientHandle �
 
 验证：flutter_rust_bridge_codegen generate 通过；新增三个 FFI 定向测试覆盖目录和任务读取的未登录门禁、未知/跨 Client 阶段引用错误、未知视图拒绝；cargo check -p tsinghua_kit_ffi --lib 通过；Dart facade 定向 dart analyze 通过。临时 macOS 消费者经 CocoaPods/Cargokit/Xcode Debug 构建并运行，实际调用 pending、目录和四类任务视图，收到预期的 service_hall:session_required；未知视图收到 service_hall:invalid_input。该 smoke 没有登录或发出校方请求。消费者工程只为适配本机 Xcode 27 临时设为 macOS 12 部署目标。Flutter 当前另提示插件未采用 macOS Swift Package Manager，未来 Flutter 版本会将其升级为构建错误，需纳入插件平台迁移工作。
 
-THYou App 仍锁定 v0.1.1，也还没有切换自己的 gateway。此完整 THOS 只读 facade 只解决同一 Client 的公共服务入口和安全上下文边界，不意味着网上服务大厅写操作、Portal 连接或操作系统 Wi-Fi 配置已经公开。
+THUdo App 仍锁定 v0.1.1，也还没有切换自己的 gateway。此完整 THOS 只读 facade 只解决同一 Client 的公共服务入口和安全上下文边界，不意味着网上服务大厅写操作、Portal 连接或操作系统 Wi-Fi 配置已经公开。
 
 ## 32. 2026-09-25 SelfService 账号数据 Flutter facade
 
@@ -900,7 +900,7 @@ THYou App 仍锁定 v0.1.1，也还没有切换自己的 gateway。此完整 THO
 
 验证：FRB 2.13.0 codegen 通过；`cargo check --locked -p tsinghua_kit_ffi --lib`、Registrar 三个未登录门禁测试、Learn 学期未登录门禁测试、校历未知 selector/越界年份拒绝测试以及 Rust 格式检查通过；Dart facade 定向 `dart analyze` 通过。临时 macOS 消费者由 CocoaPods/Cargokit/Xcode Debug 构建并运行，在同一个未登录 Client 上验证上述门禁与输入拒绝，输出 `TSINGHUA_KIT_REGISTRAR_FACADE_OK` 和 `TSINGHUA_KIT_CALENDAR_FACADE_OK`；没有登录，也没有发出有效的校历或学业数据请求。消费者全项目 `flutter analyze` 仍会命中模板测试遗留的 `MyApp` 未定义，因此本轮对实际 smoke 入口单独运行 `flutter analyze lib/main.dart`，结果通过。
 
-尚未对已登录 Registrar/Learn 或真实学校校历发线上请求；这些结果只证明桥接类型、客户端门禁与无效输入路径，不代表当前学校接口已完成真实账号验收。macOS 插件仍提示尚未支持 Swift Package Manager，该问题与本切片的 Cargokit Debug 构建成功并存，须在 Flutter 升级前单独处理。THYou App 仍使用 `v0.1.1`，未切换到新包；工作副本未提交或推送。
+尚未对已登录 Registrar/Learn 或真实学校校历发线上请求；这些结果只证明桥接类型、客户端门禁与无效输入路径，不代表当前学校接口已完成真实账号验收。macOS 插件仍提示尚未支持 Swift Package Manager，该问题与本切片的 Cargokit Debug 构建成功并存，须在 Flutter 升级前单独处理。THUdo App 仍使用 `v0.1.1`，未切换到新包；工作副本未提交或推送。
 
 ## 34. 2026-09-25 INFO 新闻 Flutter facade
 
@@ -928,7 +928,7 @@ Rust 将目录返回的 source/channel、新闻页返回的 article、以及订�
 
 验证：用当前本地包构建的 macOS Debug 消费者在同一个未登录 Client 上调用 Library、Classroom、CampusCard 和 Electricity 的新 API，均收到对应 `session_required`；错误输入路径仍按稳定 `invalid_input` 检查。`flutter analyze lib/main.dart` 与 `flutter run -d macos --debug` 通过，输出四个新 facade marker，没有登录或发起有效服务读取。构建提示该插件尚未支持 macOS Swift Package Manager；此项需在 Flutter 将提示升级为错误前迁移。本轮没有真实账号或线上数据验证。
 
-这些 package facade 已覆盖迁移矩阵中对应的 Rust/Flutter 层，但 THYou App 仍固定 `v0.1.1`，没有消费本地未发布 API。Identity cookie 快照现可显式选择加密目录并重新验证；OS Keychain/宿主 secret store、SelfService 持久状态恢复、Portal 执行、OS EAP adapter 和整 App gateway 迁移仍是切换阻断项。
+这些 package facade 已覆盖迁移矩阵中对应的 Rust/Flutter 层，但 THUdo App 仍固定 `v0.1.1`，没有消费本地未发布 API。Identity cookie 快照现可显式选择加密目录并重新验证；OS Keychain/宿主 secret store、SelfService 持久状态恢复、Portal 执行、OS EAP adapter 和整 App gateway 迁移仍是切换阻断项。
 
 ## 37. 2026-09-25 USEREG 登录阶段 facade
 
@@ -946,11 +946,11 @@ Rust 将目录返回的 source/channel、新闻页返回的 article、以及订�
 
 `TsinghuaKit.suggestLoginStage(username)` 已跨 Rust/FRB/Dart 暴露为本地 Identity 登录提示。它只使用 Rust 已有的学号阶段规则，不要求 `Client`，不会建立认证状态或发出 HTTP 请求；无法识别的输入返回 `null`。FFI 将非穷尽 SDK enum 的三个已知变体逐一映射到 DTO，遇到未来未知变体同样返回 `None`，避免猜测学段。
 
-验证：修正 DTO 映射后，定向 Rust 测试 `identity_login_stage_suggestion_is_local_and_nullable` 通过，覆盖研究生、本科生与未知输入。临时 macOS consumer 的有效与无效输入 marker 均通过，现有服务 facade smoke 也再次通过；本轮 `cargo fmt --all -- --check`、严格 SDK Rustdoc、`flutter analyze lib` 与 `git diff --check` 通过。该检查不登录，也不代表真实服务验证。`inferAcademicStage` 迁移状态已同步至矩阵；THYou App 尚未迁移。
+验证：修正 DTO 映射后，定向 Rust 测试 `identity_login_stage_suggestion_is_local_and_nullable` 通过，覆盖研究生、本科生与未知输入。临时 macOS consumer 的有效与无效输入 marker 均通过，现有服务 facade smoke 也再次通过；本轮 `cargo fmt --all -- --check`、严格 SDK Rustdoc、`flutter analyze lib` 与 `git diff --check` 通过。该检查不登录，也不代表真实服务验证。`inferAcademicStage` 迁移状态已同步至矩阵；THUdo App 尚未迁移。
 
 ## 40. 2026-09-26 Identity 显式会话恢复入口
 
-Rust SDK 新增 `IdentitySessionStoragePolicy::{MemoryOnly, EncryptedDirectory}`，默认仍为 `MemoryOnly`。显式目录模式要求 cache 与 session 使用同一个 host-selected 私有目录；Rust 使用现有设备绑定、期限、加密快照、authority generation 与 logout tombstone 机制。快照中没有密码；新 Client 只恢复 Cookie jar 与 Identity account locator，并将 Identity 标记为 `RestoredUnverified`。首次校验必须由调用者显式调用 `identity.revalidate_restored_session()` / Flutter `client.auth.identity.revalidateRestoredSession()`；新建无会话 Client 调用时是本地 no-op。该实现不读取 legacy THYou 默认目录，bridge 将身份数据放在 host root 下独立的 `TsinghuaKit/identity-session/<namespace>` 路径。
+Rust SDK 新增 `IdentitySessionStoragePolicy::{MemoryOnly, EncryptedDirectory}`，默认仍为 `MemoryOnly`。显式目录模式要求 cache 与 session 使用同一个 host-selected 私有目录；Rust 使用现有设备绑定、期限、加密快照、authority generation 与 logout tombstone 机制。快照中没有密码；新 Client 只恢复 Cookie jar 与 Identity account locator，并将 Identity 标记为 `RestoredUnverified`。首次校验必须由调用者显式调用 `identity.revalidate_restored_session()` / Flutter `client.auth.identity.revalidateRestoredSession()`；新建无会话 Client 调用时是本地 no-op。该实现不读取 legacy THUdo 默认目录，bridge 将身份数据放在 host root 下独立的 `TsinghuaKit/identity-session/<namespace>` 路径。
 
 此目录后端只用于迁移期验证，不是 OS Keychain：加密密钥仍与快照位于同一私有目录。SDK 在第一次成功的 Identity 持久化边界保存一次当时的共享 Cookie jar，并关闭后续快照写入；之后业务或 SelfService handoff 收到的 Cookie 仍在同一个进程内 jar 中使用，但不会刷新磁盘检查点。保存时已经存在于 jar 的 Cookie 仍可能被写入，因此这不是逐 Cookie 分区或完整账号隔离。新 Client 不据此恢复 SelfService 的账号状态或授权，SelfService 仍显示 `SignedOut` 并需独立显式登录。旧 envelope schema 1 快照会被拒绝，不做隐式迁移。细分 Cookie partition、SelfService 持久状态及 Keychain/host secret-store adapter 必须在发布稳定版前完成，不能把本策略当作最终双账号凭据存储设计。
 
@@ -980,7 +980,7 @@ Auth 与本机网络资料继续分开：Identity 和 SelfService 仍是唯一�
 
 显式从旧 `EncryptedDirectory` 切到平台安全存储模式时，engine 在 Profile store 独占锁内读取旧 key、解密数据、写入由宿主 key 加密的新 envelope，再移除同目录旧 key。若进程在新 envelope 已提交但旧 key 尚未移除时中断，envelope 的 key-source 标记使下一次启动使用宿主 key并清理遗留 key，不会误把资料当空数据。真实 keychain / keystore 项目值不进入 Rust 日志或 FFI 返回值。
 
-定向验证：3 项 engine 测试覆盖新 key 不落盘、密文/错误 key 处理、旧存储迁移和“新数据写入后、旧 key 清除前中断”恢复；1 项 FFI 测试确认安全 key 可构造本地 Client 且两个 Auth slot 仍 `SignedOut`。FRB 2.13.0 codegen 已更新 Rust/Dart 绑定；Flutter API smoke 覆盖新 factory。`cargo fmt --check`、对应 Rust 测试、`flutter analyze lib`、`flutter test test/public_entrypoints_test.dart` 通过；engine 仍有约 72 条既有 warning。尚未在 macOS Keychain/Android Keystore 上运行插件集成测试，THYou 也还没有 production 网络 Profile UI 或生产 gateway 迁移。
+定向验证：3 项 engine 测试覆盖新 key 不落盘、密文/错误 key 处理、旧存储迁移和“新数据写入后、旧 key 清除前中断”恢复；1 项 FFI 测试确认安全 key 可构造本地 Client 且两个 Auth slot 仍 `SignedOut`。FRB 2.13.0 codegen 已更新 Rust/Dart 绑定；Flutter API smoke 覆盖新 factory。`cargo fmt --check`、对应 Rust 测试、`flutter analyze lib`、`flutter test test/public_entrypoints_test.dart` 通过；engine 仍有约 72 条既有 warning。尚未在 macOS Keychain/Android Keystore 上运行插件集成测试，THUdo 也还没有 production 网络 Profile UI 或生产 gateway 迁移。
 
 ## 45. 2026-09-26 Identity 快照宿主安全密钥（后续方案，已废弃）
 
@@ -996,29 +996,29 @@ Identity Cookie 快照新增 `IdentitySessionStoragePolicy::HostSecureStorage` �
 
 断开仅使用当前 Runtime 已验证并保存在内存中的 TUNet target。重启 Client、换本机 IPv4、单纯读取到在线状态都不会生成断开权；调用即消费该目标，模糊结果不自动重发。Rust 在 Portal 调用期间将密码包入零化容器，结构化错误仅返回稳定 service/code 与诊断 ID。
 
-验证：FRB 2.13.0 codegen 已重新生成 Rust/Dart bindings；engine 定向测试覆盖无密码时要求交互、拒绝 EAP 资料、两个 Auth 域保持 signed out；FFI 定向测试覆盖同样的公开桥接错误和无已验证目标时拒绝断开。SDK/FFI `cargo check` 通过，Dart facade 与 public entrypoint 分析无误。尚未发出真实 TUNet 登录或断开请求，Tsinghua Secure 系统 EAP adapter 和 THYou App production gateway 迁移仍未实现。
+验证：FRB 2.13.0 codegen 已重新生成 Rust/Dart bindings；engine 定向测试覆盖无密码时要求交互、拒绝 EAP 资料、两个 Auth 域保持 signed out；FFI 定向测试覆盖同样的公开桥接错误和无已验证目标时拒绝断开。SDK/FFI `cargo check` 通过，Dart facade 与 public entrypoint 分析无误。尚未发出真实 TUNet 登录或断开请求，Tsinghua Secure 系统 EAP adapter 和 THUdo App production gateway 迁移仍未实现。
 
 ## 47. 2026-09-26 service cache 与 Identity 快照分目录
 
 Rust `ClientCachePolicy::Directory` 与 Flutter `ClientCachePersistence.directory` 现可独立选择业务读取缓存目录；默认仍是 Client 生命周期内的私有临时目录。Identity Cookie 快照继续由 `IdentitySessionStoragePolicy` 单独选择，NetworkProfile 又使用独立的 `NetworkProfileStoragePolicy`。Runtime 为缓存路径和账号恢复根分别执行范围校验，持久缓存仍限制在宿主提供的私有缓存根内；三种数据不会因复用同一 Client 而隐式合并目录。缓存只保存业务读取数据，不创建或证明登录状态。
 
-验证：FFI 定向测试 `bridge_business_cache_and_identity_session_use_independent_directories` 使用互不相同的临时目录创建 Client，并确认两个 Auth 域保持 signed out；FRB 2.13.0 codegen 已更新构造参数；`cargo fmt`、Dart facade 分析及 public entrypoint 测试通过。THYou App 尚未创建使用该策略的 `TsinghuaKitClient`，也尚未迁移旧 Runtime。
+验证：FFI 定向测试 `bridge_business_cache_and_identity_session_use_independent_directories` 使用互不相同的临时目录创建 Client，并确认两个 Auth 域保持 signed out；FRB 2.13.0 codegen 已更新构造参数；`cargo fmt`、Dart facade 分析及 public entrypoint 测试通过。THUdo App 尚未创建使用该策略的 `TsinghuaKitClient`，也尚未迁移旧 Runtime。
 
 ## 48. 2026-09-26 Identity 登录的逐次凭据选择
 
 Rust IdentityLoginRequest 与 Flutter IdentityAuthClient.login 新增默认关闭的 rememberCredentials。请求开启时，Rust 要求该 Client 已显式配置 Identity 持久化根，并只在认证成功后把 Identity 凭据写入已有的加密凭据库；无此配置时会在发送登录请求前返回 StorageUnavailable。密码不进入 Cookie snapshot、业务缓存、DTO 或日志；Session snapshot 自己仍不包含密码。当前 vault 使用应用私有目录中的本地加密密钥，并非操作系统 Keychain，也未与 SelfService 凭据隔离策略统一；这一安全级别必须在发布说明中明确，不能把 host-secure snapshot key 描述成 vault key。
 
-THYou 旧登录表单也新增默认关闭的“在此设备保存统一身份凭据”复选项，不再将 rememberCredentials 固定为 true。网络自助仍没有记住凭据或跨进程恢复接口，App 生产认证路径仍通过旧 gateway，尚未使用新的 SDK 登录入口。
+THUdo 旧登录表单也新增默认关闭的“在此设备保存统一身份凭据”复选项，不再将 rememberCredentials 固定为 true。网络自助仍没有记住凭据或跨进程恢复接口，App 生产认证路径仍通过旧 gateway，尚未使用新的 SDK 登录入口。
 
-验证：engine 定向测试 backend_auth_identity_credential_opt_in_requires_storage_before_login 与 backend_auth_identity_login_request_debug_redacts_inputs_and_reports_choice，以及 FFI bridge_identity_credential_opt_in_requires_configured_storage，确认无 Identity 持久化配置时立即失败、保持账号 signed out 且错误/Debug 不含输入；FRB 2.13.0 codegen 重新生成登录签名，SDK Dart analyze 与 public-entrypoint 测试通过。THYou 的 login page、显式 opt-in / 默认关闭、启动失败后的 opt-in 路径及 Auth controller 定向测试通过。没有执行真实登录或保存真实凭据；SelfService 凭据、独立的 OS 安全凭据后端及 App SDK 迁移仍待实现。
+验证：engine 定向测试 backend_auth_identity_credential_opt_in_requires_storage_before_login 与 backend_auth_identity_login_request_debug_redacts_inputs_and_reports_choice，以及 FFI bridge_identity_credential_opt_in_requires_configured_storage，确认无 Identity 持久化配置时立即失败、保持账号 signed out 且错误/Debug 不含输入；FRB 2.13.0 codegen 重新生成登录签名，SDK Dart analyze 与 public-entrypoint 测试通过。THUdo 的 login page、显式 opt-in / 默认关闭、启动失败后的 opt-in 路径及 Auth controller 定向测试通过。没有执行真实登录或保存真实凭据；SelfService 凭据、独立的 OS 安全凭据后端及 App SDK 迁移仍待实现。
 
 ## 49. 2026-09-26 Identity 与 SelfService 凭据库分离
 
 Auth 密码存储现由独立 `CredentialStoragePolicy` / Flutter `AuthCredentialPersistence` 配置，不再与 Identity session snapshot 根目录耦合。engine 在一个应用命名空间下为 Identity 与 SelfService 创建独立凭据域；两边的同名账号不能读取或覆盖彼此的记录。两个登录入口的 `remember_credentials` 均默认关闭，只在成功认证后保存；关闭该选项会清除该账号之前保存的凭据。SelfService 可调用 `startSavedLogin(username:)` 在 Rust 内启动新的验证码流程，依然必须人工完成图片验证码；没有跨进程恢复 SelfService session 的行为。Identity 自动跨进程恢复仍需要单独启用 Identity session snapshot，且仅在恢复 Cookie 被明确判定为失效后按既有有界恢复门禁读取凭据。
 
-Dart `IdentityAuthClient.login` 与 `SelfServiceAuthClient.startLogin` 已接受逐次保存选择；SelfService 增加 saved-login 与忘记凭据入口，成功提交结果报告非敏感的 `credentialsSaved`。凭据 vault 目前用 app-private 目录中的独立本地密钥加密，不等同操作系统 Keychain；session snapshot key、Profile key 与 credential key 不复用。THYou App 仍没有生产 SDK provider，不能把本节视作 App 已迁移。
+Dart `IdentityAuthClient.login` 与 `SelfServiceAuthClient.startLogin` 已接受逐次保存选择；SelfService 增加 saved-login 与忘记凭据入口，成功提交结果报告非敏感的 `credentialsSaved`。凭据 vault 目前用 app-private 目录中的独立本地密钥加密，不等同操作系统 Keychain；session snapshot key、Profile key 与 credential key 不复用。THUdo App 仍没有生产 SDK provider，不能把本节视作 App 已迁移。
 
-验证：engine 的 `backend_auth_self_service_credential_opt_in_requires_separate_storage`、`backend_auth_credential_domains_do_not_share_same_named_account_records` 通过；FFI 的 SelfService 未配置凭据库拒绝 opt-in 与 credential/session 目录分离测试通过。严格 SDK Rustdoc、Flutter `analyze lib test/public_entrypoints_test.dart` 和 `test/public_entrypoints_test.dart` 通过。测试均为本地合成 fixture；没有真实校园登录或请求。THYou 的 72 个旧 gateway 入口和生产单 Runtime 迁移仍待完成。
+验证：engine 的 `backend_auth_self_service_credential_opt_in_requires_separate_storage`、`backend_auth_credential_domains_do_not_share_same_named_account_records` 通过；FFI 的 SelfService 未配置凭据库拒绝 opt-in 与 credential/session 目录分离测试通过。严格 SDK Rustdoc、Flutter `analyze lib test/public_entrypoints_test.dart` 和 `test/public_entrypoints_test.dart` 通过。测试均为本地合成 fixture；没有真实校园登录或请求。THUdo 的 72 个旧 gateway 入口和生产单 Runtime 迁移仍待完成。
 
 ## 50. 2026-09-26 统一采用宿主选择的普通 JSON 文件
 
@@ -1044,7 +1044,7 @@ Dart `IdentityAuthClient.login` 与 `SelfServiceAuthClient.startLogin` 已接受
 
 ## 52. 2026-09-28 App 已切换到含 ServiceHallDirectory 导出的公共提交
 
-THYou 侧把 `tsinghua_kit` 的 git `ref` 从 `3eb896c`（`v0.1.1` 之后的一次提交，`lib/service_hall.dart` 尚未导出 `ServiceHallDirectory`）改为 `7d28a58`，即 `origin/main` 当前 HEAD。两者之间只有一项内容差异：
+THUdo 侧把 `tsinghua_kit` 的 git `ref` 从 `3eb896c`（`v0.1.1` 之后的一次提交，`lib/service_hall.dart` 尚未导出 `ServiceHallDirectory`）改为 `7d28a58`，即 `origin/main` 当前 HEAD。两者之间只有一项内容差异：
 
 ```
 lib/service_hall.dart             | 1 +
@@ -1344,7 +1344,7 @@ SDK `cargo test -p tsinghua_kit --all-targets` 28 项通过（`client_api` 12 + 
 
 **请求姿势：Cookie-free 但仍在统一门禁内**
 
-两个适配器都用 `CampusHttpTransport::with_timeout` 建**自己的**传输层（`washers` 用 `THYou/laundry`，水用 `THYou/water`）：
+两个适配器都用 `CampusHttpTransport::with_timeout` 建**自己的**传输层（`washers` 用 `THUdo/laundry`，水用 `THUdo/water`）：
 
 - 它自带一个全新的 `CampusCookieStore`，所以哪怕复用同一个传输类型，也不可能把校园 Cookie 带到第三方主机上。
 - `execute_once` 对非 loopback 目标仍然走 `crate::request_gate::campus_request_gate()`，且 POST 依旧按 `dispatch_requires_exclusivity` 走独占派发。因此"所有实际请求仍经过 Rust `CampusHttpTransport` 的统一节流入口"与"不绕过 transport 直接调 reqwest"两条同时成立。
@@ -1540,7 +1540,7 @@ SDK `public_api` 增补 `compile_sports_api` 编译检查与两项活动断言�
 
 **验证**
 
-引擎定向（loopback fixture，无任何真实账号 / Cookie / 令牌值）：`library_write` **22 项通过**——预约恰好 2 次请求（令牌读 + 写）且断言线上形状含 `POST /api.php/spaces/701/book`、`access_token=fa-9b7c`、`userid=<fixture>`、`segment=9001`、`type=2`、`operateChannel=2`，而 `LibraryWritePlan` 的 `Debug` 既不出现令牌也不出现账号；取消恰好 2 次请求且断言 `POST /api.php/profile/books/202009111837`、`_method=delete`、`id=202009111837`；拒答与不可读答复各**只发一次**；缺令牌时零写请求且错误文本不含 `access_token`；16 列布局被换掉时以 `InvalidRecord` 拒绝而不是把相邻列当成预约；`Debug` 断言预约记录不泄露 `menuDel` 的参数但保留 `cancellable: true`。runtime 层 `a_selector_from_an_older_read_is_not_accepted` 通过（别的账号 / 未知 / 301 秒三种失效）。桥接层新增 2 项（`library_writes_only_accept_handles_this_client_returned` 与 `library_reservation_bridge_debug_omits_the_cancellation_handle`），`cargo test -p tsinghua_kit_ffi --lib --features ffi-bridge` **47 项通过**。SDK `public_api` **20 项通过**（新增 `compile_library_api` 里的预约/记录/取消编译检查与 `library_reservation_entries_report_the_missing_session_instead_of_an_outcome`），`client_api` 12 项通过。`cargo check --workspace --all-targets` 退出 0；`cargo fmt --all -- --check` 干净；严格 `RUSTDOCFLAGS="-D warnings" cargo doc -p tsinghua_kit` 退出 0；`flutter analyze lib test` 无问题；`flutter test test/public_entrypoints_test.dart` 通过并覆盖三个新类型与"服务未给取消控件时引用为 null"这一语义。THYou 侧新增 `('library', …)` 七条文案（其中 `outcome_unconfirmed` 明确读作"请勿重复提交、可刷新预约记录查看"），`flutter test test/tsinghua_kit_failure_test.dart` 10 项通过。
+引擎定向（loopback fixture，无任何真实账号 / Cookie / 令牌值）：`library_write` **22 项通过**——预约恰好 2 次请求（令牌读 + 写）且断言线上形状含 `POST /api.php/spaces/701/book`、`access_token=fa-9b7c`、`userid=<fixture>`、`segment=9001`、`type=2`、`operateChannel=2`，而 `LibraryWritePlan` 的 `Debug` 既不出现令牌也不出现账号；取消恰好 2 次请求且断言 `POST /api.php/profile/books/202009111837`、`_method=delete`、`id=202009111837`；拒答与不可读答复各**只发一次**；缺令牌时零写请求且错误文本不含 `access_token`；16 列布局被换掉时以 `InvalidRecord` 拒绝而不是把相邻列当成预约；`Debug` 断言预约记录不泄露 `menuDel` 的参数但保留 `cancellable: true`。runtime 层 `a_selector_from_an_older_read_is_not_accepted` 通过（别的账号 / 未知 / 301 秒三种失效）。桥接层新增 2 项（`library_writes_only_accept_handles_this_client_returned` 与 `library_reservation_bridge_debug_omits_the_cancellation_handle`），`cargo test -p tsinghua_kit_ffi --lib --features ffi-bridge` **47 项通过**。SDK `public_api` **20 项通过**（新增 `compile_library_api` 里的预约/记录/取消编译检查与 `library_reservation_entries_report_the_missing_session_instead_of_an_outcome`），`client_api` 12 项通过。`cargo check --workspace --all-targets` 退出 0；`cargo fmt --all -- --check` 干净；严格 `RUSTDOCFLAGS="-D warnings" cargo doc -p tsinghua_kit` 退出 0；`flutter analyze lib test` 无问题；`flutter test test/public_entrypoints_test.dart` 通过并覆盖三个新类型与"服务未给取消控件时引用为 null"这一语义。THUdo 侧新增 `('library', …)` 七条文案（其中 `outcome_unconfirmed` 明确读作"请勿重复提交、可刷新预约记录查看"），`flutter test test/tsinghua_kit_failure_test.dart` 10 项通过。
 
 同一 `library` 过滤器下另有 **4 项 HEAD 既有失败**（`backend_repair_cached_library_read_uses_existing_expiry_gate`、`backend_repair_proven_library_action_survives_unavailable_info_bootstrap`、`backend_repair_runtime_library_segments_and_seats_reach_safe_dtos`、`backend_repair_binding_library_timestamp_date_must_match_segment_day`）：用 `git stash push -u` 在**同一 fixture 环境**下重建并重跑，失败集合逐项相同（HEAD 58 通过 / 4 失败，本轮 80 通过 / 4 失败），逐字确认与本轮无关——它们直接安装 library 证明却从不填充 `library_section_ids`，因此 `load_library_day_segments` 会以 `library_section_unconfirmed` 拒绝该 section。本轮**未修**这四项：它们与本次新增的写路径无关，改动它们会掩盖真正的原因。
 
@@ -2284,3 +2284,17 @@ seq 46  identity_handoff   phase=primary_handoff handoff_proven=false reason=mis
 `cargo check --workspace --all-targets` exit 0；`cargo fmt --all -- --check` 干净；`git diff --check` 干净。
 
 **线上验证：待办**。第一项的判定依据是主证据（同一 30354 字节页面重复出现、以及通过了的 `library_session` 那次 46485 字节主页读），第二项依据是 404 状态码与引擎自己的降级契约；两者的效果只有用户在自己的交互终端重跑 §71 的脚本、且 `library_reservations` 与 `info_catalog` 在真实账号下重跑之后才能标成已验证。本轮未执行任何真实账号请求。
+
+## 77. 2026-10-03 按固定参考版本补齐教参、图书馆预约记录与 CAB 的 Identity 过期恢复
+
+本节修正 §66、§67、§75 对恢复范围的旧结论：它们准确记录了当时不做第二次 Identity 登录的实现；当前实现已按 `thu_reference/thu-info-app` 中 `thu-info-lib` 的固定提交 `1dd651b331d2401caa016e141ad12d00ca5375e6` 补齐三个只读目标。映射仍各自从固定 WebVPN mapping 构造，`info_session::map_additional_roaming` **没有**加入 `id`、`cab` 或 `cr` 等策略名；CAB 的响应选择 app id 也没有变成通用跳转权限。
+
+教参和图书馆本人预约记录分别使用参考实现对应的固定 Identity login payload。目标读取只有在自身明确分类为需要身份恢复后，才可启动一次目标 handoff 并重试该幂等 GET 一次。登录前验证当前 Identity 用户与共享 transport；handoff 跳转逐跳绑定已选目标 mapping，目标登录 POST 前即登记一次性标记，网络超时或不明确结果不会再次提交。只有教参的真实结果页及 proof、或图书馆预约记录读取后再次确认的账号与 Library proof 都成功时，才清除该目标的 handoff / retained-credential 标记；单独收到映射 GET 的 200 不代表业务读取成功。
+
+CAB 从 `/ic-web/auth/address` 发现自己的 Identity 登录地址。响应 URL 只允许来自已解码证实的 CAB 主机或该 CAB mapping；发现过程只跟随受限的同源 CAB / mapping 路径和配置的 Identity OAuth 中间路由，并且只接受指定 `/do/off/ui/auth/login/form/` 前缀下的有界 app id。若 CAB `userInfo` 探针需要身份恢复或返回的 `pid` 与当前账号不匹配，会走该登录链；完成登录后再读 `userInfo`，要求 `pid` 与当前 Identity username 相同。catalog 或 records 读遇到可恢复的身份错误时最多恢复并重读一次；每次成功结果还必须通过 CAB envelope、账号绑定及业务 proof，才清除一次性状态。CAB 不注册 INFO selector，也不接受任意响应地址、任意 app id 或账号不匹配的数据。
+
+三类目标只从当前 Runtime 已明确保留的凭证取密码，不另存或记录明文；没有已认证 Identity、无显式 retained credential 且目标也未用现有 Cookie 完成 handoff 时，操作失败并保留失败标记。没有设备信任、验证码自动发送、预约或取消等写调用。fixture 覆盖固定路由、CAB 动态路由边界、`userInfo.pid` 绑定、响应 envelope 错误分类以及业务读取确认后才消费一次性标记。
+
+**离线验证**：Identity app auth 5 项、CAB 策略/路由 5 项、研读间适配器 44 项、教参适配器 34 项、图书馆预约记录 5 项、telemetry labels 3 项均通过；`cargo check -p tsinghua_kit_engine` 与两份本轮聚焦 Rust 文件的 `rustfmt --check` 通过。`git diff --check` 干净。crate 级 `cargo fmt -p tsinghua_kit_engine -- --check` 仍会列出多份既有改动文件的格式差异，本轮只格式化了聚焦文件，没有格式化整个工作树。
+
+**线上验证仍待办**。新 Runtime 验收尝试停在登录账号提示，报告 `.local/backend-check/run-20261002T194115Z-e60a0a43426c4facb0f7460c4714ae13/report.json` 记录 Identity 0 次 HTTP、全部目标依赖阻塞；当前执行环境没有注入凭证，也没有通过工具交互提交账号，因此这不是校园服务失败，也不能视为通过。旧报告里的 INFO roaming 失败只能说明旧行为；任何 fixture 结果也不作为线上证据。后续需在有安全凭证注入的终端用全新 Runtime 定向重跑这五个只读项，设备信任保持拒绝。

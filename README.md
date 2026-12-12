@@ -209,7 +209,7 @@ history now have Flutter facades on the same Client. Local network observation
 is bridged, while Portal connection execution and OS Wi-Fi/EAP configuration
 remain unsupported. Only the opt-in Identity snapshot described above is
 available for Auth restoration; it is not a complete release-ready two-account
-solution. The THYou App has resolved the current package but still uses its
+solution. The THUdo App has resolved the current package but still uses its
 legacy runtime for production requests. The App migration is not complete
 until all service calls use one Client lifecycle.
 
@@ -224,7 +224,7 @@ catalog/list/search/detail/favorites/subscription reads selected with opaque
 references; an account-bound, cache-aware daily Overview; and Library,
 Classroom, CampusCard, and Electricity reads. See
 the Rustdoc reference for the current Rust surface and the migration matrix
-for the distinction between package facades and the still-unmigrated THYou
+for the distinction between package facades and the still-unmigrated THUdo
 application.
 
 The [Flutter API migration matrix](docs/flutter-api-migration-matrix.md) maps
@@ -234,10 +234,24 @@ the App's old gateway methods to their new Rust ownership and bridge status.
 
 The [`tsinghua_kit` Rustdoc API reference](https://canxin121.github.io/TsinghuaKit/tsinghua_kit/) is built from the public SDK crate and published with GitHub Pages. The [Rust workspace guide](rust/README.md) covers the current FFI compatibility package and documentation workflow.
 
+## 后端验收
+
+TsinghuaKit 仅保留真实账号的只读请求验收：在终端交互输入账号、密码及真实挑战要求的验证码，通过同一个 Rust Runtime 和 transport 读取校园服务。离线单元测试、夹具、契约测试及其回归脚本已移除。完整的定向 case、`--skip-usereg`、敏感数据和报告规则见 [`docs/backend-check.md`](docs/backend-check.md)。
+
+构建验收程序、预览计划与开始真实交互验收：
+
+```bash
+./backend-check.command --build-only
+./backend-check.command --plan --skip-usereg --case physical_exam_result
+./backend-check.command
+```
+
+只有用户明确选择后才运行真实交互登录；不要把历史报告当作当前源码的通过证据。
+
 ## Repository layout
 
 - `rust/crates/tsinghua-kit/`: Flutter-independent Rust SDK crate.
-- `rust/`: existing Flutter FFI compatibility package, terminal read-only verifier, and protocol contract fixtures.
+- `rust/`: Flutter FFI compatibility package and terminal read-only verifier.
 - `android/`, `ios/`, `linux/`, `macos/`, `windows/`: Flutter FFI plugin platform glue.
 - `cargokit/`: Rust build integration used by the Flutter plugin.
 

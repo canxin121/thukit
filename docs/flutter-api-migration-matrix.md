@@ -4,14 +4,14 @@
 
 迁移的主约束是，一个 Flutter `TsinghuaKitClient` 只持有一个 Rust `Client`。身份、网络自助和业务服务共享该 Client 的 Runtime/transport；门户本机连接资料留在 `client.network.profiles`，不增加 Auth slot。引用型选择必须由前一次 SDK 读取产生，并由 Rust 绑定 Client 与目录代次；Flutter 不传 URL、学校 selector、数组下标或自由拼装的业务 ID。
 
-SDK 现将业务缓存目录、Identity 会话快照与 NetworkProfile 存储分开配置。迁移后的 THYou provider 仍需显式选用应用私有目录保存业务缓存；不能为了启用缓存而顺带持久化 Identity session，也不能继续使用 App 自带 FRB 的缓存目录作为第二套来源。
+SDK 现将业务缓存目录、Identity 会话快照与 NetworkProfile 存储分开配置。迁移后的 THUdo provider 仍需显式选用应用私有目录保存业务缓存；不能为了启用缓存而顺带持久化 Identity session，也不能继续使用 App 自带 FRB 的缓存目录作为第二套来源。
 
 | App 旧接口 | 新边界与 Rust SDK 对应 | Flutter/FRB 状态 | 迁移说明 |
 | --- | --- | --- | --- |
 | `status`, `login`, `sendSecondFactorCode`, `completeSecondFactor`, `logout` | `client.auth().identity()` 与 `client.auth().status()` | 登录、当前二次认证交互查询、验证码、双账号状态、分域退出和全退均已接；Identity rememberCredentials 默认关闭且需配置独立 AuthCredentialPersistence；跨进程恢复还需 IdentitySessionPersistence；旧 App 未迁 | 拆成 `Identity` 与 `SelfService` 两个独立 Auth 域；统一认证派生的服务证明仍属于同一个 Identity。未知认证方式保持 unknown 并在提交前拒绝。 |
 | `inferAcademicStage` | `TsinghuaKit.suggestLoginStage(username)` 作为本地 Identity 登录提示；登录仍显式传入 `LoginStage` | Rust/Flutter/FRB 已桥接；旧 App 尚未迁移 | 推断不创建 Client、不触发请求或认证；无匹配规则和未来未知阶段返回 `null`。迁移时保留学号变更后重算与用户选择优先语义，选择不写入持久会话。 |
 | `reconcileSession`, `hydrateLocalSession` | `client.auth.identity.revalidateRestoredSession()`；本机网络资料仍由 `client.network.profiles` 独立读取 | Identity JSON 快照与显式重新验证已桥接；SelfService 持久状态及 App hydration 尚未迁 | 默认 Auth 仍为内存；可选目录模式保存普通 JSON Cookie 快照，明文包含认证 Cookie，Unix 权限为 `0700`/`0600`，不使用 Keychain、Keystore 或 Flutter Secure Storage。Identity、SelfService 凭据和网络资料分别存放。首次成功 Identity 检查点只写一次当时共享 Cookie jar，后续业务/SelfService Cookie 不刷新快照，但保存时已有 Cookie 仍可能在其中，因此不是 Cookie 分区。恢复状态为 `RestoredUnverified`，必须显式重新验证；无效/旧格式文件保留并报错。SelfService 跨进程会话恢复尚未实现；两个账号域的显式凭据保存已由独立 Rust credential store 覆盖。App 生产 provider 仍未切换。 |
-| `serviceCatalog` | App 自己的显示目录与 capability registry | 不进入 TsinghuaKit facade | 图标、本地化 key、首页偏好和服务卡片属于 THYou UI。Rust capability 证明只由实际 SDK 服务方法表达，不能作为 UI 展示对象。 |
+| `serviceCatalog` | App 自己的显示目录与 capability registry | 不进入 TsinghuaKit facade | 图标、本地化 key、首页偏好和服务卡片属于 THUdo UI。Rust capability 证明只由实际 SDK 服务方法表达，不能作为 UI 展示对象。 |
 | `establishServiceSession` | 不单独公开；由首次实际业务读取按需建立 handoff | 迁移时删除旧调用 | 不允许页面先预建会话再读取；共享服务 handoff 由同一 Rust Client 管理，避免重复认证链。 |
 | `loadOverview`, `peekOverview`, `refreshOverview` | Rust `client.overview().day(date, ReadPolicy)`；Flutter `client.overview.day(date, policy: …)` | Rust 公共 crate、Flutter bridge 与 Dart facade 已接入；旧 App 尚未迁 | 同一 Rust runtime 复用已验证的 Learn/Registrar 聚合；`CacheOnly` 绝不联网且未命中明确报错，`Refresh` 不接受旧缓存冒充实时，`RefreshOrCached` 允许标记陈旧回退。部分分区失败保留 flags 和 partial coverage。Learn 作业计数不是服务大厅待办数。 |
 | `loadGrades`, `loadSemesterSchedule`, `loadExams` | Rust `client.registrar().grades()`, `semester_schedule()`, `exams()`；Flutter `client.registrar.grades()`, `semesterSchedule()`, `exams()` | Rust 与 Flutter/FRB 已接入同一个 ClientHandle；旧 App 未迁 | 统一用带来源、新鲜度和覆盖证明的 `ReadResult`；删除旧的普通/`Result` 重复入口。考试日期不补造缺失年份，研究生考试标签按原始服务数据呈现。 |
@@ -29,7 +29,7 @@ SDK 现将业务缓存目录、Identity 会话快照与 NetworkProfile 存储分
 | `loadCampusCardAccount`, `loadCampusCardAccountResult`, `loadCampusCardTransactions`, `loadCampusCardTransactionsResult` | `client.campus_card().account/transactions` | Rust 与 Flutter/FRB facade 已接入；App 尚未迁移 | 日期窗口最多 31 天、完整分页后返回、来源信息保留。卡片目标密码是绑定 Identity handoff 的一次性交互，不是第三个账号。 |
 | `startUseregLogin`, `refreshUseregCaptcha`, `completeUseregLogin`, `useregLoginPhase`, `cancelUseregLogin` | `client.auth().self_service()` | Captcha 登录、刷新、提交、取消、登录阶段和分域退出均已桥接；显式保存选择与 saved-login captcha 流程已桥接；App 尚未迁移 | 独立网络自助账号使用自己的 username/password 和图片验证码。登录阶段是本地固定枚举；刷新 captcha 不重提密码；saved-login 仍要求人工验证码；不得自动重登、自动刷新后提交或把 Identity 账号复用到该域。 |
 | `loadUseregAccount`, `loadUseregBalance`, `loadUseregDevices`, `disconnectUseregDevice` | `client.self_service().account/usage/online_devices/disconnect_device` | Rust 与 Flutter/FRB 已接入，运行在与 Auth 共用的 ClientHandle | 账号、设备、用量均返回 `ReadResult`；断开使用当前设备目录的 Client-bound 不透明引用，且在发送一次性断开前消费引用；业务结果要求 SelfService 自己的 Auth slot。 |
-| `loadTunetStatus`, `loginTunet`, `disconnectTunet` | `client.network().observePortalStatus/connectPortal/disconnectPortal` | Rust、SDK、Dart/FRB facade 已接入；THYou App 尚未迁移 | `connectPortal` 必须使用当前 Client 产生的 `PreparedNetworkProfile`，并绑定资料版本；密码覆盖仅本次使用，不保存。EAP 资料在任何 Portal 请求前返回 `unsupported`。断开要求同一进程已验证目标并在发起时消费。不是 Auth slot，也没有服务端 session token 可持久维护；Tsinghua Secure 的系统 EAP 配置仍由 OS adapter 处理。Portal 登记、本机接口状态和 Tsinghua Secure EAP 必须分别报告。 |
+| `loadTunetStatus`, `loginTunet`, `disconnectTunet` | `client.network().observePortalStatus/connectPortal/disconnectPortal` | Rust、SDK、Dart/FRB facade 已接入；THUdo App 尚未迁移 | `connectPortal` 必须使用当前 Client 产生的 `PreparedNetworkProfile`，并绑定资料版本；密码覆盖仅本次使用，不保存。EAP 资料在任何 Portal 请求前返回 `unsupported`。断开要求同一进程已验证目标并在发起时消费。不是 Auth slot，也没有服务端 session token 可持久维护；Tsinghua Secure 的系统 EAP 配置仍由 OS adapter 处理。Portal 登记、本机接口状态和 Tsinghua Secure EAP 必须分别报告。 |
 
 ## 迁移门禁与顺序
 
