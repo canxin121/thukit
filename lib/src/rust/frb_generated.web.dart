@@ -171,6 +171,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       dynamic raw);
 
   @protected
+  DormitoryLocationPreferenceDto
+      dco_decode_box_autoadd_dormitory_location_preference_dto(dynamic raw);
+
+  @protected
+  ExperiencePreferencesDto dco_decode_box_autoadd_experience_preferences_dto(
+      dynamic raw);
+
+  @protected
   double dco_decode_box_autoadd_f_64(dynamic raw);
 
   @protected
@@ -182,6 +190,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   IdentityLoginResultDto dco_decode_box_autoadd_identity_login_result_dto(
       dynamic raw);
+
+  @protected
+  LaundryBuildingPreferenceDto
+      dco_decode_box_autoadd_laundry_building_preference_dto(dynamic raw);
 
   @protected
   LoginStageDto dco_decode_box_autoadd_login_stage_dto(dynamic raw);
@@ -265,6 +277,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DailyOverviewResultDto dco_decode_daily_overview_result_dto(dynamic raw);
 
   @protected
+  DormitoryLocationPreferenceDto dco_decode_dormitory_location_preference_dto(
+      dynamic raw);
+
+  @protected
   ElectricityPaymentHistoryDto dco_decode_electricity_payment_history_dto(
       dynamic raw);
 
@@ -294,6 +310,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ExamWeekdayDto dco_decode_exam_weekday_dto(dynamic raw);
+
+  @protected
+  ExperiencePreferencesDto dco_decode_experience_preferences_dto(dynamic raw);
 
   @protected
   double dco_decode_f_64(dynamic raw);
@@ -345,6 +364,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   LaundryBuildingGroupDto dco_decode_laundry_building_group_dto(dynamic raw);
+
+  @protected
+  LaundryBuildingPreferenceDto dco_decode_laundry_building_preference_dto(
+      dynamic raw);
 
   @protected
   LaundryMachineDto dco_decode_laundry_machine_dto(dynamic raw);
@@ -837,6 +860,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       dco_decode_opt_box_autoadd_campus_card_interaction_dto(dynamic raw);
 
   @protected
+  DormitoryLocationPreferenceDto?
+      dco_decode_opt_box_autoadd_dormitory_location_preference_dto(dynamic raw);
+
+  @protected
   double? dco_decode_opt_box_autoadd_f_64(dynamic raw);
 
   @protected
@@ -849,6 +876,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   IdentityLoginResultDto? dco_decode_opt_box_autoadd_identity_login_result_dto(
       dynamic raw);
+
+  @protected
+  LaundryBuildingPreferenceDto?
+      dco_decode_opt_box_autoadd_laundry_building_preference_dto(dynamic raw);
 
   @protected
   LoginStageDto? dco_decode_opt_box_autoadd_login_stage_dto(dynamic raw);
@@ -1250,6 +1281,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  DormitoryLocationPreferenceDto
+      sse_decode_box_autoadd_dormitory_location_preference_dto(
+          SseDeserializer deserializer);
+
+  @protected
+  ExperiencePreferencesDto sse_decode_box_autoadd_experience_preferences_dto(
+      SseDeserializer deserializer);
+
+  @protected
   double sse_decode_box_autoadd_f_64(SseDeserializer deserializer);
 
   @protected
@@ -1262,6 +1302,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   IdentityLoginResultDto sse_decode_box_autoadd_identity_login_result_dto(
       SseDeserializer deserializer);
+
+  @protected
+  LaundryBuildingPreferenceDto
+      sse_decode_box_autoadd_laundry_building_preference_dto(
+          SseDeserializer deserializer);
 
   @protected
   LoginStageDto sse_decode_box_autoadd_login_stage_dto(
@@ -1358,6 +1403,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  DormitoryLocationPreferenceDto sse_decode_dormitory_location_preference_dto(
+      SseDeserializer deserializer);
+
+  @protected
   ElectricityPaymentHistoryDto sse_decode_electricity_payment_history_dto(
       SseDeserializer deserializer);
 
@@ -1390,6 +1439,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ExamWeekdayDto sse_decode_exam_weekday_dto(SseDeserializer deserializer);
+
+  @protected
+  ExperiencePreferencesDto sse_decode_experience_preferences_dto(
+      SseDeserializer deserializer);
 
   @protected
   double sse_decode_f_64(SseDeserializer deserializer);
@@ -1452,6 +1505,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   LaundryBuildingGroupDto sse_decode_laundry_building_group_dto(
+      SseDeserializer deserializer);
+
+  @protected
+  LaundryBuildingPreferenceDto sse_decode_laundry_building_preference_dto(
       SseDeserializer deserializer);
 
   @protected
@@ -2030,6 +2087,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
           SseDeserializer deserializer);
 
   @protected
+  DormitoryLocationPreferenceDto?
+      sse_decode_opt_box_autoadd_dormitory_location_preference_dto(
+          SseDeserializer deserializer);
+
+  @protected
   double? sse_decode_opt_box_autoadd_f_64(SseDeserializer deserializer);
 
   @protected
@@ -2042,6 +2104,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   IdentityLoginResultDto? sse_decode_opt_box_autoadd_identity_login_result_dto(
       SseDeserializer deserializer);
+
+  @protected
+  LaundryBuildingPreferenceDto?
+      sse_decode_opt_box_autoadd_laundry_building_preference_dto(
+          SseDeserializer deserializer);
 
   @protected
   LoginStageDto? sse_decode_opt_box_autoadd_login_stage_dto(
@@ -2489,6 +2556,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       CampusCardInteractionDto self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_dormitory_location_preference_dto(
+      DormitoryLocationPreferenceDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_experience_preferences_dto(
+      ExperiencePreferencesDto self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_f_64(double self, SseSerializer serializer);
 
   @protected
@@ -2502,6 +2577,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_identity_login_result_dto(
       IdentityLoginResultDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_laundry_building_preference_dto(
+      LaundryBuildingPreferenceDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_login_stage_dto(
@@ -2602,6 +2681,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       DailyOverviewResultDto self, SseSerializer serializer);
 
   @protected
+  void sse_encode_dormitory_location_preference_dto(
+      DormitoryLocationPreferenceDto self, SseSerializer serializer);
+
+  @protected
   void sse_encode_electricity_payment_history_dto(
       ElectricityPaymentHistoryDto self, SseSerializer serializer);
 
@@ -2634,6 +2717,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_exam_weekday_dto(
       ExamWeekdayDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_experience_preferences_dto(
+      ExperiencePreferencesDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_f_64(double self, SseSerializer serializer);
@@ -2699,6 +2786,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_laundry_building_group_dto(
       LaundryBuildingGroupDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_laundry_building_preference_dto(
+      LaundryBuildingPreferenceDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_laundry_machine_dto(
@@ -3282,6 +3373,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       CampusCardInteractionDto? self, SseSerializer serializer);
 
   @protected
+  void sse_encode_opt_box_autoadd_dormitory_location_preference_dto(
+      DormitoryLocationPreferenceDto? self, SseSerializer serializer);
+
+  @protected
   void sse_encode_opt_box_autoadd_f_64(double? self, SseSerializer serializer);
 
   @protected
@@ -3295,6 +3390,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_identity_login_result_dto(
       IdentityLoginResultDto? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_laundry_building_preference_dto(
+      LaundryBuildingPreferenceDto? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_login_stage_dto(
