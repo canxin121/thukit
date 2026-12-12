@@ -9,7 +9,7 @@ use std::{
     fmt, fs,
     net::Ipv4Addr,
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, OnceLock},
     time::{Duration, SystemTime},
 };
 
@@ -3426,6 +3426,7 @@ pub fn create_runtime(
     crate::telemetry::init_app_logging();
     let mut runtime = CampusRuntime::new(semester, graduate, cache_path)?;
     runtime.sdk_card_password_interaction = true;
+    runtime.sync_fast_cache_context();
     // Keep the bridge signature unchanged. The opt-in batch runs on a single
     // owned Rust runtime before returning it to Flutter, never in a second
     // credential-reading test process. Consume the marker before dispatch.
@@ -3456,6 +3457,7 @@ pub fn create_runtime(
                         &runtime.persistence_root,
                         "restored",
                     );
+                    runtime.sync_fast_cache_context();
                     Ok(runtime)
                 })
             })
@@ -3463,6 +3465,7 @@ pub fn create_runtime(
             .join()
             .map_err(|_| String::from("后端验证执行中断"))?;
     }
+    runtime.sync_fast_cache_context();
     Ok(runtime)
 }
 
@@ -3474,6 +3477,312 @@ pub fn create_runtime(
 pub fn infer_academic_stage(username: String) -> Option<bool> {
     registrar_auth::academic_stage_from_student_id(username.trim())
         .map(|stage| stage == AcademicStage::Graduate)
+}
+
+#[cfg_attr(feature = "ffi-bridge", frb(ignore))]
+#[derive(Debug, Clone)]
+struct FastCacheContext {
+    cache_path: PathBuf,
+    username: Option<String>,
+    stage: AcademicStage,
+    semester: String,
+    semester_config: String,
+}
+
+#[cfg_attr(feature = "ffi-bridge", frb(ignore))]
+impl Default for FastCacheContext {
+    fn default() -> Self {
+        Self {
+            cache_path: PathBuf::new(),
+            username: None,
+            stage: AcademicStage::Undergraduate,
+            semester: String::new(),
+            semester_config: String::new(),
+        }
+    }
+}
+
+static FAST_CACHE_CONTEXT: OnceLock<std::sync::RwLock<FastCacheContext>> = OnceLock::new();
+
+fn fast_cache_context() -> &'static std::sync::RwLock<FastCacheContext> {
+    FAST_CACHE_CONTEXT.get_or_init(|| std::sync::RwLock::new(FastCacheContext::default()))
+}
+
+fn fast_cache_context_snapshot() -> Option<(PathBuf, String, AcademicStage, String, String)> {
+    let guard = fast_cache_context().read().ok()?;
+    let username = guard.username.as_ref()?.trim();
+    if username.is_empty() || guard.cache_path.as_os_str().is_empty() {
+        return None;
+    }
+    Some((
+        guard.cache_path.clone(),
+        username.to_owned(),
+        guard.stage,
+        guard.semester.clone(),
+        guard.semester_config.clone(),
+    ))
+}
+
+fn fast_cache_resolve_semester(
+    cache_path: &Path,
+    username: &str,
+    stage: AcademicStage,
+    semester: &str,
+    semester_config: &str,
+) -> Option<String> {
+    let sem = semester.trim();
+    if !sem.is_empty() && sem != AUTO_SEMESTER {
+        return Some(sem.to_owned());
+    }
+    let cfg = semester_config.trim();
+    if !cfg.is_empty() && cfg != AUTO_SEMESTER {
+        return Some(cfg.to_owned());
+    }
+    if let Some(cached) = read_registrar_current_semester_cache(cache_path, username, stage) {
+        return Some(cached);
+    }
+    find_registrar_cache_semester(cache_path, username, stage)
+}
+
+#[cfg_attr(feature = "ffi-bridge", frb)]
+pub fn peek_overview_fast(date: String) -> Option<CampusOverviewFacadeDto> {
+    let (cache_path, username, stage, semester, semester_config) = fast_cache_context_snapshot()?;
+    let requested_date = NaiveDate::parse_from_str(date.trim(), "%Y-%m-%d").ok()?;
+    let configured_overview_semester = if !semester.trim().is_empty() && semester != AUTO_SEMESTER {
+        semester
+    } else if !semester_config.trim().is_empty() {
+        semester_config.trim().to_owned()
+    } else {
+        AUTO_SEMESTER.to_owned()
+    };
+    let overview_cache = JsonFileCache::<CampusOverviewCachePayload>::new(
+        overview_cache_path_for_account_stage(&cache_path, &username, stage),
+        CAMPUS_OVERVIEW_CACHE_SCHEMA_VERSION,
+        CAMPUS_OVERVIEW_CACHE_SERVICE,
+    );
+    let dto = read_account_bound_overview_cache(
+        &overview_cache,
+        &username,
+        stage,
+        requested_date,
+        &configured_overview_semester,
+        SystemTime::now(),
+    );
+    if dto.source == "cache" && (dto.status == "ready" || dto.status == "stale") {
+        Some(dto)
+    } else {
+        None
+    }
+}
+
+#[cfg_attr(feature = "ffi-bridge", frb)]
+pub fn peek_campus_card_account_fast() -> Option<CampusCardAccountResultDto> {
+    let (cache_path, username, _, _, _) = fast_cache_context_snapshot()?;
+    let cache = JsonFileCache::<CampusCardAccountCachePayload>::new(
+        campus_card_account_cache_path(&cache_path, &username),
+        CAMPUS_CARD_ACCOUNT_CACHE_SCHEMA_VERSION,
+        CAMPUS_CARD_ACCOUNT_CACHE_SERVICE,
+    );
+    let envelope = cache.read().ok()??;
+    if !campus_card_account_cache_payload_is_valid(&envelope.payload, &username)
+        || !campus_card_account_cache_is_usable(&envelope.payload.generated_at)
+    {
+        return None;
+    }
+    let fresh = campus_card_account_cache_is_fresh(&envelope.payload.generated_at);
+    Some(map_campus_card_account_cache_payload(
+        &envelope.payload,
+        "cache",
+        if fresh { "ready" } else { "stale" },
+        None,
+    ))
+}
+
+#[cfg_attr(feature = "ffi-bridge", frb)]
+pub fn peek_electricity_remainder_fast() -> Option<ElectricityRemainderResultDto> {
+    let (cache_path, username, _, _, _) = fast_cache_context_snapshot()?;
+    let cache = JsonFileCache::<ElectricityRemainderCachePayload>::new(
+        electricity_remainder_cache_path(&cache_path, &username),
+        ELECTRICITY_REMAINDER_CACHE_SCHEMA_VERSION,
+        ELECTRICITY_REMAINDER_CACHE_SERVICE,
+    );
+    let envelope = cache.read().ok()??;
+    if !electricity_remainder_cache_payload_is_valid(&envelope.payload, &username)
+        || !electricity_remainder_cache_is_usable(&envelope.payload.generated_at)
+    {
+        return None;
+    }
+    let fresh = electricity_remainder_cache_is_fresh(&envelope.payload.generated_at);
+    Some(map_electricity_remainder_cache_payload(
+        &envelope.payload,
+        "cache",
+        if fresh { "ready" } else { "stale" },
+        None,
+    ))
+}
+
+#[cfg_attr(feature = "ffi-bridge", frb)]
+pub fn peek_grades_fast() -> Option<CampusGradeReportDto> {
+    let (cache_path, username, stage, semester, semester_config) = fast_cache_context_snapshot()?;
+    let configured_semester =
+        fast_cache_resolve_semester(&cache_path, &username, stage, &semester, &semester_config)?;
+    let report_kind = match stage {
+        AcademicStage::Undergraduate => Some("first_degree"),
+        AcademicStage::Graduate => None,
+    };
+    let cache = JsonFileCache::<RegistrarGradesCachePayload>::new(
+        registrar_grades_cache_path(
+            &cache_path,
+            &username,
+            &configured_semester,
+            stage,
+            report_kind,
+        ),
+        REGISTRAR_GRADES_CACHE_SCHEMA_VERSION,
+        REGISTRAR_GRADES_CACHE_SERVICE,
+    );
+    let envelope = cache.read().ok()??;
+    if !registrar_grades_cache_payload_is_valid(
+        &envelope.payload,
+        &username,
+        &configured_semester,
+        stage,
+        report_kind,
+    ) || !registrar_grades_cache_is_usable(&envelope.payload.generated_at)
+    {
+        return None;
+    }
+    let fresh = cache_is_fresh(&envelope.payload.generated_at, REGISTRAR_GRADES_CACHE_MAX_AGE);
+    let cache_note = envelope
+        .payload
+        .courses
+        .is_empty()
+        .then(|| String::from("当前显示已验证的空成绩缓存，未发起实时请求"));
+    Some(map_grade_cache_payload(
+        &envelope.payload,
+        "cache",
+        if fresh { "ready" } else { "stale" },
+        cache_note,
+    ))
+}
+
+#[cfg_attr(feature = "ffi-bridge", frb)]
+pub fn peek_exams_fast() -> Option<CampusExamReportDto> {
+    let (cache_path, username, stage, semester, semester_config) = fast_cache_context_snapshot()?;
+    let configured_semester =
+        fast_cache_resolve_semester(&cache_path, &username, stage, &semester, &semester_config)?;
+    let cache = JsonFileCache::<RegistrarExamsCachePayload>::new(
+        registrar_exams_cache_path(&cache_path, &username, &configured_semester, stage),
+        REGISTRAR_EXAMS_CACHE_SCHEMA_VERSION,
+        graduate_exams::cache_service(stage),
+    );
+    let envelope = cache.read().ok()??;
+    if !registrar_exams_cache_payload_is_valid(
+        &envelope.payload,
+        &username,
+        &configured_semester,
+        stage,
+    ) || !registrar_exams_cache_is_usable(&envelope.payload.generated_at)
+    {
+        return None;
+    }
+    let fresh = cache_is_fresh(&envelope.payload.generated_at, REGISTRAR_EXAMS_CACHE_MAX_AGE);
+    Some(map_exam_cache_payload(
+        &envelope.payload,
+        "cache",
+        if fresh { "ready" } else { "stale" },
+        None,
+    ))
+}
+
+#[cfg_attr(feature = "ffi-bridge", frb)]
+pub fn peek_info_news_fast(page: u32, page_size: u32) -> Option<InfoNewsPageDto> {
+    let (cache_path, username, _, _, _) = fast_cache_context_snapshot()?;
+    let cache = JsonFileCache::<InfoNewsPageCachePayload>::new(
+        info_news_cache_path(
+            &cache_path,
+            &username,
+            "list",
+            page,
+            page_size,
+            None,
+            None,
+            "",
+            None,
+            false,
+        ),
+        INFO_NEWS_CACHE_SCHEMA_VERSION,
+        INFO_NEWS_CACHE_SERVICE,
+    );
+    let envelope = cache.read().ok()??;
+    if !info_news_cache_payload_is_valid(
+        &envelope.payload,
+        &username,
+        "list",
+        page,
+        page_size,
+        None,
+        None,
+        "",
+        None,
+        false,
+    ) || !info_news_cache_is_usable(&envelope.payload.generated_at)
+    {
+        return None;
+    }
+    let fresh = info_news_cache_is_fresh(&envelope.payload.generated_at);
+    Some(map_info_news_cache_payload(
+        &envelope.payload,
+        "cache",
+        if fresh { "ready" } else { "stale" },
+        None,
+    ))
+}
+
+#[cfg_attr(feature = "ffi-bridge", frb)]
+pub fn peek_library_areas_fast() -> Option<LibraryAreaTreeResultDto> {
+    let (cache_path, username, _, _, _) = fast_cache_context_snapshot()?;
+    let cache = JsonFileCache::<LibraryAreaTreeCachePayload>::new(
+        library_area_cache_path(&cache_path, &username),
+        LIBRARY_AREA_CACHE_SCHEMA_VERSION,
+        LIBRARY_AREA_CACHE_SERVICE,
+    );
+    let envelope = cache.read().ok()??;
+    if !library_area_tree_cache_payload_is_valid(&envelope.payload, &username)
+        || !library_area_cache_is_usable(&envelope.payload.generated_at)
+    {
+        return None;
+    }
+    let fresh = library_area_cache_is_fresh(&envelope.payload.generated_at);
+    Some(map_library_area_cache_payload(
+        &envelope.payload,
+        "cache",
+        if fresh { "ready" } else { "stale" },
+        None,
+    ))
+}
+
+#[cfg_attr(feature = "ffi-bridge", frb)]
+pub fn peek_classroom_buildings_fast() -> Option<ClassroomBuildingsResultDto> {
+    let (cache_path, username, _, _, _) = fast_cache_context_snapshot()?;
+    let cache = JsonFileCache::<ClassroomBuildingCachePayload>::new(
+        classroom_building_cache_path(&cache_path, &username),
+        CLASSROOM_BUILDING_CACHE_SCHEMA_VERSION,
+        CLASSROOM_BUILDING_CACHE_SERVICE,
+    );
+    let envelope = cache.read().ok()??;
+    if !classroom_building_cache_payload_is_valid(&envelope.payload, &username)
+        || !classroom_building_cache_is_usable(&envelope.payload.generated_at)
+    {
+        return None;
+    }
+    let fresh = classroom_building_cache_is_fresh(&envelope.payload.generated_at);
+    Some(map_classroom_building_cache_payload(
+        &envelope.payload,
+        "cache",
+        if fresh { "ready" } else { "stale" },
+        None,
+    ))
 }
 
 /// A fresh backend-only runtime. Device metadata may be reused, never cookies
@@ -4693,16 +5002,21 @@ impl CampusRuntime {
         trust_device: bool,
         remember_credentials: bool,
     ) -> Result<CampusRuntimeStatusDto, String> {
-        self.login_with_credentials(
-            username,
-            password,
-            graduate,
-            trust_device,
-            remember_credentials,
-            false,
-            graduate.is_some() && stage_selection_explicit,
-        )
-        .await
+        let result = self
+            .login_with_credentials(
+                username,
+                password,
+                graduate,
+                trust_device,
+                remember_credentials,
+                false,
+                graduate.is_some() && stage_selection_explicit,
+            )
+            .await;
+        if result.is_ok() {
+            self.sync_fast_cache_context();
+        }
+        result
     }
 
     async fn login_with_credentials(
@@ -5822,6 +6136,7 @@ impl CampusRuntime {
                 self.last_error = None;
                 self.persist_resume_state_after_live_read(&user, "overview");
             }
+            self.sync_fast_cache_context();
             Ok(result)
         })
         .await
@@ -13856,6 +14171,16 @@ impl CampusRuntime {
     /// If the two retained contexts disagree, fail closed.  Reading either
     /// account's cache in that situation could expose another user's data
     /// after a partial login/reset or a corrupted resume state.
+    pub(super) fn sync_fast_cache_context(&self) {
+        if let Ok(mut guard) = fast_cache_context().write() {
+            guard.cache_path = self.cache_path.clone();
+            guard.username = self.cache_user_for_read().ok().flatten().map(|u| u.username);
+            guard.stage = self.stage;
+            guard.semester = self.semester.clone();
+            guard.semester_config = self.semester_config.clone();
+        }
+    }
+
     fn cache_user_for_read(&self) -> Result<Option<UserIdentity>, String> {
         if self.persist_sessions
             && self
@@ -14277,6 +14602,7 @@ impl CampusRuntime {
         self.last_error = revoked
             .err()
             .map(|_| "当前会话已退出，但本地凭证清理未完整完成，请检查应用数据目录权限".to_owned());
+        self.sync_fast_cache_context();
         Ok(self.status())
     }
 
@@ -14291,6 +14617,9 @@ impl CampusRuntime {
         // memory until the verifier runtime is dropped.
         if self.persist_sessions {
             self.primary_password = None;
+        }
+        if outcome.is_ok() {
+            self.sync_fast_cache_context();
         }
         outcome
     }
@@ -14336,6 +14665,7 @@ impl CampusRuntime {
         self.primary_password = None;
         if outcome.is_ok() {
             self.last_error = None;
+            self.sync_fast_cache_context();
         }
         outcome
     }
@@ -18832,6 +19162,7 @@ impl CampusRuntime {
                             .is_ok()
                         {
                             self.semester = selected.to_owned();
+                            self.sync_fast_cache_context();
                             if selected == envelope.payload.semester {
                                 self.semester_first_day = Some(envelope.payload.first_day);
                                 self.semester_last_day = Some(envelope.payload.last_day);
@@ -18908,6 +19239,7 @@ impl CampusRuntime {
         };
 
         self.semester = selected.to_owned();
+        self.sync_fast_cache_context();
         if selected == current_id {
             self.semester_first_day = Some(current_first_day);
             self.semester_last_day = Some(current_last_day);
@@ -20569,6 +20901,7 @@ impl CampusRuntime {
         self.service_second_factor = None;
         self.portal_csrf = None;
         self.resume_account_metadata = None;
+        self.sync_fast_cache_context();
     }
 }
 

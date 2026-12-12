@@ -80,6 +80,7 @@ impl CampusRuntime {
         if let Some(stage) = academic_stage_from_student_id(&user.username) {
             self.stage = stage;
             self.stage_detected = true;
+            self.sync_fast_cache_context();
         }
     }
 
