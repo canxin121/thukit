@@ -60,8 +60,11 @@ impl HomeworkBucket {
     const fn status(self) -> TodoStatus {
         match self {
             Self::Pending => TodoStatus::Pending,
-            Self::Submitted => TodoStatus::InProgress,
-            Self::Graded => TodoStatus::Completed,
+            // Submitted assignments (`zyListYjwg`, 已交未改) have already been
+            // handed in by the student and are only awaiting teacher grading.
+            // Treat them as completed todos so they do not linger in pending or
+            // overdue homework lists after the deadline passes.
+            Self::Submitted | Self::Graded => TodoStatus::Completed,
         }
     }
 }
@@ -1396,5 +1399,93 @@ mod tests {
                 "Expired 2 months ago",
             ]
         );
+    }
+
+    #[test]
+    fn submitted_ungraded_homework_maps_to_completed_todo() {
+        let now = Utc::now();
+        let course_id = Uuid::new_v4();
+
+        let past_due_submitted = map_homework_record(
+            LearnHomeworkRecord {
+                student_id: Some("hw-sub-past".to_owned()),
+                base_id: None,
+                title: Some("第六次书面作业".to_owned()),
+                due_at: Some(now - Duration::days(2)),
+                late_due_at: None,
+                submitted_at: Some(now - Duration::days(3)),
+                graded_at: None,
+                created_at: Some(now - Duration::days(10)),
+                bucket: HomeworkBucket::Submitted,
+            },
+            course_id,
+            Some("工程硕士数学"),
+        )
+        .expect("submitted past-due record should map");
+
+        assert_eq!(past_due_submitted.status, TodoStatus::Completed);
+        assert!(past_due_submitted.status.is_closed());
+        assert_eq!(past_due_submitted.priority, TodoPriority::Normal);
+
+        let future_due_submitted = map_homework_record(
+            LearnHomeworkRecord {
+                student_id: Some("hw-sub-future".to_owned()),
+                base_id: None,
+                title: Some("提前提交的作业".to_owned()),
+                due_at: Some(now + Duration::days(2)),
+                late_due_at: None,
+                submitted_at: Some(now - Duration::hours(1)),
+                graded_at: None,
+                created_at: Some(now - Duration::days(5)),
+                bucket: HomeworkBucket::Submitted,
+            },
+            course_id,
+            Some("工程硕士数学"),
+        )
+        .expect("submitted future-due record should map");
+
+        assert_eq!(future_due_submitted.status, TodoStatus::Completed);
+        assert!(future_due_submitted.status.is_closed());
+        assert_eq!(future_due_submitted.priority, TodoPriority::Normal);
+
+        let graded = map_homework_record(
+            LearnHomeworkRecord {
+                student_id: Some("hw-graded".to_owned()),
+                base_id: None,
+                title: Some("已批改作业".to_owned()),
+                due_at: Some(now - Duration::days(14)),
+                late_due_at: None,
+                submitted_at: Some(now - Duration::days(15)),
+                graded_at: Some(now - Duration::days(10)),
+                created_at: Some(now - Duration::days(21)),
+                bucket: HomeworkBucket::Graded,
+            },
+            course_id,
+            Some("工程硕士数学"),
+        )
+        .expect("graded record should map");
+
+        assert_eq!(graded.status, TodoStatus::Completed);
+        assert!(graded.status.is_closed());
+
+        let pending = map_homework_record(
+            LearnHomeworkRecord {
+                student_id: Some("hw-pending".to_owned()),
+                base_id: None,
+                title: Some("未交作业".to_owned()),
+                due_at: Some(now - Duration::days(1)),
+                late_due_at: None,
+                submitted_at: None,
+                graded_at: None,
+                created_at: Some(now - Duration::days(7)),
+                bucket: HomeworkBucket::Pending,
+            },
+            course_id,
+            Some("工程硕士数学"),
+        )
+        .expect("pending record should map");
+
+        assert_eq!(pending.status, TodoStatus::Pending);
+        assert!(!pending.status.is_closed());
     }
 }
