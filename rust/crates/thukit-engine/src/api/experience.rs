@@ -85,6 +85,26 @@ impl ExperiencePreferencesDto {
             "electricity",
             "usereg",
             "tunet",
+            "laundry",
+            "thos",
+            "sports_availability",
+            "sports_my_records",
+            "finance_graduate_income",
+            "finance_bank_ledger",
+            "finance_invoices",
+            "academic_program",
+            "academic_physical_exam",
+            "academic_assessment",
+            "academic_course_score",
+            "campus_reserves",
+            "campus_library_rooms",
+            "campus_water",
+            "extra_library_traffic",
+            "extra_cloud",
+            "extra_hall",
+            "extra_career",
+            "extra_discover",
+            "extra_bus",
         ];
         let valid_list = |items: &[String], allowed: &[&str], maximum: usize| {
             items.len() <= maximum
@@ -94,7 +114,7 @@ impl ExperiencePreferencesDto {
         if self.section_order.len() != SECTIONS.len()
             || !valid_list(&self.section_order, SECTIONS, 3)
             || !valid_list(&self.hidden_sections, SECTIONS, 2)
-            || !valid_list(&self.pinned_services, SERVICES, 6)
+            || !valid_list(&self.pinned_services, SERVICES, SERVICES.len())
             || self.pinned_services.is_empty()
         {
             return Err("首页设置无效，请重新选择".to_owned());
@@ -146,4 +166,88 @@ fn valid_optional_text(value: Option<&str>, maximum: usize) -> bool {
 pub(crate) struct ExperiencePreferencesPayload {
     pub account_scope: String,
     pub preferences: ExperiencePreferencesDto,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ExperiencePreferencesDto;
+
+    #[test]
+    fn default_preferences_are_valid() {
+        assert!(ExperiencePreferencesDto::default().validate().is_ok());
+    }
+
+    #[test]
+    fn peer_campus_service_ids_are_accepted() {
+        let mut prefs = ExperiencePreferencesDto::default();
+        prefs.pinned_services = [
+            "laundry",
+            "sports_availability",
+            "finance_invoices",
+            "extra_hall",
+            "academic_program",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        assert!(prefs.validate().is_ok());
+    }
+
+    #[test]
+    fn more_than_six_unique_valid_services_are_accepted() {
+        let mut prefs = ExperiencePreferencesDto::default();
+        prefs.pinned_services = [
+            "learn",
+            "registrar",
+            "info",
+            "library",
+            "campus_card",
+            "classroom",
+            "electricity",
+            "usereg",
+            "tunet",
+            "laundry",
+            "thos",
+            "sports_availability",
+            "sports_my_records",
+            "finance_graduate_income",
+            "finance_bank_ledger",
+            "finance_invoices",
+            "academic_program",
+            "academic_physical_exam",
+            "academic_assessment",
+            "academic_course_score",
+            "campus_reserves",
+            "campus_library_rooms",
+            "campus_water",
+            "extra_library_traffic",
+            "extra_cloud",
+            "extra_hall",
+            "extra_career",
+            "extra_discover",
+            "extra_bus",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        assert_eq!(prefs.pinned_services.len(), 29);
+        assert!(prefs.validate().is_ok());
+    }
+
+    #[test]
+    fn duplicate_unknown_and_empty_pinned_services_are_rejected() {
+        let mut duplicate = ExperiencePreferencesDto::default();
+        duplicate.pinned_services = ["learn", "laundry", "learn"]
+            .map(str::to_owned)
+            .to_vec();
+        assert!(duplicate.validate().is_err());
+
+        let mut unknown = ExperiencePreferencesDto::default();
+        unknown.pinned_services = ["learn", "nonexistent_service"]
+            .map(str::to_owned)
+            .to_vec();
+        assert!(unknown.validate().is_err());
+
+        let mut empty = ExperiencePreferencesDto::default();
+        empty.pinned_services.clear();
+        assert!(empty.validate().is_err());
+    }
 }
