@@ -1,0 +1,1833 @@
+//! Tsinghua University Library "ShuiMu Search" (水木搜索) & "My Library" (我的图书馆)
+//! adapter for `https://discover.lib.tsinghua.edu.cn/`.
+//!
+//! ## Verified Live Architecture
+//!
+//! `https://discover.lib.tsinghua.edu.cn/` redirects (`302`) to `/tsinghua/` (a Vue SPA)
+//! backed by the `/tsinghuasearch/primo/*` proxy in front of Ex Libris Primo VE / Alma
+//! (institution code `86THU`):
+//!
+//! * **Public catalog search** (guest JWT):
+//!   1. `POST /tsinghuasearch/primo/jwt` returns a guest Primo Explore JWT wrapped in an
+//!      inner JSON-quoted string (`{"code": 200, "msg": "请求成功", "data": "\"<jwt>\""}`).
+//!   2. `GET /tsinghuasearch/primo/scopes` returns the configured search scopes
+//!      (`default_scope`, `print_scope`, `online_scope`, `thumain_scope`, `thuhum_scope`,
+//!      `thuother_scope`, `thu_guji`).
+//!   3. `POST /tsinghuasearch/primo/listData` (form-encoded with
+//!      `PrimoAuthorization: Bearer <jwt>`) returns paginated PNX catalog hits,
+//!      availability, call numbers, and library holdings.
+//! * **Authenticated "我的图书馆"** (user JWT via SAML/SSO `/tsinghuasearch/primo/samlTicket`
+//!   + `/tsinghuasearch/primo/pds_handle` or `/tsinghuasearch/primo/auth`, passed via
+//!   `PrimoAuthorization: Bearer <user_jwt>`):
+//!   - `GET  /tsinghuasearch/primo/counters?lang=zh_CN` — account summary counters
+//!   - `POST /tsinghuasearch/primo/loans` — current (`type=active`) or historical loans
+//!   - `POST /tsinghuasearch/primo/renew_selected_loans` — renew chosen loan IDs
+//!   - `POST /tsinghuasearch/primo/renew_all_loans` — renew all renewable loan IDs
+//!   - `POST /tsinghuasearch/primo/requests` — active holds / reservation requests
+//!   - `POST /tsinghuasearch/primo/cancel_requests` — cancel a hold request
+//!   - `POST /tsinghuasearch/primo/fines` — unpaid fines / fees
+//!
+//! ## Transport & Compression Note
+//!
+//! The live `/tsinghuasearch/primo/*` endpoints return `Content-Encoding: gzip`
+//! unconditionally (even on HTTP/1.0 or `Accept-Encoding: identity`). Because
+//! `thukit-engine`'s `reqwest` dependency does not enable the `gzip` feature,
+//! this module delegates uncompressed responses to [`crate::telemetry::timing::read_text`]
+//! and transparently inflates gzip payloads in pure Rust (RFC 1952 / RFC 1951) when
+//! `Content-Encoding: gzip` is present.
+
+use std::{
+    collections::BTreeMap,
+    sync::RwLock,
+    time::Duration,
+};
+
+use reqwest::{
+    StatusCode, Url,
+    header::{ACCEPT, CONTENT_ENCODING, CONTENT_TYPE, HeaderName, HeaderValue},
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use thiserror::Error;
+
+use crate::transport::{CampusHttpTransport, TransportError};
+
+/// Default origin for Tsinghua Library ShuiMu Search.
+pub const DISCOVER_LIB_BASE_URL: &str = "https://discover.lib.tsinghua.edu.cn";
+
+/// Guest Primo Explore JWT bootstrap endpoint (`POST`).
+pub const DISCOVER_JWT_PATH: &str = "/tsinghuasearch/primo/jwt";
+/// Search scope catalog endpoint (`GET`).
+pub const DISCOVER_SCOPES_PATH: &str = "/tsinghuasearch/primo/scopes";
+/// Catalog search endpoint (`POST`, `application/x-www-form-urlencoded`).
+pub const DISCOVER_LIST_DATA_PATH: &str = "/tsinghuasearch/primo/listData";
+/// Real-time availability endpoint (`POST`).
+pub const DISCOVER_RTA_PATH: &str = "/tsinghuasearch/primo/rta";
+
+/// Authenticated "我的图书馆" counters endpoint (`GET`).
+pub const DISCOVER_COUNTERS_PATH: &str = "/tsinghuasearch/primo/counters";
+/// Authenticated loans list endpoint (`POST`, form-encoded).
+pub const DISCOVER_LOANS_PATH: &str = "/tsinghuasearch/primo/loans";
+/// Authenticated selected-loan renewal endpoint (`POST`, JSON map `{loan_id: true}`).
+pub const DISCOVER_RENEW_SELECTED_PATH: &str = "/tsinghuasearch/primo/renew_selected_loans";
+/// Authenticated renew-all endpoint (`POST`, JSON map `{loan_id: true}`).
+pub const DISCOVER_RENEW_ALL_PATH: &str = "/tsinghuasearch/primo/renew_all_loans";
+/// Authenticated holds / requests endpoint (`POST`, form-encoded).
+pub const DISCOVER_REQUESTS_PATH: &str = "/tsinghuasearch/primo/requests";
+/// Authenticated cancel-hold endpoint (`POST`, JSON body).
+pub const DISCOVER_CANCEL_REQUESTS_PATH: &str = "/tsinghuasearch/primo/cancel_requests";
+/// Authenticated fines / fees endpoint (`POST`, form-encoded).
+pub const DISCOVER_FINES_PATH: &str = "/tsinghuasearch/primo/fines";
+
+/// Header carrying the Primo Explore JWT (`Bearer <token>`).
+pub const PRIMO_AUTHORIZATION_HEADER: &str = "PrimoAuthorization";
+
+/// Default combined search scope (print + electronic / Primo Central).
+pub const DEFAULT_SEARCH_SCOPE: &str = "default_scope";
+/// Physical print-holdings search scope (`86THU_ALMAP`).
+pub const PRINT_SEARCH_SCOPE: &str = "print_scope";
+
+const DEFAULT_USER_AGENT: &str =
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+const DEFAULT_TIMEOUT: Duration = Duration::from_secs(20);
+const MAX_COMPRESSED_BYTES: usize = 4 * 1024 * 1024;
+const MAX_DECOMPRESSED_BYTES: usize = 16 * 1024 * 1024;
+
+/// Search options for [`DiscoverLibAdapter::search_catalog`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiscoverSearchOptions {
+    /// Primo scope ID (e.g. `"default_scope"`, `"print_scope"`, `"online_scope"`).
+    pub scope: String,
+    /// Sort order (`"rank"`, `"date_d"`, `"date_a"`, `"title"`, `"author"`).
+    pub sort: String,
+    /// Optional single facet inclusion filter (e.g. `"facet_rtype,exact,books"`).
+    pub q_include: String,
+    /// Zero-based result offset.
+    pub offset: u32,
+    /// Number of records per page (1..=50).
+    pub page_size: u32,
+}
+
+impl Default for DiscoverSearchOptions {
+    fn default() -> Self {
+        Self {
+            scope: DEFAULT_SEARCH_SCOPE.to_owned(),
+            sort: "rank".to_owned(),
+            q_include: String::new(),
+            offset: 0,
+            page_size: 10,
+        }
+    }
+}
+
+/// One search scope returned by `GET /tsinghuasearch/primo/scopes`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiscoverScope {
+    pub scope_id: String,
+    pub tab: String,
+    pub types: String,
+    pub locations: String,
+}
+
+/// One physical holding location attached to a catalog record.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiscoverHolding {
+    pub library_code: String,
+    pub main_location: String,
+    pub sub_location: String,
+    pub sub_location_code: String,
+    pub call_number: String,
+    pub availability_status: String,
+}
+
+/// One book, journal, or electronic resource hit from `POST /tsinghuasearch/primo/listData`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiscoverBookHit {
+    pub record_id: String,
+    pub title: String,
+    pub creators: Vec<String>,
+    pub contributors: Vec<String>,
+    pub publisher: Option<String>,
+    pub creation_date: Option<String>,
+    pub resource_type: Option<String>,
+    pub edition: Option<String>,
+    pub language: Option<String>,
+    pub isbns: Vec<String>,
+    pub issns: Vec<String>,
+    pub availability: Vec<String>,
+    pub call_number: Option<String>,
+    pub location: Option<String>,
+    pub holdings: Vec<DiscoverHolding>,
+}
+
+/// One paginated response from `POST /tsinghuasearch/primo/listData`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiscoverSearchPage {
+    pub query: String,
+    pub scope: String,
+    pub offset: u32,
+    pub page_size: u32,
+    pub total: u64,
+    pub first: Option<u64>,
+    pub last: Option<u64>,
+    pub hits: Vec<DiscoverBookHit>,
+}
+
+/// Account counters from `GET /tsinghuasearch/primo/counters`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LibraryAccountCounters {
+    pub loans: u64,
+    pub requests: u64,
+    pub fines: u64,
+    pub raw_actions: BTreeMap<String, u64>,
+}
+
+/// One current or historical loan record from `POST /tsinghuasearch/primo/loans`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LibraryLoanRecord {
+    pub loan_id: String,
+    pub title: String,
+    pub author: Option<String>,
+    /// Normalized `YYYY-MM-DD` loan date when 8 digits, otherwise raw string.
+    pub loan_date: Option<String>,
+    /// Normalized `YYYY-MM-DD` due date when 8 digits, otherwise raw string.
+    pub due_date: Option<String>,
+    /// Normalized `HH:MM` due hour when 4 digits, otherwise raw string.
+    pub due_hour: Option<String>,
+    /// Return timestamp for loan history records.
+    pub return_time: Option<String>,
+    pub location: Option<String>,
+    pub call_number: Option<String>,
+    pub renewable: bool,
+    pub renewed: Option<bool>,
+    pub loan_status: Option<String>,
+    pub barcode: Option<String>,
+    pub mms_id: Option<String>,
+}
+
+/// Paginated loans result from `POST /tsinghuasearch/primo/loans`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LibraryLoanPage {
+    pub loans: Vec<LibraryLoanRecord>,
+    pub has_more: bool,
+    pub offset: u32,
+    pub bulk: u32,
+}
+
+/// Outcome for one loan inside a renewal batch.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LibraryRenewItem {
+    pub loan_id: String,
+    pub renewed: bool,
+    pub loan_status: Option<String>,
+    pub new_due_date: Option<String>,
+}
+
+/// Batch renewal result from `POST /tsinghuasearch/primo/renew_selected_loans`
+/// or `POST /tsinghuasearch/primo/renew_all_loans`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LibraryRenewResult {
+    pub items: Vec<LibraryRenewItem>,
+    pub renewed_count: usize,
+    pub failed_count: usize,
+}
+
+/// One hold / reservation request from `POST /tsinghuasearch/primo/requests`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LibraryHoldRecord {
+    pub request_id: String,
+    pub title: String,
+    pub author: Option<String>,
+    pub request_date: Option<String>,
+    pub hold_status: Option<String>,
+    pub pickup_location: Option<String>,
+    pub institution_name: Option<String>,
+}
+
+/// One unpaid fine / fee record from `POST /tsinghuasearch/primo/fines`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LibraryFineRecord {
+    pub fine_id: String,
+    pub title: Option<String>,
+    pub description: Option<String>,
+    pub fine_date: Option<String>,
+    pub fine_status: Option<String>,
+    /// Amount string as returned by Primo/Alma (e.g. `"2.50"`).
+    pub amount: String,
+    pub institution_name: Option<String>,
+}
+
+/// Errors returned by [`DiscoverLibAdapter`] and its parsers.
+#[derive(Debug, Error)]
+pub enum DiscoverLibError {
+    #[error("invalid discover library base URL: {0}")]
+    InvalidBaseUrl(String),
+
+    #[error("invalid discover library request input: {0}")]
+    InvalidInput(&'static str),
+
+    #[error("discover library HTTP request failed")]
+    Transport(#[source] TransportError),
+
+    #[error("discover library returned HTTP status {status}")]
+    HttpStatus { status: StatusCode },
+
+    #[error("discover library session is not authenticated or has expired")]
+    SessionExpired,
+
+    #[error("discover library API error (code {code}): {message}")]
+    ApiError { code: i64, message: String },
+
+    #[error("discover library response exceeded size limit")]
+    ResponseTooLarge,
+
+    #[error("failed to decompress gzip response: {0}")]
+    Decompress(String),
+
+    #[error("failed to parse discover library payload: {0}")]
+    Parse(String),
+}
+
+impl DiscoverLibError {
+    /// Returns `true` when the failure indicates a missing or expired user JWT.
+    pub fn is_session_expired(&self) -> bool {
+        matches!(self, Self::SessionExpired)
+    }
+}
+
+/// Async client wrapping [`CampusHttpTransport`] for Tsinghua Library ShuiMu Search
+/// and My Library.
+pub struct DiscoverLibAdapter {
+    transport: CampusHttpTransport,
+    base_url: Url,
+    jwt: RwLock<Option<String>>,
+}
+
+impl DiscoverLibAdapter {
+    /// Creates an adapter targeting `https://discover.lib.tsinghua.edu.cn`.
+    pub fn new() -> Result<Self, DiscoverLibError> {
+        let transport = CampusHttpTransport::with_timeout(DEFAULT_USER_AGENT, DEFAULT_TIMEOUT)
+            .map_err(DiscoverLibError::Transport)?;
+        Self::with_transport(transport, DISCOVER_LIB_BASE_URL)
+    }
+
+    /// Creates an adapter using a caller-supplied [`CampusHttpTransport`] and base URL.
+    pub fn with_transport(
+        transport: CampusHttpTransport,
+        base_url: &str,
+    ) -> Result<Self, DiscoverLibError> {
+        let parsed = Url::parse(base_url.trim_end_matches('/'))
+            .map_err(|err| DiscoverLibError::InvalidBaseUrl(err.to_string()))?;
+        Ok(Self {
+            transport,
+            base_url: parsed,
+            jwt: RwLock::new(None),
+        })
+    }
+
+    /// Returns a reference to the underlying [`CampusHttpTransport`].
+    pub fn transport(&self) -> &CampusHttpTransport {
+        &self.transport
+    }
+
+    /// Returns the configured base URL.
+    pub fn base_url(&self) -> &Url {
+        &self.base_url
+    }
+
+    /// Installs an authenticated (or guest) `primoExploreJwt` token.
+    pub fn set_jwt(&self, token: impl Into<String>) {
+        let cleaned = token.into().trim().trim_matches('"').to_owned();
+        if let Ok(mut guard) = self.jwt.write() {
+            *guard = if cleaned.is_empty() {
+                None
+            } else {
+                Some(cleaned)
+            };
+        }
+    }
+
+    /// Clears the cached JWT token.
+    pub fn clear_jwt(&self) {
+        if let Ok(mut guard) = self.jwt.write() {
+            *guard = None;
+        }
+    }
+
+    /// Returns a clone of the currently configured JWT, if any.
+    pub fn jwt(&self) -> Option<String> {
+        self.jwt.read().ok().and_then(|guard| guard.clone())
+    }
+
+    /// Fetches and caches a guest Primo Explore JWT from `POST /tsinghuasearch/primo/jwt`.
+    pub async fn fetch_guest_jwt(&self) -> Result<String, DiscoverLibError> {
+        let url = self.endpoint(DISCOVER_JWT_PATH)?;
+        let request = self
+            .transport
+            .client()
+            .post(url)
+            .header(ACCEPT, "application/json");
+        let body = self.send_and_read(request).await?;
+        let token = parse_guest_jwt(&body)?;
+        self.set_jwt(token.clone());
+        Ok(token)
+    }
+
+    /// Lists available search scopes from `GET /tsinghuasearch/primo/scopes`.
+    pub async fn list_scopes(&self) -> Result<Vec<DiscoverScope>, DiscoverLibError> {
+        let url = self.endpoint(DISCOVER_SCOPES_PATH)?;
+        let request = self
+            .transport
+            .client()
+            .get(url)
+            .header(ACCEPT, "application/json");
+        let body = self.send_and_read(request).await?;
+        parse_scopes(&body)
+    }
+
+    /// Searches the public catalog via `POST /tsinghuasearch/primo/listData`.
+    ///
+    /// Automatically bootstraps a guest JWT via [`Self::fetch_guest_jwt`] if no JWT is
+    /// currently installed.
+    pub async fn search_catalog(
+        &self,
+        keyword: &str,
+        options: &DiscoverSearchOptions,
+    ) -> Result<DiscoverSearchPage, DiscoverLibError> {
+        let trimmed = keyword.trim();
+        if trimmed.is_empty() {
+            return Err(DiscoverLibError::InvalidInput("search keyword cannot be empty"));
+        }
+        if options.page_size == 0 || options.page_size > 50 {
+            return Err(DiscoverLibError::InvalidInput("page_size must be between 1 and 50"));
+        }
+        let token = match self.jwt() {
+            Some(existing) => existing,
+            None => self.fetch_guest_jwt().await?,
+        };
+        let search_expr = format_primo_search_expr(trimmed);
+        let form = [
+            ("search", search_expr),
+            ("sort", options.sort.clone()),
+            ("scope", options.scope.clone()),
+            ("qInclude", options.q_include.clone()),
+            ("offset", options.offset.to_string()),
+            ("pageSize", options.page_size.to_string()),
+        ];
+
+        let url = self.endpoint(DISCOVER_LIST_DATA_PATH)?;
+        let request = self
+            .attach_jwt(self.transport.client().post(url), &token)?
+            .header(ACCEPT, "application/json")
+            .form(&form);
+        let body = self.send_and_read(request).await?;
+        parse_search_page(&body, trimmed, options)
+    }
+
+    /// Fetches authenticated "我的图书馆" summary counters (`GET /tsinghuasearch/primo/counters`).
+    pub async fn account_counters(
+        &self,
+        lang: &str,
+    ) -> Result<LibraryAccountCounters, DiscoverLibError> {
+        let token = self.require_jwt()?;
+        let lang = if lang.trim().is_empty() { "zh_CN" } else { lang.trim() };
+        let url = self.endpoint(DISCOVER_COUNTERS_PATH)?;
+        let request = self
+            .attach_jwt(self.transport.client().get(url), &token)?
+            .header(ACCEPT, "application/json")
+            .query(&[("lang", lang)]);
+        let body = self.send_and_read(request).await?;
+        parse_account_counters(&body)
+    }
+
+    /// Fetches currently active loans (`POST /tsinghuasearch/primo/loans`, `type=active`).
+    ///
+    /// Note that Primo's loan pagination uses 1-based `offset` (e.g. `1`, `11`, ...).
+    pub async fn current_loans(
+        &self,
+        offset: u32,
+        bulk: u32,
+    ) -> Result<LibraryLoanPage, DiscoverLibError> {
+        self.fetch_loans("active", offset, bulk).await
+    }
+
+    /// Fetches historical loans (`POST /tsinghuasearch/primo/loans`, `type=history`).
+    pub async fn loan_history(
+        &self,
+        offset: u32,
+        bulk: u32,
+    ) -> Result<LibraryLoanPage, DiscoverLibError> {
+        self.fetch_loans("history", offset, bulk).await
+    }
+
+    async fn fetch_loans(
+        &self,
+        loan_type: &str,
+        offset: u32,
+        bulk: u32,
+    ) -> Result<LibraryLoanPage, DiscoverLibError> {
+        let token = self.require_jwt()?;
+        if bulk == 0 || bulk > 100 {
+            return Err(DiscoverLibError::InvalidInput("bulk must be between 1 and 100"));
+        }
+        let effective_offset = offset.max(1);
+        let form = [
+            ("lang", "zh_CN".to_owned()),
+            ("offset", effective_offset.to_string()),
+            ("bulk", bulk.to_string()),
+            ("type", loan_type.to_owned()),
+        ];
+        let url = self.endpoint(DISCOVER_LOANS_PATH)?;
+        let request = self
+            .attach_jwt(self.transport.client().post(url), &token)?
+            .header(ACCEPT, "application/json")
+            .form(&form);
+        let body = self.send_and_read(request).await?;
+        parse_loans_page(&body, effective_offset, bulk)
+    }
+
+    /// Renews the specified loan IDs (`POST /tsinghuasearch/primo/renew_selected_loans`).
+    pub async fn renew_selected_loans(
+        &self,
+        loan_ids: &[String],
+    ) -> Result<LibraryRenewResult, DiscoverLibError> {
+        self.renew_loans_at(DISCOVER_RENEW_SELECTED_PATH, loan_ids).await
+    }
+
+    /// Renews all provided renewable loan IDs (`POST /tsinghuasearch/primo/renew_all_loans`).
+    pub async fn renew_all_loans(
+        &self,
+        loan_ids: &[String],
+    ) -> Result<LibraryRenewResult, DiscoverLibError> {
+        self.renew_loans_at(DISCOVER_RENEW_ALL_PATH, loan_ids).await
+    }
+
+    async fn renew_loans_at(
+        &self,
+        path: &str,
+        loan_ids: &[String],
+    ) -> Result<LibraryRenewResult, DiscoverLibError> {
+        let token = self.require_jwt()?;
+        let mut payload = Map::new();
+        for loan_id in loan_ids {
+            let trimmed = loan_id.trim();
+            if !trimmed.is_empty() {
+                payload.insert(trimmed.to_owned(), Value::Bool(true));
+            }
+        }
+        if payload.is_empty() {
+            return Err(DiscoverLibError::InvalidInput("at least one loan_id is required"));
+        }
+        let url = self.endpoint(path)?;
+        let request = self
+            .attach_jwt(self.transport.client().post(url), &token)?
+            .header(ACCEPT, "application/json")
+            .header(CONTENT_TYPE, "application/json")
+            .json(&Value::Object(payload));
+        let body = self.send_and_read(request).await?;
+        parse_renew_result(&body)
+    }
+
+    /// Lists active holds / reservation requests (`POST /tsinghuasearch/primo/requests`).
+    pub async fn holds(&self) -> Result<Vec<LibraryHoldRecord>, DiscoverLibError> {
+        let token = self.require_jwt()?;
+        let url = self.endpoint(DISCOVER_REQUESTS_PATH)?;
+        let request = self
+            .attach_jwt(self.transport.client().post(url), &token)?
+            .header(ACCEPT, "application/json")
+            .form(&[("lang", "zh_CN")]);
+        let body = self.send_and_read(request).await?;
+        parse_holds(&body)
+    }
+
+    /// Cancels one active hold request (`POST /tsinghuasearch/primo/cancel_requests`).
+    pub async fn cancel_hold(&self, request_id: &str) -> Result<(), DiscoverLibError> {
+        let token = self.require_jwt()?;
+        let trimmed = request_id.trim();
+        if trimmed.is_empty() {
+            return Err(DiscoverLibError::InvalidInput("request_id cannot be empty"));
+        }
+        let url = self.endpoint(DISCOVER_CANCEL_REQUESTS_PATH)?;
+        let body_json = serde_json::json!({
+            "request_id": trimmed,
+            "request_type": "holds",
+        });
+        let request = self
+            .attach_jwt(self.transport.client().post(url), &token)?
+            .header(ACCEPT, "application/json")
+            .json(&body_json);
+        let body = self.send_and_read(request).await?;
+        let _ = parse_envelope_data(&body)?;
+        Ok(())
+    }
+
+    /// Lists unpaid fines and fees (`POST /tsinghuasearch/primo/fines`).
+    pub async fn fines(&self) -> Result<Vec<LibraryFineRecord>, DiscoverLibError> {
+        let token = self.require_jwt()?;
+        let url = self.endpoint(DISCOVER_FINES_PATH)?;
+        let request = self
+            .attach_jwt(self.transport.client().post(url), &token)?
+            .header(ACCEPT, "application/json")
+            .form(&[("lang", "zh_CN")]);
+        let body = self.send_and_read(request).await?;
+        parse_fines(&body)
+    }
+
+    fn require_jwt(&self) -> Result<String, DiscoverLibError> {
+        self.jwt().ok_or(DiscoverLibError::SessionExpired)
+    }
+
+    fn endpoint(&self, path: &str) -> Result<Url, DiscoverLibError> {
+        self.base_url
+            .join(path)
+            .map_err(|err| DiscoverLibError::InvalidBaseUrl(err.to_string()))
+    }
+
+    fn attach_jwt(
+        &self,
+        builder: reqwest::RequestBuilder,
+        token: &str,
+    ) -> Result<reqwest::RequestBuilder, DiscoverLibError> {
+        let header_name = HeaderName::from_static("primoauthorization");
+        let header_value = HeaderValue::from_str(&format!("Bearer {token}"))
+            .map_err(|_| DiscoverLibError::InvalidInput("JWT contains invalid header characters"))?;
+        Ok(builder.header(header_name, header_value))
+    }
+
+    async fn send_and_read(
+        &self,
+        builder: reqwest::RequestBuilder,
+    ) -> Result<String, DiscoverLibError> {
+        let response = self
+            .transport
+            .send(builder)
+            .await
+            .map_err(|err| DiscoverLibError::Transport(TransportError::Request(err)))?;
+        let status = response.status();
+        if status == StatusCode::UNAUTHORIZED {
+            return Err(DiscoverLibError::SessionExpired);
+        }
+        let body = read_response_text(response).await?;
+        if status != StatusCode::OK {
+            return Err(DiscoverLibError::HttpStatus { status });
+        }
+        Ok(body)
+    }
+}
+
+/// Formats a user keyword into Primo's `any,contains,"..."` search expression,
+/// leaving expressions that already start with an explicit Primo field operator intact.
+pub fn format_primo_search_expr(keyword: &str) -> String {
+    let trimmed = keyword.trim();
+    if trimmed.starts_with("any,")
+        || trimmed.starts_with("title,")
+        || trimmed.starts_with("creator,")
+        || trimmed.starts_with("sub,")
+        || trimmed.starts_with("isbn,")
+        || trimmed.starts_with("issn,")
+    {
+        return trimmed.to_owned();
+    }
+    let sanitized = trimmed.replace('"', " ");
+    format!("any,contains,\"{sanitized}\"")
+}
+
+/// Parses the guest JWT from `POST /tsinghuasearch/primo/jwt`.
+pub fn parse_guest_jwt(body: &str) -> Result<String, DiscoverLibError> {
+    let data = parse_envelope_data(body)?;
+    let raw = data
+        .as_str()
+        .ok_or_else(|| DiscoverLibError::Parse("jwt envelope data is not a string".to_owned()))?;
+    let cleaned = raw.trim().trim_matches('"').trim();
+    if cleaned.is_empty() || cleaned.split('.').count() != 3 {
+        return Err(DiscoverLibError::Parse(
+            "jwt payload is not a compact three-segment JWT".to_owned(),
+        ));
+    }
+    Ok(cleaned.to_owned())
+}
+
+/// Parses available search scopes from `GET /tsinghuasearch/primo/scopes`.
+pub fn parse_scopes(body: &str) -> Result<Vec<DiscoverScope>, DiscoverLibError> {
+    let data = parse_envelope_data(body)?;
+    let arr = data
+        .as_array()
+        .ok_or_else(|| DiscoverLibError::Parse("scopes data is not an array".to_owned()))?;
+    let mut out = Vec::with_capacity(arr.len());
+    for item in arr {
+        let obj = item
+            .as_object()
+            .ok_or_else(|| DiscoverLibError::Parse("scope entry is not an object".to_owned()))?;
+        let scope_id = str_field(obj, "scope-id")
+            .or_else(|| str_field(obj, "scopeId"))
+            .ok_or_else(|| DiscoverLibError::Parse("scope entry missing scope-id".to_owned()))?;
+        out.push(DiscoverScope {
+            scope_id,
+            tab: str_field(obj, "tab").unwrap_or_default(),
+            types: str_field(obj, "types").unwrap_or_default(),
+            locations: str_field(obj, "locations").unwrap_or_default(),
+        });
+    }
+    Ok(out)
+}
+
+/// Parses a catalog search page from `POST /tsinghuasearch/primo/listData`.
+pub fn parse_search_page(
+    body: &str,
+    query: &str,
+    options: &DiscoverSearchOptions,
+) -> Result<DiscoverSearchPage, DiscoverLibError> {
+    let data = parse_envelope_data(body)?;
+    let obj = data
+        .as_object()
+        .ok_or_else(|| DiscoverLibError::Parse("listData payload is not an object".to_owned()))?;
+    let info = obj.get("info").and_then(Value::as_object);
+    let total = info
+        .and_then(|m| value_to_u64(m.get("total")))
+        .unwrap_or(0);
+    let first = info.and_then(|m| value_to_u64(m.get("first")));
+    let last = info.and_then(|m| value_to_u64(m.get("last")));
+
+    let docs = obj
+        .get("docs")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+
+    let mut hits = Vec::with_capacity(docs.len());
+    for doc in docs {
+        if let Some(hit) = parse_book_hit(doc) {
+            hits.push(hit);
+        }
+    }
+
+    Ok(DiscoverSearchPage {
+        query: query.to_owned(),
+        scope: options.scope.clone(),
+        offset: options.offset,
+        page_size: options.page_size,
+        total,
+        first,
+        last,
+        hits,
+    })
+}
+
+fn parse_book_hit(doc: &Value) -> Option<DiscoverBookHit> {
+    let doc_obj = doc.as_object()?;
+    let pnx = doc_obj.get("pnx").and_then(Value::as_object)?;
+    let control = pnx.get("control").and_then(Value::as_object);
+    let display = pnx.get("display").and_then(Value::as_object);
+    let addata = pnx.get("addata").and_then(Value::as_object);
+    let delivery = doc_obj.get("delivery").and_then(Value::as_object);
+
+    let record_id = control
+        .and_then(|c| first_string_in_array(c, "recordid"))
+        .or_else(|| str_field(doc_obj, "@id"))?;
+    let title = display
+        .and_then(|d| first_string_in_array(d, "title"))
+        .unwrap_or_default();
+
+    let creators = display
+        .map(|d| string_vec_field(d, "creator"))
+        .unwrap_or_default();
+    let contributors = display
+        .map(|d| string_vec_field(d, "contributor"))
+        .unwrap_or_default();
+    let publisher = display.and_then(|d| first_string_in_array(d, "publisher"));
+    let creation_date = display
+        .and_then(|d| first_string_in_array(d, "creationdate"))
+        .or_else(|| addata.and_then(|a| first_string_in_array(a, "date")));
+    let resource_type = display.and_then(|d| first_string_in_array(d, "type"));
+    let edition = display.and_then(|d| first_string_in_array(d, "edition"));
+    let language = display.and_then(|d| first_string_in_array(d, "language"));
+    let isbns = addata
+        .map(|a| string_vec_field(a, "isbn"))
+        .unwrap_or_default();
+    let issns = addata
+        .map(|a| string_vec_field(a, "issn"))
+        .unwrap_or_default();
+
+    let availability = delivery
+        .map(|d| string_vec_field(d, "availability"))
+        .unwrap_or_default();
+
+    let mut holdings = Vec::new();
+    if let Some(raw_holdings) = delivery
+        .and_then(|d| d.get("holding"))
+        .and_then(Value::as_array)
+    {
+        for raw in raw_holdings {
+            if let Some(h) = parse_holding_object(raw) {
+                holdings.push(h);
+            }
+        }
+    }
+    if holdings.is_empty() {
+        if let Some(avail_libs) = display.map(|d| string_vec_field(d, "availlibrary")) {
+            for raw in avail_libs {
+                if let Some(h) = parse_availlibrary_subfield(&raw) {
+                    holdings.push(h);
+                }
+            }
+        }
+    }
+
+    let best = delivery
+        .and_then(|d| d.get("bestlocation"))
+        .and_then(parse_holding_object);
+
+    let call_number = best
+        .as_ref()
+        .map(|b| b.call_number.clone())
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            holdings
+                .iter()
+                .find(|h| !h.call_number.is_empty())
+                .map(|h| h.call_number.clone())
+        });
+
+    let location = best
+        .as_ref()
+        .map(format_holding_location)
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            holdings
+                .iter()
+                .map(format_holding_location)
+                .find(|s| !s.is_empty())
+        });
+
+    Some(DiscoverBookHit {
+        record_id,
+        title,
+        creators,
+        contributors,
+        publisher,
+        creation_date,
+        resource_type,
+        edition,
+        language,
+        isbns,
+        issns,
+        availability,
+        call_number,
+        location,
+        holdings,
+    })
+}
+
+fn parse_holding_object(value: &Value) -> Option<DiscoverHolding> {
+    let obj = value.as_object()?;
+    let main_location = str_field(obj, "mainLocation").unwrap_or_default();
+    let sub_location = str_field(obj, "subLocation").unwrap_or_default();
+    let sub_location_code = str_field(obj, "subLocationCode").unwrap_or_default();
+    let library_code = str_field(obj, "libraryCode").unwrap_or_default();
+    let call_number = clean_call_number(&str_field(obj, "callNumber").unwrap_or_default());
+    let availability_status = str_field(obj, "availabilityStatus").unwrap_or_default();
+    if main_location.is_empty()
+        && sub_location.is_empty()
+        && library_code.is_empty()
+        && call_number.is_empty()
+    {
+        return None;
+    }
+    Some(DiscoverHolding {
+        library_code,
+        main_location,
+        sub_location,
+        sub_location_code,
+        call_number,
+        availability_status,
+    })
+}
+
+/// Parses Primo's `$$I...$$L...$$1...$$2(callNumber)$$Sstatus` encoded `availlibrary` string.
+fn parse_availlibrary_subfield(raw: &str) -> Option<DiscoverHolding> {
+    let mut library_code = String::new();
+    let mut main_location = String::new();
+    let mut sub_location = String::new();
+    let mut sub_location_code = String::new();
+    let mut call_number = String::new();
+    let mut availability_status = String::new();
+
+    for part in raw.split("$$").skip(1) {
+        let mut chars = part.chars();
+        let Some(code) = chars.next() else { continue };
+        let val = chars.as_str().trim();
+        match code {
+            'L' => library_code = val.to_owned(),
+            'Y' => main_location = val.to_owned(),
+            '1' => sub_location = val.to_owned(),
+            'Z' => sub_location_code = val.to_owned(),
+            '2' => call_number = clean_call_number(val),
+            'S' => availability_status = val.to_owned(),
+            _ => {}
+        }
+    }
+
+    if library_code.is_empty() && main_location.is_empty() && call_number.is_empty() {
+        return None;
+    }
+    Some(DiscoverHolding {
+        library_code,
+        main_location,
+        sub_location,
+        sub_location_code,
+        call_number,
+        availability_status,
+    })
+}
+
+fn format_holding_location(h: &DiscoverHolding) -> String {
+    match (h.main_location.is_empty(), h.sub_location.is_empty()) {
+        (false, false) => format!("{} / {}", h.main_location, h.sub_location),
+        (false, true) => h.main_location.clone(),
+        (true, false) => h.sub_location.clone(),
+        (true, true) => h.library_code.clone(),
+    }
+}
+
+fn clean_call_number(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.starts_with('(') && trimmed.ends_with(')') && trimmed.len() >= 2 {
+        trimmed[1..trimmed.len() - 1].trim().to_owned()
+    } else {
+        trimmed.to_owned()
+    }
+}
+
+/// Parses account counters from `GET /tsinghuasearch/primo/counters`.
+pub fn parse_account_counters(body: &str) -> Result<LibraryAccountCounters, DiscoverLibError> {
+    let data = parse_envelope_data(body)?;
+    let actions = data
+        .pointer("/data/listofactions/action")
+        .or_else(|| data.pointer("/listofactions/action"))
+        .and_then(Value::as_array)
+        .ok_or_else(|| {
+            DiscoverLibError::Parse("counters payload missing listofactions.action".to_owned())
+        })?;
+
+    let mut raw_actions = BTreeMap::new();
+    for item in actions {
+        let Some(obj) = item.as_object() else { continue };
+        let Some(kind) = str_field(obj, "type") else { continue };
+        let count = value_to_u64(obj.get("value")).unwrap_or(0);
+        raw_actions.insert(kind, count);
+    }
+
+    let loans = raw_actions
+        .get("Loans")
+        .or_else(|| raw_actions.get("loans"))
+        .copied()
+        .unwrap_or(0);
+    let requests = raw_actions
+        .get("Requests")
+        .or_else(|| raw_actions.get("requests"))
+        .copied()
+        .unwrap_or(0);
+    let fines = raw_actions
+        .get("Fines")
+        .or_else(|| raw_actions.get("fines"))
+        .copied()
+        .unwrap_or(0);
+
+    Ok(LibraryAccountCounters {
+        loans,
+        requests,
+        fines,
+        raw_actions,
+    })
+}
+
+/// Parses a page of loans from `POST /tsinghuasearch/primo/loans`.
+pub fn parse_loans_page(
+    body: &str,
+    offset: u32,
+    bulk: u32,
+) -> Result<LibraryLoanPage, DiscoverLibError> {
+    let data = parse_envelope_data(body)?;
+    let loans_obj = data
+        .pointer("/data/loans")
+        .or_else(|| data.pointer("/loans"))
+        .and_then(Value::as_object)
+        .ok_or_else(|| DiscoverLibError::Parse("loans payload missing data.loans".to_owned()))?;
+
+    let has_more = loans_obj
+        .get("showmore")
+        .and_then(|v| {
+            v.as_array()
+                .and_then(|arr| arr.first())
+                .and_then(Value::as_str)
+                .or_else(|| v.as_str())
+        })
+        .is_some_and(|s| s.eq_ignore_ascii_case("Y"));
+
+    let raw_list = loans_obj
+        .get("loan")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+
+    let mut loans = Vec::with_capacity(raw_list.len());
+    for item in raw_list {
+        let Some(obj) = item.as_object() else { continue };
+        let loan_id = str_field(obj, "loanid")
+            .or_else(|| str_field(obj, "id"))
+            .unwrap_or_default();
+        let title = str_field(obj, "title").unwrap_or_default();
+        let author = str_field(obj, "author").filter(|s| !s.is_empty());
+        let loan_date = str_field(obj, "loandate").map(|s| format_yyyymmdd(&s));
+        let due_date = str_field(obj, "duedate").map(|s| format_yyyymmdd(&s));
+        let due_hour = str_field(obj, "duehour").map(|s| format_hhmm(&s));
+        let return_time = str_field(obj, "returntime").filter(|s| !s.is_empty());
+        let location = str_field(obj, "secondarylocationname")
+            .or_else(|| str_field(obj, "mainlocationname"))
+            .filter(|s| !s.is_empty());
+        let call_number = str_field(obj, "callnumber")
+            .map(|s| clean_call_number(&s))
+            .filter(|s| !s.is_empty());
+        let renewable = str_field(obj, "renew")
+            .is_some_and(|s| s.eq_ignore_ascii_case("Y"));
+        let renewed = str_field(obj, "renewed")
+            .filter(|s| !s.is_empty())
+            .map(|s| s.eq_ignore_ascii_case("Y"));
+        let loan_status = str_field(obj, "loanstatus").filter(|s| !s.is_empty());
+        let barcode = str_field(obj, "barcode").filter(|s| !s.is_empty());
+        let mms_id = str_field(obj, "mmsid").filter(|s| !s.is_empty());
+
+        loans.push(LibraryLoanRecord {
+            loan_id,
+            title,
+            author,
+            loan_date,
+            due_date,
+            due_hour,
+            return_time,
+            location,
+            call_number,
+            renewable,
+            renewed,
+            loan_status,
+            barcode,
+            mms_id,
+        });
+    }
+
+    Ok(LibraryLoanPage {
+        loans,
+        has_more,
+        offset,
+        bulk,
+    })
+}
+
+/// Parses a renewal response from `POST /tsinghuasearch/primo/renew_selected_loans`
+/// or `POST /tsinghuasearch/primo/renew_all_loans`.
+pub fn parse_renew_result(body: &str) -> Result<LibraryRenewResult, DiscoverLibError> {
+    let data = parse_envelope_data(body)?;
+    let raw_list = data
+        .pointer("/data/loans/loan")
+        .or_else(|| data.pointer("/loans/loan"))
+        .and_then(Value::as_array)
+        .ok_or_else(|| {
+            DiscoverLibError::Parse("renew payload missing data.loans.loan".to_owned())
+        })?;
+
+    let mut items = Vec::with_capacity(raw_list.len());
+    let mut renewed_count = 0usize;
+    let mut failed_count = 0usize;
+
+    for item in raw_list {
+        let Some(obj) = item.as_object() else { continue };
+        let loan_id = str_field(obj, "id")
+            .or_else(|| str_field(obj, "loanid"))
+            .unwrap_or_default();
+        let renewed = str_field(obj, "renewed")
+            .is_some_and(|s| s.eq_ignore_ascii_case("Y"));
+        if renewed {
+            renewed_count += 1;
+        } else {
+            failed_count += 1;
+        }
+        let loan_status = str_field(obj, "loanstatus").filter(|s| !s.is_empty());
+        let new_due_date = str_field(obj, "newduedate")
+            .or_else(|| str_field(obj, "duedate"))
+            .filter(|s| !s.is_empty())
+            .map(|s| format_yyyymmdd(&s));
+        items.push(LibraryRenewItem {
+            loan_id,
+            renewed,
+            loan_status,
+            new_due_date,
+        });
+    }
+
+    Ok(LibraryRenewResult {
+        items,
+        renewed_count,
+        failed_count,
+    })
+}
+
+/// Parses active holds / reservation requests from `POST /tsinghuasearch/primo/requests`.
+pub fn parse_holds(body: &str) -> Result<Vec<LibraryHoldRecord>, DiscoverLibError> {
+    let data = parse_envelope_data(body)?;
+    let raw_list = data
+        .pointer("/data/holds/hold")
+        .or_else(|| data.pointer("/holds/hold"))
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+
+    let mut holds = Vec::with_capacity(raw_list.len());
+    for item in raw_list {
+        let Some(obj) = item.as_object() else { continue };
+        holds.push(LibraryHoldRecord {
+            request_id: str_field(obj, "requestid").unwrap_or_default(),
+            title: str_field(obj, "title").unwrap_or_default(),
+            author: str_field(obj, "author").filter(|s| !s.is_empty()),
+            request_date: str_field(obj, "requestdate")
+                .filter(|s| !s.is_empty())
+                .map(|s| format_yyyymmdd(&s)),
+            hold_status: str_field(obj, "holdstatus").filter(|s| !s.is_empty()),
+            pickup_location: str_field(obj, "pickuplocationname").filter(|s| !s.is_empty()),
+            institution_name: str_field(obj, "ilsinstitutionname").filter(|s| !s.is_empty()),
+        });
+    }
+    Ok(holds)
+}
+
+/// Parses unpaid fines / fees from `POST /tsinghuasearch/primo/fines`.
+pub fn parse_fines(body: &str) -> Result<Vec<LibraryFineRecord>, DiscoverLibError> {
+    let data = parse_envelope_data(body)?;
+    let raw_list = data
+        .pointer("/data/fines/fine")
+        .or_else(|| data.pointer("/fines/fine"))
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+
+    let mut fines = Vec::with_capacity(raw_list.len());
+    for item in raw_list {
+        let Some(obj) = item.as_object() else { continue };
+        let amount = obj
+            .get("finesum")
+            .map(|v| match v {
+                Value::String(s) => s.trim().to_owned(),
+                Value::Number(n) => n.to_string(),
+                _ => String::new(),
+            })
+            .unwrap_or_default();
+        fines.push(LibraryFineRecord {
+            fine_id: str_field(obj, "fineid").unwrap_or_default(),
+            title: str_field(obj, "title").filter(|s| !s.is_empty()),
+            description: str_field(obj, "description").filter(|s| !s.is_empty()),
+            fine_date: str_field(obj, "finedate")
+                .filter(|s| !s.is_empty())
+                .map(|s| format_yyyymmdd(&s)),
+            fine_status: str_field(obj, "finestatus").filter(|s| !s.is_empty()),
+            amount,
+            institution_name: str_field(obj, "ilsinstitutionname").filter(|s| !s.is_empty()),
+        });
+    }
+    Ok(fines)
+}
+
+fn parse_envelope_data(body: &str) -> Result<Value, DiscoverLibError> {
+    let root: Value =
+        serde_json::from_str(body).map_err(|err| DiscoverLibError::Parse(err.to_string()))?;
+    let obj = root
+        .as_object()
+        .ok_or_else(|| DiscoverLibError::Parse("response root is not a JSON object".to_owned()))?;
+    let code = obj
+        .get("code")
+        .and_then(Value::as_i64)
+        .ok_or_else(|| DiscoverLibError::Parse("response missing integer code".to_owned()))?;
+    let msg = str_field(obj, "msg").unwrap_or_default();
+    if code == 401 || msg.contains("未登录") || msg.to_ascii_lowercase().contains("unauthorized") {
+        return Err(DiscoverLibError::SessionExpired);
+    }
+    if code != 200 {
+        return Err(DiscoverLibError::ApiError { code, message: msg });
+    }
+    obj.get("data")
+        .cloned()
+        .filter(|v| !v.is_null())
+        .ok_or_else(|| DiscoverLibError::Parse("response data field is missing or null".to_owned()))
+}
+
+fn format_yyyymmdd(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.len() == 8 && trimmed.bytes().all(|b| b.is_ascii_digit()) {
+        format!("{}-{}-{}", &trimmed[0..4], &trimmed[4..6], &trimmed[6..8])
+    } else {
+        trimmed.to_owned()
+    }
+}
+
+fn format_hhmm(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.len() == 4 && trimmed.bytes().all(|b| b.is_ascii_digit()) {
+        format!("{}:{}", &trimmed[0..2], &trimmed[2..4])
+    } else {
+        trimmed.to_owned()
+    }
+}
+
+fn str_field(obj: &Map<String, Value>, key: &str) -> Option<String> {
+    obj.get(key)
+        .and_then(Value::as_str)
+        .map(|s| s.trim().to_owned())
+}
+
+fn first_string_in_array(obj: &Map<String, Value>, key: &str) -> Option<String> {
+    obj.get(key)
+        .and_then(Value::as_array)
+        .and_then(|arr| arr.iter().find_map(Value::as_str))
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+}
+
+fn string_vec_field(obj: &Map<String, Value>, key: &str) -> Vec<String> {
+    obj.get(key)
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .map(|s| s.trim().to_owned())
+                .filter(|s| !s.is_empty())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn value_to_u64(value: Option<&Value>) -> Option<u64> {
+    match value? {
+        Value::Number(n) => n.as_u64(),
+        Value::String(s) => s.trim().parse::<u64>().ok(),
+        _ => None,
+    }
+}
+
+async fn read_response_text(response: reqwest::Response) -> Result<String, DiscoverLibError> {
+    let is_gzip = response
+        .headers()
+        .get(CONTENT_ENCODING)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|enc| enc.to_ascii_lowercase().contains("gzip"));
+
+    if !is_gzip {
+        let text = crate::telemetry::timing::read_text(response)
+            .await
+            .map_err(|err| DiscoverLibError::Transport(TransportError::Decode(err)))?;
+        if text.len() > MAX_DECOMPRESSED_BYTES {
+            return Err(DiscoverLibError::ResponseTooLarge);
+        }
+        return Ok(text);
+    }
+
+    let bytes = response
+        .bytes()
+        .await
+        .map_err(|err| DiscoverLibError::Transport(TransportError::Decode(err)))?;
+    if bytes.len() > MAX_COMPRESSED_BYTES {
+        return Err(DiscoverLibError::ResponseTooLarge);
+    }
+    let inflated = decompress_gzip(&bytes, MAX_DECOMPRESSED_BYTES)?;
+    String::from_utf8(inflated)
+        .map_err(|err| DiscoverLibError::Parse(format!("invalid UTF-8 after gunzip: {err}")))
+}
+
+// ---------------------------------------------------------------------------
+// Minimal pure-Rust RFC 1952 (gzip) + RFC 1951 (DEFLATE) inflater.
+// Needed because `discover.lib.tsinghua.edu.cn` forces `Content-Encoding: gzip`
+// unconditionally while `thukit-engine` compiles `reqwest` without `gzip`.
+// ---------------------------------------------------------------------------
+
+/// Decompresses a standard single-member gzip byte slice into UTF-8/raw bytes.
+pub fn decompress_gzip(input: &[u8], max_output: usize) -> Result<Vec<u8>, DiscoverLibError> {
+    if input.len() < 18 || input[0] != 0x1f || input[1] != 0x8b {
+        return Err(DiscoverLibError::Decompress("missing gzip magic bytes".to_owned()));
+    }
+    if input[2] != 8 {
+        return Err(DiscoverLibError::Decompress("unsupported gzip compression method".to_owned()));
+    }
+    let flags = input[3];
+    let mut pos = 10usize;
+
+    if flags & 0x04 != 0 {
+        // FEXTRA
+        if pos + 2 > input.len() {
+            return Err(DiscoverLibError::Decompress("truncated FEXTRA header".to_owned()));
+        }
+        let xlen = u16::from_le_bytes([input[pos], input[pos + 1]]) as usize;
+        pos += 2 + xlen;
+    }
+    if flags & 0x08 != 0 {
+        // FNAME
+        while pos < input.len() && input[pos] != 0 {
+            pos += 1;
+        }
+        pos += 1;
+    }
+    if flags & 0x10 != 0 {
+        // FCOMMENT
+        while pos < input.len() && input[pos] != 0 {
+            pos += 1;
+        }
+        pos += 1;
+    }
+    if flags & 0x02 != 0 {
+        // FHCRC
+        pos += 2;
+    }
+    if pos + 8 > input.len() {
+        return Err(DiscoverLibError::Decompress("truncated gzip header".to_owned()));
+    }
+
+    let deflate_slice = &input[pos..input.len() - 8];
+    inflate_raw(deflate_slice, max_output)
+}
+
+struct BitReader<'a> {
+    data: &'a [u8],
+    byte_pos: usize,
+    bit_buf: u64,
+    bit_len: u32,
+}
+
+impl<'a> BitReader<'a> {
+    fn new(data: &'a [u8]) -> Self {
+        Self {
+            data,
+            byte_pos: 0,
+            bit_buf: 0,
+            bit_len: 0,
+        }
+    }
+
+    fn ensure_bits(&mut self, n: u32) -> Result<(), DiscoverLibError> {
+        while self.bit_len < n {
+            if self.byte_pos >= self.data.len() {
+                return Err(DiscoverLibError::Decompress("unexpected end of deflate stream".to_owned()));
+            }
+            self.bit_buf |= (self.data[self.byte_pos] as u64) << self.bit_len;
+            self.byte_pos += 1;
+            self.bit_len += 8;
+        }
+        Ok(())
+    }
+
+    fn read_bits(&mut self, n: u32) -> Result<u32, DiscoverLibError> {
+        if n == 0 {
+            return Ok(0);
+        }
+        self.ensure_bits(n)?;
+        let val = (self.bit_buf & ((1u64 << n) - 1)) as u32;
+        self.bit_buf >>= n;
+        self.bit_len -= n;
+        Ok(val)
+    }
+
+    fn align_byte(&mut self) {
+        let discard = self.bit_len % 8;
+        self.bit_buf >>= discard;
+        self.bit_len -= discard;
+    }
+
+    fn read_aligned_u16(&mut self) -> Result<u16, DiscoverLibError> {
+        self.align_byte();
+        let lo = self.read_bits(8)? as u8;
+        let hi = self.read_bits(8)? as u8;
+        Ok(u16::from_le_bytes([lo, hi]))
+    }
+
+    fn read_aligned_bytes(&mut self, len: usize, out: &mut Vec<u8>, max_output: usize) -> Result<(), DiscoverLibError> {
+        self.align_byte();
+        if out.len().saturating_add(len) > max_output {
+            return Err(DiscoverLibError::ResponseTooLarge);
+        }
+        let mut remaining = len;
+        while remaining > 0 && self.bit_len >= 8 {
+            out.push((self.bit_buf & 0xff) as u8);
+            self.bit_buf >>= 8;
+            self.bit_len -= 8;
+            remaining -= 1;
+        }
+        if self.byte_pos + remaining > self.data.len() {
+            return Err(DiscoverLibError::Decompress("truncated stored block".to_owned()));
+        }
+        out.extend_from_slice(&self.data[self.byte_pos..self.byte_pos + remaining]);
+        self.byte_pos += remaining;
+        Ok(())
+    }
+}
+
+struct HuffmanTree {
+    counts: [u16; 16],
+    symbols: Vec<u16>,
+}
+
+impl HuffmanTree {
+    fn from_lengths(lengths: &[u8]) -> Result<Self, DiscoverLibError> {
+        let mut counts = [0u16; 16];
+        for &len in lengths {
+            if len as usize >= counts.len() {
+                return Err(DiscoverLibError::Decompress("invalid Huffman code length".to_owned()));
+            }
+            if len > 0 {
+                counts[len as usize] += 1;
+            }
+        }
+        let mut offsets = [0u16; 16];
+        let mut total = 0u16;
+        for bits in 1..16 {
+            offsets[bits] = total;
+            total = total.saturating_add(counts[bits]);
+        }
+        let mut symbols = vec![0u16; total as usize];
+        for (sym, &len) in lengths.iter().enumerate() {
+            if len > 0 {
+                let idx = offsets[len as usize] as usize;
+                symbols[idx] = sym as u16;
+                offsets[len as usize] += 1;
+            }
+        }
+        Ok(Self { counts, symbols })
+    }
+
+    fn decode(&self, reader: &mut BitReader<'_>) -> Result<u16, DiscoverLibError> {
+        let mut code = 0i32;
+        let mut first = 0i32;
+        let mut index = 0i32;
+        for bits in 1..16 {
+            code |= reader.read_bits(1)? as i32;
+            let count = self.counts[bits] as i32;
+            if code - count < first {
+                return self
+                    .symbols
+                    .get((index + (code - first)) as usize)
+                    .copied()
+                    .ok_or_else(|| DiscoverLibError::Decompress("Huffman symbol out of range".to_owned()));
+            }
+            index += count;
+            first = (first + count) << 1;
+            code <<= 1;
+        }
+        Err(DiscoverLibError::Decompress("invalid Huffman code".to_owned()))
+    }
+}
+
+fn inflate_raw(data: &[u8], max_output: usize) -> Result<Vec<u8>, DiscoverLibError> {
+    const LEN_BASE: [u16; 29] = [
+        3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115,
+        131, 163, 195, 227, 258,
+    ];
+    const LEN_EXTRA: [u32; 29] = [
+        0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0,
+    ];
+    const DIST_BASE: [u16; 30] = [
+        1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537,
+        2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577,
+    ];
+    const DIST_EXTRA: [u32; 30] = [
+        0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12,
+        13, 13,
+    ];
+    const CLEN_ORDER: [usize; 19] = [
+        16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15,
+    ];
+
+    let mut reader = BitReader::new(data);
+    let mut out = Vec::new();
+
+    loop {
+        let bfinal = reader.read_bits(1)?;
+        let btype = reader.read_bits(2)?;
+
+        match btype {
+            0 => {
+                let len = reader.read_aligned_u16()?;
+                let nlen = reader.read_aligned_u16()?;
+                if len != !nlen {
+                    return Err(DiscoverLibError::Decompress("stored block length mismatch".to_owned()));
+                }
+                reader.read_aligned_bytes(len as usize, &mut out, max_output)?;
+            }
+            1 | 2 => {
+                let (litlen_tree, dist_tree) = if btype == 1 {
+                    let mut lit_lens = vec![8u8; 288];
+                    for v in &mut lit_lens[144..256] {
+                        *v = 9;
+                    }
+                    for v in &mut lit_lens[256..280] {
+                        *v = 7;
+                    }
+                    let dist_lens = vec![5u8; 32];
+                    (
+                        HuffmanTree::from_lengths(&lit_lens)?,
+                        HuffmanTree::from_lengths(&dist_lens)?,
+                    )
+                } else {
+                    let hlit = reader.read_bits(5)? as usize + 257;
+                    let hdist = reader.read_bits(5)? as usize + 1;
+                    let hclen = reader.read_bits(4)? as usize + 4;
+                    let mut clens = [0u8; 19];
+                    for &idx in &CLEN_ORDER[..hclen] {
+                        clens[idx] = reader.read_bits(3)? as u8;
+                    }
+                    let clen_tree = HuffmanTree::from_lengths(&clens)?;
+                    let total_codes = hlit + hdist;
+                    let mut lengths = Vec::with_capacity(total_codes);
+                    while lengths.len() < total_codes {
+                        let sym = clen_tree.decode(&mut reader)?;
+                        match sym {
+                            0..=15 => lengths.push(sym as u8),
+                            16 => {
+                                let prev = *lengths.last().ok_or_else(|| {
+                                    DiscoverLibError::Decompress("repeat with no previous length".to_owned())
+                                })?;
+                                let repeat = reader.read_bits(2)? as usize + 3;
+                                lengths.resize(lengths.len() + repeat, prev);
+                            }
+                            17 => {
+                                let repeat = reader.read_bits(3)? as usize + 3;
+                                lengths.resize(lengths.len() + repeat, 0);
+                            }
+                            18 => {
+                                let repeat = reader.read_bits(7)? as usize + 11;
+                                lengths.resize(lengths.len() + repeat, 0);
+                            }
+                            _ => {
+                                return Err(DiscoverLibError::Decompress(
+                                    "invalid code-length symbol".to_owned(),
+                                ));
+                            }
+                        }
+                    }
+                    if lengths.len() != total_codes {
+                        return Err(DiscoverLibError::Decompress(
+                            "code-length table overflow".to_owned(),
+                        ));
+                    }
+                    (
+                        HuffmanTree::from_lengths(&lengths[..hlit])?,
+                        HuffmanTree::from_lengths(&lengths[hlit..])?,
+                    )
+                };
+
+                loop {
+                    let sym = litlen_tree.decode(&mut reader)?;
+                    if sym < 256 {
+                        if out.len() >= max_output {
+                            return Err(DiscoverLibError::ResponseTooLarge);
+                        }
+                        out.push(sym as u8);
+                    } else if sym == 256 {
+                        break;
+                    } else {
+                        let len_idx = (sym - 257) as usize;
+                        if len_idx >= LEN_BASE.len() {
+                            return Err(DiscoverLibError::Decompress("invalid length symbol".to_owned()));
+                        }
+                        let length = LEN_BASE[len_idx] as usize
+                            + reader.read_bits(LEN_EXTRA[len_idx])? as usize;
+                        let dist_sym = dist_tree.decode(&mut reader)? as usize;
+                        if dist_sym >= DIST_BASE.len() {
+                            return Err(DiscoverLibError::Decompress("invalid distance symbol".to_owned()));
+                        }
+                        let distance = DIST_BASE[dist_sym] as usize
+                            + reader.read_bits(DIST_EXTRA[dist_sym])? as usize;
+                        if distance == 0 || distance > out.len() {
+                            return Err(DiscoverLibError::Decompress("distance before start of output".to_owned()));
+                        }
+                        if out.len().saturating_add(length) > max_output {
+                            return Err(DiscoverLibError::ResponseTooLarge);
+                        }
+                        for _ in 0..length {
+                            let byte = out[out.len() - distance];
+                            out.push(byte);
+                        }
+                    }
+                }
+            }
+            _ => {
+                return Err(DiscoverLibError::Decompress("reserved deflate block type".to_owned()));
+            }
+        }
+
+        if bfinal != 0 {
+            break;
+        }
+    }
+
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_guest_jwt_and_strips_inner_quotes() {
+        let body = r#"{"code":200,"msg":"请求成功","data":"\"aaa.bbb.ccc\""}"#;
+        let token = parse_guest_jwt(body).expect("guest jwt should parse");
+        assert_eq!(token, "aaa.bbb.ccc");
+    }
+
+    #[test]
+    fn parses_scopes_payload() {
+        let body = r#"{
+            "code": 200,
+            "msg": "请求成功",
+            "data": [
+                {"types": "local", "tab": "default_tab", "scope-id": "print_scope", "locations": "scope:(86THU_ALMAP)"},
+                {"types": "local,adaptor", "tab": "default_tab", "scope-id": "default_scope", "locations": "scope:(\"86THU\")"}
+            ]
+        }"#;
+        let scopes = parse_scopes(body).expect("scopes should parse");
+        assert_eq!(scopes.len(), 2);
+        assert_eq!(scopes[0].scope_id, "print_scope");
+        assert_eq!(scopes[1].scope_id, "default_scope");
+    }
+
+    #[test]
+    fn parses_catalog_search_page_with_holdings_and_availlibrary_fallback() {
+        let body = r#"{
+            "code": 200,
+            "msg": "请求成功",
+            "data": {
+                "info": {"total": 158, "first": "1", "last": "2"},
+                "docs": [
+                    {
+                        "pnx": {
+                            "control": {"recordid": ["dedupmrg1320581585"]},
+                            "display": {
+                                "title": ["Rust权威指南 = = The Rust programming language"],
+                                "creator": ["克拉伯尼克, S. (Klabnik, Steve)"],
+                                "contributor": ["尼科尔斯, C, (Nichols, Carol)"],
+                                "publisher": ["北京 : 电子工业出版社"],
+                                "creationdate": ["2025"],
+                                "type": ["book"],
+                                "edition": ["第2版."],
+                                "language": ["chi"]
+                            },
+                            "addata": {"isbn": ["978-7-121-49473-4"]}
+                        },
+                        "delivery": {
+                            "availability": ["not_restricted", "available_in_my_institution"],
+                            "bestlocation": {
+                                "libraryCode": "86THU_THUMAIN",
+                                "mainLocation": "THUMAIN",
+                                "subLocation": "mn227",
+                                "subLocationCode": "mn227",
+                                "callNumber": "(TP312-62 K630C2)",
+                                "availabilityStatus": "available"
+                            },
+                            "holding": [
+                                {
+                                    "libraryCode": "86THU_THUMAIN",
+                                    "mainLocation": "THUMAIN",
+                                    "subLocation": "mn227",
+                                    "subLocationCode": "mn227",
+                                    "callNumber": "(TP312-62 K630C2)",
+                                    "availabilityStatus": "available"
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "pnx": {
+                            "control": {"recordid": ["rec-2"]},
+                            "display": {
+                                "title": ["Programming Rust"],
+                                "type": ["book"],
+                                "availlibrary": ["$$I86THU$$L86THU_THUMAIN$$1mn200$$2(TP312 B64)$$Savailable$$YTHUMAIN$$Zmn200"]
+                            },
+                            "addata": {}
+                        },
+                        "delivery": {
+                            "availability": ["available_in_my_institution"]
+                        }
+                    }
+                ]
+            }
+        }"#;
+        let opts = DiscoverSearchOptions {
+            scope: PRINT_SEARCH_SCOPE.to_owned(),
+            page_size: 2,
+            ..DiscoverSearchOptions::default()
+        };
+        let page = parse_search_page(body, "Rust", &opts).expect("search page should parse");
+        assert_eq!(page.total, 158);
+        assert_eq!(page.first, Some(1));
+        assert_eq!(page.last, Some(2));
+        assert_eq!(page.hits.len(), 2);
+
+        let first = &page.hits[0];
+        assert_eq!(first.record_id, "dedupmrg1320581585");
+        assert_eq!(first.call_number.as_deref(), Some("TP312-62 K630C2"));
+        assert_eq!(first.location.as_deref(), Some("THUMAIN / mn227"));
+        assert_eq!(first.isbns, vec!["978-7-121-49473-4"]);
+
+        let second = &page.hits[1];
+        assert_eq!(second.call_number.as_deref(), Some("TP312 B64"));
+        assert_eq!(second.location.as_deref(), Some("THUMAIN / mn200"));
+        assert_eq!(second.holdings[0].availability_status, "available");
+    }
+
+    #[test]
+    fn parses_loans_renewals_holds_fines_and_counters() {
+        let loans_body = r#"{
+            "code": 200,
+            "msg": "请求成功",
+            "data": {
+                "data": {
+                    "loans": {
+                        "showmore": ["Y"],
+                        "loan": [{
+                            "loanid": "L1001",
+                            "title": "Rust权威指南",
+                            "author": "Steve Klabnik",
+                            "loandate": "20261110",
+                            "duedate": "20261220",
+                            "duehour": "2359",
+                            "secondarylocationname": "北馆二层",
+                            "callnumber": "(TP312-62 K630C2)",
+                            "renew": "Y",
+                            "barcode": "B001",
+                            "mmsid": "9910001"
+                        }]
+                    }
+                }
+            }
+        }"#;
+        let loan_page = parse_loans_page(loans_body, 1, 10).expect("loans should parse");
+        assert!(loan_page.has_more);
+        assert_eq!(loan_page.loans.len(), 1);
+        assert_eq!(loan_page.loans[0].loan_date.as_deref(), Some("2026-11-10"));
+        assert_eq!(loan_page.loans[0].due_date.as_deref(), Some("2026-12-20"));
+        assert_eq!(loan_page.loans[0].due_hour.as_deref(), Some("23:59"));
+        assert_eq!(loan_page.loans[0].call_number.as_deref(), Some("TP312-62 K630C2"));
+        assert!(loan_page.loans[0].renewable);
+
+        let renew_body = r#"{
+            "code": 200,
+            "msg": "请求成功",
+            "data": {
+                "data": {
+                    "loans": {
+                        "loan": [
+                            {"id": "L1001", "renewed": "Y", "loanstatus": "续借成功", "newduedate": "20270120"},
+                            {"id": "L1002", "renewed": "N", "loanstatus": "已达最大续借次数"}
+                        ]
+                    }
+                }
+            }
+        }"#;
+        let renew = parse_renew_result(renew_body).expect("renew result should parse");
+        assert_eq!(renew.renewed_count, 1);
+        assert_eq!(renew.failed_count, 1);
+        assert_eq!(renew.items[0].new_due_date.as_deref(), Some("2027-01-20"));
+        assert!(!renew.items[1].renewed);
+
+        let holds_body = r#"{
+            "code": 200,
+            "msg": "请求成功",
+            "data": {
+                "data": {
+                    "holds": {
+                        "hold": [{
+                            "requestid": "R2001",
+                            "title": "算法导论",
+                            "author": "Cormen",
+                            "requestdate": "20261201",
+                            "holdstatus": "等待中",
+                            "pickuplocationname": "总馆北馆预约书架",
+                            "ilsinstitutionname": "清华大学图书馆"
+                        }]
+                    }
+                }
+            }
+        }"#;
+        let holds = parse_holds(holds_body).expect("holds should parse");
+        assert_eq!(holds.len(), 1);
+        assert_eq!(holds[0].request_id, "R2001");
+        assert_eq!(holds[0].request_date.as_deref(), Some("2026-12-01"));
+
+        let fines_body = r#"{
+            "code": 200,
+            "msg": "请求成功",
+            "data": {
+                "data": {
+                    "fines": {
+                        "fine": [{
+                            "fineid": "F3001",
+                            "description": "逾期滞纳金",
+                            "finedate": "20261205",
+                            "finestatus": "未支付",
+                            "finesum": "3.50",
+                            "ilsinstitutionname": "清华大学图书馆"
+                        }]
+                    }
+                }
+            }
+        }"#;
+        let fines = parse_fines(fines_body).expect("fines should parse");
+        assert_eq!(fines.len(), 1);
+        assert_eq!(fines[0].fine_id, "F3001");
+        assert_eq!(fines[0].amount, "3.50");
+        assert_eq!(fines[0].fine_date.as_deref(), Some("2026-12-05"));
+
+        let counters_body = r#"{
+            "code": 200,
+            "msg": "请求成功",
+            "data": {
+                "data": {
+                    "listofactions": {
+                        "action": [
+                            {"type": "Loans", "value": "3"},
+                            {"type": "Requests", "value": "1"},
+                            {"type": "Fines", "value": "0"}
+                        ]
+                    }
+                }
+            }
+        }"#;
+        let counters = parse_account_counters(counters_body).expect("counters should parse");
+        assert_eq!(counters.loans, 3);
+        assert_eq!(counters.requests, 1);
+        assert_eq!(counters.fines, 0);
+    }
+
+    #[test]
+    fn classifies_unauthenticated_envelope_as_session_expired() {
+        let body = r#"{"code":-1,"msg":"未登录","data":null}"#;
+        let err = parse_loans_page(body, 1, 10).expect_err("should fail as session expired");
+        assert!(err.is_session_expired());
+    }
+
+    #[test]
+    fn decompresses_real_gzip_json() {
+        // gzip of `{"code":200,"msg":"ok","data":[]}`
+        let gz: &[u8] = &[
+            0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0xff, 0xab, 0x56, 0x4a, 0xce,
+            0x4f, 0x49, 0x55, 0xb2, 0x32, 0x32, 0x30, 0xd0, 0x51, 0xca, 0x2d, 0x4e, 0x57, 0xb2,
+            0x52, 0xca, 0xcf, 0x56, 0xd2, 0x51, 0x4a, 0x49, 0x2c, 0x49, 0x54, 0xb2, 0x8a, 0x8e,
+            0xad, 0x05, 0x00, 0xd4, 0x8e, 0x4e, 0x34, 0x20, 0x00, 0x00, 0x00,
+        ];
+        let out = decompress_gzip(gz, 1024).expect("gzip should inflate");
+        assert_eq!(String::from_utf8(out).unwrap(), r#"{"code":200,"msg":"ok","data":[]}"#);
+    }
+
+    #[test]
+    fn formats_primo_search_expression() {
+        assert_eq!(format_primo_search_expr("Rust"), "any,contains,\"Rust\"");
+        assert_eq!(
+            format_primo_search_expr("title,contains,\"Rust\""),
+            "title,contains,\"Rust\""
+        );
+    }
+}

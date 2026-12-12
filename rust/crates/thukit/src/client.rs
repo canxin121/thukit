@@ -39,7 +39,7 @@ use thukit_engine::{
         ServiceHallClient as EngineServiceHallClient, SportsClient as EngineSportsClient,
     },
     electricity_api::{ElectricityPaymentHistory, ElectricityRemainder},
-    error::{Error, ErrorCode},
+    error::Error,
     invoice_read::{InvoiceDocument, InvoicePage, InvoiceRef},
     learn_api::{
         CourseAnnouncements, CourseCatalog, CourseDiscussions, CourseFileCategories, CourseFileRef,
@@ -392,6 +392,52 @@ impl Client {
         NetworkClient {
             inner: self.inner.network(),
         }
+    }
+
+    pub fn hall(&mut self) -> thukit_engine::client_extra::HallClient<'_> {
+        self.inner.hall()
+    }
+
+    pub fn career(&mut self) -> thukit_engine::client_extra::CareerClient<'_> {
+        self.inner.career()
+    }
+
+    pub fn library_traffic(&mut self) -> thukit_engine::client_extra::LibraryTrafficClient<'_> {
+        self.inner.library_traffic()
+    }
+
+    pub fn discover_lib(&mut self) -> thukit_engine::client_extra::DiscoverLibClient<'_> {
+        self.inner.discover_lib()
+    }
+
+    pub fn cloud(&mut self) -> thukit_engine::client_extra::CloudClient<'_> {
+        self.inner.cloud()
+    }
+
+    pub fn yuketang(&mut self) -> thukit_engine::client_extra::YuketangClient<'_> {
+        self.inner.yuketang()
+    }
+
+    pub fn mail(&mut self) -> thukit_engine::client_extra::MailClient<'_> {
+        self.inner.mail()
+    }
+
+    pub fn learn_write(&mut self) -> thukit_engine::client_extra::LearnWriteClient<'_> {
+        self.inner.learn_write()
+    }
+
+    pub fn library_room_write(&mut self) -> thukit_engine::client_extra::LibraryRoomWriteClient<'_> {
+        self.inner.library_room_write()
+    }
+
+    pub fn sports_venue(&mut self) -> thukit_engine::client_extra::SportsVenueClient<'_> {
+        self.inner.sports_venue()
+    }
+
+    pub async fn graduate_full_plan(
+        &mut self,
+    ) -> Result<thukit_engine::program_read::FullProgram, Error> {
+        self.inner.graduate_full_plan().await
     }
 }
 

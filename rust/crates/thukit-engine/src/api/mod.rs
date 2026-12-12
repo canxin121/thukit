@@ -7,6 +7,7 @@
 pub mod academic;
 pub mod campus;
 pub mod experience;
+pub mod extra_services;
 pub mod runtime;
 pub mod schedule;
 pub mod service_catalog;

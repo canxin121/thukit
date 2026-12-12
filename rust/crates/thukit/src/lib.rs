@@ -363,6 +363,74 @@ pub mod library_room {
     };
 }
 
+
+/// New Tsinghua Hall / Arts Education Center events and schedule (`www.hall.tsinghua.edu.cn`).
+pub mod hall {
+    pub use thukit_engine::client_extra::HallClient;
+    pub use thukit_engine::hall_read::*;
+}
+
+/// Student Career Development Center talks and recruitment (`career.cic.tsinghua.edu.cn`).
+pub mod career {
+    pub use thukit_engine::career_read::*;
+    pub use thukit_engine::client_extra::CareerClient;
+}
+
+/// Real-time Tsinghua Library occupancy and seat availability.
+pub mod library_traffic {
+    pub use thukit_engine::client_extra::LibraryTrafficClient;
+    pub use thukit_engine::library_traffic_read::*;
+}
+
+/// Shuimu Discover Library search and My Library loans/requests/fines (`discover.lib.tsinghua.edu.cn`).
+pub mod discover_lib {
+    pub use thukit_engine::client_extra::DiscoverLibClient;
+    pub use thukit_engine::discover_lib_read::*;
+}
+
+/// Tsinghua Cloud (Seafile Pro) read and write adapters (`cloud.tsinghua.edu.cn`).
+pub mod cloud {
+    pub use thukit_engine::client_extra::CloudClient;
+    pub use thukit_engine::cloud_read::*;
+    pub use thukit_engine::cloud_write::*;
+}
+
+/// Rain Classroom / Hetang Yuketang (`pro.yuketang.cn`).
+pub mod yuketang {
+    pub use thukit_engine::client_extra::YuketangClient;
+    pub use thukit_engine::yuketang_read::*;
+}
+
+/// Tsinghua Student Mail (Coremail XT5) read and write adapters (`mails.tsinghua.edu.cn`).
+pub mod mail {
+    pub use thukit_engine::client_extra::MailClient;
+    pub use thukit_engine::mail_read::*;
+    pub use thukit_engine::mail_write::*;
+}
+
+/// Web Learning write operations and RFC 5545 `.ics` calendar export.
+pub mod learn_extra {
+    pub use thukit_engine::client_extra::LearnWriteClient;
+    pub use thukit_engine::learn_ics::*;
+    pub use thukit_engine::learn_write::*;
+}
+
+/// Study-room (`cab.lib.tsinghua.edu.cn`) write operations.
+pub mod library_room_write {
+    pub use thukit_engine::client_extra::LibraryRoomWriteClient;
+    pub use thukit_engine::library_room_write::*;
+}
+
+/// Course selection and catalog reader (`zhjwxk` / `yjsy`).
+pub mod course_selection {
+    pub use thukit_engine::course_selection_read::*;
+}
+
+/// Campus shuttle timetable and surrounding transit reader.
+pub mod campus_bus {
+    pub use thukit_engine::campus_bus_read::*;
+}
+
 /// The standard result type for public SDK operations.
 pub type Result<T> = std::result::Result<T, Error>;
 

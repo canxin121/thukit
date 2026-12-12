@@ -284,7 +284,7 @@ pub enum SelfServiceLoginOutcome {
 
 /// The single runtime-backed SDK client.
 pub struct Client {
-    runtime: CampusRuntime,
+    pub(crate) runtime: CampusRuntime,
     credential_storage_enabled: bool,
     cache_root: PathBuf,
     remove_cache_on_drop: bool,

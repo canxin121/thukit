@@ -1,0 +1,1054 @@
+//! Read-only adapter for Tsinghua Hetang Yuketang (`荷塘雨课堂`, `https://pro.yuketang.cn/`).
+//!
+//! Live-verified endpoints on `https://pro.yuketang.cn`:
+//!
+//! * Landing / web shell:
+//!   * `GET /` -> `302` -> `/web` (`200 text/html`)
+//!   * `GET /v2/web/index` (`200 text/html`, PC web application shell)
+//! * Session & user profile:
+//!   * `GET /v2/api/web/userinfo` (v2 envelope: HTTP `401` `{"errcode":401002,"errmsg":"Cookie has no sessionid"}` when unauthenticated)
+//!   * `GET /api/v3/user/basic-info` (v3 envelope: HTTP `200` `{"code":50000,"msg":"UNAUTHENTICATED","data":""}` when unauthenticated)
+//! * Student classroom / course list:
+//!   * `GET /v2/api/web/courses/list?identity=2` (`identity=2` selects student enrollments)
+//! * Course learning logs & activities:
+//!   * `GET /v2/api/web/logs/learn/{classroom_id}?actype=-1&page={page}&offset={offset}&sort=-1`
+//! * Presentation, card, and replay details:
+//!   * `GET /v2/api/web/cards/detlist/{card_id}?classroom_id={classroom_id}`
+//!   * `GET /v2/api/web/lessonaudience/presentation/{presentation_id}`
+//!   * `GET /api/v3/classroom/presentation/fetch?presentation_id={presentation_id}`
+//!   * `GET /api/v3/classroom/lesson/replay/info?lesson_id={lesson_id}`
+//!
+//! Authentication relies on the `sessionid` cookie on `pro.yuketang.cn` (obtained via
+//! Tsinghua / Yuketang web login) plus the `xtbz: ykt` header used by the PC web frontend.
+
+use chrono::{DateTime, Utc};
+use reqwest::{
+    StatusCode, Url,
+    header::{ACCEPT, HeaderValue, LOCATION, REFERER},
+};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use thiserror::Error;
+
+use crate::telemetry::timing::read_text;
+use crate::transport::{CampusHttpTransport, TransportError};
+
+/// Default origin for Tsinghua Hetang Yuketang.
+pub const YUKETANG_BASE_URL: &str = "https://pro.yuketang.cn";
+/// Web shell entry path (used as the `Referer` header on API calls).
+pub const YUKETANG_WEB_INDEX_PATH: &str = "/v2/web/index";
+/// v2 session and user info endpoint.
+pub const YUKETANG_USERINFO_PATH: &str = "/v2/api/web/userinfo";
+/// v3 basic user info endpoint.
+pub const YUKETANG_BASIC_INFO_PATH: &str = "/api/v3/user/basic-info";
+/// Student classroom/course list endpoint (`identity=2` for student role).
+pub const YUKETANG_COURSES_LIST_PATH: &str = "/v2/api/web/courses/list";
+/// Prefix for course learning logs (`/v2/api/web/logs/learn/{classroom_id}`).
+pub const YUKETANG_LEARN_LOGS_PREFIX: &str = "/v2/api/web/logs/learn";
+/// Prefix for courseware card detail lists (`/v2/api/web/cards/detlist/{card_id}`).
+pub const YUKETANG_CARDS_DETLIST_PREFIX: &str = "/v2/api/web/cards/detlist";
+/// Prefix for audience presentation details (`/v2/api/web/lessonaudience/presentation/{id}`).
+pub const YUKETANG_LESSON_PRESENTATION_PREFIX: &str = "/v2/api/web/lessonaudience/presentation";
+/// v3 presentation fetch endpoint.
+pub const YUKETANG_PRESENTATION_FETCH_PATH: &str = "/api/v3/classroom/presentation/fetch";
+/// v3 lesson replay info endpoint.
+pub const YUKETANG_REPLAY_INFO_PATH: &str = "/api/v3/classroom/lesson/replay/info";
+
+/// Student role query parameter for [`YUKETANG_COURSES_LIST_PATH`].
+pub const YUKETANG_STUDENT_IDENTITY: u8 = 2;
+/// `xtbz` platform header value observed in the `pro.yuketang.cn` frontend bundle.
+pub const YUKETANG_XTBZ_HEADER: &str = "xtbz";
+pub const YUKETANG_XTBZ_VALUE: &str = "ykt";
+
+/// Maximum JSON response size accepted from Yuketang endpoints.
+const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
+/// v2 error code returned when the `sessionid` cookie is absent or expired.
+const V2_ERRCODE_NO_SESSION: i64 = 401_002;
+/// v3 error code returned for unauthenticated requests.
+const V3_CODE_UNAUTHENTICATED: i64 = 50_000;
+
+/// Authenticated user summary returned by Yuketang session check endpoints.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct YuketangUserInfo {
+    pub user_id: u64,
+    pub name: String,
+    pub school_number: Option<String>,
+    pub school_name: Option<String>,
+    pub avatar_url: Option<String>,
+    pub email: Option<String>,
+}
+
+/// A student-enrolled classroom / course returned by `/v2/api/web/courses/list?identity=2`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct YuketangCourse {
+    pub classroom_id: u64,
+    pub course_id: u64,
+    pub classroom_name: String,
+    pub course_name: String,
+    pub teacher_name: Option<String>,
+    pub term: Option<String>,
+    pub cover_url: Option<String>,
+    pub university_id: Option<u64>,
+}
+
+/// Normalized category of a Yuketang classroom learning activity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum YuketangActivityKind {
+    Homework,
+    Quiz,
+    Presentation,
+    Replay,
+    Announcement,
+    Other,
+}
+
+impl YuketangActivityKind {
+    /// Maps Yuketang's numeric activity `type` code (and optional text hint) to a typed kind.
+    pub fn from_raw(raw_type: i64, type_label: Option<&str>) -> Self {
+        match raw_type {
+            // 1 / 14: live lesson or recorded classroom replay
+            1 | 14 => Self::Replay,
+            // 2: slide deck / courseware presentation
+            2 => Self::Presentation,
+            // 3 / 4: in-class or standalone quiz / exam
+            3 | 4 => Self::Quiz,
+            // 5: course announcement / notice
+            5 => Self::Announcement,
+            // 6 / 15: homework / exercise / assignment
+            6 | 15 => Self::Homework,
+            _ => match type_label.map(|s| s.trim().to_ascii_lowercase()) {
+                Some(ref s) if s.contains("homework") || s.contains("exercise") || s.contains("作业") => {
+                    Self::Homework
+                }
+                Some(ref s) if s.contains("quiz") || s.contains("exam") || s.contains("测验") || s.contains("试卷") => {
+                    Self::Quiz
+                }
+                Some(ref s)
+                    if s.contains("ppt")
+                        || s.contains("slide")
+                        || s.contains("presentation")
+                        || s.contains("课件") =>
+                {
+                    Self::Presentation
+                }
+                Some(ref s)
+                    if s.contains("replay")
+                        || s.contains("lesson")
+                        || s.contains("video")
+                        || s.contains("回放")
+                        || s.contains("课堂") =>
+                {
+                    Self::Replay
+                }
+                Some(ref s) if s.contains("notice") || s.contains("announce") || s.contains("公告") => {
+                    Self::Announcement
+                }
+                _ => Self::Other,
+            },
+        }
+    }
+}
+
+/// One activity entry from `/v2/api/web/logs/learn/{classroom_id}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct YuketangActivity {
+    pub id: u64,
+    pub classroom_id: u64,
+    pub courseware_id: Option<String>,
+    pub kind: YuketangActivityKind,
+    pub raw_type: i64,
+    pub title: String,
+    pub created_at: Option<DateTime<Utc>>,
+    pub deadline: Option<DateTime<Utc>>,
+    pub status: Option<String>,
+    pub problem_count: Option<u32>,
+}
+
+/// One page of classroom learning logs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct YuketangActivityPage {
+    pub classroom_id: u64,
+    pub page: u32,
+    pub offset: u32,
+    pub total: u64,
+    pub has_more: bool,
+    pub activities: Vec<YuketangActivity>,
+}
+
+/// One slide inside a Yuketang presentation or card deck.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct YuketangSlide {
+    pub index: u32,
+    pub cover_url: Option<String>,
+    pub thumbnail_url: Option<String>,
+    pub has_problem: bool,
+}
+
+/// Presentation metadata and slides returned by `/api/v3/classroom/presentation/fetch`
+/// or `/v2/api/web/lessonaudience/presentation/{presentation_id}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct YuketangPresentationDetail {
+    pub presentation_id: u64,
+    pub title: String,
+    pub slides: Vec<YuketangSlide>,
+}
+
+/// Card detail payload returned by `/v2/api/web/cards/detlist/{card_id}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct YuketangCardDetail {
+    pub card_id: u64,
+    pub classroom_id: u64,
+    pub title: String,
+    pub slide_count: u32,
+    pub slides: Vec<YuketangSlide>,
+}
+
+/// Lesson replay metadata returned by `/api/v3/classroom/lesson/replay/info`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct YuketangReplayInfo {
+    pub lesson_id: u64,
+    pub title: String,
+    pub duration_seconds: Option<u64>,
+    pub video_url: Option<String>,
+    pub created_at: Option<DateTime<Utc>>,
+}
+
+/// Errors returned by [`YuketangAdapter`] and its parsers.
+#[derive(Debug, Error)]
+pub enum YuketangAdapterError {
+    #[error("invalid Yuketang base URL: {0}")]
+    InvalidBaseUrl(String),
+
+    #[error("Yuketang session is missing or expired")]
+    SessionExpired,
+
+    #[error("Yuketang redirected to an unexpected origin")]
+    UnexpectedOrigin,
+
+    #[error("Yuketang HTTP request failed: {0}")]
+    Transport(#[from] TransportError),
+
+    #[error("Yuketang returned unexpected HTTP status {status}")]
+    HttpStatus { status: StatusCode },
+
+    #[error("Yuketang API error ({code}): {message}")]
+    ApiError { code: i64, message: String },
+
+    #[error("Yuketang response could not be parsed: {0}")]
+    Parse(String),
+
+    #[error("Yuketang response exceeded size limit or was not JSON")]
+    UnexpectedResponse,
+}
+
+/// Read-only HTTP adapter for Tsinghua Hetang Yuketang (`pro.yuketang.cn`).
+#[derive(Clone)]
+pub struct YuketangAdapter {
+    transport: CampusHttpTransport,
+    base_url: Url,
+}
+
+impl std::fmt::Debug for YuketangAdapter {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("YuketangAdapter")
+            .field("base_url", &self.base_url.as_str())
+            .finish()
+    }
+}
+
+impl YuketangAdapter {
+    /// Creates an adapter targeting `https://pro.yuketang.cn`.
+    pub fn new(transport: CampusHttpTransport) -> Result<Self, YuketangAdapterError> {
+        let base_url = Url::parse(YUKETANG_BASE_URL)
+            .map_err(|err| YuketangAdapterError::InvalidBaseUrl(err.to_string()))?;
+        Ok(Self {
+            transport,
+            base_url,
+        })
+    }
+
+    /// Creates an adapter targeting a custom origin (for tests or reverse-proxy setups).
+    pub fn with_base_url(
+        transport: CampusHttpTransport,
+        base_url: Url,
+    ) -> Result<Self, YuketangAdapterError> {
+        if !matches!(base_url.scheme(), "http" | "https") || base_url.host_str().is_none() {
+            return Err(YuketangAdapterError::InvalidBaseUrl(
+                base_url.as_str().to_owned(),
+            ));
+        }
+        Ok(Self {
+            transport,
+            base_url,
+        })
+    }
+
+    /// Returns the configured base origin URL.
+    pub fn base_url(&self) -> &Url {
+        &self.base_url
+    }
+
+    /// Returns a reference to the underlying shared transport.
+    pub fn transport(&self) -> &CampusHttpTransport {
+        &self.transport
+    }
+
+    /// Verifies the current session and fetches user info via `GET /v2/api/web/userinfo`.
+    pub async fn user_info(&self) -> Result<YuketangUserInfo, YuketangAdapterError> {
+        let url = self.endpoint_url(YUKETANG_USERINFO_PATH, &[])?;
+        let body = self.get_json_body(url).await?;
+        parse_user_info(&body)
+    }
+
+    /// Verifies the current session and fetches basic user info via `GET /api/v3/user/basic-info`.
+    pub async fn basic_user_info(&self) -> Result<YuketangUserInfo, YuketangAdapterError> {
+        let url = self.endpoint_url(YUKETANG_BASIC_INFO_PATH, &[])?;
+        let body = self.get_json_body(url).await?;
+        parse_basic_user_info(&body)
+    }
+
+    /// Lists student-enrolled classrooms via `GET /v2/api/web/courses/list?identity=2`.
+    pub async fn list_courses(&self) -> Result<Vec<YuketangCourse>, YuketangAdapterError> {
+        let identity = YUKETANG_STUDENT_IDENTITY.to_string();
+        let url = self.endpoint_url(YUKETANG_COURSES_LIST_PATH, &[("identity", &identity)])?;
+        let body = self.get_json_body(url).await?;
+        parse_courses_list(&body)
+    }
+
+    /// Lists classroom learning logs via
+    /// `GET /v2/api/web/logs/learn/{classroom_id}?actype=-1&page={page}&offset={offset}&sort=-1`.
+    pub async fn list_activities(
+        &self,
+        classroom_id: u64,
+        page: u32,
+        offset: u32,
+    ) -> Result<YuketangActivityPage, YuketangAdapterError> {
+        let path = format!("{YUKETANG_LEARN_LOGS_PREFIX}/{classroom_id}");
+        let page_str = page.to_string();
+        let offset_str = offset.to_string();
+        let url = self.endpoint_url(
+            &path,
+            &[
+                ("actype", "-1"),
+                ("page", &page_str),
+                ("offset", &offset_str),
+                ("sort", "-1"),
+            ],
+        )?;
+        let body = self.get_json_body(url).await?;
+        parse_learning_logs(&body, classroom_id, page, offset)
+    }
+
+    /// Fetches card / slide deck details via
+    /// `GET /v2/api/web/cards/detlist/{card_id}?classroom_id={classroom_id}`.
+    pub async fn card_detail(
+        &self,
+        classroom_id: u64,
+        card_id: u64,
+    ) -> Result<YuketangCardDetail, YuketangAdapterError> {
+        let path = format!("{YUKETANG_CARDS_DETLIST_PREFIX}/{card_id}");
+        let cid = classroom_id.to_string();
+        let url = self.endpoint_url(&path, &[("classroom_id", &cid)])?;
+        let body = self.get_json_body(url).await?;
+        parse_card_detail(&body, classroom_id, card_id)
+    }
+
+    /// Fetches presentation slides via
+    /// `GET /api/v3/classroom/presentation/fetch?presentation_id={presentation_id}`.
+    pub async fn presentation_detail(
+        &self,
+        presentation_id: u64,
+    ) -> Result<YuketangPresentationDetail, YuketangAdapterError> {
+        let pid = presentation_id.to_string();
+        let url = self.endpoint_url(
+            YUKETANG_PRESENTATION_FETCH_PATH,
+            &[("presentation_id", &pid)],
+        )?;
+        let body = self.get_json_body(url).await?;
+        parse_presentation_detail(&body, presentation_id)
+    }
+
+    /// Fetches audience presentation details via
+    /// `GET /v2/api/web/lessonaudience/presentation/{presentation_id}`.
+    pub async fn lesson_presentation_detail(
+        &self,
+        presentation_id: u64,
+    ) -> Result<YuketangPresentationDetail, YuketangAdapterError> {
+        let path = format!("{YUKETANG_LESSON_PRESENTATION_PREFIX}/{presentation_id}");
+        let url = self.endpoint_url(&path, &[])?;
+        let body = self.get_json_body(url).await?;
+        parse_v2_presentation_detail(&body, presentation_id)
+    }
+
+    /// Fetches recorded lesson replay metadata via
+    /// `GET /api/v3/classroom/lesson/replay/info?lesson_id={lesson_id}`.
+    pub async fn replay_info(
+        &self,
+        lesson_id: u64,
+    ) -> Result<YuketangReplayInfo, YuketangAdapterError> {
+        let lid = lesson_id.to_string();
+        let url = self.endpoint_url(YUKETANG_REPLAY_INFO_PATH, &[("lesson_id", &lid)])?;
+        let body = self.get_json_body(url).await?;
+        parse_replay_info(&body, lesson_id)
+    }
+
+    fn endpoint_url(&self, path: &str, query: &[(&str, &str)]) -> Result<Url, YuketangAdapterError> {
+        let mut url = self
+            .base_url
+            .join(path)
+            .map_err(|err| YuketangAdapterError::InvalidBaseUrl(err.to_string()))?;
+        if !query.is_empty() {
+            let mut pairs = url.query_pairs_mut();
+            for (k, v) in query {
+                pairs.append_pair(k, v);
+            }
+        }
+        Ok(url)
+    }
+
+    async fn get_json_body(&self, url: Url) -> Result<String, YuketangAdapterError> {
+        let referer = self
+            .base_url
+            .join(YUKETANG_WEB_INDEX_PATH)
+            .map_err(|err| YuketangAdapterError::InvalidBaseUrl(err.to_string()))?;
+        let referer_header = HeaderValue::from_str(referer.as_str())
+            .map_err(|err| YuketangAdapterError::InvalidBaseUrl(err.to_string()))?;
+
+        let response = self
+            .transport
+            .client()
+            .get(url)
+            .header(ACCEPT, "application/json, text/plain, */*")
+            .header(YUKETANG_XTBZ_HEADER, YUKETANG_XTBZ_VALUE)
+            .header(REFERER, referer_header)
+            .send()
+            .await
+            .map_err(|err| YuketangAdapterError::Transport(TransportError::Request(err)))?;
+
+        let status = response.status();
+        let final_url = response.url().clone();
+
+        let location = response
+            .headers()
+            .get(LOCATION)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| final_url.join(v).ok());
+
+        if status == StatusCode::UNAUTHORIZED
+            || status == StatusCode::FORBIDDEN
+            || looks_like_login_url(&final_url)
+            || location.as_ref().is_some_and(looks_like_login_url)
+        {
+            return Err(YuketangAdapterError::SessionExpired);
+        }
+
+        if !same_origin(&self.base_url, &final_url) {
+            return Err(YuketangAdapterError::UnexpectedOrigin);
+        }
+
+        let body = read_text(response)
+            .await
+            .map_err(|err| YuketangAdapterError::Transport(TransportError::Decode(err)))?;
+
+        if body.len() > MAX_BODY_BYTES {
+            return Err(YuketangAdapterError::UnexpectedResponse);
+        }
+        if looks_like_html(&body) {
+            return Err(YuketangAdapterError::SessionExpired);
+        }
+        if status != StatusCode::OK {
+            return Err(YuketangAdapterError::HttpStatus { status });
+        }
+
+        Ok(body)
+    }
+}
+
+/// Parses a `GET /v2/api/web/userinfo` JSON body.
+pub fn parse_user_info(body: &str) -> Result<YuketangUserInfo, YuketangAdapterError> {
+    let data = unwrap_v2_data(body)?;
+    let record = match data {
+        Value::Array(items) => items
+            .into_iter()
+            .next()
+            .ok_or_else(|| YuketangAdapterError::Parse(String::from("empty userinfo list")))?,
+        Value::Object(_) => data,
+        _ => {
+            return Err(YuketangAdapterError::Parse(String::from(
+                "unexpected userinfo data shape",
+            )));
+        }
+    };
+    parse_user_record(&record)
+}
+
+/// Parses a `GET /api/v3/user/basic-info` JSON body.
+pub fn parse_basic_user_info(body: &str) -> Result<YuketangUserInfo, YuketangAdapterError> {
+    let data = unwrap_v3_data(body)?;
+    parse_user_record(&data)
+}
+
+/// Parses a `GET /v2/api/web/courses/list?identity=2` JSON body.
+pub fn parse_courses_list(body: &str) -> Result<Vec<YuketangCourse>, YuketangAdapterError> {
+    let data = unwrap_v2_data(body)?;
+    let list = data
+        .get("list")
+        .and_then(Value::as_array)
+        .or_else(|| data.as_array())
+        .ok_or_else(|| YuketangAdapterError::Parse(String::from("missing courses list array")))?;
+
+    let mut courses = Vec::with_capacity(list.len());
+    for item in list {
+        let classroom_id = json_u64(item, &["classroom_id", "id"]).ok_or_else(|| {
+            YuketangAdapterError::Parse(String::from("course entry missing classroom_id"))
+        })?;
+        let course_obj = item.get("course");
+        let course_id = json_u64(item, &["course_id"])
+            .or_else(|| course_obj.and_then(|c| json_u64(c, &["id", "course_id"])))
+            .unwrap_or(classroom_id);
+        let classroom_name = json_str(item, &["name", "classroom_name"])
+            .or_else(|| course_obj.and_then(|c| json_str(c, &["name"])))
+            .ok_or_else(|| {
+                YuketangAdapterError::Parse(String::from("course entry missing name"))
+            })?;
+        let course_name = course_obj
+            .and_then(|c| json_str(c, &["name"]))
+            .or_else(|| json_str(item, &["course_name"]))
+            .unwrap_or_else(|| classroom_name.clone());
+        let teacher_name = item
+            .get("teacher")
+            .and_then(|t| json_str(t, &["name"]))
+            .or_else(|| json_str(item, &["teacher_name"]));
+        let term = json_str(item, &["term", "term_name"]);
+        let cover_url = json_str(item, &["cover", "cover_url"])
+            .or_else(|| course_obj.and_then(|c| json_str(c, &["cover"])));
+        let university_id = json_u64(item, &["uv_id", "university_id"]);
+
+        courses.push(YuketangCourse {
+            classroom_id,
+            course_id,
+            classroom_name,
+            course_name,
+            teacher_name,
+            term,
+            cover_url,
+            university_id,
+        });
+    }
+    Ok(courses)
+}
+
+/// Parses a `GET /v2/api/web/logs/learn/{classroom_id}` JSON body.
+pub fn parse_learning_logs(
+    body: &str,
+    classroom_id: u64,
+    page: u32,
+    offset: u32,
+) -> Result<YuketangActivityPage, YuketangAdapterError> {
+    let data = unwrap_v2_data(body)?;
+    let total = json_u64(&data, &["total", "count"]).unwrap_or(0);
+    let items = data
+        .get("activities")
+        .and_then(Value::as_array)
+        .or_else(|| data.get("list").and_then(Value::as_array))
+        .ok_or_else(|| {
+            YuketangAdapterError::Parse(String::from("learning logs missing activities array"))
+        })?;
+
+    let mut activities = Vec::with_capacity(items.len());
+    for item in items {
+        let id = json_u64(item, &["id", "courseware_id", "activity_id"]).ok_or_else(|| {
+            YuketangAdapterError::Parse(String::from("activity entry missing id"))
+        })?;
+        let raw_type = item
+            .get("type")
+            .and_then(Value::as_i64)
+            .or_else(|| item.get("actype").and_then(Value::as_i64))
+            .unwrap_or(-1);
+        let type_label = json_str(item, &["type_name", "category"]);
+        let kind = YuketangActivityKind::from_raw(raw_type, type_label.as_deref());
+        let title = json_str(item, &["title", "name"]).unwrap_or_default();
+        let courseware_id = item.get("courseware_id").and_then(value_to_string);
+        let created_at = item
+            .get("create_time")
+            .or_else(|| item.get("created_at"))
+            .and_then(parse_yuketang_timestamp);
+        let deadline = item
+            .get("deadline")
+            .or_else(|| item.get("end_time"))
+            .and_then(parse_yuketang_timestamp);
+        let status = json_str(item, &["status", "completion_status"]);
+        let problem_count = item
+            .get("problem_count")
+            .or_else(|| item.get("count"))
+            .and_then(Value::as_u64)
+            .and_then(|v| u32::try_from(v).ok());
+
+        activities.push(YuketangActivity {
+            id,
+            classroom_id,
+            courseware_id,
+            kind,
+            raw_type,
+            title,
+            created_at,
+            deadline,
+            status,
+            problem_count,
+        });
+    }
+
+    let fetched = u64::from(page).saturating_mul(u64::from(offset)) + activities.len() as u64;
+    let has_more = data
+        .get("has_more")
+        .and_then(Value::as_bool)
+        .unwrap_or(total > fetched);
+
+    Ok(YuketangActivityPage {
+        classroom_id,
+        page,
+        offset,
+        total,
+        has_more,
+        activities,
+    })
+}
+
+/// Parses a `GET /v2/api/web/cards/detlist/{card_id}` JSON body.
+pub fn parse_card_detail(
+    body: &str,
+    classroom_id: u64,
+    card_id: u64,
+) -> Result<YuketangCardDetail, YuketangAdapterError> {
+    let data = unwrap_v2_data(body)?;
+    let title = json_str(&data, &["title", "name"]).unwrap_or_default();
+    let slides = parse_slides_array(
+        data.get("Slides")
+            .or_else(|| data.get("slides"))
+            .and_then(Value::as_array),
+    );
+    let slide_count = data
+        .get("count")
+        .and_then(Value::as_u64)
+        .and_then(|v| u32::try_from(v).ok())
+        .unwrap_or(slides.len() as u32);
+
+    Ok(YuketangCardDetail {
+        card_id,
+        classroom_id,
+        title,
+        slide_count,
+        slides,
+    })
+}
+
+/// Parses a `GET /api/v3/classroom/presentation/fetch` JSON body.
+pub fn parse_presentation_detail(
+    body: &str,
+    presentation_id: u64,
+) -> Result<YuketangPresentationDetail, YuketangAdapterError> {
+    let data = unwrap_v3_data(body)?;
+    Ok(extract_presentation_detail(&data, presentation_id))
+}
+
+/// Parses a `GET /v2/api/web/lessonaudience/presentation/{presentation_id}` JSON body.
+pub fn parse_v2_presentation_detail(
+    body: &str,
+    presentation_id: u64,
+) -> Result<YuketangPresentationDetail, YuketangAdapterError> {
+    let data = unwrap_v2_data(body)?;
+    Ok(extract_presentation_detail(&data, presentation_id))
+}
+
+/// Parses a `GET /api/v3/classroom/lesson/replay/info` JSON body.
+pub fn parse_replay_info(
+    body: &str,
+    lesson_id: u64,
+) -> Result<YuketangReplayInfo, YuketangAdapterError> {
+    let data = unwrap_v3_data(body)?;
+    let title = json_str(&data, &["title", "name"]).unwrap_or_default();
+    let duration_seconds = json_u64(&data, &["duration", "duration_seconds"]);
+    let video_url = json_str(&data, &["video_url", "play_url", "url"]);
+    let created_at = data
+        .get("create_time")
+        .or_else(|| data.get("created_at"))
+        .and_then(parse_yuketang_timestamp);
+
+    Ok(YuketangReplayInfo {
+        lesson_id,
+        title,
+        duration_seconds,
+        video_url,
+        created_at,
+    })
+}
+
+fn unwrap_v2_data(body: &str) -> Result<Value, YuketangAdapterError> {
+    let root: Value =
+        serde_json::from_str(body).map_err(|err| YuketangAdapterError::Parse(err.to_string()))?;
+    let errcode = root.get("errcode").and_then(Value::as_i64).unwrap_or(0);
+    if errcode != 0 {
+        let message = json_str(&root, &["errmsg", "msg"]).unwrap_or_default();
+        if errcode == V2_ERRCODE_NO_SESSION
+            || (401_000..=401_999).contains(&errcode)
+            || message.to_ascii_lowercase().contains("sessionid")
+        {
+            return Err(YuketangAdapterError::SessionExpired);
+        }
+        return Err(YuketangAdapterError::ApiError {
+            code: errcode,
+            message,
+        });
+    }
+    root.get("data")
+        .cloned()
+        .ok_or_else(|| YuketangAdapterError::Parse(String::from("v2 response missing data field")))
+}
+
+fn unwrap_v3_data(body: &str) -> Result<Value, YuketangAdapterError> {
+    let root: Value =
+        serde_json::from_str(body).map_err(|err| YuketangAdapterError::Parse(err.to_string()))?;
+    let code = root.get("code").and_then(Value::as_i64).unwrap_or(0);
+    if code != 0 {
+        let message = json_str(&root, &["msg", "message"]).unwrap_or_default();
+        if code == V3_CODE_UNAUTHENTICATED || message.eq_ignore_ascii_case("UNAUTHENTICATED") {
+            return Err(YuketangAdapterError::SessionExpired);
+        }
+        return Err(YuketangAdapterError::ApiError { code, message });
+    }
+    root.get("data")
+        .cloned()
+        .ok_or_else(|| YuketangAdapterError::Parse(String::from("v3 response missing data field")))
+}
+
+fn parse_user_record(record: &Value) -> Result<YuketangUserInfo, YuketangAdapterError> {
+    let user_id = json_u64(record, &["user_id", "id"])
+        .ok_or_else(|| YuketangAdapterError::Parse(String::from("userinfo missing user_id")))?;
+    let name = json_str(record, &["name", "nickname", "username"])
+        .ok_or_else(|| YuketangAdapterError::Parse(String::from("userinfo missing name")))?;
+    Ok(YuketangUserInfo {
+        user_id,
+        name,
+        school_number: json_str(record, &["school_number", "student_number"]),
+        school_name: json_str(record, &["school", "school_name", "university_name"]),
+        avatar_url: json_str(record, &["avatar", "avatar_url"]),
+        email: json_str(record, &["email"]),
+    })
+}
+
+fn extract_presentation_detail(
+    data: &Value,
+    presentation_id: u64,
+) -> YuketangPresentationDetail {
+    let title = json_str(data, &["title", "name"]).unwrap_or_default();
+    let slides = parse_slides_array(
+        data.get("slides")
+            .or_else(|| data.get("Slides"))
+            .and_then(Value::as_array),
+    );
+    YuketangPresentationDetail {
+        presentation_id,
+        title,
+        slides,
+    }
+}
+
+fn parse_slides_array(items: Option<&Vec<Value>>) -> Vec<YuketangSlide> {
+    let Some(items) = items else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .enumerate()
+        .map(|(idx, slide)| {
+            let index = slide
+                .get("index")
+                .or_else(|| slide.get("page"))
+                .and_then(Value::as_u64)
+                .and_then(|v| u32::try_from(v).ok())
+                .unwrap_or((idx + 1) as u32);
+            let cover_url = json_str(slide, &["cover", "Cover", "cover_url", "image"]);
+            let thumbnail_url = json_str(slide, &["thumbnail", "Thumbnail", "thumb_url"]);
+            let has_problem = slide
+                .get("problem")
+                .map(|v| !v.is_null())
+                .unwrap_or(false)
+                || slide
+                    .get("has_problem")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+            YuketangSlide {
+                index,
+                cover_url,
+                thumbnail_url,
+                has_problem,
+            }
+        })
+        .collect()
+}
+
+fn parse_yuketang_timestamp(value: &Value) -> Option<DateTime<Utc>> {
+    if let Some(ts) = value.as_i64() {
+        if ts <= 0 {
+            return None;
+        }
+        // Distinguish millisecond timestamps (>= 1e12) from second timestamps.
+        return if ts >= 1_000_000_000_000 {
+            DateTime::from_timestamp_millis(ts)
+        } else {
+            DateTime::from_timestamp(ts, 0)
+        };
+    }
+    if let Some(s) = value.as_str() {
+        let trimmed = s.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+        if let Ok(ts) = trimmed.parse::<i64>() {
+            return parse_yuketang_timestamp(&Value::from(ts));
+        }
+        if let Ok(dt) = DateTime::parse_from_rfc3339(trimmed) {
+            return Some(dt.with_timezone(&Utc));
+        }
+    }
+    None
+}
+
+fn json_u64(obj: &Value, keys: &[&str]) -> Option<u64> {
+    for key in keys {
+        if let Some(val) = obj.get(*key) {
+            if let Some(n) = val.as_u64() {
+                return Some(n);
+            }
+            if let Some(s) = val.as_str().and_then(|s| s.trim().parse::<u64>().ok()) {
+                return Some(s);
+            }
+        }
+    }
+    None
+}
+
+fn json_str(obj: &Value, keys: &[&str]) -> Option<String> {
+    for key in keys {
+        if let Some(s) = obj.get(*key).and_then(Value::as_str) {
+            let trimmed = s.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_owned());
+            }
+        }
+    }
+    None
+}
+
+fn value_to_string(val: &Value) -> Option<String> {
+    match val {
+        Value::String(s) if !s.trim().is_empty() => Some(s.trim().to_owned()),
+        Value::Number(n) => Some(n.to_string()),
+        _ => None,
+    }
+}
+
+fn same_origin(expected: &Url, actual: &Url) -> bool {
+    expected.scheme() == actual.scheme()
+        && expected.host_str() == actual.host_str()
+        && expected.port_or_known_default() == actual.port_or_known_default()
+}
+
+fn looks_like_login_url(url: &Url) -> bool {
+    let path = url.path().to_ascii_lowercase();
+    path == "/web"
+        || path.starts_with("/web/")
+        || path.contains("login")
+        || path.contains("/pc/web_login")
+}
+
+fn looks_like_html(body: &str) -> bool {
+    let trimmed = body.trim_start();
+    trimmed.starts_with("<!DOCTYPE")
+        || trimmed.starts_with("<!doctype")
+        || trimmed.starts_with("<html")
+        || trimmed.starts_with("<HTML")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_v2_userinfo_array_and_unauthenticated_error() {
+        let ok_body = r#"{
+            "errcode": 0,
+            "data": [{
+                "user_id": 123456,
+                "name": "张三",
+                "school_number": "2024010001",
+                "school": "清华大学",
+                "avatar": "https://pro.yuketang.cn/avatar.png",
+                "email": "zhangsan@mails.tsinghua.edu.cn"
+            }]
+        }"#;
+        let info = parse_user_info(ok_body).expect("userinfo should parse");
+        assert_eq!(info.user_id, 123456);
+        assert_eq!(info.name, "张三");
+        assert_eq!(info.school_number.as_deref(), Some("2024010001"));
+        assert_eq!(info.school_name.as_deref(), Some("清华大学"));
+
+        let unauth = r#"{"errcode":401002,"errmsg":"Cookie has no sessionid"}"#;
+        assert!(matches!(
+            parse_user_info(unauth),
+            Err(YuketangAdapterError::SessionExpired)
+        ));
+    }
+
+    #[test]
+    fn parse_v3_basic_info_and_unauthenticated() {
+        let ok_body = r#"{
+            "code": 0,
+            "msg": "OK",
+            "data": {
+                "id": 998877,
+                "name": "李四",
+                "school_number": "2024010002"
+            }
+        }"#;
+        let info = parse_basic_user_info(ok_body).expect("v3 basic info should parse");
+        assert_eq!(info.user_id, 998877);
+        assert_eq!(info.name, "李四");
+
+        let unauth = r#"{"code":50000,"msg":"UNAUTHENTICATED","data":""}"#;
+        assert!(matches!(
+            parse_basic_user_info(unauth),
+            Err(YuketangAdapterError::SessionExpired)
+        ));
+    }
+
+    #[test]
+    fn parse_student_courses_list() {
+        let body = r#"{
+            "errcode": 0,
+            "data": {
+                "list": [
+                    {
+                        "classroom_id": 19283746,
+                        "name": "2026秋-数据结构(0)",
+                        "term": "2026-2027-1",
+                        "uv_id": 2785,
+                        "course": {
+                            "id": 554433,
+                            "name": "数据结构",
+                            "cover": "https://pro.yuketang.cn/cover.jpg"
+                        },
+                        "teacher": {
+                            "name": "邓老师"
+                        }
+                    }
+                ]
+            }
+        }"#;
+        let courses = parse_courses_list(body).expect("courses should parse");
+        assert_eq!(courses.len(), 1);
+        let c = &courses[0];
+        assert_eq!(c.classroom_id, 19283746);
+        assert_eq!(c.course_id, 554433);
+        assert_eq!(c.classroom_name, "2026秋-数据结构(0)");
+        assert_eq!(c.course_name, "数据结构");
+        assert_eq!(c.teacher_name.as_deref(), Some("邓老师"));
+        assert_eq!(c.term.as_deref(), Some("2026-2027-1"));
+        assert_eq!(c.university_id, Some(2785));
+    }
+
+    #[test]
+    fn parse_learning_logs_maps_all_activity_kinds() {
+        let body = r#"{
+            "errcode": 0,
+            "data": {
+                "total": 6,
+                "activities": [
+                    {"id": 101, "type": 6, "title": "PA1 编程作业", "create_time": 1765500000000, "deadline": 1766000000000, "problem_count": 3},
+                    {"id": 102, "type": 4, "title": "期中随堂测验", "create_time": 1765400000},
+                    {"id": 103, "type": 2, "title": "第3讲 树与图", "courseware_id": "cw_88"},
+                    {"id": 104, "type": 14, "title": "第3讲 课堂回放"},
+                    {"id": 105, "type": 5, "title": "调课通知"},
+                    {"id": 106, "type": 99, "title": "其他活动"}
+                ]
+            }
+        }"#;
+        let page = parse_learning_logs(body, 19283746, 0, 20).expect("logs should parse");
+        assert_eq!(page.total, 6);
+        assert!(!page.has_more);
+        assert_eq!(page.activities.len(), 6);
+        assert_eq!(page.activities[0].kind, YuketangActivityKind::Homework);
+        assert_eq!(page.activities[0].problem_count, Some(3));
+        assert!(page.activities[0].created_at.is_some());
+        assert!(page.activities[0].deadline.is_some());
+        assert_eq!(page.activities[1].kind, YuketangActivityKind::Quiz);
+        assert!(page.activities[1].created_at.is_some());
+        assert_eq!(page.activities[2].kind, YuketangActivityKind::Presentation);
+        assert_eq!(page.activities[2].courseware_id.as_deref(), Some("cw_88"));
+        assert_eq!(page.activities[3].kind, YuketangActivityKind::Replay);
+        assert_eq!(page.activities[4].kind, YuketangActivityKind::Announcement);
+        assert_eq!(page.activities[5].kind, YuketangActivityKind::Other);
+    }
+
+    #[test]
+    fn parse_card_presentation_and_replay_details() {
+        let card_body = r#"{
+            "errcode": 0,
+            "data": {
+                "title": "第1讲 绪论",
+                "count": 2,
+                "Slides": [
+                    {"index": 1, "Cover": "https://pro.yuketang.cn/s1.png", "Thumbnail": "https://pro.yuketang.cn/t1.png"},
+                    {"index": 2, "Cover": "https://pro.yuketang.cn/s2.png", "problem": {"ProblemID": 10}}
+                ]
+            }
+        }"#;
+        let card = parse_card_detail(card_body, 10, 20).expect("card detail should parse");
+        assert_eq!(card.slide_count, 2);
+        assert_eq!(card.slides.len(), 2);
+        assert!(!card.slides[0].has_problem);
+        assert!(card.slides[1].has_problem);
+
+        let pres_body = r#"{
+            "code": 0,
+            "msg": "OK",
+            "data": {
+                "title": "算法分析",
+                "slides": [{"index": 1, "cover": "https://pro.yuketang.cn/p1.png"}]
+            }
+        }"#;
+        let pres = parse_presentation_detail(pres_body, 30).expect("presentation should parse");
+        assert_eq!(pres.presentation_id, 30);
+        assert_eq!(pres.title, "算法分析");
+        assert_eq!(pres.slides.len(), 1);
+
+        let replay_body = r#"{
+            "code": 0,
+            "msg": "OK",
+            "data": {
+                "title": "第1讲 回放",
+                "duration": 5400,
+                "video_url": "https://pro.yuketang.cn/video.m3u8",
+                "create_time": 1765500000
+            }
+        }"#;
+        let replay = parse_replay_info(replay_body, 40).expect("replay should parse");
+        assert_eq!(replay.lesson_id, 40);
+        assert_eq!(replay.duration_seconds, Some(5400));
+        assert_eq!(
+            replay.video_url.as_deref(),
+            Some("https://pro.yuketang.cn/video.m3u8")
+        );
+    }
+
+    #[test]
+    fn adapter_rejects_non_http_base_url() {
+        let transport = CampusHttpTransport::new("thukit-test/0.1").expect("transport");
+        let bad = Url::parse("ftp://pro.yuketang.cn").expect("url");
+        assert!(matches!(
+            YuketangAdapter::with_base_url(transport, bad),
+            Err(YuketangAdapterError::InvalidBaseUrl(_))
+        ));
+    }
+}
