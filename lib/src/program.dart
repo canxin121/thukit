@@ -1,4 +1,4 @@
-part of '../tsinghua_kit.dart';
+part of '../thukit.dart';
 
 /// The completion state of one course row.
 enum ProgramCourseState {

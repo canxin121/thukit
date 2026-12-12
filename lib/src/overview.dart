@@ -1,4 +1,4 @@
-part of '../tsinghua_kit.dart';
+part of '../thukit.dart';
 
 /// Kind of schedule item returned by the daily overview.
 enum OverviewScheduleKind { course, exam, event, deadline, reminder, unknown }

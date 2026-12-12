@@ -2,7 +2,7 @@
 /// sets that make it up. Read live on every call.
 library;
 
-export 'tsinghua_kit.dart'
+export 'thukit.dart'
     show
         ProgramClient,
         ProgramCompletion,
@@ -11,4 +11,4 @@ export 'tsinghua_kit.dart'
         ProgramCourseSetKind,
         ProgramCourseState,
         ReadResult,
-        TsinghuaKitClient;
+        ThuKitClient;

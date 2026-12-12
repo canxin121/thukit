@@ -1,9 +1,9 @@
-# TsinghuaKit Rust workspace
+# ThuKit Rust workspace
 
 This directory is a Cargo workspace with three packages that have different
 consumers:
 
-- `tsinghua_kit` in `crates/tsinghua-kit` is the Flutter-independent Rust SDK.
+- `thukit` in `crates/thukit` is the Flutter-independent Rust SDK.
   Its current unreleased working-tree API is an initial slice for
   `Client::auth().identity()` and `Client::auth().self_service()`, two-slot
   account status, SelfService account/device/usage reads with explicit
@@ -15,12 +15,12 @@ consumers:
   student assignments, course files/categories, and discussions; files save
   only through a recent opaque reference and an explicit caller-selected
   destination.
-- `tsinghua_kit_engine` in `crates/tsinghua-kit-engine` contains the existing
+- `thukit_engine` in `crates/thukit-engine` contains the existing
   Rust-owned transport, sessions, parsers, and service adapters. It is an
   implementation dependency, not the supported external API.
-- `tsinghua_kit_ffi` is the Flutter bridge compatibility package. Its Cargo
+- `thukit_ffi` is the Flutter bridge compatibility package. Its Cargo
   package name differs from its native library name: Cargokit and platform
-  glue continue to load `libtsinghua_kit` while the Dart facade is migrated.
+  glue continue to load `libthukit` while the Dart facade is migrated.
 
 The SDK owns one Runtime per `Client`. Unified Identity and SelfService are
 separate account domains and may use different usernames. TUNet portal access
@@ -39,7 +39,7 @@ credential directory. A successful Identity login or completed SelfService
 captcha flow saves its account-domain record only after explicit
 `remember_credentials(true)` opt-in; the two account domains remain separate
 even for identical account names. Credential JSON contains the plaintext
-password. On Unix, TsinghuaKit uses `0700` directories and `0600` files, but
+password. On Unix, ThuKit uses `0700` directories and `0600` files, but
 this does not encrypt data or protect it from another process running as the
 same user. Either snapshot opt-in
 restores the shared Identity-bound Cookie snapshot as
@@ -70,12 +70,12 @@ inferred from a saved profile.
 From the repository root:
 
 ```sh
-cargo check --locked --manifest-path rust/Cargo.toml -p tsinghua_kit
-RUSTDOCFLAGS='-D warnings' cargo doc --locked --no-deps --manifest-path rust/Cargo.toml -p tsinghua_kit
+cargo check --locked --manifest-path rust/Cargo.toml -p thukit
+RUSTDOCFLAGS='-D warnings' cargo doc --locked --no-deps --manifest-path rust/Cargo.toml -p thukit
 ```
 
 Rustdoc is published from this package at
-[`canxin121.github.io/TsinghuaKit`](https://canxin121.github.io/TsinghuaKit/tsinghua_kit/).
+[`canxin121.github.io/ThuKit`](https://canxin121.github.io/ThuKit/thukit/).
 The SDK does not depend on Flutter or `flutter_rust_bridge`.
 
 ## Read an INFO news page
@@ -84,13 +84,13 @@ The detail request takes a reference returned by a list or search result. It
 does not accept an arbitrary article ID or URL.
 
 ```rust,no_run
-use tsinghua_kit::{
+use thukit::{
     Client,
     news::NewsQuery,
     read::ReadPolicy,
 };
 
-async fn read_first_article() -> tsinghua_kit::Result<()> {
+async fn read_first_article() -> thukit::Result<()> {
     let mut client = Client::builder().build()?;
     let page = client
         .news()
@@ -120,9 +120,9 @@ partial-coverage marker when the service reaches its 200-item bound.
 
 ```rust,no_run
 use std::path::Path;
-use tsinghua_kit::{Client, read::ReadCoverage};
+use thukit::{Client, read::ReadCoverage};
 
-async fn read_course_files(destination: &Path) -> tsinghua_kit::Result<()> {
+async fn read_course_files(destination: &Path) -> thukit::Result<()> {
     let mut client = Client::builder().build()?;
     let courses = client.learn().courses().await?;
 
@@ -158,9 +158,9 @@ The payment-history facade exposes only validated timestamps, numeric amounts,
 and status labels, leaving the legacy unlabeled columns inside Rust.
 
 ```rust,no_run
-use tsinghua_kit::Client;
+use thukit::Client;
 
-async fn read_electricity() -> tsinghua_kit::Result<()> {
+async fn read_electricity() -> thukit::Result<()> {
     let mut client = Client::builder().build()?;
     let mut electricity = client.electricity();
     let remainder = electricity.remainder().await?;
@@ -194,9 +194,9 @@ For example, a source filter is selected from the returned catalog rather than
 constructed from a copied server ID:
 
 ```rust,no_run
-use tsinghua_kit::{Client, news::NewsQuery};
+use thukit::{Client, news::NewsQuery};
 
-async fn select_news_source(client: &mut Client) -> tsinghua_kit::Result<()> {
+async fn select_news_source(client: &mut Client) -> thukit::Result<()> {
     let catalog = client.news().catalog().await?;
     if let Some(source) = catalog.data().sources().first() {
         let _query = NewsQuery::list(1, 20)?.with_source(source.reference())?;
@@ -208,8 +208,8 @@ async fn select_news_source(client: &mut Client) -> tsinghua_kit::Result<()> {
 ## Build the Flutter compatibility library
 
 ```sh
-cargo check --locked --manifest-path rust/Cargo.toml -p tsinghua_kit_ffi --lib
-cargo build --locked --manifest-path rust/Cargo.toml -p tsinghua_kit_ffi --lib
+cargo check --locked --manifest-path rust/Cargo.toml -p thukit_ffi --lib
+cargo build --locked --manifest-path rust/Cargo.toml -p thukit_ffi --lib
 ```
 
 The bridge exposes the legacy `CampusRuntime` for compatibility and a
@@ -222,7 +222,7 @@ The public SDK and engine share this workspace during development. The SDK
 facade now owns its public client type and wraps engine service views, so its
 API surface can evolve without re-exporting `CampusRuntime`. The FFI package
 still uses the compatibility runtime directly. A `cargo package` check for
-the SDK currently stops because `tsinghua_kit_engine` has not been published
+the SDK currently stops because `thukit_engine` has not been published
 to crates.io. Before a registry release, either publish the engine package
 first or fold the private engine modules into the SDK package. GitHub
 repository consumption and a crates.io release are separate delivery paths;

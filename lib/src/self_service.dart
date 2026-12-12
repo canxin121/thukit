@@ -1,4 +1,4 @@
-part of '../tsinghua_kit.dart';
+part of '../thukit.dart';
 
 /// Read-only account, device, and usage data for the independent SelfService
 /// authentication domain.

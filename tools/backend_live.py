@@ -12,7 +12,7 @@ import getpass
 import json
 import os
 from pathlib import Path
-from tsinghua_kit_source import rust_root
+from thukit_source import rust_root
 import subprocess
 import sys
 

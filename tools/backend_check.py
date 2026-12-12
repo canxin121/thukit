@@ -2,7 +2,7 @@
 """Build and enter the Rust verifier. Explicit env credentials go only to Rust,
 never to Cargo, compiler helpers, reports, argv or a persistence file."""
 from pathlib import Path
-from tsinghua_kit_source import rust_root
+from thukit_source import rust_root
 import fcntl
 import hashlib
 import json
@@ -73,11 +73,11 @@ def main() -> int:
         host = next(line[6:] for line in subprocess.check_output(['rustc', '-vV'], text=True).splitlines() if line.startswith('host: '))
         manifest = rust_root() / 'Cargo.toml'
         command = ['cargo', 'build', '--offline', '--locked', '--manifest-path', str(manifest),
-                   '--bin', 'tsinghua-kit-check', '--features', 'terminal-check', '--target', host, '--target-dir', str(TARGET)]
+                   '--bin', 'thukit-check', '--features', 'terminal-check', '--target', host, '--target-dir', str(TARGET)]
         print('检查并构建当前版本的 Rust 验收程序（不会在构建时登录）…', flush=True)
         revision = source_revision()
         environment = os.environ.copy()
-        environment['TSINGHUA_KIT_BUILD_REVISION'] = revision
+        environment['THUKIT_BUILD_REVISION'] = revision
         build_started = time.perf_counter_ns()
         with (STATE/'build.log').open('w') as log:
             result = subprocess.run(command, cwd=ROOT, env=environment, stdout=log, stderr=subprocess.STDOUT, timeout=1200)
@@ -91,7 +91,7 @@ def main() -> int:
         if build_only:
             print('构建完成；未登录或发起真实请求。')
             return 0
-    binary = TARGET / host / 'debug' / ('tsinghua-kit-check.exe' if os.name == 'nt' else 'tsinghua-kit-check')
+    binary = TARGET / host / 'debug' / ('thukit-check.exe' if os.name == 'nt' else 'thukit-check')
     env = runtime_environment(os.environ, runtime_credentials)
     runtime_credentials.clear()
     # Rust owns interactive prompts on the inherited TTY, or consumes explicit

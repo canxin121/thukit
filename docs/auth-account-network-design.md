@@ -1,4 +1,4 @@
-# TsinghuaKit 双账号 Auth 与本地校园网连接设计
+# ThuKit 双账号 Auth 与本地校园网连接设计
 
 状态：设计与分阶段实现并行。更新日期：2026-09-26。对应 [公共 API 重构方案](api-refactor-plan.md)。当前存储决定：SDK 自己管理应用私有目录下的文件，不调用 Keychain、Keystore、Flutter Secure Storage 或其它系统凭据存储；下文早期安全存储提案以本节“文件持久化现状”为准。
 
@@ -36,7 +36,7 @@ WebVPN、Learn、教务、校园卡等仍然可以有业务 Cookie 和服务证�
 - 兼容层旧 `CampusRuntime::logout()` 仍表示全局重置；新 SDK 已将 `Identity`、`SelfService` 与 `logout_all()` 分开。Identity 注销会一并废止其派生业务证明；如果 SelfService 账号仍被选中，它保留为 `Expired`，明确表示 B 的选择还在、共享 Identity/WebVPN 通道已经关闭。SelfService 单域注销只清除 B 的会话、挑战和设备目标，不影响 A 或共享 transport。
 - 当前凭据记录带学段字段，明显面向统一身份。添加 USEREG 和连接资料时，需要新用途命名空间，不能按 username 直接复用现有记录。
 
-证据：[当前 Runtime 中的认证与网络实现](../rust/crates/tsinghua-kit-engine/src/api/runtime.rs)、[凭据存储实现](../rust/crates/tsinghua-kit-engine/src/credential_store.rs)。
+证据：[当前 Runtime 中的认证与网络实现](../rust/crates/thukit-engine/src/api/runtime.rs)、[凭据存储实现](../rust/crates/thukit-engine/src/credential_store.rs)。
 
 以上是当前源码边界变化；真实账号登录、验证码、Portal 连接和系统 Wi-Fi 配置均未执行。Rust API 已有 Client 生命周期内的资料编辑、版本绑定的显式表单填充，以及要求同一 Client 和当前资料版本引用的显式 Portal 连接/断开操作。Auth 凭据、Identity 快照和 NetworkProfile 分别使用宿主选择目录中的普通 JSON 文件；Flutter facade 不依赖系统安全存储插件。Portal facade 目前只做了无凭据边界测试，未真实连接。App 尚无面向用户的网络资料页面，也没有操作系统 802.1X 配置能力。
 
@@ -151,7 +151,7 @@ Identity、SelfService 分别维护账号代次和注销权威；共享访问通
 
 用户名可以独立于 A/B；保存连接资料不发校方请求，因此不能声称其中的密码已经验证。默认选择只是自动填写来源，不是自动提交设置。资料密码必须由宿主配置的受保护凭据存储保存，优先采用操作系统凭据存储；如果宿主选择受控文件存储，也必须遵守 Rust 侧现有的目录、加密、权限和用途绑定规则。
 
-资料按宿主应用与操作系统用户的私有命名空间保存，不默认挂在当前统一身份账号下面。切换 A/B 不会删除或替换连接资料；资料列表也不会自动从 A/B 的密码记录中生成。TsinghuaKit 的连接资料与操作系统 Wi-Fi 配置是两个不同对象：保存或删除应用资料不声称创建、修改或删除了系统网络配置。
+资料按宿主应用与操作系统用户的私有命名空间保存，不默认挂在当前统一身份账号下面。切换 A/B 不会删除或替换连接资料；资料列表也不会自动从 A/B 的密码记录中生成。ThuKit 的连接资料与操作系统 Wi-Fi 配置是两个不同对象：保存或删除应用资料不声称创建、修改或删除了系统网络配置。
 
 ### 5.2 短期 ConnectionAttempt 与 ConnectionTargetRef
 
@@ -194,7 +194,7 @@ pub enum NetworkConnectOutcome {
 
 ### 6.1 保存策略
 
-用户可以选择不保存、只保存账号/连接方式、或者同时保存密码。Portal 与 `SystemWifiEap` 密码属于不同用途；密码保存是明确选项，不由“连接成功”自动推断。选择保存时由 TsinghuaKit 写入应用私有目录中的本地资料文件。TsinghuaKit 不读取、修改或判断系统 Wi-Fi 设置中已有的 Tsinghua Secure 凭据。
+用户可以选择不保存、只保存账号/连接方式、或者同时保存密码。Portal 与 `SystemWifiEap` 密码属于不同用途；密码保存是明确选项，不由“连接成功”自动推断。选择保存时由 ThuKit 写入应用私有目录中的本地资料文件。ThuKit 不读取、修改或判断系统 Wi-Fi 设置中已有的 Tsinghua Secure 凭据。
 
 `profiles().save(...)`、选择默认资料和删除资料都只是本地操作。保存失败应明确告知；已经成功的网络连接不因本地保存失败被改写成“连接失败”。两项结果分别报告。
 
@@ -242,9 +242,9 @@ if let Some(password) = password.as_ref() {
 
 系统已经通过 Tsinghua Secure 接入时，不需要再补一次门户登录。当前 SDK 的只读检查仅查询 TUNet 门户对本机 IPv4 的登记状态；`PortalAddressRegistration::NotRegistered` 不代表本机没有互联网连接。操作系统仍是实际 Wi-Fi/802.1X 配置与 EAP 状态的权威来源，公共 SDK 目前没有通用互联网探测 API。
 
-用户可以在 TsinghuaKit 的本地 `SystemWifiEap` 资料中选择保存独立的账号/密码并在应用表单中自动填写；这不等于操作系统已经保存或验证该凭据。当前是否能一键配置/连接必须由平台适配器按能力与权限报告。macOS、iOS、Android、Windows、Linux 的系统网络 API 和授权模型不同，不能仅凭跨平台 Rust API 就承诺一致的自动配置能力。
+用户可以在 ThuKit 的本地 `SystemWifiEap` 资料中选择保存独立的账号/密码并在应用表单中自动填写；这不等于操作系统已经保存或验证该凭据。当前是否能一键配置/连接必须由平台适配器按能力与权限报告。macOS、iOS、Android、Windows、Linux 的系统网络 API 和授权模型不同，不能仅凭跨平台 Rust API 就承诺一致的自动配置能力。
 
-现有 srun 实现只接受 `Portal` 资料，不能把系统 EAP 密码自动送入门户请求。反向也不能把 Portal 凭据写入 Tsinghua Secure 的系统网络配置。切换/删除一个资料不影响另一个用途的凭据；删除 TsinghuaKit 资料也不声称清除了系统 Wi-Fi 中已有的配置。
+现有 srun 实现只接受 `Portal` 资料，不能把系统 EAP 密码自动送入门户请求。反向也不能把 Portal 凭据写入 Tsinghua Secure 的系统网络配置。切换/删除一个资料不影响另一个用途的凭据；删除 ThuKit 资料也不声称清除了系统 Wi-Fi 中已有的配置。
 
 ## 7. 持久化按用途与账号隔离
 
@@ -379,7 +379,7 @@ Flutter 分别维护 IdentityAuth、SelfServiceAuth、NetworkConnection 和 Netw
 - `connect` 成功、失败或结果不明确均不写入两个 Auth 状态或身份恢复快照。
 - 保存、选择、自动填写资料和重启不会发送连接请求；本地保存失败与网络操作成功分别表达。
 - 选择 `SystemWifiEap` 资料不会调用 srun；不支持的 OS/平台能力返回明确结果，不能伪称自动配置或已连接。
-- TsinghuaKit 的 EAP 资料编辑/删除不会覆盖系统原生 Wi-Fi 凭据；系统原生配置的变更只能由显式授权的平台适配器报告。
+- ThuKit 的 EAP 资料编辑/删除不会覆盖系统原生 Wi-Fi 凭据；系统原生配置的变更只能由显式授权的平台适配器报告。
 - 修改账号/方式后不带入旧资料密码；资料删除/版本变化后旧引用失效。
 - 连接前后接口/IP 变化时，旧断开目标被拒绝；仅观察 Online 不取得断开能力。
 - 网络断开/短期故障不直接变成两个账号的认证过期，也不触发密码自动重放。

@@ -1,7 +1,7 @@
 /// Learn courses, announcements, assignments, files, and discussions.
 library;
 
-export 'tsinghua_kit.dart'
+export 'thukit.dart'
     show
         LearnAnnouncement,
         LearnAnnouncements,
@@ -25,4 +25,4 @@ export 'tsinghua_kit.dart'
         LearnHomeworkState,
         ReadResult,
         SavedLearnCourseFile,
-        TsinghuaKitClient;
+        ThuKitClient;

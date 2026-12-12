@@ -7,7 +7,7 @@
 /// answered with an empty catalogue.
 library;
 
-export 'tsinghua_kit.dart'
+export 'thukit.dart'
     show
         ReadResult,
         ReservesBook,
@@ -15,4 +15,4 @@ export 'tsinghua_kit.dart'
         ReservesChapter,
         ReservesClient,
         ReservesSearch,
-        TsinghuaKitClient;
+        ThuKitClient;

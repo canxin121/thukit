@@ -3,7 +3,7 @@
 /// submission carries scores and comments only.
 library;
 
-export 'tsinghua_kit.dart'
+export 'thukit.dart'
     show
         AssessmentAnswers,
         AssessmentClient,
@@ -15,4 +15,4 @@ export 'tsinghua_kit.dart'
         AssessmentQuestion,
         AssessmentQuestionAnswer,
         ReadResult,
-        TsinghuaKitClient;
+        ThuKitClient;

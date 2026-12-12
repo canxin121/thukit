@@ -1,11 +1,11 @@
 /// Issued e-invoices and their documents.
 library;
 
-export 'tsinghua_kit.dart'
+export 'thukit.dart'
     show
         InvoiceClient,
         InvoiceDocument,
         InvoicePage,
         InvoiceRecord,
         ReadResult,
-        TsinghuaKitClient;
+        ThuKitClient;

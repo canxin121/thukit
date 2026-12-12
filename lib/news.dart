@@ -2,7 +2,7 @@
 /// the four one-shot writes (favorite add/remove, subscription add/remove).
 library;
 
-export 'tsinghua_kit.dart'
+export 'thukit.dart'
     show
         NewsArticle,
         NewsArticleDetail,
@@ -21,4 +21,4 @@ export 'tsinghua_kit.dart'
         NewsSubscriptionReference,
         NewsSubscriptions,
         ReadResult,
-        TsinghuaKitClient;
+        ThuKitClient;

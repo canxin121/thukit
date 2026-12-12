@@ -1,7 +1,7 @@
 /// Read-only online service-hall workflows.
 library;
 
-export 'tsinghua_kit.dart'
+export 'thukit.dart'
     show
         ReadResult,
         ServiceHallClient,
@@ -17,4 +17,4 @@ export 'tsinghua_kit.dart'
         ServiceHallTaskList,
         ServiceHallTaskView,
         ServiceHallWorkflowTask,
-        TsinghuaKitClient;
+        ThuKitClient;

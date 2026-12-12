@@ -6,7 +6,7 @@
 /// authentication failure rather than answered with an empty catalogue.
 library;
 
-export 'tsinghua_kit.dart'
+export 'thukit.dart'
     show
         LibraryRoom,
         LibraryRoomCatalog,
@@ -15,4 +15,4 @@ export 'tsinghua_kit.dart'
         LibraryRoomMember,
         LibraryRoomRecord,
         ReadResult,
-        TsinghuaKitClient;
+        ThuKitClient;

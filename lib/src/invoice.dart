@@ -1,4 +1,4 @@
-part of '../tsinghua_kit.dart';
+part of '../thukit.dart';
 
 /// One issued e-invoice.
 ///
@@ -95,7 +95,7 @@ class InvoiceDocument {
   InvoiceDocument({required this.bytes});
 
   /// The service's own PDF bytes. A response that was not that document is
-  /// reported as a `TsinghuaKitException` instead of being returned here.
+  /// reported as a `ThuKitException` instead of being returned here.
   final Uint8List bytes;
 
   int get length => bytes.length;

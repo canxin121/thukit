@@ -1,7 +1,7 @@
 /// Daily academic overview from the authenticated Rust client.
 library;
 
-export 'tsinghua_kit.dart'
+export 'thukit.dart'
     show
         DailyOverview,
         OverviewClient,
@@ -11,4 +11,4 @@ export 'tsinghua_kit.dart'
         OverviewTodo,
         ReadPolicy,
         ReadResult,
-        TsinghuaKitClient;
+        ThuKitClient;

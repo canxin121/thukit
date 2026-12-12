@@ -4,7 +4,7 @@ use std::{
     io::{self, BufRead, Write},
     path::PathBuf,
 };
-use tsinghua_kit::api::runtime::{
+use thukit::api::runtime::{
     BackendWechatSecondFactorAction, backend_validation_wechat_action,
     create_backend_validation_runtime, run_backend_validation_batch,
 };

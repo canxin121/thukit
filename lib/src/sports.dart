@@ -1,4 +1,4 @@
-part of '../tsinghua_kit.dart';
+part of '../thukit.dart';
 
 /// Opaque booking handle for one slot of this Client's latest venue read.
 ///

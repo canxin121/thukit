@@ -1,10 +1,10 @@
 /// Authentication APIs for the independent Identity and SelfService accounts.
 ///
-/// Create the owning client with `TsinghuaKit.createClient()` from `core.dart`;
+/// Create the owning client with `ThuKit.createClient()` from `core.dart`;
 /// both account domains then share that one client.
 library;
 
-export 'tsinghua_kit.dart'
+export 'thukit.dart'
     show
         AccountState,
         AccountStatus,
@@ -24,4 +24,4 @@ export 'tsinghua_kit.dart'
         SelfServiceCaptcha,
         SelfServiceLoginPhase,
         SelfServiceLoginResult,
-        TsinghuaKitClient;
+        ThuKitClient;

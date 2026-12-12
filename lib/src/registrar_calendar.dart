@@ -1,4 +1,4 @@
-part of '../tsinghua_kit.dart';
+part of '../thukit.dart';
 
 /// Academic stage verified by the Registrar service.
 enum AcademicStage { undergraduate, graduate, unknown }

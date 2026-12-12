@@ -1,4 +1,4 @@
-part of '../tsinghua_kit.dart';
+part of '../thukit.dart';
 
 /// One reservable study room in the library's study-room application
 /// (`研读间`).

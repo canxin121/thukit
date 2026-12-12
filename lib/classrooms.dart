@@ -1,7 +1,7 @@
 /// Classroom building directories and weekly availability.
 library;
 
-export 'tsinghua_kit.dart'
+export 'thukit.dart'
     show
         ClassroomAvailability,
         ClassroomBuilding,
@@ -12,4 +12,4 @@ export 'tsinghua_kit.dart'
         ClassroomSlot,
         ClassroomSlotStatus,
         ReadResult,
-        TsinghuaKitClient;
+        ThuKitClient;

@@ -1,7 +1,7 @@
 /// Library locations, opening windows, seats, and socket status.
 library;
 
-export 'tsinghua_kit.dart'
+export 'thukit.dart'
     show
         LibraryAvailability,
         LibraryAvailabilityReference,
@@ -28,4 +28,4 @@ export 'tsinghua_kit.dart'
         LibraryTimeWindowReference,
         LibraryTimeWindows,
         ReadResult,
-        TsinghuaKitClient;
+        ThuKitClient;

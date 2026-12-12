@@ -1,4 +1,4 @@
-part of '../tsinghua_kit.dart';
+part of '../thukit.dart';
 
 /// The two date choices supported by the library service.
 enum LibraryDay { today, tomorrow }

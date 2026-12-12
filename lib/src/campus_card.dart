@@ -1,4 +1,4 @@
-part of '../tsinghua_kit.dart';
+part of '../thukit.dart';
 
 /// Fixed filters accepted for campus-card ledger reads.
 enum CampusCardTransactionType { any, consumption, recharge, subsidy, unknown }

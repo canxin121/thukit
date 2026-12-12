@@ -1,7 +1,7 @@
 /// SelfService account data and explicitly selected device management.
 library;
 
-export 'tsinghua_kit.dart'
+export 'thukit.dart'
     show
         ReadResult,
         SelfServiceAccount,
@@ -9,4 +9,4 @@ export 'tsinghua_kit.dart'
         SelfServiceDevice,
         SelfServiceDeviceReference,
         SelfServiceUsage,
-        TsinghuaKitClient;
+        ThuKitClient;

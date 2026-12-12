@@ -1,4 +1,4 @@
-part of '../tsinghua_kit.dart';
+part of '../thukit.dart';
 
 /// Completeness of the channel choices supplied by INFO.
 enum NewsCatalogCoverage { complete, partial, unknown }

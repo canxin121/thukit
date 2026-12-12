@@ -7,7 +7,7 @@
 /// reachable; no ordering, payment, or other write is modelled.
 library;
 
-export 'tsinghua_kit.dart'
+export 'thukit.dart'
     show
         LaundryBuilding,
         LaundryBuildingGroup,
@@ -17,4 +17,4 @@ export 'tsinghua_kit.dart'
         LaundryRoom,
         LaundryRoomsReport,
         LaundryStatus,
-        TsinghuaKitClient;
+        ThuKitClient;

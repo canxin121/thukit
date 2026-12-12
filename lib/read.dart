@@ -1,7 +1,7 @@
 /// Shared source, freshness, coverage, and cache-policy types.
 library;
 
-export 'tsinghua_kit.dart'
+export 'thukit.dart'
     show
         CacheFreshness,
         ReadCoverage,

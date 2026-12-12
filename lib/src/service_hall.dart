@@ -1,4 +1,4 @@
-part of '../tsinghua_kit.dart';
+part of '../thukit.dart';
 
 /// Cache behavior for an explicit service-hall read.
 enum ServiceHallReadPolicy { cacheOnly, preferFreshCache, refresh }

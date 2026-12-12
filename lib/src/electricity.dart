@@ -1,4 +1,4 @@
-part of '../tsinghua_kit.dart';
+part of '../thukit.dart';
 
 /// The source's numeric remainder and its original update-time label.
 class ElectricityRemainder {
@@ -66,7 +66,7 @@ class ElectricityClient {
   /// The reset is dispatched **exactly once** and is never retried.  When the
   /// service's answer carries no affirmative acceptance — the ordinary outcome
   /// for this route, because the service's own client discards the reply — the
-  /// call fails with a [TsinghuaKitException] whose `code` is
+  /// call fails with a [ThuKitException] whose `code` is
   /// `outcome_unconfirmed`.  That means the change may already be in effect, so
   /// it must not be resolved by calling this again; signing in with the new
   /// password is how a caller finds out what happened.

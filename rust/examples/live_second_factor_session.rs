@@ -1,6 +1,6 @@
 use std::io::{self, BufRead, Write};
 
-use tsinghua_kit::{CampusRuntime, create_runtime};
+use thukit::{CampusRuntime, create_runtime};
 
 fn error_category(error: &str) -> &'static str {
     let normalized = error.to_ascii_lowercase();

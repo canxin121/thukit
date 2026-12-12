@@ -1,6 +1,6 @@
 # 后端结构化日志与终端一键真实验收
 
-> 迁移说明（2026-10-02）：本篇保留的运行命令与结果均为当时历史记录，不是当前可执行指引或当前服务证明；THYou 的 `.local` 报告、日志与设备数据未迁移。当前工具、case 和验证规则见 [TsinghuaKit 后端验收指南](backend-check.md)。
+> 迁移说明（2026-10-02）：本篇保留的运行命令与结果均为当时历史记录，不是当前可执行指引或当前服务证明；THYou 的 `.local` 报告、日志与设备数据未迁移。当前工具、case 和验证规则见 [ThuKit 后端验收指南](backend-check.md)。
 
 项目：`/Volumes/Rc20/Projects/thyou`。
 
@@ -304,7 +304,7 @@ cd /Volumes/Rc20/Projects/thyou
 几点说明：
 
 - `--case` 会自动补齐依赖（`assessment_form` 会自己先跑 `assessment_list`，`invoice_document` 会先跑 `invoice_list`）。想一次跑完新域就逐条 `--case` 全部列上，或者直接跑默认全量。
-- 构建之前脚本会用 `tools/tsinghua_kit_source.py` 找到 `/Volumes/Rc20/Projects/TsinghuaKit` 并 `cargo build --offline --locked`。本地 checkout 必须是干净、可解析到该远程的独立仓库；构建失败**不会**回退到旧二进制。
+- 构建之前脚本会用 `tools/thukit_source.py` 找到 `/Volumes/Rc20/Projects/thukit` 并 `cargo build --offline --locked`。本地 checkout 必须是干净、可解析到该远程的独立仓库；构建失败**不会**回退到旧二进制。
 - 一次运行只在一个交互式终端里做，不要在跑它的时候同时开 App 里的旧自动真实验证：两边各有一份 Rust runtime，互不共享会话。
 - 有些项天然可能报“未验证”而不是“通过”，那是设计而不是失败：`assessment_form` / `invoice_document` / `reserves_detail` 需要上一条读真的返回了句柄；`water_user` 需要一个只有本人知道的送水编号，终端可接受的提示标签是封闭集合，所以这一项**不会**读；`sports_resources` 只在一个固定场地表里挑，全部失败才报失败。空结果**不算**通过。
 - 报告落在 `.local/backend-check/run-<时间>-<随机ID>/`（`report.json` / `report.md` / `logs/`），随时用 `./backend-check.command --status` 看最近一轮，不用再登录。`--retry-failed FILE` 只复验未通过项。

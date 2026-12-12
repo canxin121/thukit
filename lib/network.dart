@@ -5,7 +5,7 @@
 /// connection and configuration remain owned by the operating system.
 library;
 
-export 'tsinghua_kit.dart'
+export 'thukit.dart'
     show
         JsonDirectoryNetworkProfilePersistence,
         MemoryOnlyNetworkProfilePersistence,
@@ -21,4 +21,4 @@ export 'tsinghua_kit.dart'
         PortalConnectionState,
         PortalObservation,
         PreparedNetworkProfile,
-        TsinghuaKitClient;
+        ThuKitClient;

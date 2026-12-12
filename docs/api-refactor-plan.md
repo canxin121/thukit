@@ -1,10 +1,10 @@
-# TsinghuaKit 公共 API 与工程组织重构方案
+# ThuKit 公共 API 与工程组织重构方案
 
-状态：重构实施中。当前明确采用普通 JSON 文件：默认只在内存；用户逐项启用后，TsinghuaKit 将凭据、Identity 会话快照和 NetworkProfile 写入宿主选择的目录。文件不加密，也不调用 Keychain、Keystore、Flutter Secure Storage 或其它系统凭据存储；Unix 下目录/文件权限为 `0700`/`0600`。读取该文件的同一 OS 用户进程仍可直接取得内容。Identity 与 SelfService 账号域分开保存，记住密码默认关闭。较早章节中的加密文件方案属于历史实现或已废弃提案，以本段与第 50 节的当前决定为准。THUdo App 仍在迁移旧 Runtime，具体状态以本节的 SDK/App 集成记录为准；Portal/Tsinghua Secure 是本机网络输入/操作，不是第三个账号。App 的 72 个旧 gateway 方法逐项映射见 [Flutter API 迁移矩阵](flutter-api-migration-matrix.md)。
+状态：重构实施中。当前明确采用普通 JSON 文件：默认只在内存；用户逐项启用后，ThuKit 将凭据、Identity 会话快照和 NetworkProfile 写入宿主选择的目录。文件不加密，也不调用 Keychain、Keystore、Flutter Secure Storage 或其它系统凭据存储；Unix 下目录/文件权限为 `0700`/`0600`。读取该文件的同一 OS 用户进程仍可直接取得内容。Identity 与 SelfService 账号域分开保存，记住密码默认关闭。较早章节中的加密文件方案属于历史实现或已废弃提案，以本段与第 50 节的当前决定为准。THUdo App 仍在迁移旧 Runtime，具体状态以本节的 SDK/App 集成记录为准；Portal/Tsinghua Secure 是本机网络输入/操作，不是第三个账号。App 的 72 个旧 gateway 方法逐项映射见 [Flutter API 迁移矩阵](flutter-api-migration-matrix.md)。
 
-Cargo workspace 已拆成 `tsinghua_kit` 公共 SDK、`tsinghua_kit_engine` 内部协议实现和 `tsinghua_kit_ffi` 兼容桥接包。SDK 已不依赖 Flutter 或 FRB，并通过 engine 持有实际 Rust Runtime；FRB 生成代码仍留在定义兼容 DTO 的 FFI crate 中，避免只 re-export 远端类型而触发 orphan-rule 编译错误。当前工作树的 SDK 提供两个 Auth 账号域、网上服务大厅待办、SelfService 账号/设备/用量只读查询、INFO 新闻读取、Learn 课程/公告/作业/资料/讨论读取及资料保存、Registrar 课表/成绩/考试、校历/学期时间线、图书馆场馆/楼层/分区/时段/座位/插座只读查询、教室楼栋和周状态，以及校园卡账户和完整有界交易读取、电费余额与缴费记录读取。校园卡目标密码按一次性服务交互处理，仍属于统一身份派生 handoff，不是第三个账号域。公开 API 仍是逐批推进的垂直切片，不代表所有服务、Flutter 包或 App 已迁移。
+Cargo workspace 已拆成 `thukit` 公共 SDK、`thukit_engine` 内部协议实现和 `thukit_ffi` 兼容桥接包。SDK 已不依赖 Flutter 或 FRB，并通过 engine 持有实际 Rust Runtime；FRB 生成代码仍留在定义兼容 DTO 的 FFI crate 中，避免只 re-export 远端类型而触发 orphan-rule 编译错误。当前工作树的 SDK 提供两个 Auth 账号域、网上服务大厅待办、SelfService 账号/设备/用量只读查询、INFO 新闻读取、Learn 课程/公告/作业/资料/讨论读取及资料保存、Registrar 课表/成绩/考试、校历/学期时间线、图书馆场馆/楼层/分区/时段/座位/插座只读查询、教室楼栋和周状态，以及校园卡账户和完整有界交易读取、电费余额与缴费记录读取。校园卡目标密码按一次性服务交互处理，仍属于统一身份派生 handoff，不是第三个账号域。公开 API 仍是逐批推进的垂直切片，不代表所有服务、Flutter 包或 App 已迁移。
 
-Flutter facade 继续保留 `tsinghua_kit.dart` 作为便捷总入口，并新增 `core.dart` 与 `auth.dart`、`network.dart`、`service_hall.dart`、`self_service.dart`、`news.dart`、`learn.dart`、`registrar_calendar.dart`、`library.dart`、`classrooms.dart`、`campus_card.dart`、`electricity.dart` 和 `read.dart` 领域入口。`core.dart` 放初始化、Client 创建和共享错误；其余入口只重导出对应公开 DTO 与 Client，不另建 Runtime，也不导出生成的 FRB 模块。`AuthStatus` 分别携带两个账号域的可选 username；Rust 调试输出仍脱敏。消费者可按领域导入，所有 facade handle 仍由一个 `TsinghuaKitClient` 持有。
+Flutter facade 继续保留 `thukit.dart` 作为便捷总入口，并新增 `core.dart` 与 `auth.dart`、`network.dart`、`service_hall.dart`、`self_service.dart`、`news.dart`、`learn.dart`、`registrar_calendar.dart`、`library.dart`、`classrooms.dart`、`campus_card.dart`、`electricity.dart` 和 `read.dart` 领域入口。`core.dart` 放初始化、Client 创建和共享错误；其余入口只重导出对应公开 DTO 与 Client，不另建 Runtime，也不导出生成的 FRB 模块。`AuthStatus` 分别携带两个账号域的可选 username；Rust 调试输出仍脱敏。消费者可按领域导入，所有 facade handle 仍由一个 `ThuKitClient` 持有。
 
 Rust crate 也按单一入口策略收口：根路径只重导出 `Client`、`ClientBuilder`、`Error` 与 `Result`；缓存、凭据、Identity 快照和 NetworkProfile 持久化策略归入 `config`，服务 DTO、查询策略、引用和领域 Client 只从对应的 `auth`、`network`、`service_hall`、`self_service`、`news`、`learn`、`registrar`、`calendar`、`library`、`classrooms`、`campus_card`、`electricity` 与 `read` 模块导入。Flutter FFI crate 按新的路径导入配置，但 bridge DTO 和 FRB 生成绑定不暴露给普通 Rust 消费者。
 
@@ -18,19 +18,19 @@ Learn facade 还包括课程资料、资料分类、讨论列表和显式资料�
 
 已知验证证据：此前 crate 初拆时的 workspace check、doc、FFI artifact 和 Cargokit 测试记录仍按原报告保留。SDK 外部集成测试有 6 项通过；engine 中 `backend_refactor_` 定向测试有 9 项通过。2026-09-25 又验证了带 FRB 生成模块的当前 FFI library check/build、公共 SDK Rustdoc、格式和补丁空白。engine 仍报告一批原兼容实现已有的 unused/dead-code warning；没有运行全部约 1,600 项 engine 单测或线上账号验证。当前环境中的 Cargokit Dart 定向测试未能加载：Flutter 所带 Dart SDK 缺少 `frontend_server.dart.snapshot`，因此不能记为通过。此次发现并保留了 FRB 生成 DTO 必须由定义它们的 crate 实现桥接 trait 的边界，没有让 App 绑定退化为非法的跨 crate 实现。
 
-发行边界：SDK 目前依赖同一仓库中的 `tsinghua_kit_engine` 路径 crate。`cargo package --locked --allow-dirty -p tsinghua_kit` 在 crates.io 依赖解析处失败，因为 engine crate 尚未发布。GitHub 公共仓库消费与 crates.io 发布是两种交付方式；后续若要发布 registry 包，需先发布 engine 并按依赖顺序发布 SDK，或将内部 engine 源码收回 SDK 包。本轮没有发布 crate，也没有完成从干净外部 Git 消费者目录进行安装验证。
+发行边界：SDK 目前依赖同一仓库中的 `thukit_engine` 路径 crate。`cargo package --locked --allow-dirty -p thukit` 在 crates.io 依赖解析处失败，因为 engine crate 尚未发布。GitHub 公共仓库消费与 crates.io 发布是两种交付方式；后续若要发布 registry 包，需先发布 engine 并按依赖顺序发布 SDK，或将内部 engine 源码收回 SDK 包。本轮没有发布 crate，也没有完成从干净外部 Git 消费者目录进行安装验证。
 
 账号模型已根据后续需求细化：Auth 仅管理统一身份与网络自助两个可选账号；校园网连接属于本机操作，其资料可以保存/自动填写，但不作为第三个持久认证账号。详细约定见 [双账号与本地网络连接设计](auth-account-network-design.md)。
 
 ## 1. 建议采用的方向
 
-把 TsinghuaKit 定义为一个以 Rust 为核心的校园服务 SDK。外部应用通过一个 Client 管理两类可选账号，按服务调用业务方法；本机校园网连接具有独立的资料与操作入口。结果与交互认证流程采用结构化表达。
+把 ThuKit 定义为一个以 Rust 为核心的校园服务 SDK。外部应用通过一个 Client 管理两类可选账号，按服务调用业务方法；本机校园网连接具有独立的资料与操作入口。结果与交互认证流程采用结构化表达。
 
 仓库最终有三个清楚的消费边界：
 
-1. **Rust SDK `tsinghua_kit`**：公开客户端、两个认证域的账号模型、业务查询、本地连接资料/操作、交互和错误；HTTP、Cookie、ticket、CSRF、解析器、恢复账本、缓存格式留在私有实现中。
-2. **Flutter 包 `tsinghua_kit` 与 Rust FFI crate `tsinghua_kit_ffi`**：适配 Rust SDK，维护一起生成的 Dart/Rust 桥接代码。Flutter 使用者直接 import 包的公共入口。
-3. **CLI `tsinghua-kit-check`**：用公共 SDK 做只读验收，负责终端交互、用例选择、调度和脱敏报告。
+1. **Rust SDK `thukit`**：公开客户端、两个认证域的账号模型、业务查询、本地连接资料/操作、交互和错误；HTTP、Cookie、ticket、CSRF、解析器、恢复账本、缓存格式留在私有实现中。
+2. **Flutter 包 `thukit` 与 Rust FFI crate `thukit_ffi`**：适配 Rust SDK，维护一起生成的 Dart/Rust 桥接代码。Flutter 使用者直接 import 包的公共入口。
+3. **CLI `thukit-check`**：用公共 SDK 做只读验收，负责终端交互、用例选择、调度和脱敏报告。
 
 首先收敛公共契约、拆出共享实现，再移动 Cargo package 和 Flutter 目录。现有校方协议、严格解析、账号绑定和认证恢复逻辑保留并逐段迁移。业务服务在一个 SDK crate 内按模块划分，当前没有必要把每个学校系统都变成独立 crate。
 
@@ -44,7 +44,7 @@ Learn facade 还包括课程资料、资料分类、讨论列表和显式资料�
 
 `CampusHttpTransport` 还公开了原始 `reqwest::Client` 和 Cookie jar 的 getter。外部使用者因此可以直接依赖这些底层对象，SDK 很难把“所有实际请求走统一门禁”作为公共调用路径的保证。这里说明的是 API 设计暴露面，不是认定当前 App 已经绕过门禁或泄露凭据。
 
-证据：[重构前的 crate 导出](https://github.com/canxin121/TsinghuaKit/blob/a4db9fbe1c1480bcbaa3bab203d1bd9e37556621/rust/src/lib.rs)、[重构前的 transport](https://github.com/canxin121/TsinghuaKit/blob/a4db9fbe1c1480bcbaa3bab203d1bd9e37556621/rust/src/transport.rs#L489)。
+证据：[重构前的 crate 导出](https://github.com/canxin121/thukit/blob/a4db9fbe1c1480bcbaa3bab203d1bd9e37556621/rust/src/lib.rs)、[重构前的 transport](https://github.com/canxin121/thukit/blob/a4db9fbe1c1480bcbaa3bab203d1bd9e37556621/rust/src/transport.rs#L489)。
 
 ### 2.2 一个应用运行时承载了过多职责
 
@@ -54,7 +54,7 @@ Learn facade 还包括课程资料、资料分类、讨论列表和显式资料�
 
 不能只用行数判断质量：这里包含很多真实问题的修复与回归证据。需要拆分的是状态所有权和依赖方向，而不是为了缩短文件删除保护逻辑。
 
-证据：[基线运行时](https://github.com/canxin121/TsinghuaKit/blob/a4db9fbe1c1480bcbaa3bab203d1bd9e37556621/rust/src/api/runtime.rs#L2423)、[基线 THOS 子模块](https://github.com/canxin121/TsinghuaKit/blob/a4db9fbe1c1480bcbaa3bab203d1bd9e37556621/rust/src/api/runtime_thos.rs)。当前实现位于 [engine runtime](../rust/crates/tsinghua-kit-engine/src/api/runtime.rs)。
+证据：[基线运行时](https://github.com/canxin121/thukit/blob/a4db9fbe1c1480bcbaa3bab203d1bd9e37556621/rust/src/api/runtime.rs#L2423)、[基线 THOS 子模块](https://github.com/canxin121/thukit/blob/a4db9fbe1c1480bcbaa3bab203d1bd9e37556621/rust/src/api/runtime_thos.rs)。当前实现位于 [engine runtime](../rust/crates/thukit-engine/src/api/runtime.rs)。
 
 ### 2.3 Rust SDK 与 Flutter 桥接没有独立边界
 
@@ -64,7 +64,7 @@ Learn facade 还包括课程资料、资料分类、讨论列表和显式资料�
 
 当前 Dart 绑定由消费 App 保管，库升级需要 App 自行找到源码、对齐生成器版本并再次 codegen。桥接协议的一致性责任因此落到了每个消费者身上。
 
-证据：[Cargo 清单](../rust/Cargo.toml)、[基线服务目录类型](https://github.com/canxin121/TsinghuaKit/blob/a4db9fbe1c1480bcbaa3bab203d1bd9e37556621/rust/src/api/service_catalog.rs)。App 侧基线位于 [FRB 配置](https://github.com/canxin121/TsinghuaKit/blob/a4db9fbe1c1480bcbaa3bab203d1bd9e37556621/flutter_rust_bridge.yaml)、[源码扫描脚本](https://github.com/canxin121/TsinghuaKit/blob/a4db9fbe1c1480bcbaa3bab203d1bd9e37556621/tools/tsinghua_kit_source.py) 和生成的服务目录 binding。
+证据：[Cargo 清单](../rust/Cargo.toml)、[基线服务目录类型](https://github.com/canxin121/thukit/blob/a4db9fbe1c1480bcbaa3bab203d1bd9e37556621/rust/src/api/service_catalog.rs)。App 侧基线位于 [FRB 配置](https://github.com/canxin121/thukit/blob/a4db9fbe1c1480bcbaa3bab203d1bd9e37556621/flutter_rust_bridge.yaml)、[源码扫描脚本](https://github.com/canxin121/thukit/blob/a4db9fbe1c1480bcbaa3bab203d1bd9e37556621/tools/thukit_source.py) 和生成的服务目录 binding。
 
 ### 2.4 公共契约以字符串和重复 DTO 为主
 
@@ -79,7 +79,7 @@ Learn facade 还包括课程资料、资料分类、讨论列表和显式资料�
 
 App 的 `lib/data/campus_runtime.dart` 因而有大量字符串状态校验，以及基于错误文本进行展示分类的逻辑。边界校验应保留，但错误的业务类别应由 Rust 用结构化类型明确传递。
 
-证据：[基线登录入口](https://github.com/canxin121/TsinghuaKit/blob/a4db9fbe1c1480bcbaa3bab203d1bd9e37556621/rust/src/api/runtime.rs#L3634)、[基线 THOS DTO](https://github.com/canxin121/TsinghuaKit/blob/a4db9fbe1c1480bcbaa3bab203d1bd9e37556621/rust/src/api/thos.rs)、[基线新闻 DTO](https://github.com/canxin121/TsinghuaKit/blob/a4db9fbe1c1480bcbaa3bab203d1bd9e37556621/rust/src/api/runtime.rs#L1073)。
+证据：[基线登录入口](https://github.com/canxin121/thukit/blob/a4db9fbe1c1480bcbaa3bab203d1bd9e37556621/rust/src/api/runtime.rs#L3634)、[基线 THOS DTO](https://github.com/canxin121/thukit/blob/a4db9fbe1c1480bcbaa3bab203d1bd9e37556621/rust/src/api/thos.rs)、[基线新闻 DTO](https://github.com/canxin121/thukit/blob/a4db9fbe1c1480bcbaa3bab203d1bd9e37556621/rust/src/api/runtime.rs#L1073)。
 
 ### 2.5 库仍默认绑定具体 App
 
@@ -89,7 +89,7 @@ App 的 `lib/data/campus_runtime.dart` 因而有大量字符串状态校验，�
 
 `ExperiencePreferencesDto` 内有首页区块顺序、隐藏区块、常用服务等页面偏好，服务目录还带 `icon_key`、本地化 key 和默认可见性。它们不应成为通用校园 SDK 的业务承诺。
 
-证据：[基线日志初始化](https://github.com/canxin121/TsinghuaKit/blob/a4db9fbe1c1480bcbaa3bab203d1bd9e37556621/rust/src/telemetry.rs#L795)、[基线应用目录](https://github.com/canxin121/TsinghuaKit/blob/a4db9fbe1c1480bcbaa3bab203d1bd9e37556621/rust/src/session_persistence.rs#L475)、[基线缓存路径校验](https://github.com/canxin121/TsinghuaKit/blob/a4db9fbe1c1480bcbaa3bab203d1bd9e37556621/rust/src/api/runtime.rs#L15760)、[基线页面偏好](https://github.com/canxin121/TsinghuaKit/blob/a4db9fbe1c1480bcbaa3bab203d1bd9e37556621/rust/src/api/experience.rs)。
+证据：[基线日志初始化](https://github.com/canxin121/thukit/blob/a4db9fbe1c1480bcbaa3bab203d1bd9e37556621/rust/src/telemetry.rs#L795)、[基线应用目录](https://github.com/canxin121/thukit/blob/a4db9fbe1c1480bcbaa3bab203d1bd9e37556621/rust/src/session_persistence.rs#L475)、[基线缓存路径校验](https://github.com/canxin121/thukit/blob/a4db9fbe1c1480bcbaa3bab203d1bd9e37556621/rust/src/api/runtime.rs#L15760)、[基线页面偏好](https://github.com/canxin121/thukit/blob/a4db9fbe1c1480bcbaa3bab203d1bd9e37556621/rust/src/api/experience.rs)。
 
 ### 2.6 测试、兼容层和 CLI 影响了公共 API
 
@@ -99,7 +99,7 @@ App 的 `lib/data/campus_runtime.dart` 因而有大量字符串状态校验，�
 
 终端验收在 `api::runtime::cli_validation` 中，通过 `use super::*` 使用运行时私有状态；调试验收也有构造函数中的触发逻辑。CLI 尚未形成独立的 SDK 使用者边界。
 
-证据：[基线兼容 fixture](https://github.com/canxin121/TsinghuaKit/blob/a4db9fbe1c1480bcbaa3bab203d1bd9e37556621/rust/src/services.rs#L101)、[基线概览入口](https://github.com/canxin121/TsinghuaKit/blob/a4db9fbe1c1480bcbaa3bab203d1bd9e37556621/rust/src/api/campus.rs#L553)、[基线验收调度](https://github.com/canxin121/TsinghuaKit/blob/a4db9fbe1c1480bcbaa3bab203d1bd9e37556621/rust/src/api/cli_validation.rs)、[当前公共 API 测试](../rust/tests/public_api.rs)。
+证据：[基线兼容 fixture](https://github.com/canxin121/thukit/blob/a4db9fbe1c1480bcbaa3bab203d1bd9e37556621/rust/src/services.rs#L101)、[基线概览入口](https://github.com/canxin121/thukit/blob/a4db9fbe1c1480bcbaa3bab203d1bd9e37556621/rust/src/api/campus.rs#L553)、[基线验收调度](https://github.com/canxin121/thukit/blob/a4db9fbe1c1480bcbaa3bab203d1bd9e37556621/rust/src/api/cli_validation.rs)、[当前公共 API 测试](../rust/tests/public_api.rs)。
 
 ## 3. 重构后允许公开什么
 
@@ -148,7 +148,7 @@ mod internal;
 拟议调用形态：
 
 ```rust
-use tsinghua_kit::{Client, config::StoragePolicy, read::ReadPolicy};
+use thukit::{Client, config::StoragePolicy, read::ReadPolicy};
 
 let mut client = Client::builder()
     .storage(StoragePolicy::MemoryOnly)
@@ -397,27 +397,27 @@ THUdo 的旧目录、加密格式、设备指纹和注销 lease 由显式的旧�
 以下是目标目录，不要求第一步立刻移动：
 
 ```text
-TsinghuaKit/
+ThuKit/
 ├── rust/
 │   ├── Cargo.toml                    # 当前 workspace root
 │   ├── Cargo.lock
 │   ├── crates/
-│   │   └── tsinghua-kit/             # 当前 SDK 类型包；目标继续扩展此 crate
+│   │   └── thukit/             # 当前 SDK 类型包；目标继续扩展此 crate
 │   └── src/                          # 旧 FFI Runtime；后续迁至独立 bridge package
 ├── packages/
-│   └── tsinghua_kit/                 # Flutter package
+│   └── thukit/                 # Flutter package
 │       ├── pubspec.yaml
 │       ├── lib/
-│       │   ├── tsinghua_kit.dart       # 唯一推荐的 Dart 导入入口
+│       │   ├── thukit.dart       # 唯一推荐的 Dart 导入入口
 │       │   └── src/rust/              # 自动生成的 Dart 绑定
-│       ├── rust/                     # package: tsinghua_kit_ffi
+│       ├── rust/                     # package: thukit_ffi
 │       │   └── src/
 │       │       ├── api/              # 只含桥接允许的接口、DTO 和转换
 │       │       └── frb_generated.rs  # 自动生成
 │       ├── android/ ios/ macos/ linux/ windows/
 │       └── cargokit/
 ├── tools/
-│   └── tsinghua-kit-check/           # 单独的 CLI package
+│   └── thukit-check/           # 单独的 CLI package
 └── docs/
 ```
 
@@ -436,7 +436,7 @@ Rust SDK 不依赖 FFI、Flutter、终端提示和报告格式。FFI 也不靠 S
 Rust FFI 源码、生成的 Rust glue、生成的 Dart 代码、FRB 版本和 native library 名称一起发布。使用者通常只需：
 
 ```dart
-import 'package:tsinghua_kit/tsinghua_kit.dart';
+import 'package:thukit/thukit.dart';
 ```
 
 这将替代让每个 App 直接拥有 `lib/src/rust/` 并运行 codegen 的默认接入方式。Dart 的手写 facade 只做 SDK 初始化、参数适配和高层调用，不执行 HTTP、解析、认证恢复或业务缓存。
@@ -452,8 +452,8 @@ Rust 中的泛型、错误、借用型服务句柄不用直接透传 FRB。FFI �
 - workspace members、Cargo.lock、package/library 名称、native 输出文件。
 - Android/CMake、iOS/macOS podspec 和 Cargokit 的 manifest 路径与库名。
 - FRB 的 `rust_root`、`rust_input`、Dart 输出位置和动态库装载信息。
-- Flutter Git 依赖的 `path: packages/tsinghua_kit`、锁文件，以及 App 的源码定位/验收脚本。
-- GitHub Pages 的文档命令与产物目录，改成 workspace 下 `cargo doc -p tsinghua_kit --locked --no-deps` 和 `target/doc`。
+- Flutter Git 依赖的 `path: packages/thukit`、锁文件，以及 App 的源码定位/验收脚本。
+- GitHub Pages 的文档命令与产物目录，改成 workspace 下 `cargo doc -p thukit --locked --no-deps` 和 `target/doc`。
 
 具体 native library 是否更名在这一发布中明确决定，所有装载方保持一致。不能只把 `rust/` 移走后期待旧 Cargokit 脚本自动找到它，也不能从 SDK re-export FFI 来保留旧名字，因为那会造成依赖环。
 
@@ -598,7 +598,7 @@ Rustdoc 内部导航使用可校验的 intra-doc links。共享 README 作为 cr
 | 所有接口统一成任意 JSON/通用 request 方法 | 不采用；会失去输入、来源、凭据与业务完整性的边界 |
 | 同时引入 actor、插件注册系统和每服务独立 runtime | 暂不采用；先维持单一 Runtime、双账号作用域与有界读取语义 |
 | 删除旧测试来实现 API 私有化 | 不采用；迁移测试位置，保留其协议经验和失败样本 |
-| 全局把 THUdo 字符串替换成 TsinghuaKit | 不采用；文案、宿主目录、环境配置、加密格式分开处理 |
+| 全局把 THUdo 字符串替换成 ThuKit | 不采用；文案、宿主目录、环境配置、加密格式分开处理 |
 | 通过隐藏 Rustdoc 项目来减少 API 数量 | 不足以收窄 Rust/FRB 实际导出，需要可见性、包边界和生成结果一起处理 |
 
 完成重构的判断标准是：新的 Rust 或 Flutter 使用者能理解一个 Client 中两个账号域与本机连接资料的区别，分辨需要登录、需要交互、暂时失败、缓存结果与完整空结果；服务句柄不会额外创建重复的账号会话。维护者修改校方解析器时，也无需连带修改所有外部使用者的类型依赖。
@@ -713,17 +713,17 @@ Learn 已迁入课程、公告、作业列表/详情、资料列表/分类、讨
 
 RC20 工作副本恢复后，FFI 库根通过 feature 条件加载仓库生成的 `frb_generated.rs`；生成文件本身没有手工编辑。定向检查结果如下：
 
-- `cargo check --locked -p tsinghua_kit_ffi --lib` 通过。
-- `cargo build --locked -p tsinghua_kit_ffi --lib` 通过，并在 `rust/target/debug` 生成 `libtsinghua_kit.dylib`、`libtsinghua_kit.a` 和 `libtsinghua_kit.rlib`；Cargo 包名与原生库名不同，Cargokit 继续依据 `[lib].name` 选 artifact。
-- `RUSTDOCFLAGS='-D warnings' cargo doc --locked --no-deps -p tsinghua_kit` 通过，文档输出是 SDK 而非 legacy FFI crate。
+- `cargo check --locked -p thukit_ffi --lib` 通过。
+- `cargo build --locked -p thukit_ffi --lib` 通过，并在 `rust/target/debug` 生成 `libthukit.dylib`、`libthukit.a` 和 `libthukit.rlib`；Cargo 包名与原生库名不同，Cargokit 继续依据 `[lib].name` 选 artifact。
+- `RUSTDOCFLAGS='-D warnings' cargo doc --locked --no-deps -p thukit` 通过，文档输出是 SDK 而非 legacy FFI crate。
 - 新增 USEREG 只读 API 的定向回归通过：SDK 的 SelfService 三类读取在第二账号未登录时都返回 `SessionRequired`；engine 的固定诊断码映射保留认证拒绝、会话过期、限流、网络失败和结构错误的区别；账号与设备 `Debug` 不包含测试中的账号、联系方式、地址或硬件地址后缀。
 - `cargo fmt --manifest-path rust/Cargo.toml --all -- --check` 和 `git diff --check` 通过。
 - 新增的 Cargokit Dart 单测尚未通过验证。`dart test test/cargo_test.dart test/crate_hash_test.dart` 在加载测试时因 Flutter Dart SDK 缺少 `frontend_server.dart.snapshot` 退出，测试代码没有执行。
-- `cargo package --locked --allow-dirty -p tsinghua_kit` 未通过：crates.io 找不到尚未发布的 `tsinghua_kit_engine`。这是当前发布依赖次序问题，不是编译或 Rustdoc 失败；没有发起任何发布操作。
+- `cargo package --locked --allow-dirty -p thukit` 未通过：crates.io 找不到尚未发布的 `thukit_engine`。这是当前发布依赖次序问题，不是编译或 Rustdoc 失败；没有发起任何发布操作。
 
 恢复后继续收敛了 SDK 的 Rust 外部入口：SDK crate 新增自己的 `Client` / `ClientBuilder` 门面，不再直接 re-export engine 的 `Client`、`ServiceHallClient` 或 `SelfServiceClient` 类型；认证入口归到 `client.auth().identity()` 和 `client.auth().self_service()`，服务数据入口继续由 `client.service_hall()`、`client.self_service()` 提供。Identity 和 SelfService 输入均不在 `Debug` 中暴露账号名或密码，其中新 SelfService 登录请求在 drop 时清零密码缓冲区。新 SDK 外部集成用例 7 项和公共导入用例 1 项通过，Rustdoc 使用 `-D warnings` 生成成功。此变化只证明 Rust crate 的入口边界，未迁移 Dart 包，也不代表所有业务服务已接入。
 
-本次新增检查还包括：`cargo check --locked -p tsinghua_kit_ffi --lib` 通过；`cargo tree -p tsinghua_kit --edges normal` 不含 `flutter_rust_bridge`；在临时 `file://` Git 快照中建立独立 Rust 消费者并引用该 SDK，编译其双账号和服务读取入口通过。这个 smoke test 验证了 Git 源的相对 `engine` 路径解析，不验证 GitHub 上的提交或 tag。`cargo fmt --all -- --check` 与 `git diff --check` 通过。本次没有改动业务 HTTP/解析实现，没有重跑已有后端回归，没有进行真实账号请求。Flutter 主应用目前仍锁定 `TsinghuaKit v0.1.1` 的旧桥接入口。
+本次新增检查还包括：`cargo check --locked -p thukit_ffi --lib` 通过；`cargo tree -p thukit --edges normal` 不含 `flutter_rust_bridge`；在临时 `file://` Git 快照中建立独立 Rust 消费者并引用该 SDK，编译其双账号和服务读取入口通过。这个 smoke test 验证了 Git 源的相对 `engine` 路径解析，不验证 GitHub 上的提交或 tag。`cargo fmt --all -- --check` 与 `git diff --check` 通过。本次没有改动业务 HTTP/解析实现，没有重跑已有后端回归，没有进行真实账号请求。Flutter 主应用目前仍锁定 `ThuKit v0.1.1` 的旧桥接入口。
 
 `cargo check/build` 会报告 legacy engine 中的 unused/dead-code 与不可达分支 warning。本轮没有扩跑历史已通过的 6 项 SDK 集成测试或 9 项 `backend_refactor_` 测试，只执行了上面新加的定向用例；没有运行线上账号请求。Cargokit Dart 测试仍受本机 SDK 缺失文件阻塞。
 
@@ -742,9 +742,9 @@ RC20 恢复后的宽筛选曾启动 94 个 `backend_repair_` 兼容引擎测试�
 
 后两项导航测试原本把 Identity fixture 的 `Location` 指向真实 `info.tsinghua.edu.cn`，但测试随后仍期望本地 OAuth fixture 接收请求。初次诊断因此跟随了未携带 Cookie、ticket 或密码的公开 GET，并收到真实 Identity 登录页；这不是账号登录或业务验收。已把两个 `Location` 改为配置中的 loopback OAuth fixture，修复后的测试只访问本机 fixture。认证入口没有改动，来源与路径白名单没有放宽。中间两个 Portal 边界测试无源码改动，定向通过。
 
-以上是 `tsinghua_kit_engine` 的合成单测结果，不代表校园账号线上验证。此次没有执行 1,600 余项全量引擎测试、Flutter 测试或真实账号请求。
+以上是 `thukit_engine` 的合成单测结果，不代表校园账号线上验证。此次没有执行 1,600 余项全量引擎测试、Flutter 测试或真实账号请求。
 
-六项复验之后，`RUSTDOCFLAGS='-D warnings' cargo doc --locked --no-deps -p tsinghua_kit`、`cargo check --locked -p tsinghua_kit_ffi --lib`、`cargo fmt --manifest-path rust/Cargo.toml --all -- --check` 与 `git diff --check` 均通过。编译会继续显示拆分前 legacy engine 的 unused/dead-code 警告；没有在本轮清理这些历史告警。工作副本没有提交或推送。
+六项复验之后，`RUSTDOCFLAGS='-D warnings' cargo doc --locked --no-deps -p thukit`、`cargo check --locked -p thukit_ffi --lib`、`cargo fmt --manifest-path rust/Cargo.toml --all -- --check` 与 `git diff --check` 均通过。编译会继续显示拆分前 legacy engine 的 unused/dead-code 警告；没有在本轮清理这些历史告警。工作副本没有提交或推送。
 
 ## 17. 2026-09-25 SelfService 设备引用边界
 
@@ -770,7 +770,7 @@ engine 定向验证覆盖查询边界、同账号链接替换、账号切换、�
 
 资料分类 API 只返回标签，因为当前公共 facade 没有按类别读取资料的操作；原 selector 留在 engine DTO 映射边界。资料和讨论在源端达到 200 条时返回部分数据及 `ReadCoverage::Partial(ReadLimitReached)`；不完整结果不能误当完整集合。讨论 selector 因当前没有帖子详情/发帖接口而不向消费者暴露。文件名建议经既有净化逻辑生成，Debug 对标题、描述、时间标签、讨论内容及 selector 脱敏。服务旧入口仍以 `String` 报错，所以外部 facade 只可靠地区分当前 Identity 状态与一般服务不可用；没有根据本地化错误文本猜测网络或限流原因。
 
-新增定向验证：Learn file ref 的 Client/代次/时限校验与 Debug 脱敏，文件和讨论 DTO 映射的完整/部分覆盖，资料/分类/讨论文本与 selector 脱敏，以及跨 Client 的资料保存引用在登录和文件系统访问前拒绝；公共 SDK integration 测试验证这些类型和方法可从 `tsinghua_kit::learn` 外部入口使用。上述用例通过。SDK/FFI 定向检查、严格 Rustdoc、定向 `cargo test`、格式检查和 `git diff --check` 通过；engine 构建仍带有拆分前的 unused/dead-code warnings。未运行全量测试、后端真实账号回归或线上 Learn 请求，没有改动生成的 FRB 文件，也没有提交或推送。
+新增定向验证：Learn file ref 的 Client/代次/时限校验与 Debug 脱敏，文件和讨论 DTO 映射的完整/部分覆盖，资料/分类/讨论文本与 selector 脱敏，以及跨 Client 的资料保存引用在登录和文件系统访问前拒绝；公共 SDK integration 测试验证这些类型和方法可从 `thukit::learn` 外部入口使用。上述用例通过。SDK/FFI 定向检查、严格 Rustdoc、定向 `cargo test`、格式检查和 `git diff --check` 通过；engine 构建仍带有拆分前的 unused/dead-code warnings。未运行全量测试、后端真实账号回归或线上 Learn 请求，没有改动生成的 FRB 文件，也没有提交或推送。
 
 后续仍需先将 Learn Runtime 的错误从 `String` 改为协议来源的结构化分类，并向 Learn 读取 API 增加显式缓存策略；再迁移学期/课程日历和其余服务 facade。该 facade 扩展没有完成 Flutter 消费迁移、帖子详情/发帖、文件预览或外部 crate 发布。
 
@@ -780,7 +780,7 @@ Rust SDK 新增 `registrar()`，提供 `semester_schedule()`、`grades()`、`exa
 
 学期时间线与学校校历图片归入 `calendar()`。`learn_terms()` 读取当前/后续学期并校验来源标记、重复学期 ID、起止日期、周一开课对齐与周数。`school_calendar(SchoolCalendarQuery)` 使用枚举表达 Autumn/Spring 和中文/英文；`latest()` 由服务器选择最近发布年份，`for_year()` 在构造时验证年份。返回图片仍由 Rust 的共享 transport 获取，SDK 映射边界再核对选择值、来源、JPEG 头尾、尺寸与 12 MiB 上限；Debug 只输出字节长度，不输出图片内容或校方 URL。
 
-新增定向 engine 验证：Registrar 元数据来源/缓存新鲜度、学段/成绩映射、完整学期日程/考试映射和文本脱敏 4 项；Learn 学期周对齐、重复 ID 拒绝和 Debug 脱敏 2 项；校历图片选择绑定与 JPEG 脱敏 1 项。外部 SDK `public_api` 测试 3 项验证 calendar/registrar facade 可导入、异步签名可编译以及年份选择校验。以上均通过。`RUSTDOCFLAGS='-D warnings' cargo doc --locked --no-deps -p tsinghua_kit`、`cargo check --locked -p tsinghua_kit_ffi --lib`、`cargo fmt --all -- --check` 和 `git diff --check` 也通过。错误来源目前仍是旧 Runtime `String`，因此没有把教务/校历线上网络、限流或解析错误强行细分；没有账号登录或线上请求，没有改 FRB 生成文件，也没有提交或推送。
+新增定向 engine 验证：Registrar 元数据来源/缓存新鲜度、学段/成绩映射、完整学期日程/考试映射和文本脱敏 4 项；Learn 学期周对齐、重复 ID 拒绝和 Debug 脱敏 2 项；校历图片选择绑定与 JPEG 脱敏 1 项。外部 SDK `public_api` 测试 3 项验证 calendar/registrar facade 可导入、异步签名可编译以及年份选择校验。以上均通过。`RUSTDOCFLAGS='-D warnings' cargo doc --locked --no-deps -p thukit`、`cargo check --locked -p thukit_ffi --lib`、`cargo fmt --all -- --check` 和 `git diff --check` 也通过。错误来源目前仍是旧 Runtime `String`，因此没有把教务/校历线上网络、限流或解析错误强行细分；没有账号登录或线上请求，没有改 FRB 生成文件，也没有提交或推送。
 
 ## 21. 2026-09-25 服务大厅只读 facade 扩展
 
@@ -841,7 +841,7 @@ engine 三项资料/密码定向测试及 SDK 外部 API 一项测试通过，�
 
 网络资料新增 `password_for_fill(&PreparedNetworkInput)`。Rust 只在 prepared 引用属于当前 Client 且资料版本仍匹配时提供已显式保存的密码；未保存密码返回 `None`，跨 Client、修改或删除后的引用返回 `ContextMismatch`。结果是 `NetworkProfilePassword`，不可克隆、无 serde 接口、`Debug` 只显示是否存在，并以 `Zeroizing<String>` 持有；只有 UI 明确要求填入时调用 `expose_for_form()` 才会把明文复制到表单字段。常规 Profile DTO、列表和 `Debug` 不含密码。SDK 尚未集成 Flutter/FRB 表单流程，亦未提供跨进程安全存储。
 
-重命名并收紧只读门户状态结果：`network().observe_portal_status()` 返回 `PortalObservation`，状态为 `Registered`、`NotRegistered` 或 `Unknown`，只表达 TUNet 门户对查询时本机 IPv4 的登记证据。它不再映射成设备联网 `Online/Offline`，因为 Tsinghua Secure 系统 EAP 可以在未登记 srun 时仍提供网络连接。通用连通性探测和连接执行尚未实现；相应占位类型不再由 `tsinghua_kit::network` 导出。
+重命名并收紧只读门户状态结果：`network().observe_portal_status()` 返回 `PortalObservation`，状态为 `Registered`、`NotRegistered` 或 `Unknown`，只表达 TUNet 门户对查询时本机 IPv4 的登记证据。它不再映射成设备联网 `Online/Offline`，因为 Tsinghua Secure 系统 EAP 可以在未登记 srun 时仍提供网络连接。通用连通性探测和连接执行尚未实现；相应占位类型不再由 `thukit::network` 导出。
 
 定向验证通过：engine 的资料密码脱敏/版本与用途隔离 3 项，Portal 登记状态与矛盾响应 2 项；SDK 外部资料密码填充/Debug 1 项和 curated public module 导入 1 项。SDK/engine/FFI 检查、严格 Rustdoc、格式及补丁检查通过。没有发起真实账号登录、Portal 登录/断开或校园网状态线上查询；Flutter/FRB 消费迁移仍未完成。历史 engine legacy unused/dead-code 与电费 unreachable-pattern warnings 仍存在。未提交或推送。
 
@@ -857,11 +857,11 @@ engine 三项资料/密码定向测试及 SDK 外部 API 一项测试通过，�
 
 ## 29. 2026-09-25 Auth 与网络资料 Flutter facade 首批接入
 
-插件当前工作树版本升为 `0.2.0-alpha.1`。FRB bridge 现在在 `tsinghua_kit_ffi` crate 内定义自己的 DTO 和 Client/资料 opaque handle，再委托 Flutter-independent Rust SDK；FRB 生成的 Rust/Dart 文件由 `flutter_rust_bridge_codegen` 生成，没有手工修改生成产物。Dart 入口不公开生成的 `SdkErrorDto`，而映射为只含 `service`、稳定 `code`、`retryAfterMs` 和诊断 ID 的 `TsinghuaKitException`。桥接初始化共享单个 Future，初始化失败后允许后续 Client 创建重试。
+插件当前工作树版本升为 `0.2.0-alpha.1`。FRB bridge 现在在 `thukit_ffi` crate 内定义自己的 DTO 和 Client/资料 opaque handle，再委托 Flutter-independent Rust SDK；FRB 生成的 Rust/Dart 文件由 `flutter_rust_bridge_codegen` 生成，没有手工修改生成产物。Dart 入口不公开生成的 `SdkErrorDto`，而映射为只含 `service`、稳定 `code`、`retryAfterMs` 和诊断 ID 的 `ThuKitException`。桥接初始化共享单个 Future，初始化失败后允许后续 Client 创建重试。
 
-新的 Dart facade 结构是 `TsinghuaKit.createClient()` → `client.auth.identity` / `client.auth.selfService` / `client.network.profiles`。它允许 Identity 与 SelfService 使用不同账号；`client.auth.selfService.logout()` 只清理 USEREG 当前账号选择、会话、验证码挑战和设备目标，保留 Identity 证明与共享 transport；`client.auth.identity.logout()` 退出 Identity 并撤销派生服务证明，仍被选择的 SelfService 账号保留为 `Expired`，因为其共享 Identity/WebVPN 通道已经关闭；`client.auth.logoutAll()` 明确退出两个账号域。三种动作都保留网络资料且不改变本机网络连接。网络资料仅提供 Portal/EAP 用途、profile CRUD、无密码列表 DTO、当前版本表单准备以及明确调用的密码填入。它不创建第三个 Auth 状态，不执行网络连接，也不改写操作系统 Wi-Fi。service-hall 已桥接 pending、目录、四种只读任务视图与阶段详情；INFO、Learn、Registrar、Calendar 首批业务 API 也已进入 facade。Library、Classroom、CampusCard、Electricity 的首批只读 API 已桥接；`client.auth.selfService.phase()` 已提供本地固定登录阶段；App 仍待整体迁移。
+新的 Dart facade 结构是 `ThuKit.createClient()` → `client.auth.identity` / `client.auth.selfService` / `client.network.profiles`。它允许 Identity 与 SelfService 使用不同账号；`client.auth.selfService.logout()` 只清理 USEREG 当前账号选择、会话、验证码挑战和设备目标，保留 Identity 证明与共享 transport；`client.auth.identity.logout()` 退出 Identity 并撤销派生服务证明，仍被选择的 SelfService 账号保留为 `Expired`，因为其共享 Identity/WebVPN 通道已经关闭；`client.auth.logoutAll()` 明确退出两个账号域。三种动作都保留网络资料且不改变本机网络连接。网络资料仅提供 Portal/EAP 用途、profile CRUD、无密码列表 DTO、当前版本表单准备以及明确调用的密码填入。它不创建第三个 Auth 状态，不执行网络连接，也不改写操作系统 Wi-Fi。service-hall 已桥接 pending、目录、四种只读任务视图与阶段详情；INFO、Learn、Registrar、Calendar 首批业务 API 也已进入 facade。Library、Classroom、CampusCard、Electricity 的首批只读 API 已桥接；`client.auth.selfService.phase()` 已提供本地固定登录阶段；App 仍待整体迁移。
 
-未知二次认证方法继续显示为 `SecondFactorMethod.unknown`；若调用方尝试发送或提交该项，Dart 在发起 FRB 请求前抛 `ArgumentError`，不退化为 TOTP。新增三项 Dart 单测覆盖支持的方法映射、未知方法保留和拒绝误发。macOS ARM64 临时 Flutter 消费者由 CocoaPods/Cargokit/Xcode Debug 成功构建并启动；运行时创建无登录 Client 后读到两个 `signedOut` 状态，传入无效 ProfileId 后得到公开的 `TsinghuaKitException(network:invalid_input)`。没有输入真实账号，也未发起校方 HTTP 请求。
+未知二次认证方法继续显示为 `SecondFactorMethod.unknown`；若调用方尝试发送或提交该项，Dart 在发起 FRB 请求前抛 `ArgumentError`，不退化为 TOTP。新增三项 Dart 单测覆盖支持的方法映射、未知方法保留和拒绝误发。macOS ARM64 临时 Flutter 消费者由 CocoaPods/Cargokit/Xcode Debug 成功构建并启动；运行时创建无登录 Client 后读到两个 `signedOut` 状态，传入无效 ProfileId 后得到公开的 `ThuKitException(network:invalid_input)`。没有输入真实账号，也未发起校方 HTTP 请求。
 
 验证：SelfService 单域退出通过 engine 定向测试证明其保留 Identity 认证状态、清空 USEREG 设备引用且不发请求；Identity 单域退出通过另一项定向测试证明它撤销 Identity 与 USEREG 在线证明、保留 B 的账号选择并将 B 置为 `Expired`，且不发请求。SDK/FFI `cargo check` 通过；旧 Runtime 的 `a_new_runtime_starts_signed_out_and_logout_is_idempotent` 测试改为使用唯一临时持久化根，直接运行通过，不会读取默认用户会话目录。Dart 格式、改动文件的 `dart analyze`、三个 `flutter test test/second_factor_method_test.dart` 用例通过；`flutter test --no-pub` 在 Cargokit build_tool 下的两个测试文件总计 3 项通过。直接 `dart test` 仍被当前 Flutter Dart SDK 中缺失的 `frontend_server.dart.snapshot` 阻断，但用 Flutter 测试 runner 已执行并通过同一组 build_tool 测试。更新 Identity 退出桥接后的临时 macOS 消费者已重新由 CocoaPods/Cargokit/Xcode Debug 构建并运行，确认双账号初始状态、两个单域退出调用及 Rust 错误到公开异常的映射。示例工程最初因机器上 Xcode 仅支持 macOS 12+、而 Flutter 模板默认 10.15 未能构建；将临时验收工程 Podfile/Xcode deployment target 调为 12 后构建及运行成功，这不是仓库插件源码失败。
 
@@ -882,7 +882,7 @@ FRB Dart/Rust 文件由仓库锁定的 `flutter_rust_bridge_codegen` 生成。�
 
 FRB 不传输 THOS selector。阶段任务 DTO 仅携带由当前 ClientHandle 生成的随机不透明引用 ID，Rust 在 Client 内将它映射回公共 SDK 的 WorkflowTaskRef。引用只能从阶段列表返回，不能跨 Client 使用；未知或跨 Client 引用返回 service_hall:context_mismatch。重新实时读取或 stale refresh 后，旧引用映射会失效；同一新鲜缓存快照重复读取时继续复用原引用。未知任务视图返回 invalid_input，不会默认为阶段视图。阶段、目录和任务显示字符串的 DTO Debug 均隐藏正文。
 
-验证：flutter_rust_bridge_codegen generate 通过；新增三个 FFI 定向测试覆盖目录和任务读取的未登录门禁、未知/跨 Client 阶段引用错误、未知视图拒绝；cargo check -p tsinghua_kit_ffi --lib 通过；Dart facade 定向 dart analyze 通过。临时 macOS 消费者经 CocoaPods/Cargokit/Xcode Debug 构建并运行，实际调用 pending、目录和四类任务视图，收到预期的 service_hall:session_required；未知视图收到 service_hall:invalid_input。该 smoke 没有登录或发出校方请求。消费者工程只为适配本机 Xcode 27 临时设为 macOS 12 部署目标。Flutter 当前另提示插件未采用 macOS Swift Package Manager，未来 Flutter 版本会将其升级为构建错误，需纳入插件平台迁移工作。
+验证：flutter_rust_bridge_codegen generate 通过；新增三个 FFI 定向测试覆盖目录和任务读取的未登录门禁、未知/跨 Client 阶段引用错误、未知视图拒绝；cargo check -p thukit_ffi --lib 通过；Dart facade 定向 dart analyze 通过。临时 macOS 消费者经 CocoaPods/Cargokit/Xcode Debug 构建并运行，实际调用 pending、目录和四类任务视图，收到预期的 service_hall:session_required；未知视图收到 service_hall:invalid_input。该 smoke 没有登录或发出校方请求。消费者工程只为适配本机 Xcode 27 临时设为 macOS 12 部署目标。Flutter 当前另提示插件未采用 macOS Swift Package Manager，未来 Flutter 版本会将其升级为构建错误，需纳入插件平台迁移工作。
 
 THUdo App 仍锁定 v0.1.1，也还没有切换自己的 gateway。此完整 THOS 只读 facade 只解决同一 Client 的公共服务入口和安全上下文边界，不意味着网上服务大厅写操作、Portal 连接或操作系统 Wi-Fi 配置已经公开。
 
@@ -892,13 +892,13 @@ THUdo App 仍锁定 v0.1.1，也还没有切换自己的 gateway。此完整 THO
 
 设备条目附带当前 ClientHandle 内随机生成的不透明引用。FRB 不发送服务端设备 ID 或下标；读取新设备列表、任何 Auth 变更或开始断开前会废弃旧引用。Rust SDK 再验证 Client、SelfService 会话与设备目录代次；断开是一次性操作，不自动重放不确定结果。没有有效 SelfService 会话时，业务读取返回 self_service_auth:session_required，不使用统一身份代替。
 
-验证：新增三个 FFI 定向测试覆盖 SelfService 登录门禁、未知/跨 Client 设备引用错误以及账号/设备/余额 DTO Debug 脱敏；cargo check 与 FRB codegen 通过；Dart facade dart analyze 通过。临时 macOS 消费者在未登录状态下调用 account、onlineDevices 和 usage，均收到预期的类型化 SelfService 认证错误；没有触发校方请求。TsinghuaKit App 仍未迁移，设备断开的已登录真实服务路径尚未进行线上验收。
+验证：新增三个 FFI 定向测试覆盖 SelfService 登录门禁、未知/跨 Client 设备引用错误以及账号/设备/余额 DTO Debug 脱敏；cargo check 与 FRB codegen 通过；Dart facade dart analyze 通过。临时 macOS 消费者在未登录状态下调用 account、onlineDevices 和 usage，均收到预期的类型化 SelfService 认证错误；没有触发校方请求。ThuKit App 仍未迁移，设备断开的已登录真实服务路径尚未进行线上验收。
 
 ## 33. 2026-09-25 Registrar 与 Calendar Flutter facade
 
 `ClientHandle` 在同一个 Rust SDK `Client` 上新增 Registrar 学期课表、成绩与考试读取，以及 Learn 学期时间线和学校校历图片读取。Dart 通过 `client.registrar` 与 `client.calendar` 调用；每个成功结果都保留 source、freshness、观测时间和覆盖状态。课表事件时间转换成 UTC `DateTime`，服务提供的日期标签继续使用 ISO 日期字符串，考试保留来源中的月/日而不补造年份。校历参数使用公开 enum 和可选年份；未知 semester/language 与服务年份范围外输入在 Rust 请求前拒绝，响应中的未知枚举则在 Dart 保留为 `unknown`。
 
-验证：FRB 2.13.0 codegen 通过；`cargo check --locked -p tsinghua_kit_ffi --lib`、Registrar 三个未登录门禁测试、Learn 学期未登录门禁测试、校历未知 selector/越界年份拒绝测试以及 Rust 格式检查通过；Dart facade 定向 `dart analyze` 通过。临时 macOS 消费者由 CocoaPods/Cargokit/Xcode Debug 构建并运行，在同一个未登录 Client 上验证上述门禁与输入拒绝，输出 `TSINGHUA_KIT_REGISTRAR_FACADE_OK` 和 `TSINGHUA_KIT_CALENDAR_FACADE_OK`；没有登录，也没有发出有效的校历或学业数据请求。消费者全项目 `flutter analyze` 仍会命中模板测试遗留的 `MyApp` 未定义，因此本轮对实际 smoke 入口单独运行 `flutter analyze lib/main.dart`，结果通过。
+验证：FRB 2.13.0 codegen 通过；`cargo check --locked -p thukit_ffi --lib`、Registrar 三个未登录门禁测试、Learn 学期未登录门禁测试、校历未知 selector/越界年份拒绝测试以及 Rust 格式检查通过；Dart facade 定向 `dart analyze` 通过。临时 macOS 消费者由 CocoaPods/Cargokit/Xcode Debug 构建并运行，在同一个未登录 Client 上验证上述门禁与输入拒绝，输出 `THUKIT_REGISTRAR_FACADE_OK` 和 `THUKIT_CALENDAR_FACADE_OK`；没有登录，也没有发出有效的校历或学业数据请求。消费者全项目 `flutter analyze` 仍会命中模板测试遗留的 `MyApp` 未定义，因此本轮对实际 smoke 入口单独运行 `flutter analyze lib/main.dart`，结果通过。
 
 尚未对已登录 Registrar/Learn 或真实学校校历发线上请求；这些结果只证明桥接类型、客户端门禁与无效输入路径，不代表当前学校接口已完成真实账号验收。macOS 插件仍提示尚未支持 Swift Package Manager，该问题与本切片的 Cargokit Debug 构建成功并存，须在 Flutter 升级前单独处理。THUdo App 仍使用 `v0.1.1`，未切换到新包；工作副本未提交或推送。
 
@@ -910,7 +910,7 @@ Rust 将目录返回的 source/channel、新闻页返回的 article、以及订�
 
 文章详情仍以 HTML 与摘要供宿主显示，但附件只返回名称，不泄露下载 URL。Rust 和 FFI `Debug` 对详情 HTML、摘要、订阅关键词及全部随机 selector 做脱敏；Dart facade 的调用参数接收 opaque reference 对象，不公开 selector 字段。搜索词在显式搜索调用时交给 Rust，但不会进入桥接错误 DTO 或这些类型的 `Debug` 输出。收藏只在 Rust 证明完整有界分页后返回。News 结果与其他服务共用一致的 `ReadResult` 元数据模型。
 
-验证：新增三项 Rust FFI 定向测试，覆盖无会话门禁、无效页/搜索输入早期拒绝、未知文章/订阅引用拒绝与 Debug 脱敏；这三项均通过。`flutter_rust_bridge_codegen generate`、FFI library 编译、Dart facade 定向 `dart analyze` 和临时 macOS 消费者 Debug 构建/运行通过；同一个未登录 Client 验证目录、分页、收藏、订阅门禁与无效搜索，并输出 `TSINGHUA_KIT_NEWS_FACADE_OK`。全程没有账号登录或有效 INFO 新闻读取。consumer 入口的 `flutter analyze lib/main.dart` 通过；临时工程模板中的 `test/widget_test.dart` 仍引用不存在的 `MyApp`，所以整个临时工程分析不能作为通过记录。
+验证：新增三项 Rust FFI 定向测试，覆盖无会话门禁、无效页/搜索输入早期拒绝、未知文章/订阅引用拒绝与 Debug 脱敏；这三项均通过。`flutter_rust_bridge_codegen generate`、FFI library 编译、Dart facade 定向 `dart analyze` 和临时 macOS 消费者 Debug 构建/运行通过；同一个未登录 Client 验证目录、分页、收藏、订阅门禁与无效搜索，并输出 `THUKIT_NEWS_FACADE_OK`。全程没有账号登录或有效 INFO 新闻读取。consumer 入口的 `flutter analyze lib/main.dart` 通过；临时工程模板中的 `test/widget_test.dart` 仍引用不存在的 `MyApp`，所以整个临时工程分析不能作为通过记录。
 
 真实登录后的目录、列表、文章详情、订阅与收藏尚未线上验收；这次只证明生成绑定、Client 边界、参数拒绝和无会话路径。Flutter macOS 插件仍提示未来需要迁移 Swift Package Manager 支持。App 仍固定在 `v0.1.1`，未切换 package；本地公共库工作副本继续保持未提交。
 
@@ -920,7 +920,7 @@ Rust 将目录返回的 source/channel、新闻页返回的 article、以及订�
 
 带 `_utc` 的公告/作业时间由 SDK 输出 RFC3339 UTC，再在 Dart 转换为 UTC `DateTime`；讨论和资料页直接提供的日期标签保留原始文本，不推断时区。作业详情只返回正文和附件元数据，不暴露附件 URL。讨论和资料保留 200 条上限对应的 partial coverage。`saveFile` 必须接收宿主显式选定的目标路径；Rust 校验下载引用及目标路径并拒绝覆盖既有文件。Learn 的课程/公告读取沿用 Runtime 的缓存语义，作业、详情、资料、分类和讨论保持各自当前的来源/缓存语义，不在 Dart 重建。
 
-验证：FRB 2.13.0 codegen 已重新生成 Rust 与 Dart 绑定；`cargo check --locked -p tsinghua_kit_ffi --lib` 和 `flutter analyze lib` 通过。临时 macOS Debug 消费者构建并运行成功；在同一个未登录 Client 上调用 `client.learn.courses()` 得到 `learn:session_required`，并输出 `TSINGHUA_KIT_LEARN_FACADE_OK`。这不包含真实登录或有效学校读取。Rust 编译仍显示 engine 既有的 72 条 warning。Learn 已进入 facade，但真实账号在线行为尚未验收。App 仍固定 `v0.1.1`，会话恢复与其他服务迁移仍阻止 App 切换。
+验证：FRB 2.13.0 codegen 已重新生成 Rust 与 Dart 绑定；`cargo check --locked -p thukit_ffi --lib` 和 `flutter analyze lib` 通过。临时 macOS Debug 消费者构建并运行成功；在同一个未登录 Client 上调用 `client.learn.courses()` 得到 `learn:session_required`，并输出 `THUKIT_LEARN_FACADE_OK`。这不包含真实登录或有效学校读取。Rust 编译仍显示 engine 既有的 72 条 warning。Learn 已进入 facade，但真实账号在线行为尚未验收。App 仍固定 `v0.1.1`，会话恢复与其他服务迁移仍阻止 App 切换。
 
 ## 36. 2026-09-25 Library、Classroom、CampusCard 与 Electricity Flutter facade
 
@@ -934,27 +934,27 @@ Rust 将目录返回的 source/channel、新闻页返回的 article、以及订�
 
 `client.auth.selfService.phase()` 现返回 `SelfServiceLoginPhase` 固定枚举，不再把旧 Runtime 字符串直接暴露到 Flutter。Rust 只检查当前进程里的验证码挑战；挑战过期、Identity 绑定变化或阶段未知都会要求重新开始显式登录。查询会清理失效的挑战，但不会发送请求、重提密码、自动刷新验证码或提交验证码。
 
-验证：新增 FFI 定向测试覆盖 fresh Client 的 `RestartRequired`；Rust 格式检查、`flutter analyze lib`、FRB codegen 和临时 macOS Debug consumer 均通过。consumer 在未登录状态调用该方法得到 `restartRequired` 并输出 `TSINGHUA_KIT_SELFSERVICE_PHASE_OK`，同时其它已桥接服务的未登录门禁 smoke 通过。未登录入站没有发出服务请求；真实 USEREG 登录和验证码交互未测试。
+验证：新增 FFI 定向测试覆盖 fresh Client 的 `RestartRequired`；Rust 格式检查、`flutter analyze lib`、FRB codegen 和临时 macOS Debug consumer 均通过。consumer 在未登录状态调用该方法得到 `restartRequired` 并输出 `THUKIT_SELFSERVICE_PHASE_OK`，同时其它已桥接服务的未登录门禁 smoke 通过。未登录入站没有发出服务请求；真实 USEREG 登录和验证码交互未测试。
 
 ## 38. 2026-09-25 Identity 二次认证交互查询 facade
 
 `client.auth.identity.interaction()` 现在桥接 Rust `IdentityAuthClient::interaction()`。它返回当前显式登录或服务 handoff 暂停的 challenge、受支持认证方式和掩码手机号；没有 challenge 时返回 `null`。未知方法继续作为 `unknown` 展示，只有明确支持的方法可以提交；查询不发送验证码，也不启动登录。
 
-验证：新增 FFI 定向测试证明 fresh Client 的交互查询返回空；FRB codegen、Rust 定向测试与 Dart 静态分析通过。临时 macOS Debug consumer 调用 `interaction()` 收到 `null` 并输出 `TSINGHUA_KIT_IDENTITY_INTERACTION_OK`，没有账号或网络请求。二次认证的真实服务端 challenge 和提交流程尚未线上验收。
+验证：新增 FFI 定向测试证明 fresh Client 的交互查询返回空；FRB codegen、Rust 定向测试与 Dart 静态分析通过。临时 macOS Debug consumer 调用 `interaction()` 收到 `null` 并输出 `THUKIT_IDENTITY_INTERACTION_OK`，没有账号或网络请求。二次认证的真实服务端 challenge 和提交流程尚未线上验收。
 
 ## 39. 2026-09-25 本地学段提示 facade
 
-`TsinghuaKit.suggestLoginStage(username)` 已跨 Rust/FRB/Dart 暴露为本地 Identity 登录提示。它只使用 Rust 已有的学号阶段规则，不要求 `Client`，不会建立认证状态或发出 HTTP 请求；无法识别的输入返回 `null`。FFI 将非穷尽 SDK enum 的三个已知变体逐一映射到 DTO，遇到未来未知变体同样返回 `None`，避免猜测学段。
+`ThuKit.suggestLoginStage(username)` 已跨 Rust/FRB/Dart 暴露为本地 Identity 登录提示。它只使用 Rust 已有的学号阶段规则，不要求 `Client`，不会建立认证状态或发出 HTTP 请求；无法识别的输入返回 `null`。FFI 将非穷尽 SDK enum 的三个已知变体逐一映射到 DTO，遇到未来未知变体同样返回 `None`，避免猜测学段。
 
 验证：修正 DTO 映射后，定向 Rust 测试 `identity_login_stage_suggestion_is_local_and_nullable` 通过，覆盖研究生、本科生与未知输入。临时 macOS consumer 的有效与无效输入 marker 均通过，现有服务 facade smoke 也再次通过；本轮 `cargo fmt --all -- --check`、严格 SDK Rustdoc、`flutter analyze lib` 与 `git diff --check` 通过。该检查不登录，也不代表真实服务验证。`inferAcademicStage` 迁移状态已同步至矩阵；THUdo App 尚未迁移。
 
 ## 40. 2026-09-26 Identity 显式会话恢复入口
 
-Rust SDK 新增 `IdentitySessionStoragePolicy::{MemoryOnly, EncryptedDirectory}`，默认仍为 `MemoryOnly`。显式目录模式要求 cache 与 session 使用同一个 host-selected 私有目录；Rust 使用现有设备绑定、期限、加密快照、authority generation 与 logout tombstone 机制。快照中没有密码；新 Client 只恢复 Cookie jar 与 Identity account locator，并将 Identity 标记为 `RestoredUnverified`。首次校验必须由调用者显式调用 `identity.revalidate_restored_session()` / Flutter `client.auth.identity.revalidateRestoredSession()`；新建无会话 Client 调用时是本地 no-op。该实现不读取 legacy THUdo 默认目录，bridge 将身份数据放在 host root 下独立的 `TsinghuaKit/identity-session/<namespace>` 路径。
+Rust SDK 新增 `IdentitySessionStoragePolicy::{MemoryOnly, EncryptedDirectory}`，默认仍为 `MemoryOnly`。显式目录模式要求 cache 与 session 使用同一个 host-selected 私有目录；Rust 使用现有设备绑定、期限、加密快照、authority generation 与 logout tombstone 机制。快照中没有密码；新 Client 只恢复 Cookie jar 与 Identity account locator，并将 Identity 标记为 `RestoredUnverified`。首次校验必须由调用者显式调用 `identity.revalidate_restored_session()` / Flutter `client.auth.identity.revalidateRestoredSession()`；新建无会话 Client 调用时是本地 no-op。该实现不读取 legacy THUdo 默认目录，bridge 将身份数据放在 host root 下独立的 `ThuKit/identity-session/<namespace>` 路径。
 
 此目录后端只用于迁移期验证，不是 OS Keychain：加密密钥仍与快照位于同一私有目录。SDK 在第一次成功的 Identity 持久化边界保存一次当时的共享 Cookie jar，并关闭后续快照写入；之后业务或 SelfService handoff 收到的 Cookie 仍在同一个进程内 jar 中使用，但不会刷新磁盘检查点。保存时已经存在于 jar 的 Cookie 仍可能被写入，因此这不是逐 Cookie 分区或完整账号隔离。新 Client 不据此恢复 SelfService 的账号状态或授权，SelfService 仍显示 `SignedOut` 并需独立显式登录。旧 envelope schema 1 快照会被拒绝，不做隐式迁移。细分 Cookie partition、SelfService 持久状态及 Keychain/host secret-store adapter 必须在发布稳定版前完成，不能把本策略当作最终双账号凭据存储设计。
 
-验证：engine fixture 测试用合成 Cookie 快照重建 Client，确认 Identity 为 `RestoredUnverified`、SelfService 保持 `SignedOut`；FFI 测试确认显式持久目录构造、默认 Auth 状态和 fresh Client 重新验证均不触发网络；外部 SDK 集成测试确认 builder 与 async revalidation 是可消费 API。新增 network engine 测试拒绝空、`.`、`..`、路径穿越和账号样式 namespace，并确认 storage policy 的 Debug 不泄露路径或 namespace。FRB 2.13.0 由 codegen 重新生成；`cargo fmt --manifest-path rust/Cargo.toml --all -- --check`、`cargo check --locked --manifest-path rust/Cargo.toml -p tsinghua_kit_ffi --lib`、`RUSTDOCFLAGS='-D warnings' cargo doc --locked --no-deps --manifest-path rust/Cargo.toml -p tsinghua_kit`、SDK `flutter analyze lib` 和 `git diff --check` 通过。临时 macOS Debug consumer 在显式临时目录配置下创建 fresh Client，调用 revalidation 前后都得到 Identity 与 SelfService `SignedOut`，并输出 `TSINGHUA_KIT_IDENTITY_REVALIDATION_FRESH_SIGNED_OUT_OK`；没有登录或访问学校服务。consumer 的 Xcode deployment target 调整为本机支持的 macOS 12。没有真实账号、Keychain 或学校服务请求。
+验证：engine fixture 测试用合成 Cookie 快照重建 Client，确认 Identity 为 `RestoredUnverified`、SelfService 保持 `SignedOut`；FFI 测试确认显式持久目录构造、默认 Auth 状态和 fresh Client 重新验证均不触发网络；外部 SDK 集成测试确认 builder 与 async revalidation 是可消费 API。新增 network engine 测试拒绝空、`.`、`..`、路径穿越和账号样式 namespace，并确认 storage policy 的 Debug 不泄露路径或 namespace。FRB 2.13.0 由 codegen 重新生成；`cargo fmt --manifest-path rust/Cargo.toml --all -- --check`、`cargo check --locked --manifest-path rust/Cargo.toml -p thukit_ffi --lib`、`RUSTDOCFLAGS='-D warnings' cargo doc --locked --no-deps --manifest-path rust/Cargo.toml -p thukit`、SDK `flutter analyze lib` 和 `git diff --check` 通过。临时 macOS Debug consumer 在显式临时目录配置下创建 fresh Client，调用 revalidation 前后都得到 Identity 与 SelfService `SignedOut`，并输出 `THUKIT_IDENTITY_REVALIDATION_FRESH_SIGNED_OUT_OK`；没有登录或访问学校服务。consumer 的 Xcode deployment target 调整为本机支持的 macOS 12。没有真实账号、Keychain 或学校服务请求。
 
 ## 41. 2026-09-26 SDK Identity 快照写入边界
 
@@ -964,15 +964,15 @@ Rust SDK 新增 `IdentitySessionStoragePolicy::{MemoryOnly, EncryptedDirectory}`
 
 ## 42. 2026-09-26 固定 SDK 根导出名单
 
-Rust SDK 的 `read`、`service_hall` 和 `self_service` 模块不再用通配符重新导出 engine 模块；每个模块在 `lib.rs` 明列当前支持的类型。新增 engine 内部类型不会因为一次实现层改动自动成为 TsinghuaKit 外部 API。实现仍由 engine 持有，但外部 crate 的可见项需经过 SDK 根入口显式选择；FRB 专用兼容 re-export 仍受独立的 `ffi-compat` feature 和隐藏模块边界约束。
+Rust SDK 的 `read`、`service_hall` 和 `self_service` 模块不再用通配符重新导出 engine 模块；每个模块在 `lib.rs` 明列当前支持的类型。新增 engine 内部类型不会因为一次实现层改动自动成为 ThuKit 外部 API。实现仍由 engine 持有，但外部 crate 的可见项需经过 SDK 根入口显式选择；FRB 专用兼容 re-export 仍受独立的 `ffi-compat` feature 和隐藏模块边界约束。
 
 验证：SDK `cargo check`、workspace `cargo fmt --check` 和 `git diff --check` 通过。此项仅收紧 Rust 导出名单，不改变现有 API 调用语义。
 
 ## 43. 2026-09-26 移除 FFI crate 中未编译的旧实现副本
 
-`rust/src/lib.rs` 只编译 FRB 生成模块、SDK bridge adapter 和验收 CLI；协议实现已由 `tsinghua_kit_engine` 提供。清理了 FFI package 下未被 crate 声明引用、也未被验收程序 include 的 156 个旧实现和测试副本。Rust engine 和 SDK 源码成为当前唯一被 Cargo 编译的协议实现位置；旧基线分析仍链接到不可变 Git commit，避免文档证据因清理而断链。生成的 `frb_generated.rs`、`sdk_api.rs` 和 CLI 源码保留在 FFI package。
+`rust/src/lib.rs` 只编译 FRB 生成模块、SDK bridge adapter 和验收 CLI；协议实现已由 `thukit_engine` 提供。清理了 FFI package 下未被 crate 声明引用、也未被验收程序 include 的 156 个旧实现和测试副本。Rust engine 和 SDK 源码成为当前唯一被 Cargo 编译的协议实现位置；旧基线分析仍链接到不可变 Git commit，避免文档证据因清理而断链。生成的 `frb_generated.rs`、`sdk_api.rs` 和 CLI 源码保留在 FFI package。
 
-此次 `cargo check --locked --manifest-path rust/Cargo.toml -p tsinghua_kit_ffi --all-targets` 首次编译到两个旧示例，发现 `CampusRuntime::login` 已扩展参数而示例仍使用旧签名。示例现在明确使用自动学段、不信任新设备、不保存自动续接凭据后全目标检查通过。验证还包括 `cargo fmt --manifest-path rust/Cargo.toml --all -- --check` 与 `git diff --check`。engine 目前仍报告 72 条既有 warning；没有运行真实账号验证。
+此次 `cargo check --locked --manifest-path rust/Cargo.toml -p thukit_ffi --all-targets` 首次编译到两个旧示例，发现 `CampusRuntime::login` 已扩展参数而示例仍使用旧签名。示例现在明确使用自动学段、不信任新设备、不保存自动续接凭据后全目标检查通过。验证还包括 `cargo fmt --manifest-path rust/Cargo.toml --all -- --check` 与 `git diff --check`。engine 目前仍报告 72 条既有 warning；没有运行真实账号验证。
 
 ## 44. 2026-09-26 本机网络资料的平台安全存储密钥（后续方案，已废弃）
 
@@ -988,7 +988,7 @@ Identity Cookie 快照新增 `IdentitySessionStoragePolicy::HostSecureStorage` �
 
 错误或已丢失的 host key 不会令 Rust 删除仍存在的加密 Identity 快照。正确 key 重启恢复后的 Identity 状态仍为 `RestoredUnverified`，SelfService 维持 `SignedOut`；只有显式 `identity.revalidateRestoredSession()` 才进行只读校验。该快照仍然包含首次成功检查点当时的共享 Cookie jar，不构成逐账号 Cookie 分区，也不持久化密码或 SelfService 会话。真实 Keychain/Keystore 集成和 key-loss UI 尚未验证。
 
-验证：FRB 2.13.0 codegen 更新 Rust/Dart 绑定；Rust 定向测试覆盖 host-key 加密、无旁置 key 文件、key mismatch 保留快照和 Client 恢复状态；FFI 测试覆盖安全 key 长度及本地 Client 构造。`cargo check -p tsinghua_kit_ffi --lib`、`flutter analyze lib test/public_entrypoints_test.dart`、`flutter test test/public_entrypoints_test.dart`、Rust 格式和 `git diff --check` 通过。engine 仍输出既有 unused/dead-code warnings。本项没有真实 keychain、真实账号或学校网络验收。
+验证：FRB 2.13.0 codegen 更新 Rust/Dart 绑定；Rust 定向测试覆盖 host-key 加密、无旁置 key 文件、key mismatch 保留快照和 Client 恢复状态；FFI 测试覆盖安全 key 长度及本地 Client 构造。`cargo check -p thukit_ffi --lib`、`flutter analyze lib test/public_entrypoints_test.dart`、`flutter test test/public_entrypoints_test.dart`、Rust 格式和 `git diff --check` 通过。engine 仍输出既有 unused/dead-code warnings。本项没有真实 keychain、真实账号或学校网络验收。
 
 ## 46. 2026-09-26 Portal 显式连接 facade
 
@@ -1002,7 +1002,7 @@ Identity Cookie 快照新增 `IdentitySessionStoragePolicy::HostSecureStorage` �
 
 Rust `ClientCachePolicy::Directory` 与 Flutter `ClientCachePersistence.directory` 现可独立选择业务读取缓存目录；默认仍是 Client 生命周期内的私有临时目录。Identity Cookie 快照继续由 `IdentitySessionStoragePolicy` 单独选择，NetworkProfile 又使用独立的 `NetworkProfileStoragePolicy`。Runtime 为缓存路径和账号恢复根分别执行范围校验，持久缓存仍限制在宿主提供的私有缓存根内；三种数据不会因复用同一 Client 而隐式合并目录。缓存只保存业务读取数据，不创建或证明登录状态。
 
-验证：FFI 定向测试 `bridge_business_cache_and_identity_session_use_independent_directories` 使用互不相同的临时目录创建 Client，并确认两个 Auth 域保持 signed out；FRB 2.13.0 codegen 已更新构造参数；`cargo fmt`、Dart facade 分析及 public entrypoint 测试通过。THUdo App 尚未创建使用该策略的 `TsinghuaKitClient`，也尚未迁移旧 Runtime。
+验证：FFI 定向测试 `bridge_business_cache_and_identity_session_use_independent_directories` 使用互不相同的临时目录创建 Client，并确认两个 Auth 域保持 signed out；FRB 2.13.0 codegen 已更新构造参数；`cargo fmt`、Dart facade 分析及 public entrypoint 测试通过。THUdo App 尚未创建使用该策略的 `ThuKitClient`，也尚未迁移旧 Runtime。
 
 ## 48. 2026-09-26 Identity 登录的逐次凭据选择
 
@@ -1026,7 +1026,7 @@ Dart `IdentityAuthClient.login` 与 `SelfServiceAuthClient.startLogin` 已接受
 
 统一身份与网络自助仍是仅有的两个 Auth 域。校园网 Portal/Tsinghua Secure 账号可作为本机网络资料保存和显式填写，不参与 Auth 状态、会话快照或恢复链。密码、Cookie 和网络资料都按明文 JSON 处理，因此该功能必须保持显式 opt-in。读取失败、格式错误、权限不合规或旧加密格式均返回存储错误并保留原文件；不静默迁移、删除或伪装成空结果。用户决定清除后可通过明确清除操作删除旧记录；未实现自动解密旧格式。
 
-当前文件名为 Identity 会话快照 `campus-session-v3.json`、凭据记录 `credential-v2-<账号散列>.json`、网络资料 `profiles-v2.json`。App 提供根目录与 namespace，SDK 将各用途分别放置，互不混用。合成数据定向测试通过：凭据 8 项、网络资料 4 项、会话/元数据 15 项；SDK `client_api` 11 项、`public_api` 14 项。`cargo check -p tsinghua_kit_ffi --lib`、严格 Rustdoc、FRB codegen、`flutter analyze lib`、公开入口 Flutter 测试、Rust 格式和 `git diff --check` 均通过。文件明文可读、两个账号域隔离、无旁置密钥文件、旧格式/损坏记录保留并报错、有效但过期的会话快照清理均有覆盖。未执行真实账号登录或任何学校服务请求。
+当前文件名为 Identity 会话快照 `campus-session-v3.json`、凭据记录 `credential-v2-<账号散列>.json`、网络资料 `profiles-v2.json`。App 提供根目录与 namespace，SDK 将各用途分别放置，互不混用。合成数据定向测试通过：凭据 8 项、网络资料 4 项、会话/元数据 15 项；SDK `client_api` 11 项、`public_api` 14 项。`cargo check -p thukit_ffi --lib`、严格 Rustdoc、FRB codegen、`flutter analyze lib`、公开入口 Flutter 测试、Rust 格式和 `git diff --check` 均通过。文件明文可读、两个账号域隔离、无旁置密钥文件、旧格式/损坏记录保留并报错、有效但过期的会话快照清理均有覆盖。未执行真实账号登录或任何学校服务请求。
 
 ## 51. 2026-09-28 引擎回归归因与三处修复
 
@@ -1035,31 +1035,31 @@ Dart `IdentityAuthClient.login` 与 `SelfServiceAuthClient.startLogin` 已接受
 三处真实修复：
 
 1. `thos_compat_error` 把 `ErrorCode::SessionExpired` 重新映射为旧的“网上服务大厅会话已失效，请重新建立登录会话”。typed SDK 的 `SessionExpired` 与“账号会话未确认”的合并仍保留，仅兼容字符串恢复原状。
-2. 新增稳定错误码 `ErrorCode::RedirectRefused`（`redirect_refused`），与 `InvalidResponse` 明确区分：响应的跳转目标离开已映射的服务路由时，读取被允许名单拒绝，被测响应本身可能是完全合法的。`map_thos_error` 的 `ThosError::Route` 改映射到该码，兼容字符串恢复“网上服务大厅返回了未允许的地址，已停止读取”。上一轮把 `Route` 并入 `ContextMismatch` 会把“阶段性事项引用已失效”这类真正的上下文不匹配与路由拒绝混为一谈。该错误码为 `#[non_exhaustive]` 枚举的新增项；Flutter 侧 `TsinghuaKitFailure` 仅按 `service`/`code` 匹配，未覆盖的组合落到 `_sharedCodeMessage`，不会崩，后续 SDK 版本应在 `lib/data/tsinghua_kit_failure.dart` 补 `('service_hall','redirect_refused')` 文案。
+2. 新增稳定错误码 `ErrorCode::RedirectRefused`（`redirect_refused`），与 `InvalidResponse` 明确区分：响应的跳转目标离开已映射的服务路由时，读取被允许名单拒绝，被测响应本身可能是完全合法的。`map_thos_error` 的 `ThosError::Route` 改映射到该码，兼容字符串恢复“网上服务大厅返回了未允许的地址，已停止读取”。上一轮把 `Route` 并入 `ContextMismatch` 会把“阶段性事项引用已失效”这类真正的上下文不匹配与路由拒绝混为一谈。该错误码为 `#[non_exhaustive]` 枚举的新增项；Flutter 侧 `ThuKitFailure` 仅按 `service`/`code` 匹配，未覆盖的组合落到 `_sharedCodeMessage`，不会崩，后续 SDK 版本应在 `lib/data/thukit_failure.dart` 补 `('service_hall','redirect_refused')` 文案。
 3. `backend_repair_explicit_invalid_credentials_revoke_saved_metadata_locator` 原用 `CampusRuntime::new` 构造；该构造自持持久化，要求真实应用数据目录存在，在隔离环境里必然以“应用私有数据目录不可用”失败。改为 `new_with_persistence(..., false)`，与基线一致，且该用例只验证内存中的撤销记账。
 
-另外两处与本体无关的收尾：`identity_execution.rs` 的跳转续接循环把 `MAX_IDENTITY_REDIRECT_RETRIES = 0` 的常量改成显式单次发起（该比较被 `clippy::absurd_extreme_comparisons` 判为恒假，是基线已存在的编译错误）；`tsinghua-kit-check` 二进制要求的 `terminal-check` feature 此前只打开了 `rpassword`/`tokio`，没有转发到引擎的 `cli_validation` 模块，`--all-features` 下无法编译，已补 `tsinghua_kit_engine/terminal-check`。
+另外两处与本体无关的收尾：`identity_execution.rs` 的跳转续接循环把 `MAX_IDENTITY_REDIRECT_RETRIES = 0` 的常量改成显式单次发起（该比较被 `clippy::absurd_extreme_comparisons` 判为恒假，是基线已存在的编译错误）；`thukit-check` 二进制要求的 `terminal-check` feature 此前只打开了 `rpassword`/`tokio`，没有转发到引擎的 `cli_validation` 模块，`--all-features` 下无法编译，已补 `thukit_engine/terminal-check`。
 
 验证：全量串行引擎套件（排除两个基线同样挂起的用例）head 114 项失败，基线三轮并集 131 项；对差集逐项单独复跑后，**没有一项是仅 head 出现的稳定失败**。两个挂起用例 `backend_repair_registrar_only_calendar_reaches_display_dto_without_learn_requests` 与 `backend_repair_runtime_electricity_history_refreshes_business_proof` 在基线二进制上同样挂起，确认为既有缺陷、非本轮引入，仍待修。`cargo clippy --all-targets --all-features -- -D warnings` 由「无法编译」变为可编译并通过 `cargo clippy`（仍有 129 条 warning，未开启 `-D warnings` 作为本轮门禁）；`RUSTDOCFLAGS="-D warnings" cargo doc` 通过。四个 FFI contract 目标（classroom 3、info 4、learn 1、webvpn 2）失败项在基线工作树 `/private/tmp/base4` 上数量完全一致，确认全部为既有失败。未执行任何真实账号登录或学校服务请求。
 
 ## 52. 2026-09-28 App 已切换到含 ServiceHallDirectory 导出的公共提交
 
-THUdo 侧把 `tsinghua_kit` 的 git `ref` 从 `3eb896c`（`v0.1.1` 之后的一次提交，`lib/service_hall.dart` 尚未导出 `ServiceHallDirectory`）改为 `7d28a58`，即 `origin/main` 当前 HEAD。两者之间只有一项内容差异：
+THUdo 侧把 `thukit` 的 git `ref` 从 `3eb896c`（`v0.1.1` 之后的一次提交，`lib/service_hall.dart` 尚未导出 `ServiceHallDirectory`）改为 `7d28a58`，即 `origin/main` 当前 HEAD。两者之间只有一项内容差异：
 
 ```
 lib/service_hall.dart             | 1 +
 test/public_entrypoints_test.dart | 1 +
 ```
 
-因此 App 侧不再需要那段“从 `package:tsinghua_kit/tsinghua_kit.dart` 取同一声明”的临时导入，`lib/data/tsinghua_kit_service_hall_read.dart` 与 `lib/state/tsinghua_kit_thos_controller.dart` 已删除该 workaround，并在 `service_hall.dart` 的别名下拼写 `sdk.ServiceHallDirectory`。
+因此 App 侧不再需要那段“从 `package:thukit/thukit.dart` 取同一声明”的临时导入，`lib/data/thukit_service_hall_read.dart` 与 `lib/state/thukit_thos_controller.dart` 已删除该 workaround，并在 `service_hall.dart` 的别名下拼写 `sdk.ServiceHallDirectory`。
 
-验证：`flutter pub get` 将锁文件解析到 `7d28a58`（版本仍为 `0.2.0-alpha.1`）；`flutter analyze lib test` 无问题；`flutter test test/tsinghua_kit_thos_controller_test.dart test/tsinghua_kit_failure_test.dart` 13 项通过。SDK 侧 `flutter analyze lib test` 无问题，`flutter test test/public_entrypoints_test.dart test/auth_status_test.dart test/second_factor_method_test.dart` 5 项通过，`cargo check --workspace --all-targets` 退出 0。App 侧 `flutter build macos --debug --no-pub` 退出 0（产物 `build/macos/Build/Products/Debug/thyou.app`；仅剩 `tsinghua_kit` 插件尚未支持 Swift Package Manager 的工具级提示）。未执行真实账号登录或学校服务请求。
+验证：`flutter pub get` 将锁文件解析到 `7d28a58`（版本仍为 `0.2.0-alpha.1`）；`flutter analyze lib test` 无问题；`flutter test test/thukit_thos_controller_test.dart test/thukit_failure_test.dart` 13 项通过。SDK 侧 `flutter analyze lib test` 无问题，`flutter test test/public_entrypoints_test.dart test/auth_status_test.dart test/second_factor_method_test.dart` 5 项通过，`cargo check --workspace --all-targets` 退出 0。App 侧 `flutter build macos --debug --no-pub` 退出 0（产物 `build/macos/Build/Products/Debug/thyou.app`；仅剩 `thukit` 插件尚未支持 Swift Package Manager 的工具级提示）。未执行真实账号登录或学校服务请求。
 
-已发布：`23aefda`（`ErrorCode::RedirectRefused`）与 `10c4ea8` 已随本次提交一起推到 `origin/main`（`7d28a58..e70a9e5`），App 侧 `lib/data/tsinghua_kit_failure.dart` 的 `('service_hall','redirect_refused')` 中文文案现在有对应引擎代码与线上提交；生产路由切换仍未开始，`FrbCampusRuntimeGateway`/`lib/src/rust` 仍是唯一执行真实请求的路径。
+已发布：`23aefda`（`ErrorCode::RedirectRefused`）与 `10c4ea8` 已随本次提交一起推到 `origin/main`（`7d28a58..e70a9e5`），App 侧 `lib/data/thukit_failure.dart` 的 `('service_hall','redirect_refused')` 中文文案现在有对应引擎代码与线上提交；生产路由切换仍未开始，`FrbCampusRuntimeGateway`/`lib/src/rust` 仍是唯一执行真实请求的路径。
 
 ## 53. 2026-09-29 零新认证教务域：培养方案完成情况与体测成绩
 
-本轮按已批准的计划补上 `thu_reference` 里已实现、而 TsinghuaKit 缺失的**零新认证只读域**的前两项，两者都复用已有 INFO/WebVPN 会话与已有 zhjw（registrar）映射，不新增认证路径、不新增 Cookie jar、不绕过 `CampusHttpTransport` 与 request gate。
+本轮按已批准的计划补上 `thu_reference` 里已实现、而 ThuKit 缺失的**零新认证只读域**的前两项，两者都复用已有 INFO/WebVPN 会话与已有 zhjw（registrar）映射，不新增认证路径、不新增 Cookie jar、不绕过 `CampusHttpTransport` 与 request gate。
 
 **新增引擎模块**
 
@@ -1085,11 +1085,11 @@ test/public_entrypoints_test.dart | 1 +
 
 **验证**
 
-`cargo test -p tsinghua_kit_engine --lib program_tests` 14 项通过（另有 `api::runtime::program_tests` 3 项通过：handoff 后的读取落在映射根、handoff 的 ticket 不出现在后续请求、失效页返回失败而不是旧报告、账号未证明时零请求）；体测定向 `physical_exam_tests` 16 项通过。`cargo check --workspace --all-targets` 退出 0；严格 `RUSTDOCFLAGS="-D warnings" cargo doc -p tsinghua_kit` 通过；`cargo fmt --all -- --check` 与 `flutter analyze lib test` 无问题；`flutter test test/public_entrypoints_test.dart` 通过并覆盖两个新入口。`docs/api-surface-baseline.json` 已按本节源码与重新渲染的 Rustdoc 刷新（`source_revision`、模块列表、根 `pub use` 计数、DTO/方法清单、`direct_state_field_count`）。**未执行任何真实账号登录或学校服务请求**；这两个域的线上可用性仍未验证。
+`cargo test -p thukit_engine --lib program_tests` 14 项通过（另有 `api::runtime::program_tests` 3 项通过：handoff 后的读取落在映射根、handoff 的 ticket 不出现在后续请求、失效页返回失败而不是旧报告、账号未证明时零请求）；体测定向 `physical_exam_tests` 16 项通过。`cargo check --workspace --all-targets` 退出 0；严格 `RUSTDOCFLAGS="-D warnings" cargo doc -p thukit` 通过；`cargo fmt --all -- --check` 与 `flutter analyze lib test` 无问题；`flutter test test/public_entrypoints_test.dart` 通过并覆盖两个新入口。`docs/api-surface-baseline.json` 已按本节源码与重新渲染的 Rustdoc 刷新（`source_revision`、模块列表、根 `pub use` 计数、DTO/方法清单、`direct_state_field_count`）。**未执行任何真实账号登录或学校服务请求**；这两个域的线上可用性仍未验证。
 
 ## 54. 2026-09-29 零新认证教务域：教学评估问卷列表
 
-本轮补上 `thu_reference` 已实现、TsinghuaKit 缺失的**教学评估问卷列表**（`jxgl.cic.tsinghua.edu.cn`）。它不属于原有 zhjw（registrar）映射，因此本轮**新增了一个 selector 允许名单条目**——这是本轮唯一新增的映射。
+本轮补上 `thu_reference` 已实现、ThuKit 缺失的**教学评估问卷列表**（`jxgl.cic.tsinghua.edu.cn`）。它不属于原有 zhjw（registrar）映射，因此本轮**新增了一个 selector 允许名单条目**——这是本轮唯一新增的映射。
 
 **新增引擎模块 `assessment_read.rs`**
 
@@ -1119,11 +1119,11 @@ test/public_entrypoints_test.dart | 1 +
 
 **验证**
 
-`cargo test -p tsinghua_kit_engine --lib assessment` 20 项通过（`assessment_tests` 15 项 + `api::runtime::assessment_tests` 5 项）：位置读取与结构锚点、空列表是失败、窗口未开是独立类别、登录页/超时页是会话失败、无内联动作的行被拒、越界路由被拒、过短行被拒、缺 `tbody` 被拒、adapter 走 cookie-aware transport、引用只在产生它的 adapter 内可解、被取代的列表引用不再可解、窗口未开以 `assessment_not_open` 到达调用方且 `route_generation() == 0`、解析失败上报 `assessment_list_empty`、非 HTML 响应上报 `assessment_content_type`、adapter `Debug` 不含路由或映射 token。Runtime 4 项 fixture 断言读取请求落在映射根内且不含 handoff 的 `ticket`。`cargo check --workspace --all-targets` 退出 0；严格 `RUSTDOCFLAGS="-D warnings" cargo doc -p tsinghua_kit` 通过；`flutter analyze lib test` 无问题；`flutter test test/public_entrypoints_test.dart` 通过并覆盖新入口。`docs/api-surface-baseline.json` 已按本节源码与重新渲染的 Rustdoc 刷新。**未执行任何真实账号登录或学校服务请求**；本域的线上可用性仍未验证。
+`cargo test -p thukit_engine --lib assessment` 20 项通过（`assessment_tests` 15 项 + `api::runtime::assessment_tests` 5 项）：位置读取与结构锚点、空列表是失败、窗口未开是独立类别、登录页/超时页是会话失败、无内联动作的行被拒、越界路由被拒、过短行被拒、缺 `tbody` 被拒、adapter 走 cookie-aware transport、引用只在产生它的 adapter 内可解、被取代的列表引用不再可解、窗口未开以 `assessment_not_open` 到达调用方且 `route_generation() == 0`、解析失败上报 `assessment_list_empty`、非 HTML 响应上报 `assessment_content_type`、adapter `Debug` 不含路由或映射 token。Runtime 4 项 fixture 断言读取请求落在映射根内且不含 handoff 的 `ticket`。`cargo check --workspace --all-targets` 退出 0；严格 `RUSTDOCFLAGS="-D warnings" cargo doc -p thukit` 通过；`flutter analyze lib test` 无问题；`flutter test test/public_entrypoints_test.dart` 通过并覆盖新入口。`docs/api-surface-baseline.json` 已按本节源码与重新渲染的 Rustdoc 刷新。**未执行任何真实账号登录或学校服务请求**；本域的线上可用性仍未验证。
 
 ## 55. 2026-09-29 零新认证生活域：发票列表与报销凭证 PDF
 
-本轮补上 `thu_reference` 已实现、TsinghuaKit 缺失的**电子发票列表与文档**（`dzpj.tsinghua.edu.cn`）。它与 §54 的教学评估域一样不属于原有 zhjw 映射，因此本轮**又新增了一个 selector 允许名单条目**，其余一切沿用已有 INFO/WebVPN 会话、已有 transport 与 request gate。
+本轮补上 `thu_reference` 已实现、ThuKit 缺失的**电子发票列表与文档**（`dzpj.tsinghua.edu.cn`）。它与 §54 的教学评估域一样不属于原有 zhjw 映射，因此本轮**又新增了一个 selector 允许名单条目**，其余一切沿用已有 INFO/WebVPN 会话、已有 transport 与 request gate。
 
 **新增引擎模块 `invoice_read.rs`**
 
@@ -1162,7 +1162,7 @@ test/public_entrypoints_test.dart | 1 +
 
 **验证**
 
-`cargo test -p tsinghua_kit_engine --lib invoice` 40 项通过（`invoice_tests` 23 项 + `api::runtime::invoice_tests` 8 项，其余为过滤统计）：两跳 handoff 的 URL 与映射约束、缺 ticket 的 roam 页被拒、登录页是会话失败、ticket 不出现在后续请求、列表按精确响应形状解析、空数组是合法空页而解析失败不是空页、越界页在任何列表请求之前被拒、文档读取有界且可解引用、非 PDF 的 200 响应报 `invoice_template`、过期页是会话失败、账号未证明时零请求、引用不跨会话存活、adapter `Debug` 不含标识或映射 token。相邻域同轮复跑：`assessment` 20 项、`program_tests` 17 项、`physical_exam` 16 项通过。`cargo check --workspace --all-targets` 退出 0；严格 `RUSTDOCFLAGS="-D warnings" cargo doc -p tsinghua_kit` 通过；`cargo fmt --all -- --check` 与 `git diff --check` 干净；`flutter analyze lib` 无问题；`flutter test test/public_entrypoints_test.dart` 通过并覆盖 `InvoiceClient`/`InvoicePage`/`InvoiceRecord`/`InvoiceDocument` 与 `maxPage == 1000`、`pageSize == 20`。`docs/api-surface-baseline.json` 已按本节源码与重新渲染的 Rustdoc 刷新。
+`cargo test -p thukit_engine --lib invoice` 40 项通过（`invoice_tests` 23 项 + `api::runtime::invoice_tests` 8 项，其余为过滤统计）：两跳 handoff 的 URL 与映射约束、缺 ticket 的 roam 页被拒、登录页是会话失败、ticket 不出现在后续请求、列表按精确响应形状解析、空数组是合法空页而解析失败不是空页、越界页在任何列表请求之前被拒、文档读取有界且可解引用、非 PDF 的 200 响应报 `invoice_template`、过期页是会话失败、账号未证明时零请求、引用不跨会话存活、adapter `Debug` 不含标识或映射 token。相邻域同轮复跑：`assessment` 20 项、`program_tests` 17 项、`physical_exam` 16 项通过。`cargo check --workspace --all-targets` 退出 0；严格 `RUSTDOCFLAGS="-D warnings" cargo doc -p thukit` 通过；`cargo fmt --all -- --check` 与 `git diff --check` 干净；`flutter analyze lib` 无问题；`flutter test test/public_entrypoints_test.dart` 通过并覆盖 `InvoiceClient`/`InvoicePage`/`InvoiceRecord`/`InvoiceDocument` 与 `maxPage == 1000`、`pageSize == 20`。`docs/api-surface-baseline.json` 已按本节源码与重新渲染的 Rustdoc 刷新。
 
 **顺带修掉的测试基础设施缺陷**
 
@@ -1174,7 +1174,7 @@ test/public_entrypoints_test.dart | 1 +
 
 ## 56. 2026-09-29 零新认证生活域：银行到款（含基金会）与研究生收入
 
-本轮补上 `thu_reference` 已实现、TsinghuaKit 缺失的**银行代发到款**（`yhdf.tsinghua.edu.cn`，`/yhdfcx/search.do` 与 `/yhdfcx_jjh/search.do` 两个路径族）与**研究生收入**（`zzjl.graduate.tsinghua.edu.cn`，`/b/yjsjzxt/v_yjszzjl_yjscwdfmx_cx/pageList`）。两者都是**钱款对账单**，因此共用同一套精确金额与有界读取规则，但各自有独立的 selector、映射与适配器实例。
+本轮补上 `thu_reference` 已实现、ThuKit 缺失的**银行代发到款**（`yhdf.tsinghua.edu.cn`，`/yhdfcx/search.do` 与 `/yhdfcx_jjh/search.do` 两个路径族）与**研究生收入**（`zzjl.graduate.tsinghua.edu.cn`，`/b/yjsjzxt/v_yjszzjl_yjscwdfmx_cx/pageList`）。两者都是**钱款对账单**，因此共用同一套精确金额与有界读取规则，但各自有独立的 selector、映射与适配器实例。
 
 **新增引擎模块 `bank_read.rs` 与 `money.rs`**
 
@@ -1219,9 +1219,9 @@ test/public_entrypoints_test.dart | 1 +
 
 **验证**
 
-`cargo test -p tsinghua_kit_engine --lib -- bank_tests` **28 项通过**（`bank_tests` 20 项 + `api::runtime::bank_tests` 8 项）：年份表单解析与空 option 失败、按表头标签读数（含列序调换）、`SectionCountMismatch` 两例、非精确金额被拒、登录页/超时页是会话失败、表单再编码（含敌意值）、基金会账本的独立 path 与 selector、收入区间两端必须是八位、adapter `Debug` 不含映射 token、映射根之外的 base URL 被拒、批次**顺序**派发（断言 `GET` 后 `POST`，且 body 为 `year=2021&year=2020`）、收入行精确分与请求 query（`ffkssj=20260101&ffjssj=20261231&rows=1000&page=1&sidx=id&sord=asc`）、被拒区间**零请求**、缺 `rows` 是失败而空数组是合法空页、缺 id 行被拒、非精确收入金额被拒；Runtime 8 项覆盖：INFO 会话内读取（5 请求，含映射根路径与批次体）、基金会账本作为同映射的另一条路径、切账本重新证明（10 请求）、`bank_years_empty` 失败且无后续到款请求、过期页 ⇒ `!bank_payment_service_is_proven()`、账号未证明时两次读取均零请求失败、研究生收入走自己的映射（`requests[3]` 断言路径与区间参数）且只证明自己、非数字区间以 `graduate_income_range` 到达调用方并在**发请求之前**被拒（`graduate_income_adapter.is_none()`，INFO 仍证明）。
+`cargo test -p thukit_engine --lib -- bank_tests` **28 项通过**（`bank_tests` 20 项 + `api::runtime::bank_tests` 8 项）：年份表单解析与空 option 失败、按表头标签读数（含列序调换）、`SectionCountMismatch` 两例、非精确金额被拒、登录页/超时页是会话失败、表单再编码（含敌意值）、基金会账本的独立 path 与 selector、收入区间两端必须是八位、adapter `Debug` 不含映射 token、映射根之外的 base URL 被拒、批次**顺序**派发（断言 `GET` 后 `POST`，且 body 为 `year=2021&year=2020`）、收入行精确分与请求 query（`ffkssj=20260101&ffjssj=20261231&rows=1000&page=1&sidx=id&sord=asc`）、被拒区间**零请求**、缺 `rows` 是失败而空数组是合法空页、缺 id 行被拒、非精确收入金额被拒；Runtime 8 项覆盖：INFO 会话内读取（5 请求，含映射根路径与批次体）、基金会账本作为同映射的另一条路径、切账本重新证明（10 请求）、`bank_years_empty` 失败且无后续到款请求、过期页 ⇒ `!bank_payment_service_is_proven()`、账号未证明时两次读取均零请求失败、研究生收入走自己的映射（`requests[3]` 断言路径与区间参数）且只证明自己、非数字区间以 `graduate_income_range` 到达调用方并在**发请求之前**被拒（`graduate_income_adapter.is_none()`，INFO 仍证明）。
 
-`cargo check --workspace --all-targets` 退出 0；严格 `RUSTDOCFLAGS="-D warnings" cargo doc -p tsinghua_kit` 通过；`cargo fmt --all -- --check` 与 `git diff --check` 干净；`flutter analyze lib test` 无问题；`flutter test test/public_entrypoints_test.dart` 通过并覆盖 `BankClient`/`BankPaymentLedger`/`BankReceiptMonth`/`BankReceipt`/`GraduateIncomePage`/`GraduateIncomeRecord` 与 `BankLedger.main`/`foundation`。`docs/api-surface-baseline.json` 已按本节源码与重新渲染的 Rustdoc 刷新（`source_revision`、模块列表新增 `bank_read`、根 `pub use` 计数 50、DTO/方法清单、`direct_state_field_count`、渲染项计数）。
+`cargo check --workspace --all-targets` 退出 0；严格 `RUSTDOCFLAGS="-D warnings" cargo doc -p thukit` 通过；`cargo fmt --all -- --check` 与 `git diff --check` 干净；`flutter analyze lib test` 无问题；`flutter test test/public_entrypoints_test.dart` 通过并覆盖 `BankClient`/`BankPaymentLedger`/`BankReceiptMonth`/`BankReceipt`/`GraduateIncomePage`/`GraduateIncomeRecord` 与 `BankLedger.main`/`foundation`。`docs/api-surface-baseline.json` 已按本节源码与重新渲染的 Rustdoc 刷新（`source_revision`、模块列表新增 `bank_read`、根 `pub use` 计数 50、DTO/方法清单、`direct_state_field_count`、渲染项计数）。
 
 **边界**
 
@@ -1258,13 +1258,13 @@ test/public_entrypoints_test.dart | 1 +
 
 **FFI / Dart**
 
-`sdk_api.rs` 新增 `CourseScoreDto` / `CourseScoreResultDto`（脱敏 `Debug`）与 `ClientHandle::course_score_result(course_id: String)`；FRB 2.13.0 重新生成，生成物未手工编辑。Dart 侧新增 `lib/src/course_score.dart` part 文件与 `lib/course_score.dart` 入口（导出 `CourseScore` / `CourseScoreClient` / `ReadResult` / `TsinghuaKitClient`），`TsinghuaKitClient.courseScore` 暴露该 facade，`test/public_entrypoints_test.dart` 增补对应断言。
+`sdk_api.rs` 新增 `CourseScoreDto` / `CourseScoreResultDto`（脱敏 `Debug`）与 `ClientHandle::course_score_result(course_id: String)`；FRB 2.13.0 重新生成，生成物未手工编辑。Dart 侧新增 `lib/src/course_score.dart` part 文件与 `lib/course_score.dart` 入口（导出 `CourseScore` / `CourseScoreClient` / `ReadResult` / `ThuKitClient`），`ThuKitClient.courseScore` 暴露该 facade，`test/public_entrypoints_test.dart` 增补对应断言。
 
 **验证**
 
-`cargo test -p tsinghua_kit_engine --lib course_score` **11 项通过**（`course_score_tests` 7 项 + `api::runtime::course_score_tests` 4 项）：pinned preset path 与 `presetKey`/`param.XH`/`param.KCH` 的请求体逐字段断言、`Debug` 不含课程名/成绩/学号/课程号、三字段全缺是合法空结果而"有课名无成绩"不是空、格式错误字段与越界学分被拒、课程号与学号两侧的边界（空串、空格、斜杠、`..`、`<script>`、超长、全角数字）被拒、**坏参数在任何请求之前**即以 `course_score_input` 返回且零请求、登录页/WebVPN 标题/超时页/`code:401` 归为 `Session`、非预期 HTML 与坏 `XF` 仍是失败、读 POST 遇 302 报 `Route` 且只发一次；Runtime 4 项覆盖：读取落在既有 thos 映射根内且 body 的 `XH` 等于绑定账号（并断言 DTO 与 `Debug` 都不含学号）、拒绝的课程号零请求、非数字登录名以 `course_score_auth_required` 到达调用方且预设查询**从未发出**、空结果是 `empty == true` 而 HTML/`code:401` 分别报 `course_score_response` / `course_score_auth_required` 且只做一次 pinned handoff。已通过的 `thos` 定向 17 项与 CLI 7 项同轮复跑通过。
+`cargo test -p thukit_engine --lib course_score` **11 项通过**（`course_score_tests` 7 项 + `api::runtime::course_score_tests` 4 项）：pinned preset path 与 `presetKey`/`param.XH`/`param.KCH` 的请求体逐字段断言、`Debug` 不含课程名/成绩/学号/课程号、三字段全缺是合法空结果而"有课名无成绩"不是空、格式错误字段与越界学分被拒、课程号与学号两侧的边界（空串、空格、斜杠、`..`、`<script>`、超长、全角数字）被拒、**坏参数在任何请求之前**即以 `course_score_input` 返回且零请求、登录页/WebVPN 标题/超时页/`code:401` 归为 `Session`、非预期 HTML 与坏 `XF` 仍是失败、读 POST 遇 302 报 `Route` 且只发一次；Runtime 4 项覆盖：读取落在既有 thos 映射根内且 body 的 `XH` 等于绑定账号（并断言 DTO 与 `Debug` 都不含学号）、拒绝的课程号零请求、非数字登录名以 `course_score_auth_required` 到达调用方且预设查询**从未发出**、空结果是 `empty == true` 而 HTML/`code:401` 分别报 `course_score_response` / `course_score_auth_required` 且只做一次 pinned handoff。已通过的 `thos` 定向 17 项与 CLI 7 项同轮复跑通过。
 
-`cargo check --manifest-path rust/Cargo.toml -p tsinghua_kit_engine --lib` 与 `-p tsinghua_kit --lib`、`-p tsinghua_kit_ffi --lib --features ffi-bridge` 退出 0；严格 `RUSTDOCFLAGS="-D warnings" cargo doc -p tsinghua_kit` 通过；`flutter analyze lib test` 无问题；`flutter test test/public_entrypoints_test.dart` 通过并覆盖 `CourseScoreClient` / `CourseScore`。`docs/api-surface-baseline.json` 已按本节源码与重新渲染的 Rustdoc 刷新（`source_revision`、根 `pub use` 计数 51、DTO 清单新增 `ThosCourseScoreDto`、`direct_state_field_count`、渲染项计数）。
+`cargo check --manifest-path rust/Cargo.toml -p thukit_engine --lib` 与 `-p thukit --lib`、`-p thukit_ffi --lib --features ffi-bridge` 退出 0；严格 `RUSTDOCFLAGS="-D warnings" cargo doc -p thukit` 通过；`flutter analyze lib test` 无问题；`flutter test test/public_entrypoints_test.dart` 通过并覆盖 `CourseScoreClient` / `CourseScore`。`docs/api-surface-baseline.json` 已按本节源码与重新渲染的 Rustdoc 刷新（`source_revision`、根 `pub use` 计数 51、DTO 清单新增 `ThosCourseScoreDto`、`direct_state_field_count`、渲染项计数）。
 
 **边界**
 
@@ -1285,7 +1285,7 @@ test/public_entrypoints_test.dart | 1 +
 
 ## 59. 2026-09-29 教学评估提交（一次性写操作）
 
-本轮在 §54 的**只读问卷列表**之上补上 `thu_reference` 已有、TsinghuaKit 缺失的两项写能力：读取某一行问卷的表单（`read_form`）与提交填好的问卷（`submit_form`）。两者与 §54 共用同一个 selector `0D8B99BA23FD2BA22428D9C8AA0AB508` 与同一个 jxgl WebVPN 映射，因此**本轮不新增任何 selector、映射或主机名**，全部落在既有 INFO/WebVPN 会话、既有 `CampusHttpTransport` 与既有 request gate 内。这是本仓库第一个**非只读**学校服务调用，所以本节的重点是"写操作凭什么可以安全暴露"，而不是路径。
+本轮在 §54 的**只读问卷列表**之上补上 `thu_reference` 已有、ThuKit 缺失的两项写能力：读取某一行问卷的表单（`read_form`）与提交填好的问卷（`submit_form`）。两者与 §54 共用同一个 selector `0D8B99BA23FD2BA22428D9C8AA0AB508` 与同一个 jxgl WebVPN 映射，因此**本轮不新增任何 selector、映射或主机名**，全部落在既有 INFO/WebVPN 会话、既有 `CampusHttpTransport` 与既有 request gate 内。这是本仓库第一个**非只读**学校服务调用，所以本节的重点是"写操作凭什么可以安全暴露"，而不是路径。
 
 **不可伪造的提交体是本域的核心设计**
 
@@ -1324,11 +1324,11 @@ test/public_entrypoints_test.dart | 1 +
 
 **验证**
 
-`cargo test -p tsinghua_kit_engine --lib -- assessment` **43 项通过**（`assessment_tests` 34 项 + `api::runtime::assessment_tests` 9 项）：列表解析与拒绝未知层级、表单解析（事务字段、整体评语、每人每题）、显示副本携带服务当前答案、答案集被应用到它所对应的那张表单、形状不符的答案集被拒、视图与答案的 `Debug` 都不含提交状态、一次性提交被确认/被拒/被不重放、未确认提交不重放、被拒答案集在**发送之前**就返回且表单可复用、行引用跨会话不作废他人、adapter `Debug` 不含路由或账号文本；Runtime 9 项覆盖：列表读取落在既有 jxgl 映射根内、按行引用读表单（断言 GET 落在 `/http/{ASSESSMENT_MAPPING}/jxpg/f/jxpg/wj/xs/pgkcForm?wjid=1001&kcbh=1` 且不带 `ticket`）、提交把答案写进服务自己的表单并只派发一次（断言 body 含 `wjid=1001`、`pjfs_1=7`、`jtjy_1=%E8%AE%B2%E5%BE%97%E5%BE%88%E5%A5%BD`，且第二次提交**零请求**）、未确认提交不被重放、对未打开的行提交答案被拒、未证明账号零请求。
+`cargo test -p thukit_engine --lib -- assessment` **43 项通过**（`assessment_tests` 34 项 + `api::runtime::assessment_tests` 9 项）：列表解析与拒绝未知层级、表单解析（事务字段、整体评语、每人每题）、显示副本携带服务当前答案、答案集被应用到它所对应的那张表单、形状不符的答案集被拒、视图与答案的 `Debug` 都不含提交状态、一次性提交被确认/被拒/被不重放、未确认提交不重放、被拒答案集在**发送之前**就返回且表单可复用、行引用跨会话不作废他人、adapter `Debug` 不含路由或账号文本；Runtime 9 项覆盖：列表读取落在既有 jxgl 映射根内、按行引用读表单（断言 GET 落在 `/http/{ASSESSMENT_MAPPING}/jxpg/f/jxpg/wj/xs/pgkcForm?wjid=1001&kcbh=1` 且不带 `ticket`）、提交把答案写进服务自己的表单并只派发一次（断言 body 含 `wjid=1001`、`pjfs_1=7`、`jtjy_1=%E8%AE%B2%E5%BE%97%E5%BE%88%E5%A5%BD`，且第二次提交**零请求**）、未确认提交不被重放、对未打开的行提交答案被拒、未证明账号零请求。
 
-SDK `cargo test -p tsinghua_kit --all-targets` 28 项通过（`client_api` 12 + `public_api` 16；其中 `tests/public_api.rs` 新增两项：`assessment_reads_require_identity_without_hiding_the_service` 断言无身份时是 `Service::Assessment` + `SessionRequired`；`assessment_answers_are_bounded_and_redact_their_comments` 断言越界分数被拒、评语原文不出现在 `Debug`），`rust_consumers_can_import_curated_domain_modules_without_ffi` 增补全部新公开类型的导入与 `ASSESSMENT_MIN_SCORE == 1` / `ASSESSMENT_MAX_SCORE == 7` 断言。FFI `cargo test -p tsinghua_kit_ffi --features ffi-bridge --lib` 38 项通过，其中两项为本轮新增：`assessment_writes_reject_unknown_row_handles_before_reading`（伪造 UUID 的表单与提交都在读之前以 `assessment`/`context_mismatch` 被拒，且账号仍是 `SignedOut`）与 `assessment_bridge_debug_omits_questions_comments_and_handles`（两种 `Debug` 渲染都不含课程名/教师名/题干/评语/答案/句柄原文）。
+SDK `cargo test -p thukit --all-targets` 28 项通过（`client_api` 12 + `public_api` 16；其中 `tests/public_api.rs` 新增两项：`assessment_reads_require_identity_without_hiding_the_service` 断言无身份时是 `Service::Assessment` + `SessionRequired`；`assessment_answers_are_bounded_and_redact_their_comments` 断言越界分数被拒、评语原文不出现在 `Debug`），`rust_consumers_can_import_curated_domain_modules_without_ffi` 增补全部新公开类型的导入与 `ASSESSMENT_MIN_SCORE == 1` / `ASSESSMENT_MAX_SCORE == 7` 断言。FFI `cargo test -p thukit_ffi --features ffi-bridge --lib` 38 项通过，其中两项为本轮新增：`assessment_writes_reject_unknown_row_handles_before_reading`（伪造 UUID 的表单与提交都在读之前以 `assessment`/`context_mismatch` 被拒，且账号仍是 `SignedOut`）与 `assessment_bridge_debug_omits_questions_comments_and_handles`（两种 `Debug` 渲染都不含课程名/教师名/题干/评语/答案/句柄原文）。
 
-`cargo check --workspace --all-targets` 退出 0（engine lib 的 warning 数与 HEAD 逐条相同，均为 71 条既有无关项，无新增；本轮新增的 `SUGGESTION_INPUT_MARKER` 未使用警告在收尾时删除了该常量，因为题干里的评语输入实际是按 `class` 属性而非按这个字面量识别的，留着它只会误导后来者）；严格 `RUSTDOCFLAGS="-D warnings" cargo doc -p tsinghua_kit` 通过；`cargo fmt --all -- --check` 与 `git diff --check` 干净；`flutter analyze lib test` 无问题；`flutter test test/public_entrypoints_test.dart` 通过并覆盖 `AssessmentForm` / `AssessmentQuestion` / `AssessmentPerson` / `AssessmentAnswers` / `AssessmentPersonAnswers` / `AssessmentQuestionAnswer` 与 `minScore == 1`、`maxScore == 7`。`docs/api-surface-baseline.json` 已按本节源码与重新渲染的 Rustdoc 刷新：`source_revision` 前进、模块列表仍 61、根 `pub use` 计数仍 51、`rendered_crate_root_item_counts` 为 struct 301 / enum 143 / constant 45（新增的正是本轮 9 个 struct、2 个 enum、3 个常量）、DTO 清单新增 6 项、方法清单新增 3 项（含 §57 的 `load_course_score_result`）、`direct_state_field_count` 110。同时修掉三处本轮新引入的 rustdoc 断链（`campus_html`、`AssessmentQuestion`、`parse_assessment_form_html` 与 `apply_to` 指向私有项），并把 §57/§58 遗留的文档一致性问题一并更正：`ThosCourseScoreDto` 定义在 `api/thos.rs` 而不在 `runtime.rs`，baseline 的方法行号此前取自 §55 的源码状态，现已按当前源码重新抽取（行号、签名、顺序全部与 `struct.CampusRuntime` 的 Rustdoc 源码锚点逐一核对一致）。
+`cargo check --workspace --all-targets` 退出 0（engine lib 的 warning 数与 HEAD 逐条相同，均为 71 条既有无关项，无新增；本轮新增的 `SUGGESTION_INPUT_MARKER` 未使用警告在收尾时删除了该常量，因为题干里的评语输入实际是按 `class` 属性而非按这个字面量识别的，留着它只会误导后来者）；严格 `RUSTDOCFLAGS="-D warnings" cargo doc -p thukit` 通过；`cargo fmt --all -- --check` 与 `git diff --check` 干净；`flutter analyze lib test` 无问题；`flutter test test/public_entrypoints_test.dart` 通过并覆盖 `AssessmentForm` / `AssessmentQuestion` / `AssessmentPerson` / `AssessmentAnswers` / `AssessmentPersonAnswers` / `AssessmentQuestionAnswer` 与 `minScore == 1`、`maxScore == 7`。`docs/api-surface-baseline.json` 已按本节源码与重新渲染的 Rustdoc 刷新：`source_revision` 前进、模块列表仍 61、根 `pub use` 计数仍 51、`rendered_crate_root_item_counts` 为 struct 301 / enum 143 / constant 45（新增的正是本轮 9 个 struct、2 个 enum、3 个常量）、DTO 清单新增 6 项、方法清单新增 3 项（含 §57 的 `load_course_score_result`）、`direct_state_field_count` 110。同时修掉三处本轮新引入的 rustdoc 断链（`campus_html`、`AssessmentQuestion`、`parse_assessment_form_html` 与 `apply_to` 指向私有项），并把 §57/§58 遗留的文档一致性问题一并更正：`ThosCourseScoreDto` 定义在 `api/thos.rs` 而不在 `runtime.rs`，baseline 的方法行号此前取自 §55 的源码状态，现已按当前源码重新抽取（行号、签名、顺序全部与 `struct.CampusRuntime` 的 Rustdoc 源码锚点逐一核对一致）。
 
 **边界**
 
@@ -1336,7 +1336,7 @@ SDK `cargo test -p tsinghua_kit --all-targets` 28 项通过（`client_api` 12 + 
 
 ## 60. 2026-09-29 宿舍洗衣与清紫源泉订水的第三方只读域
 
-本轮补上 `thu_reference` 已有、TsinghuaKit 完全缺失的两类宿舍生活能力：**宿舍洗衣机状态**（杰力洗衣 / 海乐生活 / 小蓝洗衣三家第三方厂商）与**清紫源泉桶装水订水户查询**。两者都不是学校服务、都没有校园账号绑定、都不在 WebVPN 允许名单内，因此本节的重点是"为什么它们可以进这个仓库"以及"边界画在哪里"，而不是路径。
+本轮补上 `thu_reference` 已有、ThuKit 完全缺失的两类宿舍生活能力：**宿舍洗衣机状态**（杰力洗衣 / 海乐生活 / 小蓝洗衣三家第三方厂商）与**清紫源泉桶装水订水户查询**。两者都不是学校服务、都没有校园账号绑定、都不在 WebVPN 允许名单内，因此本节的重点是"为什么它们可以进这个仓库"以及"边界画在哪里"，而不是路径。
 
 **为什么不需要新增 selector、映射或`Service` 认证**
 
@@ -1367,21 +1367,21 @@ SDK `cargo test -p tsinghua_kit --all-targets` 28 项通过（`client_api` 12 + 
 **SDK / FFI / Dart**
 
 - 引擎：新增 `washer_read.rs`（适配器 + 三家解析器）、`water_read.rs`、`laundry_api.rs`（公开门面与 serde DTO）。`laundry_api` 的 `LaundryError` / `WaterLookupError` 各自带 `diagnostic_code()`；水品牌的 `WATER_BRANDS` 表把厂商自己的标识映射成中文名，表外的品牌原样返回而不是被抹成空。
-- SDK：`pub mod laundry` 与 `pub mod water`，`tsinghua-kit/src/lib.rs` 不新增 `Client` 访问器（这两个读不需要 Client 的会话状态，与 `classify_login_stage` 同类，直接是自由函数）。
+- SDK：`pub mod laundry` 与 `pub mod water`，`thukit/src/lib.rs` 不新增 `Client` 访问器（这两个读不需要 Client 的会话状态，与 `classify_login_stage` 同类，直接是自由函数）。
 - FFI：`ClientHandle` 上新增 `laundry_buildings` / `laundry_rooms` / `water_user` / `water_brand_labels`，四个自由函数 `laundry_providers()` / `laundry_statuses()` / `water_brands()`。所有新 DTO 的 `Debug` 手工脱敏（楼栋只打 `id_present` / `name_present` 与厂商 key、楼栋组只打 `building_count`、机器名/类型/房间只打 `*_present`、房间只打 `machine_count`、一次读只打 `room_count` 与厂商自己的失败分类、订水记录只打 `name_present` 与 `address_len`），因为楼栋名、房间号、机器名和住户姓名都是账号相关或个人信息。选项表（厂商/状态/品牌）本身就是厂商的公开标签，保持 `derive(Debug)`。引擎错误到桥接码的映射集中在 `laundry_vendor_code` / `water_error`：配置与调用方输入 ⇒ `invalid_input`、传输失败 ⇒ `network_unavailable`、非 2xx ⇒ `service_unavailable`、越出原点 ⇒ `redirect_refused`、改版/非 JSON/厂商业务失败 ⇒ `invalid_response`；两条映射各自带上自己的 `service`（`laundry` / `water`），订水的错误不冒充洗衣，因此 App 侧的两个回退文案行不会互相串。FRB 2.13.0 重新生成，生成物未手工编辑。
-- Dart：`lib/src/laundry.dart` + `lib/laundry.dart`、`lib/src/water.dart` + `lib/water.dart`，`TsinghuaKitClient` 增 `laundry` / `water` 两个 facade（与 `bank` / `invoice` 同构），`LaundryClient.providers()` / `statuses()` 与 `WaterClient.brands()` 是静态的，因为它们不需要 Client 实例。
+- Dart：`lib/src/laundry.dart` + `lib/laundry.dart`、`lib/src/water.dart` + `lib/water.dart`，`ThuKitClient` 增 `laundry` / `water` 两个 facade（与 `bank` / `invoice` 同构），`LaundryClient.providers()` / `statuses()` 与 `WaterClient.brands()` 是静态的，因为它们不需要 Client 实例。
 
 **验证**
 
-`cargo test --manifest-path rust/Cargo.toml -p tsinghua_kit_engine --lib -- washer_read water_read laundry_api` **33 项通过**（洗衣 18 + 订水 9 + 门面 5）：杰力分组与排序、业务失败不是空列表、状态文案含不可识别项时的降级、杰力设备缺房间 ⇒ 改版、海乐跨搜索点去重与过滤（要清华、不要中学）、海乐分类失败上报、小蓝完整信封（5 台覆盖四种状态加一台无状态码）、小蓝未知楼栋/缺设备列表/缺 organization ⇒ 改版、HTML ⇒ `NotJson`、503 ⇒ `HttpStatus`、原点校验拒绝 ftp/userinfo/query/fragment/非 URL、相对路径不能越出原点、厂商 key 往返、状态 key 稳定、未来与过去的完成时间、诊断码互不相同、`Debug` 脱敏；订水的记录读取与表单字段断言、被拒编号零请求、HTML ⇒ `NotJson`、502 ⇒ `HttpStatus`、原点校验、路径封闭、品牌表、诊断码互不相同、`Debug` 不含编号；门面的厂商/状态表闭合、部分读取保留厂商自己的失败分类、未知厂商零请求、诊断码前缀。
+`cargo test --manifest-path rust/Cargo.toml -p thukit_engine --lib -- washer_read water_read laundry_api` **33 项通过**（洗衣 18 + 订水 9 + 门面 5）：杰力分组与排序、业务失败不是空列表、状态文案含不可识别项时的降级、杰力设备缺房间 ⇒ 改版、海乐跨搜索点去重与过滤（要清华、不要中学）、海乐分类失败上报、小蓝完整信封（5 台覆盖四种状态加一台无状态码）、小蓝未知楼栋/缺设备列表/缺 organization ⇒ 改版、HTML ⇒ `NotJson`、503 ⇒ `HttpStatus`、原点校验拒绝 ftp/userinfo/query/fragment/非 URL、相对路径不能越出原点、厂商 key 往返、状态 key 稳定、未来与过去的完成时间、诊断码互不相同、`Debug` 脱敏；订水的记录读取与表单字段断言、被拒编号零请求、HTML ⇒ `NotJson`、502 ⇒ `HttpStatus`、原点校验、路径封闭、品牌表、诊断码互不相同、`Debug` 不含编号；门面的厂商/状态表闭合、部分读取保留厂商自己的失败分类、未知厂商零请求、诊断码前缀。
 
-桥接层另有 4 项定向测试：楼栋与楼栋组的 `Debug` 只留存在性与计数（`private-building` / `private-key` / `private-label` 都不出现）、机器与房间的 `Debug` 不出现机器名/类型/房间号、一次读的 `Debug` 保留 `room_count` 与厂商自己的失败分类、订水记录只留 `name_present` 与 `address_len`；`laundry_providers()` / `laundry_statuses()` / `water_brands()` 三张表闭合且标签非空；被拒的厂商 key、楼栋 id 与订水编号都在**没有任何请求**的前提下以 `invalid_input` 返回，且 `auth_status` 仍是 `SignedOut`。SDK crate 的 `public_api` 增补这两个域的公开类型与两条自由函数的编译检查（16 项通过，`client_api` 12 项通过）。`cargo check --manifest-path rust/Cargo.toml --workspace --all-targets` 退出 0（新增的 `LAUNDRY_PROVIDERS` / `water_brand_name` 未使用导入在收尾时修正，engine lib 的 warning 数与 HEAD 逐条相同，均为既有无关项）；严格 `RUSTDOCFLAGS="-D warnings" cargo doc -p tsinghua_kit` 通过；`flutter analyze lib test` 无问题；`flutter test test/public_entrypoints_test.dart` 通过并覆盖 `LaundryClient` / `LaundryBuilding` / `LaundryBuildingGroup` / `LaundryMachine` / `LaundryRoom` / `LaundryRoomsReport` / `LaundryProviderOption` / `LaundryStatus` 六个状态与部分读取、`WaterClient` / `WaterUser` / `WaterBrandOption`。`docs/api-surface-baseline.json` 已刷新：模块列表 61 → 64（新增 `laundry_api` / `washer_read` / `water_read`）、`root_public_use` 计数仍 51（引擎根 `pub use` 未变）、`runtime.line_count` 仍 27896（本轮未动 runtime）、`scope` 追加本轮说明。
+桥接层另有 4 项定向测试：楼栋与楼栋组的 `Debug` 只留存在性与计数（`private-building` / `private-key` / `private-label` 都不出现）、机器与房间的 `Debug` 不出现机器名/类型/房间号、一次读的 `Debug` 保留 `room_count` 与厂商自己的失败分类、订水记录只留 `name_present` 与 `address_len`；`laundry_providers()` / `laundry_statuses()` / `water_brands()` 三张表闭合且标签非空；被拒的厂商 key、楼栋 id 与订水编号都在**没有任何请求**的前提下以 `invalid_input` 返回，且 `auth_status` 仍是 `SignedOut`。SDK crate 的 `public_api` 增补这两个域的公开类型与两条自由函数的编译检查（16 项通过，`client_api` 12 项通过）。`cargo check --manifest-path rust/Cargo.toml --workspace --all-targets` 退出 0（新增的 `LAUNDRY_PROVIDERS` / `water_brand_name` 未使用导入在收尾时修正，engine lib 的 warning 数与 HEAD 逐条相同，均为既有无关项）；严格 `RUSTDOCFLAGS="-D warnings" cargo doc -p thukit` 通过；`flutter analyze lib test` 无问题；`flutter test test/public_entrypoints_test.dart` 通过并覆盖 `LaundryClient` / `LaundryBuilding` / `LaundryBuildingGroup` / `LaundryMachine` / `LaundryRoom` / `LaundryRoomsReport` / `LaundryProviderOption` / `LaundryStatus` 六个状态与部分读取、`WaterClient` / `WaterUser` / `WaterBrandOption`。`docs/api-surface-baseline.json` 已刷新：模块列表 61 → 64（新增 `laundry_api` / `washer_read` / `water_read`）、`root_public_use` 计数仍 51（引擎根 `pub use` 未变）、`runtime.line_count` 仍 27896（本轮未动 runtime）、`scope` 追加本轮说明。
 
 **未验证**：三个洗衣厂商与订水厂商的线上可用性**均未验证**，需要另行真实只读验收；在此之前不得用 fixture 或空结果冒充线上证据。**未执行任何真实账号登录或第三方服务请求**；未实现宿舍卫生分（§58 的结论不变）。
 
 ## 61. 2026-09-29 体育场馆资源与预约记录（只读）
 
-本轮补上 `thu_reference` 已有、TsinghuaKit 完全缺失的**体育场馆**域（`体育场馆`）：场地资源（限额 + 已配置手机号 + 当日的可预约时段表）与本人预约记录（未支付 + 已支付两张表）。选择器 `5539ECF8CD815C7D3F5A8EE0A2D72441`、映射 `a5a70f8834396657761d88e29d51367b6a00`，主机 `50.tsinghua.edu.cn`（参考自己的 `SPORTS_MAKE_ORDER_URL` 里直接写着这个主机名，故主机是**有证据的**；`info_session.rs::map_additional_roaming` 新增的 `SPORTS_WEBVPN_TARGET` 分支只声明"这个选择器属于哪个主机"，本身不授予任何权限）。
+本轮补上 `thu_reference` 已有、ThuKit 完全缺失的**体育场馆**域（`体育场馆`）：场地资源（限额 + 已配置手机号 + 当日的可预约时段表）与本人预约记录（未支付 + 已支付两张表）。选择器 `5539ECF8CD815C7D3F5A8EE0A2D72441`、映射 `a5a70f8834396657761d88e29d51367b6a00`，主机 `50.tsinghua.edu.cn`（参考自己的 `SPORTS_MAKE_ORDER_URL` 里直接写着这个主机名，故主机是**有证据的**；`info_session.rs::map_additional_roaming` 新增的 `SPORTS_WEBVPN_TARGET` 分支只声明"这个选择器属于哪个主机"，本身不授予任何权限）。
 
 **不新增认证、不新增 `ServiceId`**
 
@@ -1409,15 +1409,15 @@ SDK `cargo test -p tsinghua_kit --all-targets` 28 项通过（`client_api` 12 + 
 **SDK / FFI / Dart**
 
 - 引擎：新增 `sports_read.rs`（适配器 + 有界语句扫描器 + 4 个公开解析函数）与 `#[cfg(test)] mod sports_tests`；`lib.rs` 导出 `SportsAdapter` / `SportsProfile` / `SportsResources` / `SportsResource` / `SportsReservationRecord` / `PAID_METHOD` / 路径常量等。runtime 新增 `SportsResourcesResultDto` / `SportsRecordsResultDto`、`sports_adapter` / `sports_proof` 两个字段、`ensure_/prepare_/load_*` / `invalidate_sports_session` / `sports_service_is_proven`。
-- SDK：`pub mod sports`；`tsinghua-kit/src/client.rs` 新增 `Client::sports()` 与 `SportsClient::{resources, records}`（薄包装，与 `ElectricityClient` 同构），两者都 `Service::Sports` + `ReadSource::Live`（永不走缓存：留一份时段表等于把已被订走的场地显示为空的）。
+- SDK：`pub mod sports`；`thukit/src/client.rs` 新增 `Client::sports()` 与 `SportsClient::{resources, records}`（薄包装，与 `ElectricityClient` 同构），两者都 `Service::Sports` + `ReadSource::Live`（永不走缓存：留一份时段表等于把已被订走的场地显示为空的）。
 - FFI：`ClientHandle` 新增 `sports_resources_result(gym_id, item_id, date)` 与 `sports_records_result()`，六个桥接 DTO（`SportsResourceDto` / `SportsResourcesDto` / `SportsResourcesResultDto` / `SportsReservationRecordDto` / `SportsRecordsDataDto` / `SportsRecordsResultDto`），`Debug` 全部手工脱敏。FRB 2.13.0 重新生成，生成物未手工编辑。
-- Dart：`lib/src/sports.dart`（part 文件）+ `lib/sports.dart` 入口，`TsinghuaKitClient` 增 `sports` facade。`SportsResources.data` 与 `SportsResourcesResultDto` 的列表都是 `List.unmodifiable`，所以调用方无法把场馆没发的时段表当成场馆发的。
+- Dart：`lib/src/sports.dart`（part 文件）+ `lib/sports.dart` 入口，`ThuKitClient` 增 `sports` facade。`SportsResources.data` 与 `SportsResourcesResultDto` 的列表都是 `List.unmodifiable`，所以调用方无法把场馆没发的时段表当成场馆发的。
 
 **验证**
 
-`cargo test --manifest-path rust/Cargo.toml -p tsinghua_kit_engine sports_tests` **16 项通过**：一次资源读上报限额、手机号与时段（含一个 hash 语句写了别的 id 的时段被丢弃、一个完全没有 hash 语句的时段被丢弃）、一次记录读上报两张表、无法识别的手机号文案是错误而 `do_not` 是"合法地没有"、路标缺失/歧义 ⇒ `UnrecognizedRow`、无表格 ⇒ `MissingTable`、空表格 ⇒ 合法的空列表、已支付载体形状不符 ⇒ `UnrecognizedRow`、不可读的时段条目 ⇒ 错误而非更短的列表、登录页/过期页 ⇒ `is_session_expired()`、被拒的场馆值**零请求**、502 ⇒ `HttpStatus`、越出映射的重定向 ⇒ `UnexpectedOrigin`、base URL 归一化（裸主机与映射根两种）、15 个诊断码两两不同、`Debug` 不出现 hash / 手机号 / `BOOK-1` / `PAY-1`。
+`cargo test --manifest-path rust/Cargo.toml -p thukit_engine sports_tests` **16 项通过**：一次资源读上报限额、手机号与时段（含一个 hash 语句写了别的 id 的时段被丢弃、一个完全没有 hash 语句的时段被丢弃）、一次记录读上报两张表、无法识别的手机号文案是错误而 `do_not` 是"合法地没有"、路标缺失/歧义 ⇒ `UnrecognizedRow`、无表格 ⇒ `MissingTable`、空表格 ⇒ 合法的空列表、已支付载体形状不符 ⇒ `UnrecognizedRow`、不可读的时段条目 ⇒ 错误而非更短的列表、登录页/过期页 ⇒ `is_session_expired()`、被拒的场馆值**零请求**、502 ⇒ `HttpStatus`、越出映射的重定向 ⇒ `UnexpectedOrigin`、base URL 归一化（裸主机与映射根两种）、15 个诊断码两两不同、`Debug` 不出现 hash / 手机号 / `BOOK-1` / `PAY-1`。
 
-SDK `public_api` 增补 `compile_sports_api` 编译检查与两项活动断言（**18 项通过**）：无会话时 `resources` / `records` 都以 `Service::Sports` + `SessionRequired` 返回且账号仍是 `SignedOut`；空场馆号、非数字 item、`2026-02-30`、`2026-9-30` 四种参数都在**没有任何会话工作**的前提下以 `InvalidInput` 返回。桥接层另有 2 项定向测试：时段/记录/资源的 `Debug` 只保留 `has_res_hash` / `has_book_id` / `has_pay_id` / `phone_present` 与计数，被拒参数同样零请求且 `auth_status` 仍是 `SignedOut`。`cargo check --manifest-path rust/Cargo.toml --workspace --all-targets` 退出 0（FFI 侧唯一 warning 是 HEAD 就有的 `physical_exam` / `program` 未使用导入，与本轮无关，逐条核对未新增）；严格 `RUSTDOCFLAGS="-D warnings" cargo doc -p tsinghua_kit` 退出 0；`flutter analyze lib test` 无问题；`flutter test test/public_entrypoints_test.dart` 通过并覆盖 `SportsClient` / `SportsResource` / `SportsResources` / `SportsReservationRecord`（含 `List.unmodifiable` 与 `cost` 原样保留）。`docs/api-surface-baseline.json` 已刷新：模块列表 64 → 65（新增 `sports_read`）、引擎根 `pub use` 51 → 52、渲染项计数 `struct 301→312` / `enum 143→148` / `fn 50→55` / `constant 45→51`、`runtime.line_count` 27896 → 28148、`direct_state_field_count` 110 → 112、runtime DTO 68 → 74、runtime 公开方法 92 → 94、`scope` 追加本轮说明。
+SDK `public_api` 增补 `compile_sports_api` 编译检查与两项活动断言（**18 项通过**）：无会话时 `resources` / `records` 都以 `Service::Sports` + `SessionRequired` 返回且账号仍是 `SignedOut`；空场馆号、非数字 item、`2026-02-30`、`2026-9-30` 四种参数都在**没有任何会话工作**的前提下以 `InvalidInput` 返回。桥接层另有 2 项定向测试：时段/记录/资源的 `Debug` 只保留 `has_res_hash` / `has_book_id` / `has_pay_id` / `phone_present` 与计数，被拒参数同样零请求且 `auth_status` 仍是 `SignedOut`。`cargo check --manifest-path rust/Cargo.toml --workspace --all-targets` 退出 0（FFI 侧唯一 warning 是 HEAD 就有的 `physical_exam` / `program` 未使用导入，与本轮无关，逐条核对未新增）；严格 `RUSTDOCFLAGS="-D warnings" cargo doc -p thukit` 退出 0；`flutter analyze lib test` 无问题；`flutter test test/public_entrypoints_test.dart` 通过并覆盖 `SportsClient` / `SportsResource` / `SportsResources` / `SportsReservationRecord`（含 `List.unmodifiable` 与 `cost` 原样保留）。`docs/api-surface-baseline.json` 已刷新：模块列表 64 → 65（新增 `sports_read`）、引擎根 `pub use` 51 → 52、渲染项计数 `struct 301→312` / `enum 143→148` / `fn 50→55` / `constant 45→51`、`runtime.line_count` 27896 → 28148、`direct_state_field_count` 110 → 112、runtime DTO 68 → 74、runtime 公开方法 92 → 94、`scope` 追加本轮说明。
 
 **未验证**：体育场馆域的线上可用性**未验证**，需要另行真实只读验收；在此之前不得用 fixture 或空结果冒充线上证据。**未执行任何真实账号登录或场馆服务请求，也未发起下单、支付、退订或手机号更新**（这些在该模块里根本不存在）。宿舍卫生分的结论（§58）不变。
 
@@ -1444,7 +1444,7 @@ SDK `public_api` 增补 `compile_sports_api` 编译检查与两项活动断言�
 
 **验证**
 
-`cargo test --manifest-path rust/Cargo.toml -p tsinghua_kit_engine --lib -- registrar_api::tests` **3 项通过**：九个字母在服务值故意不同（`Some(3.9)`）时仍被覆盖为旧表值、表外的 `A+` / `P` 与空成绩沿用服务值而不被发明、服务值为 `None` 时表外成绩仍为 `None`（缺失不是零）、成绩文本带首尾空白时仍能命中（` B ` ⇒ 3.0、`\tC+\n` ⇒ 2.3）。`cargo check --workspace --all-targets` 退出 0；严格 `RUSTDOCFLAGS="-D warnings" cargo doc -p tsinghua_kit` 退出 0；`flutter analyze lib test` 无问题；`flutter test test/public_entrypoints_test.dart` 通过。渲染项计数与模块数**未变**（新增的是方法与常量，不改变引擎根的 `pub use` 数量）。**未执行任何真实账号请求**；`getReport` 的 `bx` 过滤仍未实现。
+`cargo test --manifest-path rust/Cargo.toml -p thukit_engine --lib -- registrar_api::tests` **3 项通过**：九个字母在服务值故意不同（`Some(3.9)`）时仍被覆盖为旧表值、表外的 `A+` / `P` 与空成绩沿用服务值而不被发明、服务值为 `None` 时表外成绩仍为 `None`（缺失不是零）、成绩文本带首尾空白时仍能命中（` B ` ⇒ 3.0、`\tC+\n` ⇒ 2.3）。`cargo check --workspace --all-targets` 退出 0；严格 `RUSTDOCFLAGS="-D warnings" cargo doc -p thukit` 退出 0；`flutter analyze lib test` 无问题；`flutter test test/public_entrypoints_test.dart` 通过。渲染项计数与模块数**未变**（新增的是方法与常量，不改变引擎根的 `pub use` 数量）。**未执行任何真实账号请求**；`getReport` 的 `bx` 过滤仍未实现。
 
 ## 63. 2026-09-29 INFO 新闻写操作（收藏与订阅规则，一次性写）
 
@@ -1486,7 +1486,7 @@ SDK `public_api` 增补 `compile_sports_api` 编译检查与两项活动断言�
 
 **验证**
 
-引擎定向（loopback fixture，无任何真实账号 / Cookie / CSRF 值）：`backend_repair_news` **48 项通过**，其中适配器层 11 项——`addFavorite` 恰好 2 次请求（bootstrap + 写）且断言线上形状含 `/common/addFavorite/XXFB/article-1`、`_csrf=fixture-csrf`；`delFavorite` 用删除路由；订阅新增是**一个**表单且带 `dygz=%7B…` 与 `mkid=XXFB`；订阅删除路径含 `/common/deleteSubscribeCondition/rule-9/XXFB`；服务端拒绝（5 种返回体）**从不重放**；302 **不被跟随**（第三个 fixture 故意未被消费）；登录页 ⇒ `LoginRequired`；500 ⇒ `Unrecognized`；**读计划 ⇒ `InvalidConfig` 且零请求**；无条件订阅 ⇒ `EmptySubscriptionCondition`；路径段穿越矩阵（`../secret`、`a/b`、`a\b`、`a?b`、`a#b`、`a&b=c`、`a%b`）全部拒绝。runtime 层 `backend_refactor_news` **20 项通过**（含 8 项新 fixture + 1 项 `info_news_page_cache_is_still_current` 单元测试 + 1 项条件指纹单元测试）：单次 dispatch 且记录写时刻、被替换的链接使代数失效且旧引用零请求、缺 INFO 适配器时明确断言而不是偷偷开第二条认证链、结果不确定的写**不被重试**、重复订阅条件在 Rust 内被拒（服务端只看到 2 次请求）、空条件零请求、刚读出的 selector 用完即退休（再用即拒）、别的账号的 selector 被拒。SDK `public_api` **19 项通过**（新增 `ArticleRef` 导入、`compile_news_api` 里四个写调用的编译检查、`accepts_public_types::<ArticleRef>`、以及"无会话时每个写都以 `Service::News` + `SessionRequired` 返回且账号仍是 `SignedOut`"的身份门禁测试）。桥接层 `--lib` **45 项通过**（新增 `news_writes_only_accept_handles_this_client_returned`：伪造/别的 handle ⇒ `context_mismatch`，无条件订阅 ⇒ `invalid_input`，且 `auth_status` 仍是 `SignedOut`）。`cargo check --workspace --all-targets` 退出 0；`cargo fmt --all --check` 干净；严格 `RUSTDOCFLAGS="-D warnings" cargo doc -p tsinghua_kit` 退出 0（引擎 crate 仍有两处**HEAD 既有**的私有文档链接告警：`assessment_read.rs` → `campus_html`、`invoice_read.rs` → `follow_invoice_handoff`，与本轮无关，逐字比对未改动）；`flutter analyze lib test` 无问题；`flutter test test/public_entrypoints_test.dart` 通过并覆盖四个引用类型（私有构造 ⇒ 调用方只能从本 Client 的读拿到）。
+引擎定向（loopback fixture，无任何真实账号 / Cookie / CSRF 值）：`backend_repair_news` **48 项通过**，其中适配器层 11 项——`addFavorite` 恰好 2 次请求（bootstrap + 写）且断言线上形状含 `/common/addFavorite/XXFB/article-1`、`_csrf=fixture-csrf`；`delFavorite` 用删除路由；订阅新增是**一个**表单且带 `dygz=%7B…` 与 `mkid=XXFB`；订阅删除路径含 `/common/deleteSubscribeCondition/rule-9/XXFB`；服务端拒绝（5 种返回体）**从不重放**；302 **不被跟随**（第三个 fixture 故意未被消费）；登录页 ⇒ `LoginRequired`；500 ⇒ `Unrecognized`；**读计划 ⇒ `InvalidConfig` 且零请求**；无条件订阅 ⇒ `EmptySubscriptionCondition`；路径段穿越矩阵（`../secret`、`a/b`、`a\b`、`a?b`、`a#b`、`a&b=c`、`a%b`）全部拒绝。runtime 层 `backend_refactor_news` **20 项通过**（含 8 项新 fixture + 1 项 `info_news_page_cache_is_still_current` 单元测试 + 1 项条件指纹单元测试）：单次 dispatch 且记录写时刻、被替换的链接使代数失效且旧引用零请求、缺 INFO 适配器时明确断言而不是偷偷开第二条认证链、结果不确定的写**不被重试**、重复订阅条件在 Rust 内被拒（服务端只看到 2 次请求）、空条件零请求、刚读出的 selector 用完即退休（再用即拒）、别的账号的 selector 被拒。SDK `public_api` **19 项通过**（新增 `ArticleRef` 导入、`compile_news_api` 里四个写调用的编译检查、`accepts_public_types::<ArticleRef>`、以及"无会话时每个写都以 `Service::News` + `SessionRequired` 返回且账号仍是 `SignedOut`"的身份门禁测试）。桥接层 `--lib` **45 项通过**（新增 `news_writes_only_accept_handles_this_client_returned`：伪造/别的 handle ⇒ `context_mismatch`，无条件订阅 ⇒ `invalid_input`，且 `auth_status` 仍是 `SignedOut`）。`cargo check --workspace --all-targets` 退出 0；`cargo fmt --all --check` 干净；严格 `RUSTDOCFLAGS="-D warnings" cargo doc -p thukit` 退出 0（引擎 crate 仍有两处**HEAD 既有**的私有文档链接告警：`assessment_read.rs` → `campus_html`、`invoice_read.rs` → `follow_invoice_handoff`，与本轮无关，逐字比对未改动）；`flutter analyze lib test` 无问题；`flutter test test/public_entrypoints_test.dart` 通过并覆盖四个引用类型（私有构造 ⇒ 调用方只能从本 Client 的读拿到）。
 
 同一 `news` 过滤器下另有 **5 项 HEAD 既有失败**（`backend_repair_business_news_ui_id_uses_the_returned_article_link`、`backend_repair_info_news_cache_miss_lazily_establishes_info`、`backend_repair_info_news_stale_cache_attempts_lazy_refresh_then_falls_back`、`info_session::tests::fixture_promotes_after_cookie_handoff_probe_and_executes_news`、`info_session::tests::news_read_rejects_a_valid_envelope_from_another_target_route`）：用 `git stash push -u` 在**同一 fixture 环境**下重建并重跑，失败集合逐项相同，逐字确认与本轮无关。
 
@@ -1540,7 +1540,7 @@ SDK `public_api` 增补 `compile_sports_api` 编译检查与两项活动断言�
 
 **验证**
 
-引擎定向（loopback fixture，无任何真实账号 / Cookie / 令牌值）：`library_write` **22 项通过**——预约恰好 2 次请求（令牌读 + 写）且断言线上形状含 `POST /api.php/spaces/701/book`、`access_token=fa-9b7c`、`userid=<fixture>`、`segment=9001`、`type=2`、`operateChannel=2`，而 `LibraryWritePlan` 的 `Debug` 既不出现令牌也不出现账号；取消恰好 2 次请求且断言 `POST /api.php/profile/books/202009111837`、`_method=delete`、`id=202009111837`；拒答与不可读答复各**只发一次**；缺令牌时零写请求且错误文本不含 `access_token`；16 列布局被换掉时以 `InvalidRecord` 拒绝而不是把相邻列当成预约；`Debug` 断言预约记录不泄露 `menuDel` 的参数但保留 `cancellable: true`。runtime 层 `a_selector_from_an_older_read_is_not_accepted` 通过（别的账号 / 未知 / 301 秒三种失效）。桥接层新增 2 项（`library_writes_only_accept_handles_this_client_returned` 与 `library_reservation_bridge_debug_omits_the_cancellation_handle`），`cargo test -p tsinghua_kit_ffi --lib --features ffi-bridge` **47 项通过**。SDK `public_api` **20 项通过**（新增 `compile_library_api` 里的预约/记录/取消编译检查与 `library_reservation_entries_report_the_missing_session_instead_of_an_outcome`），`client_api` 12 项通过。`cargo check --workspace --all-targets` 退出 0；`cargo fmt --all -- --check` 干净；严格 `RUSTDOCFLAGS="-D warnings" cargo doc -p tsinghua_kit` 退出 0；`flutter analyze lib test` 无问题；`flutter test test/public_entrypoints_test.dart` 通过并覆盖三个新类型与"服务未给取消控件时引用为 null"这一语义。THUdo 侧新增 `('library', …)` 七条文案（其中 `outcome_unconfirmed` 明确读作"请勿重复提交、可刷新预约记录查看"），`flutter test test/tsinghua_kit_failure_test.dart` 10 项通过。
+引擎定向（loopback fixture，无任何真实账号 / Cookie / 令牌值）：`library_write` **22 项通过**——预约恰好 2 次请求（令牌读 + 写）且断言线上形状含 `POST /api.php/spaces/701/book`、`access_token=fa-9b7c`、`userid=<fixture>`、`segment=9001`、`type=2`、`operateChannel=2`，而 `LibraryWritePlan` 的 `Debug` 既不出现令牌也不出现账号；取消恰好 2 次请求且断言 `POST /api.php/profile/books/202009111837`、`_method=delete`、`id=202009111837`；拒答与不可读答复各**只发一次**；缺令牌时零写请求且错误文本不含 `access_token`；16 列布局被换掉时以 `InvalidRecord` 拒绝而不是把相邻列当成预约；`Debug` 断言预约记录不泄露 `menuDel` 的参数但保留 `cancellable: true`。runtime 层 `a_selector_from_an_older_read_is_not_accepted` 通过（别的账号 / 未知 / 301 秒三种失效）。桥接层新增 2 项（`library_writes_only_accept_handles_this_client_returned` 与 `library_reservation_bridge_debug_omits_the_cancellation_handle`），`cargo test -p thukit_ffi --lib --features ffi-bridge` **47 项通过**。SDK `public_api` **20 项通过**（新增 `compile_library_api` 里的预约/记录/取消编译检查与 `library_reservation_entries_report_the_missing_session_instead_of_an_outcome`），`client_api` 12 项通过。`cargo check --workspace --all-targets` 退出 0；`cargo fmt --all -- --check` 干净；严格 `RUSTDOCFLAGS="-D warnings" cargo doc -p thukit` 退出 0；`flutter analyze lib test` 无问题；`flutter test test/public_entrypoints_test.dart` 通过并覆盖三个新类型与"服务未给取消控件时引用为 null"这一语义。THUdo 侧新增 `('library', …)` 七条文案（其中 `outcome_unconfirmed` 明确读作"请勿重复提交、可刷新预约记录查看"），`flutter test test/thukit_failure_test.dart` 10 项通过。
 
 同一 `library` 过滤器下另有 **4 项 HEAD 既有失败**（`backend_repair_cached_library_read_uses_existing_expiry_gate`、`backend_repair_proven_library_action_survives_unavailable_info_bootstrap`、`backend_repair_runtime_library_segments_and_seats_reach_safe_dtos`、`backend_repair_binding_library_timestamp_date_must_match_segment_day`）：用 `git stash push -u` 在**同一 fixture 环境**下重建并重跑，失败集合逐项相同（HEAD 58 通过 / 4 失败，本轮 80 通过 / 4 失败），逐字确认与本轮无关——它们直接安装 library 证明却从不填充 `library_section_ids`，因此 `load_library_day_segments` 会以 `library_section_unconfirmed` 拒绝该 section。本轮**未修**这四项：它们与本次新增的写路径无关，改动它们会掩盖真正的原因。
 
@@ -1594,7 +1594,7 @@ SDK `public_api` 增补 `compile_sports_api` 编译检查与两项活动断言�
 
 引擎定向（loopback fixture，无任何真实账号 / Cookie / 座位号）：`library_write` **29 项通过**（前一个子域的 22 项 + 本子域 7 项）。插座 7 项断言：恰好 1 次请求且是 `POST /api/socket`；`Content-Type: application/json`；体内恰好出现 `"seatId":701` 与 `"isavailable":true`；体内**不出现** `access_token` 与 `userid`；`LibrarySocketWritePlan` 的 `Debug` 不出现 `701`；关方向序列化为 `"isavailable":false`；空体被接受而失败措辞被归类为 `Refused`；HTML 与未知 JSON 形状都是 `Unrecognized` 且**只发一次**；会话过期页归 `LoginRequired`；`seat_id == 0` 在**零请求**前被拒。判定表本身另有一项纯函数用例逐项固定上述四种接受形状与六种不接受形状。
 
-桥接层 `cargo test -p tsinghua_kit_ffi --lib --features ffi-bridge` **47 项通过**；SDK `public_api` **20 项通过**（`compile_library_api` 增补插座调用与"写完之后插座读仍可用"的编译检查）；`cargo check -p tsinghua_kit_ffi --all-targets --features ffi-bridge` 无新增警告（顺带清掉了 `sdk_api.rs` 里**本轮之前就存在**的 6 个未使用导入警告）；`cargo fmt --all -- --check` 干净；`git diff --check` 干净；严格 `RUSTDOCFLAGS="-D warnings" cargo doc -p tsinghua_kit` 退出 0；`flutter analyze lib test` 无问题；`flutter test test/public_entrypoints_test.dart` 通过。
+桥接层 `cargo test -p thukit_ffi --lib --features ffi-bridge` **47 项通过**；SDK `public_api` **20 项通过**（`compile_library_api` 增补插座调用与"写完之后插座读仍可用"的编译检查）；`cargo check -p thukit_ffi --all-targets --features ffi-bridge` 无新增警告（顺带清掉了 `sdk_api.rs` 里**本轮之前就存在**的 6 个未使用导入警告）；`cargo fmt --all -- --check` 干净；`git diff --check` 干净；严格 `RUSTDOCFLAGS="-D warnings" cargo doc -p thukit` 退出 0；`flutter analyze lib test` 无问题；`flutter test test/public_entrypoints_test.dart` 通过。
 
 同 `library` 过滤器下的 **4 项 HEAD 既有失败**（`backend_repair_cached_library_read_uses_existing_expiry_gate`、`backend_repair_proven_library_action_survives_unavailable_info_bootstrap`、`backend_repair_runtime_library_segments_and_seats_reach_safe_dtos`、`backend_repair_binding_library_timestamp_date_must_match_segment_day`）与 §64 记录的是同一批：它们直接安装 library 证明却从不填充 `library_seat_section_ids`，因此 `load_library_day_segments` 以 `library_section_unconfirmed` 拒绝该 section。本轮**未修**，原因同 §64（与新增写路径无关）。本子域在 `library` 过滤器下新增 7 项、全绿，因此这一轮该过滤器共 91 项、87 通过 / 4 失败。
 
@@ -1633,17 +1633,17 @@ SDK `public_api` 增补 `compile_sports_api` 编译检查与两项活动断言�
 **SDK / FFI / Dart**
 
 - 引擎：新增模块 `reserves_read`（14 struct / 5 enum / 3 fn / 5 const）、`ReservesSearch` 与 `ReservesAdapter` 等；`info_session.rs` 新增一条允许名单分支；`api/runtime.rs` 新增 `load_reserves_search_result` / `load_reserves_detail_result` 两个公开方法与三个状态字段；`client.rs` 新增 `ReservesClient`。检索在**任何会话工作之前**先约束书名与页码，被拒的参数不会花掉一次 handoff；检索与会话过期走既有的"失效 → INFO 刷新 → 重试一次"模式，第二次仍过期就失败。详情读**刻意不透明重试**：重建适配器会丢掉书目标识，所以过期时直接失败并提示重新检索，而不是悄悄读另一本书。
-- SDK：`tsinghua-kit/src/lib.rs` 新增 `pub mod reserves { … }` 再导出块，`client.rs` 新增 `Client::reserves()` 与薄包装 `ReservesClient`（含 `MAX_PAGE`）。
+- SDK：`thukit/src/lib.rs` 新增 `pub mod reserves { … }` 再导出块，`client.rs` 新增 `Client::reserves()` 与薄包装 `ReservesClient`（含 `MAX_PAGE`）。
 - FFI：`ClientHandle` 新增 `reserves_search_result` / `reserves_detail_result` 与 `reserves_references` 句柄表（连同 `invalidate_auth_bound_references` 一起清空）；新增 `ReservesBookDto`（`Debug` 只印 `reference_present` 与书名等书目字段，**不印句柄**）、`ReservesSearchDataDto` / `ReservesSearchResultDto` / `ReservesChapterDto` / `ReservesDetailDataDto` / `ReservesDetailResultDto`；FRB 2.13.0 重新生成，生成物未手工编辑。
-- Dart：`lib/src/reserves.dart`（part）+ `lib/reserves.dart` 入口 + `lib/tsinghua_kit.dart` 的 `part`/字段；`ReservesClient.search({bookName, page})` 与 `detail({referenceId})`，`maxPage = 1000`。总数与页数是 `BigInt`（FFI 的 `u64`）。
+- Dart：`lib/src/reserves.dart`（part）+ `lib/reserves.dart` 入口 + `lib/thukit.dart` 的 `part`/字段；`ReservesClient.search({bookName, page})` 与 `detail({referenceId})`，`maxPage = 1000`。总数与页数是 `BigInt`（FFI 的 `u64`）。
 
 **验证**
 
-引擎定向（loopback fixture，无任何真实账号 / Cookie / 书目标识）：`cargo test -p tsinghua_kit_engine reserves_tests` **32 项通过 / 0 失败**，覆盖正常页、空页（计数器为 0）、缺计数器、计数器非 0 而块为空、缺书名 / 缺 `bookId` / 缺字段、非 HTML 响应、5xx、空体、超时文案、WebVPN 门户页、服务自己的未登录提示、图片与章节链接重写与拒绝、私有转义的逐字节形状、引用跨适配器 / 跨检索失效、以及"参考的恢复载荷没有登记成漫游 selector"。
+引擎定向（loopback fixture，无任何真实账号 / Cookie / 书目标识）：`cargo test -p thukit_engine reserves_tests` **32 项通过 / 0 失败**，覆盖正常页、空页（计数器为 0）、缺计数器、计数器非 0 而块为空、缺书名 / 缺 `bookId` / 缺字段、非 HTML 响应、5xx、空体、超时文案、WebVPN 门户页、服务自己的未登录提示、图片与章节链接重写与拒绝、私有转义的逐字节形状、引用跨适配器 / 跨检索失效、以及"参考的恢复载荷没有登记成漫游 selector"。
 
-桥接层 `cargo test -p tsinghua_kit_ffi --lib`（含 `--features ffi-bridge` 与不带该特性两种配置）**49 项通过**，其中本轮新增 2 项（`reserves_bridge_debug_omits_the_opaque_row_handle`、`reserves_refusals_need_no_account_and_no_request`）。SDK `cargo test -p tsinghua_kit` **21 项通过**（`public_api` 新增 `reserves_refuses_unusable_search_text_before_any_session_check`，`compile_reserves_api` 与 `rust_consumers_can_import_curated_domain_modules_without_ffi` 增补馆藏类型）。`cargo fmt --all -- --check` 与 `git diff --check` 干净；严格 `RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps -p tsinghua_kit` 退出 0；`flutter analyze lib test` 无问题；`flutter test test/public_entrypoints_test.dart` 通过并覆盖 `ReservesClient` / `ReservesSearch` / `ReservesBook` / `ReservesBookDetail` / `ReservesChapter` / `maxPage == 1000` 与两张列表的不可变。
+桥接层 `cargo test -p thukit_ffi --lib`（含 `--features ffi-bridge` 与不带该特性两种配置）**49 项通过**，其中本轮新增 2 项（`reserves_bridge_debug_omits_the_opaque_row_handle`、`reserves_refusals_need_no_account_and_no_request`）。SDK `cargo test -p thukit` **21 项通过**（`public_api` 新增 `reserves_refuses_unusable_search_text_before_any_session_check`，`compile_reserves_api` 与 `rust_consumers_can_import_curated_domain_modules_without_ffi` 增补馆藏类型）。`cargo fmt --all -- --check` 与 `git diff --check` 干净；严格 `RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps -p thukit` 退出 0；`flutter analyze lib test` 无问题；`flutter test test/public_entrypoints_test.dart` 通过并覆盖 `ReservesClient` / `ReservesSearch` / `ReservesBook` / `ReservesBookDetail` / `ReservesChapter` / `maxPage == 1000` 与两张列表的不可变。
 
-**同过滤器下的既有失败**：`library` 过滤器仍为 87 通过 / 4 失败，与本轮之前记录的**同一批 4 项**（`backend_repair_cached_library_read_uses_existing_expiry_gate`、`backend_repair_proven_library_action_survives_unavailable_info_bootstrap`、`backend_repair_runtime_library_segments_and_seats_reach_safe_dtos`、`backend_repair_binding_library_timestamp_date_must_match_segment_day`），原因是它们直接安装 library 证明却从不填充 `library_seat_section_ids`，与新增读路径无关；本轮**未修**。`tsinghua_kit_ffi` 的 `classroom_contract` 集成测试 3 项失败（`MissingDateHeaders`）经 `git stash` 对照确认为 **HEAD 既有**，同样不是本轮引入。
+**同过滤器下的既有失败**：`library` 过滤器仍为 87 通过 / 4 失败，与本轮之前记录的**同一批 4 项**（`backend_repair_cached_library_read_uses_existing_expiry_gate`、`backend_repair_proven_library_action_survives_unavailable_info_bootstrap`、`backend_repair_runtime_library_segments_and_seats_reach_safe_dtos`、`backend_repair_binding_library_timestamp_date_must_match_segment_day`），原因是它们直接安装 library 证明却从不填充 `library_seat_section_ids`，与新增读路径无关；本轮**未修**。`thukit_ffi` 的 `classroom_contract` 集成测试 3 项失败（`MissingDateHeaders`）经 `git stash` 对照确认为 **HEAD 既有**，同样不是本轮引入。
 
 **baseline**
 
@@ -1692,17 +1692,17 @@ SDK `public_api` 增补 `compile_sports_api` 编译检查与两项活动断言�
 **SDK / FFI / Dart**
 
 - 引擎：新增模块 `library_room_read`（12 struct / 5 enum / 2 fn / 5 const）；`info_session.rs` 新增一条允许名单分支；`api/runtime.rs` 新增 `load_library_room_catalog_result` / `load_library_room_records_result` 两个公开方法与三个状态字段（`library_room_adapter` / `library_room_proof` / `last_library_room_failure_code`）、六个 DTO；`client.rs` 新增 `LibraryRoomClient`（含 `MAX_WINDOW_DAYS`）；`ServiceId::Info` 的失效分支里补上 `invalidate_library_room_session()`。两条读都走"失效 → INFO 刷新 → 重试一次"的既有模式，第二次仍过期就失败。
-- SDK：`tsinghua-kit/src/lib.rs` 新增 `pub mod library_room { … }` 再导出块，`client.rs` 新增 `Client::library_room()` 与薄包装 `LibraryRoomClient`。
+- SDK：`thukit/src/lib.rs` 新增 `pub mod library_room { … }` 再导出块，`client.rs` 新增 `Client::library_room()` 与薄包装 `LibraryRoomClient`。
 - FFI：`ClientHandle` 新增 `library_room_catalog_result` / `library_room_records_result`；新增 `LibraryRoomDto` / `LibraryRoomKindDto` / `LibraryRoomCatalogDataDto` / `LibraryRoomCatalogResultDto` / `LibraryRoomMemberDto` / `LibraryRoomRecordDto` / `LibraryRoomRecordsDataDto` / `LibraryRoomRecordsResultDto`。两张含个人数据的 DTO 有**自定义 `Debug`**：成员只印 `name_present`，预约行只印六个 `*_present` 与 `member_count`，名字、房间名与时间一个都不印。FRB 重新生成，生成物未手工编辑。
-- Dart：`lib/src/library_room.dart`（part）+ `lib/library_room.dart` 入口 + `lib/tsinghua_kit.dart` 的 `part`/字段；`LibraryRoomClient.catalog()` 与 `records({begin, end})`，`maxWindowDays = 31`。`deviceId` / `minReserveMinutes` / `kindId` 是 `u64` → `BigInt`；`roomCount` 是 `u32` → 普通 `int`（与 `u64` 不同，生成物在每个平台上都是 `int`）。
+- Dart：`lib/src/library_room.dart`（part）+ `lib/library_room.dart` 入口 + `lib/thukit.dart` 的 `part`/字段；`LibraryRoomClient.catalog()` 与 `records({begin, end})`，`maxWindowDays = 31`。`deviceId` / `minReserveMinutes` / `kindId` 是 `u64` → `BigInt`；`roomCount` 是 `u32` → 普通 `int`（与 `u64` 不同，生成物在每个平台上都是 `int`）。
 
 **验证**
 
-引擎定向（loopback fixture，无任何真实账号 / Cookie / 房间标识）：`cargo test -p tsinghua_kit_engine library_room_tests` **42 项通过 / 0 失败**，覆盖信封形状、字符串化 id、真实空目录、缺 `roomInfos`、缺/空名字、负 id、控制字符、超长字段被拒而不是被截断、服务拒绝带自己的数字、缺 `data`、非信封体、WebVPN 门户页、超时页、空体、记录形状、**成员账号名不进投影记录**（断言 `Debug` 里没有该账号名）、无设备的预约、缺字段、空列表、窗口校验（反向、`2026-02-30`、`today`、带引号的值）、窗口上下界（正好等于上界通过、超一天被拒）、未补零日期被规范化而不是原样送出、目录计划不带查询、两条 loopback 读的路径与查询逐字节形状、不可用窗口不花请求、登录页回答、**非登录页的 HTML 不折叠成会话失败**、服务拒绝、非 JSON 内容类型、500、401、跨源 302 在**被跟随之前**就被拒（且只发出 1 次请求）、同源但映射外的 302、配置路径规范化与错令牌被拒、profile 固定、以及"CAB 身份登录策略从未登记为漫游 selector"和"映射令牌带固定前缀"。
+引擎定向（loopback fixture，无任何真实账号 / Cookie / 房间标识）：`cargo test -p thukit_engine library_room_tests` **42 项通过 / 0 失败**，覆盖信封形状、字符串化 id、真实空目录、缺 `roomInfos`、缺/空名字、负 id、控制字符、超长字段被拒而不是被截断、服务拒绝带自己的数字、缺 `data`、非信封体、WebVPN 门户页、超时页、空体、记录形状、**成员账号名不进投影记录**（断言 `Debug` 里没有该账号名）、无设备的预约、缺字段、空列表、窗口校验（反向、`2026-02-30`、`today`、带引号的值）、窗口上下界（正好等于上界通过、超一天被拒）、未补零日期被规范化而不是原样送出、目录计划不带查询、两条 loopback 读的路径与查询逐字节形状、不可用窗口不花请求、登录页回答、**非登录页的 HTML 不折叠成会话失败**、服务拒绝、非 JSON 内容类型、500、401、跨源 302 在**被跟随之前**就被拒（且只发出 1 次请求）、同源但映射外的 302、配置路径规范化与错令牌被拒、profile 固定、以及"CAB 身份登录策略从未登记为漫游 selector"和"映射令牌带固定前缀"。
 
-桥接层 `cargo test -p tsinghua_kit_ffi --lib`（含 `--features ffi-bridge` 与不带该特性两种配置）**51 项通过**，其中本轮新增 2 项（`library_room_bridge_debug_omits_names_and_times`、`library_room_refusals_need_no_account_and_no_request`）。SDK `cargo test -p tsinghua_kit` **22 项通过**（新增 `library_room_refuses_an_unusable_window_before_any_session_check`，`compile_library_room_api` 与 `rust_consumers_can_import_curated_domain_modules_without_ffi` 增补该域类型与 `MAX_WINDOW_DAYS == 31`）。`cargo fmt --all -- --check` 与 `git diff --check` 干净；严格 `RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps -p tsinghua_kit` 退出 0；`flutter analyze lib test` 无问题；`flutter test test/public_entrypoints_test.dart` 通过并覆盖 `LibraryRoomClient` / `LibraryRoom` / `LibraryRoomKind` / `LibraryRoomCatalog` / `LibraryRoomRecord` / `LibraryRoomMember`、`maxWindowDays == 31`、空目录只由 `roomCount == 0` 得出，以及两张列表的不可变。
+桥接层 `cargo test -p thukit_ffi --lib`（含 `--features ffi-bridge` 与不带该特性两种配置）**51 项通过**，其中本轮新增 2 项（`library_room_bridge_debug_omits_names_and_times`、`library_room_refusals_need_no_account_and_no_request`）。SDK `cargo test -p thukit` **22 项通过**（新增 `library_room_refuses_an_unusable_window_before_any_session_check`，`compile_library_room_api` 与 `rust_consumers_can_import_curated_domain_modules_without_ffi` 增补该域类型与 `MAX_WINDOW_DAYS == 31`）。`cargo fmt --all -- --check` 与 `git diff --check` 干净；严格 `RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps -p thukit` 退出 0；`flutter analyze lib test` 无问题；`flutter test test/public_entrypoints_test.dart` 通过并覆盖 `LibraryRoomClient` / `LibraryRoom` / `LibraryRoomKind` / `LibraryRoomCatalog` / `LibraryRoomRecord` / `LibraryRoomMember`、`maxWindowDays == 31`、空目录只由 `roomCount == 0` 得出，以及两张列表的不可变。
 
-**同过滤器下的既有失败**：`library` 过滤器仍为 87 通过 / 4 失败，与本轮之前记录的**同一批 4 项**（`backend_repair_cached_library_read_uses_existing_expiry_gate`、`backend_repair_proven_library_action_survives_unavailable_info_bootstrap`、`backend_repair_runtime_library_segments_and_seats_reach_safe_dtos`、`backend_repair_binding_library_timestamp_date_must_match_segment_day`），原因是它们直接安装 library 证明却从不填充 `library_seat_section_ids`，与新增读路径无关；本轮**未修**。`tsinghua_kit_ffi` 的 `classroom_contract` 集成测试 3 项失败（`MissingDateHeaders`）经 `git stash` 对照确认为 **HEAD 既有**，同样不是本轮引入。整个 `--lib` 引擎套件在本机 HEAD 上还会因一个既有的栈溢出而中断（`backend_repair_learn_fresh_announcement_cache_skips_live_handoff`），因此本轮的判据是**定向**测试而不是整套。
+**同过滤器下的既有失败**：`library` 过滤器仍为 87 通过 / 4 失败，与本轮之前记录的**同一批 4 项**（`backend_repair_cached_library_read_uses_existing_expiry_gate`、`backend_repair_proven_library_action_survives_unavailable_info_bootstrap`、`backend_repair_runtime_library_segments_and_seats_reach_safe_dtos`、`backend_repair_binding_library_timestamp_date_must_match_segment_day`），原因是它们直接安装 library 证明却从不填充 `library_seat_section_ids`，与新增读路径无关；本轮**未修**。`thukit_ffi` 的 `classroom_contract` 集成测试 3 项失败（`MissingDateHeaders`）经 `git stash` 对照确认为 **HEAD 既有**，同样不是本轮引入。整个 `--lib` 引擎套件在本机 HEAD 上还会因一个既有的栈溢出而中断（`backend_repair_learn_fresh_announcement_cache_skips_live_handoff`），因此本轮的判据是**定向**测试而不是整套。
 
 **baseline**
 
@@ -1763,9 +1763,9 @@ SDK `public_api` 增补 `compile_sports_api` 编译检查与两项活动断言�
 
 **验证**
 
-引擎定向（loopback fixture，无任何真实账号 / Cookie / 卡号）：`cargo test -p tsinghua_kit_engine --lib campus_card` **61 项通过 / 0 失败**，其中本轮新增 17 项（11 项模块单元测试 + 6 项 loopback）：密码类值的拒绝与脱敏、计划 `Debug` 只印线名与 `has_relative_path`、五条路由都不带查询、QR 路由永不成为操作、限额字段的线配对、挂失/解挂用 `txpasswd` 而改密用 `authOldPwd`、圈存体不带密码、越界金额在计划之前被拒、只有服务自己的错误令牌算拒绝、显式失败标记可识别；loopback 侧覆盖"恰好发一次且只发那一条路由"、"拒绝是确定的而传输失败不是"、"不可读答复判为未确认且不重发"、"会话消失时报告而不是重试"、"另一个账号的响应被拒且零写请求"（内联形状的 `Debug` 里没有密码、也没有服务文案）。桥接层 `cargo test -p tsinghua_kit_ffi --lib` **53 项通过**，本轮新增 2 项（7 种非法输入在**任何会话存在之前**被判 `invalid_input`；一个形状合法的圈存在**没有会话**时报 `session_required` 而不是 `outcome_unconfirmed`）。SDK `cargo test -p tsinghua_kit`（含 `public_api` 22 项、`client_api` 12 项）全部通过。`cargo check --workspace --all-targets` 退出 0；`cargo fmt --all -- --check` 干净；`git diff --check` 干净；`flutter analyze lib test` 无问题；`flutter test test/public_entrypoints_test.dart` 通过并覆盖 `CampusCardClient` / 三个本地常量 / 空的卡号引用语义。
+引擎定向（loopback fixture，无任何真实账号 / Cookie / 卡号）：`cargo test -p thukit_engine --lib campus_card` **61 项通过 / 0 失败**，其中本轮新增 17 项（11 项模块单元测试 + 6 项 loopback）：密码类值的拒绝与脱敏、计划 `Debug` 只印线名与 `has_relative_path`、五条路由都不带查询、QR 路由永不成为操作、限额字段的线配对、挂失/解挂用 `txpasswd` 而改密用 `authOldPwd`、圈存体不带密码、越界金额在计划之前被拒、只有服务自己的错误令牌算拒绝、显式失败标记可识别；loopback 侧覆盖"恰好发一次且只发那一条路由"、"拒绝是确定的而传输失败不是"、"不可读答复判为未确认且不重发"、"会话消失时报告而不是重试"、"另一个账号的响应被拒且零写请求"（内联形状的 `Debug` 里没有密码、也没有服务文案）。桥接层 `cargo test -p thukit_ffi --lib` **53 项通过**，本轮新增 2 项（7 种非法输入在**任何会话存在之前**被判 `invalid_input`；一个形状合法的圈存在**没有会话**时报 `session_required` 而不是 `outcome_unconfirmed`）。SDK `cargo test -p thukit`（含 `public_api` 22 项、`client_api` 12 项）全部通过。`cargo check --workspace --all-targets` 退出 0；`cargo fmt --all -- --check` 干净；`git diff --check` 干净；`flutter analyze lib test` 无问题；`flutter test test/public_entrypoints_test.dart` 通过并覆盖 `CampusCardClient` / 三个本地常量 / 空的卡号引用语义。
 
-**同过滤器下的既有失败**：`library` 过滤器仍为既有的 4 项失败，`tsinghua_kit_ffi` 的 `classroom_contract` 集成测试 3 项 `MissingDateHeaders` 失败，均为 HEAD 既有、与本轮无关（见 §64 与 §67 的归因），本轮**未修**。整套 `--lib` 引擎运行仍会因既有的栈溢出中断（`backend_repair_learn_fresh_announcement_cache_skips_live_handoff`），因此判据是**定向**测试。
+**同过滤器下的既有失败**：`library` 过滤器仍为既有的 4 项失败，`thukit_ffi` 的 `classroom_contract` 集成测试 3 项 `MissingDateHeaders` 失败，均为 HEAD 既有、与本轮无关（见 §64 与 §67 的归因），本轮**未修**。整套 `--lib` 引擎运行仍会因既有的栈溢出中断（`backend_repair_learn_fresh_announcement_cache_skips_live_handoff`），因此判据是**定向**测试。
 
 **baseline**
 
@@ -1847,9 +1847,9 @@ https://webvpn.tsinghua.edu.cn/http/77726476706e69737468656265737421fdee49932a35
 
 **验证**
 
-引擎定向：`cargo test -p tsinghua_kit_engine --lib dorm_password` **14 项通过 / 0 失败**（13 项 loopback/单元 + 1 项错误码映射），覆盖：口令值的拒绝与脱敏、计划 `Debug` 只印字段名与 `fields` 数量、旧口令字段送空而新口令重复两次、表单解析回显每个隐藏字段并容忍页面指令开头、非本表单的页面被拒、分类器只接受肯定证据、**恰好发一次**且 POST 体里带页面自己的 `__VIEWSTATE` 与冒号事件目标、不可读答复判为未确认、会话消失时不发请求、页面失去表单时不发请求、登录重定向判为会话失效、空表单被接受而失败状态判为未确认、越界 base URL 被拒。桥接层 `cargo test -p tsinghua_kit_ffi --lib` **55 项通过**（本轮新增 2 项：无会话时报 `session_required` 而非 `outcome_unconfirmed`；四种非法输入在任何会话工作之前判 `invalid_input`）。SDK `cargo test -p tsinghua_kit --test public_api` **23 项通过**。`cargo check --workspace --all-targets` 退出 0；`cargo fmt --all -- --check` 干净；`RUSTDOCFLAGS="-D warnings" cargo doc -p tsinghua_kit` 干净；`flutter analyze lib test` 无问题；`flutter test test/public_entrypoints_test.dart` 通过。
+引擎定向：`cargo test -p thukit_engine --lib dorm_password` **14 项通过 / 0 失败**（13 项 loopback/单元 + 1 项错误码映射），覆盖：口令值的拒绝与脱敏、计划 `Debug` 只印字段名与 `fields` 数量、旧口令字段送空而新口令重复两次、表单解析回显每个隐藏字段并容忍页面指令开头、非本表单的页面被拒、分类器只接受肯定证据、**恰好发一次**且 POST 体里带页面自己的 `__VIEWSTATE` 与冒号事件目标、不可读答复判为未确认、会话消失时不发请求、页面失去表单时不发请求、登录重定向判为会话失效、空表单被接受而失败状态判为未确认、越界 base URL 被拒。桥接层 `cargo test -p thukit_ffi --lib` **55 项通过**（本轮新增 2 项：无会话时报 `session_required` 而非 `outcome_unconfirmed`；四种非法输入在任何会话工作之前判 `invalid_input`）。SDK `cargo test -p thukit --test public_api` **23 项通过**。`cargo check --workspace --all-targets` 退出 0；`cargo fmt --all -- --check` 干净；`RUSTDOCFLAGS="-D warnings" cargo doc -p thukit` 干净；`flutter analyze lib test` 无问题；`flutter test test/public_entrypoints_test.dart` 通过。
 
-**同过滤器下的既有失败**：`library` 过滤器仍为既有的 4 项失败，`tsinghua_kit_ffi` 的 `classroom_contract` 集成测试 3 项 `MissingDateHeaders` 失败，引擎 rustdoc `-D warnings` 仍有 4 条既有私有链接错误（`assessment_read`/`invoice_read`/`library_room_read`/`reserves_read`），整套 `--lib` 引擎运行仍会因既有栈溢出中断（`backend_repair_learn_fresh_announcement_cache_skips_live_handoff`）——均为 HEAD 既有、与本轮无关（见 §64/§67/§68 的归因），本轮**未修**。
+**同过滤器下的既有失败**：`library` 过滤器仍为既有的 4 项失败，`thukit_ffi` 的 `classroom_contract` 集成测试 3 项 `MissingDateHeaders` 失败，引擎 rustdoc `-D warnings` 仍有 4 条既有私有链接错误（`assessment_read`/`invoice_read`/`library_room_read`/`reserves_read`），整套 `--lib` 引擎运行仍会因既有栈溢出中断（`backend_repair_learn_fresh_announcement_cache_skips_live_handoff`）——均为 HEAD 既有、与本轮无关（见 §64/§67/§68 的归因），本轮**未修**。
 
 **baseline**
 
@@ -1967,11 +1967,11 @@ if (response.includes("找回密码")) { throw new LibError(); }
 
 **验证**
 
-引擎定向：`cargo test -p tsinghua_kit_engine --lib sports` **27 项通过 / 0 失败**（`sports_tests` 16 项只读 + `sports_write_tests` 9 项写 + `api::runtime::sports_write_runtime` 2 项；§61 的 16 项不变）。写半 9 项覆盖：下单体恰好是观测到的 13 个字段且 booking hash 只出现在 `allFieldTime` 里、账号 id 不进下单体、只有场馆自己的 `预定成功` 算接受而**另一句可读的 `msg` 是拒绝**（且拒绝措辞不出现在 `Debug` 里）、HTML/空体/无 `msg` 的对象一律未确认而**不是**拒绝、未跟随的重定向判未确认且**只发一次**、401 与登录重定向在任何体被读取之前判会话失效、验证码是图片否则是错误（登录页冒充 `image/png` 与真图冒充 `text/html` 两种都拒）、退订体只有 `bookId` 且可读但非肯定的回答是未确认、联系电话路由体为空且 query 里带账号 id、`Debug` 不出现验证码 / `res_hash` / 手机号 / 账号 id、每个调用方值（空与超长）、成本（空/带空格/科学计数/超 42）、场馆与日期（`2024-09-31`、`2024-9-20`）、hash 形状、账号 id 非数字都在**任何请求存在之前**被拒、支付链的三条路径都无法被任何计划指向。runtime 2 项断言 selector 只对**产生它的那次读与那个账号**有效（别人的账号、未知 selector、超过 300 秒、没有 owner 四种都解析为 `None`），以及单笔上界确实是观察到的那个常量。
+引擎定向：`cargo test -p thukit_engine --lib sports` **27 项通过 / 0 失败**（`sports_tests` 16 项只读 + `sports_write_tests` 9 项写 + `api::runtime::sports_write_runtime` 2 项；§61 的 16 项不变）。写半 9 项覆盖：下单体恰好是观测到的 13 个字段且 booking hash 只出现在 `allFieldTime` 里、账号 id 不进下单体、只有场馆自己的 `预定成功` 算接受而**另一句可读的 `msg` 是拒绝**（且拒绝措辞不出现在 `Debug` 里）、HTML/空体/无 `msg` 的对象一律未确认而**不是**拒绝、未跟随的重定向判未确认且**只发一次**、401 与登录重定向在任何体被读取之前判会话失效、验证码是图片否则是错误（登录页冒充 `image/png` 与真图冒充 `text/html` 两种都拒）、退订体只有 `bookId` 且可读但非肯定的回答是未确认、联系电话路由体为空且 query 里带账号 id、`Debug` 不出现验证码 / `res_hash` / 手机号 / 账号 id、每个调用方值（空与超长）、成本（空/带空格/科学计数/超 42）、场馆与日期（`2024-09-31`、`2024-9-20`）、hash 形状、账号 id 非数字都在**任何请求存在之前**被拒、支付链的三条路径都无法被任何计划指向。runtime 2 项断言 selector 只对**产生它的那次读与那个账号**有效（别人的账号、未知 selector、超过 300 秒、没有 owner 四种都解析为 `None`），以及单笔上界确实是观察到的那个常量。
 
-桥接层 `cargo test -p tsinghua_kit_ffi --lib` **55 项通过**（本轮 2 项定向：`Debug` 不出现 booking token、账号手机号、私有 selector 与验证码字节，而 `SportsCaptchaDto` 只打 `content_type` 与 `byte_len`；被拒参数零请求且 `auth_status` 仍是 `SignedOut`）。SDK `cargo test -p tsinghua_kit --test public_api` **24 项通过**（新增一项：无会话时 `captcha` / `make_order` / `unsubscribe` 都以 `Service::Sports` + `SessionRequired` 返回、**不是** `OutcomeUnconfirmed`，且账号仍是 `SignedOut`——一个根本没派发的调用没有未知效果）。`cargo check --workspace --all-targets` 退出 0；`cargo fmt --all -- --check` 干净；严格 `RUSTDOCFLAGS="-D warnings" cargo doc -p tsinghua_kit` 干净；`flutter analyze lib test` 无问题；`flutter test test/public_entrypoints_test.dart` 通过并覆盖 `SportsCaptcha` 与两个句柄类型（两者都无可公开构造，因此只有场馆的读能铸出一个句柄）。
+桥接层 `cargo test -p thukit_ffi --lib` **55 项通过**（本轮 2 项定向：`Debug` 不出现 booking token、账号手机号、私有 selector 与验证码字节，而 `SportsCaptchaDto` 只打 `content_type` 与 `byte_len`；被拒参数零请求且 `auth_status` 仍是 `SignedOut`）。SDK `cargo test -p thukit --test public_api` **24 项通过**（新增一项：无会话时 `captcha` / `make_order` / `unsubscribe` 都以 `Service::Sports` + `SessionRequired` 返回、**不是** `OutcomeUnconfirmed`，且账号仍是 `SignedOut`——一个根本没派发的调用没有未知效果）。`cargo check --workspace --all-targets` 退出 0；`cargo fmt --all -- --check` 干净；严格 `RUSTDOCFLAGS="-D warnings" cargo doc -p thukit` 干净；`flutter analyze lib test` 无问题；`flutter test test/public_entrypoints_test.dart` 通过并覆盖 `SportsCaptcha` 与两个句柄类型（两者都无可公开构造，因此只有场馆的读能铸出一个句柄）。
 
-**同过滤器下的既有失败**：`library` 过滤器仍为既有的 4 项失败，`tsinghua_kit_ffi` 的 `classroom_contract` 集成测试 3 项 `MissingDateHeaders` 失败，引擎 rustdoc `-D warnings` 仍有 4 条既有私有链接错误（`assessment_read`/`invoice_read`/`library_room_read`/`reserves_read`），整套 `--lib` 引擎运行仍会因既有栈溢出中断（`backend_repair_learn_fresh_announcement_cache_skips_live_handoff`）——均为 HEAD 既有、与本轮无关（见 §64/§67/§68/§69 的归因），本轮**未修**。
+**同过滤器下的既有失败**：`library` 过滤器仍为既有的 4 项失败，`thukit_ffi` 的 `classroom_contract` 集成测试 3 项 `MissingDateHeaders` 失败，引擎 rustdoc `-D warnings` 仍有 4 条既有私有链接错误（`assessment_read`/`invoice_read`/`library_room_read`/`reserves_read`），整套 `--lib` 引擎运行仍会因既有栈溢出中断（`backend_repair_learn_fresh_announcement_cache_skips_live_handoff`）——均为 HEAD 既有、与本轮无关（见 §64/§67/§68/§69 的归因），本轮**未修**。
 
 **baseline**
 
@@ -2044,7 +2044,7 @@ if (response.includes("找回密码")) { throw new LibError(); }
 
 **验证**
 
-引擎定向：`cargo test -p tsinghua_kit_engine --lib read_only_acceptance` **8 项通过**（新文件 `api/cli_read_only_acceptance_tests.rs`，挂在 `cli_validation_tests` 下以复用 fixture）：
+引擎定向：`cargo test -p thukit_engine --lib read_only_acceptance` **8 项通过**（新文件 `api/cli_read_only_acceptance_tests.rs`，挂在 `cli_validation_tests` 下以复用 fixture）：
 
 - 20 个 id 都在 `CHECKS` 里可选中，且 `CHECKS` 无重复 id；
 - 验收脚本能报出的**每一个跳过原因**都是固定原因码（`diagnostic_reason` 原样回读），加新分支不登记会当场失败；
@@ -2055,7 +2055,7 @@ if (response.includes("找回密码")) { throw new LibError(); }
 - `laundry_rooms` 的断言对**可达与不可达两种结果都成立**（厂商是公网服务，测试机可能真的连得上）：通过必须至少一间房，跳过只能是 `no_laundry_building_selector`，失败必须带厂商自己的原因码；
 - `usereg_session` 未选择时是 `optional_login_not_selected`，选择了但没有登录页时是失败而不是空账户。
 
-`cargo check --workspace --all-targets` 退出 0；`cargo fmt --all -- --check` 干净；严格 `RUSTDOCFLAGS="-D warnings" cargo doc -p tsinghua_kit` 干净。**没有真实账号请求**：本轮全部判定都来自 fixture，任何一项的真实可用性仍为未验证。
+`cargo check --workspace --all-targets` 退出 0；`cargo fmt --all -- --check` 干净；严格 `RUSTDOCFLAGS="-D warnings" cargo doc -p thukit` 干净。**没有真实账号请求**：本轮全部判定都来自 fixture，任何一项的真实可用性仍为未验证。
 
 **同过滤器下的既有失败**：`--lib cli_` 过滤器下 **93 通过 / 6 失败**，`git stash push -u` 对照 HEAD 为 **85 通过 / 6 失败**——失败集合逐条相同，8 项新增通过，本轮没有引入新的失败：
 
@@ -2086,7 +2086,7 @@ if (response.includes("找回密码")) { throw new LibError(); }
 
 **定位**
 
-`tsinghua_kit_check.rs` 的 panic hook 原本只印 `verifier_panicked; no automatic retry`，为了不把响应体或参数打进终端。但这把**自身的**调用点也一起吞掉了，于是真实失败无法定位、只能猜。本轮把 hook 改成打印 `info.location()`（源码路径、行、列）：panic 位置由本仓库源码拥有，不是响应数据，不含任何账号值；同时把注释改成说明"payload 不打印、位置打印"的理由。
+`thukit_check.rs` 的 panic hook 原本只印 `verifier_panicked; no automatic retry`，为了不把响应体或参数打进终端。但这把**自身的**调用点也一起吞掉了，于是真实失败无法定位、只能猜。本轮把 hook 改成打印 `info.location()`（源码路径、行、列）：panic 位置由本仓库源码拥有，不是响应数据，不含任何账号值；同时把注释改成说明"payload 不打印、位置打印"的理由。
 
 改回默认 hook 重跑一次，拿到 `thread 'main' panicked at .../core/src/slice/sort/shared/smallsort.rs:854`，帧 17 是 `bidirectional_merge::<WasherBuilding, <[WasherBuilding]>::sort_by<…read_haile_buildings::{closure#0}::{closure#1}…>>`——即 `read_haile_buildings` 末尾那次 `buildings.sort_by(|left, right| compare_names(&left.name, &right.name))`。该 panic 是标准库在**比较函数不是全序**时主动中止进程（同一函数 `panic_on_ord_violation` 的文本就是"user-provided comparison function does not correctly implement a total order"），并且是 `panic!` 而非 `abort`，所以它逃出 `cli_schedule::execute` 的 `drive(...)`、再逃出 `run_with_options`，最终以 101 结束。
 
@@ -2219,7 +2219,7 @@ seq 46  identity_handoff   phase=primary_handoff handoff_proven=false reason=mis
 
 **回归测试**：`identity_client::tests::does_not_promote_the_deployed_password_reset_link_into_a_handoff`——部署形状的 fixture，断言仍是 `LoginPage` 且锚点就是那条 `/f/` 链接；同一形状落在回调路由上仍是 `RedirectCallback`（路由分支不受影响）。
 
-**测试结果**：`cargo test -p tsinghua_kit_engine --lib identity_client` → **67 通过 / 0 失败**；`--lib identity` → 214 通过 / 7 失败，与改动前 HEAD 的 211/9 相比**净修好 2 条、未新增失败**（那 7 条是既有失败：6 条 `backend_repair_*` 与 1 条 `trusted_device_response_*`，均与本次改动无关）；`cargo fmt` 干净。
+**测试结果**：`cargo test -p thukit_engine --lib identity_client` → **67 通过 / 0 失败**；`--lib identity` → 214 通过 / 7 失败，与改动前 HEAD 的 211/9 相比**净修好 2 条、未新增失败**（那 7 条是既有失败：6 条 `backend_repair_*` 与 1 条 `trusted_device_response_*`，均与本次改动无关）；`cargo fmt` 干净。
 
 **线上验证：待办**。本轮证据是线上页面字节、失败运行的三段事件、以及两份抓取的分类前后对照；`identity_session` 仍未在真实账号下重跑通过，必须由用户在自己的交互终端重跑 §71 的脚本才能把身份域及其下游标为已验证。
 
@@ -2243,7 +2243,7 @@ seq 46  identity_handoff   phase=primary_handoff handoff_proven=false reason=mis
 
 **回归测试**：两条旧测试是"硬编码名单"式的自证——它们抄一份 selector 列表来断言列表里有谁，所以**新增一条分支它们照样通过**。改成断言**允许名单自己的回答**：用一条**原始校园 URL**（`http://reserves.lib.tsinghua.edu.cn/Search/ResBooks?…`、`https://cab.lib.tsinghua.edu.cn/ic-web/roomDevice/roomInfos`）去问 `map_additional_roaming`，必须被拒（原始 URL 不同源，会落到 `UnexpectedOrigin`）；再正向断言本模块自己的映射根能配置出适配器。（第一版测试用了**已映射的同源 URL**，被 `_` 分支的同源透传直接放行——这正是"测试写得不对会掩盖缺陷"的实例，已改正。）
 
-**测试结果**：`cargo test -p tsinghua_kit_engine --lib -- reserves_tests library_room_tests` → **74 通过 / 0 失败**；`-- reserves library_room program_read` → 129 通过 / 4 失败，那 4 条（`backend_repair_coverage_scheduler_preserves_environment_and_login_gaps`、`backend_repair_recovery_login_reset_preserves_one_shot_context`、`backend_repair_info_network_failure_preserves_info_proof`、`backend_repair_target_login_form_preserves_restored_identity_and_learn`）在改动前的 HEAD 上**同样失败**，已用 `git stash` 逐一比对，本轮未新增失败。`cargo check --workspace --all-targets` exit 0；`cargo fmt` 干净。
+**测试结果**：`cargo test -p thukit_engine --lib -- reserves_tests library_room_tests` → **74 通过 / 0 失败**；`-- reserves library_room program_read` → 129 通过 / 4 失败，那 4 条（`backend_repair_coverage_scheduler_preserves_environment_and_login_gaps`、`backend_repair_recovery_login_reset_preserves_one_shot_context`、`backend_repair_info_network_failure_preserves_info_proof`、`backend_repair_target_login_form_preserves_restored_identity_and_learn`）在改动前的 HEAD 上**同样失败**，已用 `git stash` 逐一比对，本轮未新增失败。`cargo check --workspace --all-targets` exit 0；`cargo fmt` 干净。
 
 **线上验证：待办**。改动的效果是"少发一次被拒的握手"，只有真实账号重跑才能把这两个域从 failed 翻成 passed；用户需要在自己的交互终端重跑 §71 的脚本。本轮未执行真实账号请求。
 
@@ -2295,6 +2295,6 @@ CAB 从 `/ic-web/auth/address` 发现自己的 Identity 登录地址。响应 UR
 
 三类目标只从当前 Runtime 已明确保留的凭证取密码，不另存或记录明文；没有已认证 Identity、无显式 retained credential 且目标也未用现有 Cookie 完成 handoff 时，操作失败并保留失败标记。没有设备信任、验证码自动发送、预约或取消等写调用。fixture 覆盖固定路由、CAB 动态路由边界、`userInfo.pid` 绑定、响应 envelope 错误分类以及业务读取确认后才消费一次性标记。
 
-**离线验证**：Identity app auth 5 项、CAB 策略/路由 5 项、研读间适配器 44 项、教参适配器 34 项、图书馆预约记录 5 项、telemetry labels 3 项均通过；`cargo check -p tsinghua_kit_engine` 与两份本轮聚焦 Rust 文件的 `rustfmt --check` 通过。`git diff --check` 干净。crate 级 `cargo fmt -p tsinghua_kit_engine -- --check` 仍会列出多份既有改动文件的格式差异，本轮只格式化了聚焦文件，没有格式化整个工作树。
+**离线验证**：Identity app auth 5 项、CAB 策略/路由 5 项、研读间适配器 44 项、教参适配器 34 项、图书馆预约记录 5 项、telemetry labels 3 项均通过；`cargo check -p thukit_engine` 与两份本轮聚焦 Rust 文件的 `rustfmt --check` 通过。`git diff --check` 干净。crate 级 `cargo fmt -p thukit_engine -- --check` 仍会列出多份既有改动文件的格式差异，本轮只格式化了聚焦文件，没有格式化整个工作树。
 
 **线上验证仍待办**。新 Runtime 验收尝试停在登录账号提示，报告 `.local/backend-check/run-20261002T194115Z-e60a0a43426c4facb0f7460c4714ae13/report.json` 记录 Identity 0 次 HTTP、全部目标依赖阻塞；当前执行环境没有注入凭证，也没有通过工具交互提交账号，因此这不是校园服务失败，也不能视为通过。旧报告里的 INFO roaming 失败只能说明旧行为；任何 fixture 结果也不作为线上证据。后续需在有安全凭证注入的终端用全新 Runtime 定向重跑这五个只读项，设备信任保持拒绝。

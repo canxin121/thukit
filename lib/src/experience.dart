@@ -1,4 +1,4 @@
-part of '../tsinghua_kit.dart';
+part of '../thukit.dart';
 
 /// The user's optional dormitory address details, scoped to the Identity
 /// account that owns the preferences.

@@ -1,11 +1,11 @@
 /// Account-scoped dashboard and dormitory location preferences.
 library;
 
-export 'tsinghua_kit.dart'
+export 'thukit.dart'
     show
         DormitoryLocationPreference,
         ExperienceClient,
         ExperiencePreferences,
         LaundryBuildingPreference,
-        TsinghuaKitClient,
-        TsinghuaKitException;
+        ThuKitClient,
+        ThuKitException;

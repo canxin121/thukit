@@ -1,4 +1,4 @@
-part of '../tsinghua_kit.dart';
+part of '../thukit.dart';
 
 /// One teaching-evaluation questionnaire the account may currently fill in.
 class AssessmentItem {
@@ -23,7 +23,7 @@ class AssessmentItem {
 /// The questionnaires the account may currently fill in.
 ///
 /// A closed questionnaire window is reported as a
-/// `TsinghuaKitException` with code `not_available`; it is never presented as
+/// `ThuKitException` with code `not_available`; it is never presented as
 /// a valid empty list.
 class AssessmentList {
   AssessmentList({required List<AssessmentItem> items})

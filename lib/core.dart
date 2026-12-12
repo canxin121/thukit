@@ -1,7 +1,7 @@
 /// Client creation, initialization, shared errors, and host persistence policy.
 library;
 
-export 'tsinghua_kit.dart'
+export 'thukit.dart'
     show
         ClientCachePersistence,
         DirectoryClientCachePersistence,
@@ -15,6 +15,6 @@ export 'tsinghua_kit.dart'
         MemoryOnlyIdentitySessionPersistence,
         MemoryOnlyNetworkProfilePersistence,
         NetworkProfilePersistence,
-        TsinghuaKit,
-        TsinghuaKitClient,
-        TsinghuaKitException;
+        ThuKit,
+        ThuKitClient,
+        ThuKitException;

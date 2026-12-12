@@ -1,4 +1,4 @@
-part of '../tsinghua_kit.dart';
+part of '../thukit.dart';
 
 /// One physical-education test item: the recorded measurement and the
 /// service's own score for it. Both halves are optional and independent.

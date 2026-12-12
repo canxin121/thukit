@@ -1,6 +1,6 @@
 # Rust 后端验收
 
-TsinghuaKit owns the backend-check workflow. `backend-check.command` builds the current Rust verifier offline and locked, then passes its arguments to `tsinghua-kit-check`; it never falls back to an older binary after a failed build. Runtime checks use the Rust runtime and shared `CampusHttpTransport`.
+ThuKit owns the backend-check workflow. `backend-check.command` builds the current Rust verifier offline and locked, then passes its arguments to `thukit-check`; it never falls back to an older binary after a failed build. Runtime checks use the Rust runtime and shared `CampusHttpTransport`.
 
 ## 保留的验收入口
 
@@ -55,4 +55,4 @@ TsinghuaKit owns the backend-check workflow. `backend-check.command` builds the 
 
 ## 迁移说明
 
-2026-10-02 起，后端验收工具和其文档归 TsinghuaKit。复制过来的历史文档保留当时的报告摘要和 THYou 路径作为来源记录；用户指定的脱敏 Markdown 报告已迁入 TsinghuaKit `.local/backend-check/`，未指定的原 App `.local` 原始报告、日志和设备标识未迁移，也不作为当前验收证据。当前命令以本文为准。本次清理范围为 TsinghuaKit，THUdo App 仓库的测试不在此范围。
+2026-10-02 起，后端验收工具和其文档归 ThuKit。复制过来的历史文档保留当时的报告摘要和 THYou 路径作为来源记录；用户指定的脱敏 Markdown 报告已迁入 ThuKit `.local/backend-check/`，未指定的原 App `.local` 原始报告、日志和设备标识未迁移，也不作为当前验收证据。当前命令以本文为准。本次清理范围为 ThuKit，THUdo App 仓库的测试不在此范围。

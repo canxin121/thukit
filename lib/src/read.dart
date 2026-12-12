@@ -1,4 +1,4 @@
-part of '../tsinghua_kit.dart';
+part of '../thukit.dart';
 
 /// Cache behavior for a cacheable service read.
 enum ReadPolicy { cacheOnly, preferFreshCache, refresh, refreshOrCached }

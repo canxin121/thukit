@@ -1,4 +1,4 @@
-part of '../tsinghua_kit.dart';
+part of '../thukit.dart';
 
 /// One room's own bottled-water delivery record, as the vendor holds it.
 class WaterUser {
@@ -41,7 +41,7 @@ class WaterClient {
   /// stays visible under its own identifier instead of being relabelled or
   /// dropped.
   static Future<List<WaterBrandOption>> brands() async {
-    await TsinghuaKit.initialize();
+    await ThuKit.initialize();
     final values = await native.waterBrands();
     return values
         .map((value) => WaterBrandOption(key: value.key, label: value.label))

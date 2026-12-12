@@ -1,4 +1,4 @@
-//! Flutter FFI adapter for the TsinghuaKit SDK.
+//! Flutter FFI adapter for the ThuKit SDK.
 //!
 //! The protocol implementation and curated Rust API are dependencies. This
 //! crate keeps the generated bridge at the actual FFI boundary and re-exports
@@ -12,9 +12,9 @@
 #[rustfmt::skip]
 mod frb_generated;
 
-pub use tsinghua_kit_engine::*;
+pub use thukit_engine::*;
 /// Curated public SDK exposed to native bridge adapters.
-pub use tsinghua_kit_sdk as sdk;
+pub use thukit_sdk as sdk;
 
 /// Local DTOs and opaque handles used to adapt the public SDK to FRB.
 pub mod sdk_api;

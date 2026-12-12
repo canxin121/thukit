@@ -6,12 +6,12 @@
 /// failed, because the change may already be in effect.
 library;
 
-export 'tsinghua_kit.dart'
+export 'thukit.dart'
     show
         ElectricityClient,
         ElectricityPaymentHistory,
         ElectricityPaymentRecord,
         ElectricityRemainder,
         ReadResult,
-        TsinghuaKitClient,
-        TsinghuaKitException;
+        ThuKitClient,
+        ThuKitException;

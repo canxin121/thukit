@@ -7,7 +7,7 @@
 /// Paying is not modelled, so no call here can move money.
 library;
 
-export 'tsinghua_kit.dart'
+export 'thukit.dart'
     show
         ReadResult,
         SportsCaptcha,
@@ -17,4 +17,4 @@ export 'tsinghua_kit.dart'
         SportsResource,
         SportsResources,
         SportsSlotReference,
-        TsinghuaKitClient;
+        ThuKitClient;

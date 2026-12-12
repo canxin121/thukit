@@ -2,7 +2,7 @@
 /// changes.
 library;
 
-export 'tsinghua_kit.dart'
+export 'thukit.dart'
     show
         CampusCardAccount,
         CampusCardClient,
@@ -11,4 +11,4 @@ export 'tsinghua_kit.dart'
         CampusCardTransactionType,
         CampusCardTransactions,
         ReadResult,
-        TsinghuaKitClient;
+        ThuKitClient;

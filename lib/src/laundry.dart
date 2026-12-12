@@ -1,4 +1,4 @@
-part of '../tsinghua_kit.dart';
+part of '../thukit.dart';
 
 /// One laundry building a vendor serves.
 class LaundryBuilding {
@@ -151,7 +151,7 @@ class LaundryClient {
 
   /// The vendors this client reads, with their display labels.
   static Future<List<LaundryProviderOption>> providers() async {
-    await TsinghuaKit.initialize();
+    await ThuKit.initialize();
     final values = await native.laundryProviders();
     return values
         .map(
@@ -162,7 +162,7 @@ class LaundryClient {
 
   /// The machine states this client reports, with their display labels.
   static Future<List<LaundryProviderOption>> statuses() async {
-    await TsinghuaKit.initialize();
+    await ThuKit.initialize();
     final values = await native.laundryStatuses();
     return values
         .map(

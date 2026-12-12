@@ -6,5 +6,5 @@
 /// order and is deliberately not exposed.
 library;
 
-export 'tsinghua_kit.dart'
-    show WaterBrandOption, WaterClient, WaterUser, TsinghuaKitClient;
+export 'thukit.dart'
+    show WaterBrandOption, WaterClient, WaterUser, ThuKitClient;

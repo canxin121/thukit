@@ -1,30 +1,30 @@
 [package]
-name = "tsinghua_kit_ffi"
+name = "thukit_ffi"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.85"
-description = "Flutter FFI bridge and compatibility runtime for TsinghuaKit"
+description = "Flutter FFI bridge and compatibility runtime for ThuKit"
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/canxin121/TsinghuaKit"
+repository = "https://github.com/canxin121/thukit"
 
 [lib]
 test = false
 doctest = false
-name = "tsinghua_kit"
+name = "thukit"
 path = "src/lib.rs"
 crate-type = ["cdylib", "staticlib", "rlib"]
 
 [workspace]
-members = ["crates/tsinghua-kit", "crates/tsinghua-kit-engine", "crates/tsinghua-kit-app-bridge"]
+members = ["crates/thukit", "crates/thukit-engine", "crates/thukit-app-bridge"]
 resolver = "3"
 
 [dependencies]
-tsinghua_kit_engine = { path = "crates/tsinghua-kit-engine", features = ["ffi-compat"] }
+thukit_engine = { path = "crates/thukit-engine", features = ["ffi-compat"] }
 async-trait = "0.1.92"
 base64 = "0.22.1"
 chrono = { version = "0.4.45", default-features = false, features = ["clock", "serde"] }
 cookie_store = "0.22.0"
-tsinghua_kit_sdk = { package = "tsinghua_kit", path = "crates/tsinghua-kit", features = ["ffi-compat"] }
+thukit_sdk = { package = "thukit", path = "crates/thukit", features = ["ffi-compat"] }
 
 hmac = "0.12.1"
 flutter_rust_bridge = { version = "=2.13.0", optional = true }
@@ -65,16 +65,16 @@ libc = "0.2.189"
 
 [features]
 default = ["ffi-bridge"]
-ffi-bridge = ["dep:flutter_rust_bridge", "tsinghua_kit_engine/ffi-bridge"]
+ffi-bridge = ["dep:flutter_rust_bridge", "thukit_engine/ffi-bridge"]
 terminal-check = [
     "dep:rpassword",
     "tokio/signal",
     "tokio/macros",
-    "tsinghua_kit_engine/terminal-check",
+    "thukit_engine/terminal-check",
 ]
 
 [[bin]]
 test = false
-name = "tsinghua-kit-check"
-path = "src/bin/tsinghua_kit_check.rs"
+name = "thukit-check"
+path = "src/bin/thukit_check.rs"
 required-features = ["terminal-check"]

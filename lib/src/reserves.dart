@@ -1,4 +1,4 @@
-part of '../tsinghua_kit.dart';
+part of '../thukit.dart';
 
 /// One catalogue record in the course-reserve textbook collection
 /// (`馆藏教参`).

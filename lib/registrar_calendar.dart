@@ -1,7 +1,7 @@
 /// Registrar reports and school/Learn calendar reads.
 library;
 
-export 'tsinghua_kit.dart'
+export 'thukit.dart'
     show
         AcademicStage,
         AcademicTerm,
@@ -21,4 +21,4 @@ export 'tsinghua_kit.dart'
         SchoolCalendarLanguage,
         SchoolCalendarSemester,
         SemesterSchedule,
-        TsinghuaKitClient;
+        ThuKitClient;

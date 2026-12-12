@@ -1,6 +1,6 @@
 # run-162336 后端真实只读验收审查（2026-09-24）
 
-> 迁移说明（2026-10-02）：本篇保留的运行命令与结果均为当时历史记录，不是当前可执行指引或当前服务证明；THYou 的 `.local` 报告、日志与设备数据未迁移。当前工具、case 和验证规则见 [TsinghuaKit 后端验收指南](backend-check.md)。
+> 迁移说明（2026-10-02）：本篇保留的运行命令与结果均为当时历史记录，不是当前可执行指引或当前服务证明；THYou 的 `.local` 报告、日志与设备数据未迁移。当前工具、case 和验证规则见 [ThuKit 后端验收指南](backend-check.md)。
 
 审查对象：`.local/backend-check/run-20260923T162336Z-badc4429657649228a429b51735244ad/report.json`、同轮脱敏日志、当前终端验收用例和 `../thu_reference/thu-info-app/packages/thu-info-lib/src/lib/news.ts`。本次审查未登录、未发起校园请求，也未改写原报告。
 

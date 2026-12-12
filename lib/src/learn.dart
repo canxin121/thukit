@@ -1,4 +1,4 @@
-part of '../tsinghua_kit.dart';
+part of '../thukit.dart';
 
 /// Opaque selector for a course from this Client's latest Learn directory.
 class LearnCourseReference {

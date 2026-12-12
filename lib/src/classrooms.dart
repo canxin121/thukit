@@ -1,4 +1,4 @@
-part of '../tsinghua_kit.dart';
+part of '../thukit.dart';
 
 /// Opaque building selector returned by this Client's latest directory.
 class ClassroomBuildingReference {

@@ -15,7 +15,7 @@
     "type": 5
   },
   "runtime": {
-    "path": "rust/crates/tsinghua-kit-engine/src/api/runtime.rs",
+    "path": "rust/crates/thukit-engine/src/api/runtime.rs",
     "line_count": 29464,
     "direct_state_field_count": 135,
     "dto_structs": [

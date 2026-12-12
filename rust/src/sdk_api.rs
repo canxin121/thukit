@@ -6,7 +6,7 @@
 
 use std::{collections::HashMap, fmt, path::PathBuf};
 
-use tsinghua_kit_sdk::{
+use thukit_sdk::{
     Client as SdkClient, ClientBuilder, Error as SdkError,
     assessment::{
         AssessmentAnswers, AssessmentFormView, AssessmentList, AssessmentPersonAnswers,
@@ -176,7 +176,7 @@ impl From<LoginStageDto> for LoginStage {
 /// Suggests the Identity login-stage preference without creating a Client or
 /// performing authentication/network I/O.
 pub fn suggest_identity_login_stage(username: String) -> Option<LoginStageDto> {
-    tsinghua_kit_sdk::auth::suggest_login_stage(&username).and_then(|stage| match stage {
+    thukit_sdk::auth::suggest_login_stage(&username).and_then(|stage| match stage {
         LoginStage::Auto => Some(LoginStageDto::Auto),
         LoginStage::Undergraduate => Some(LoginStageDto::Undergraduate),
         LoginStage::Graduate => Some(LoginStageDto::Graduate),
@@ -1663,7 +1663,7 @@ fn library_directory_result(
 }
 
 fn library_floors_result(
-    value: ReadResult<tsinghua_kit_sdk::library::LibraryFloors>,
+    value: ReadResult<thukit_sdk::library::LibraryFloors>,
     references: &mut HashMap<String, FloorRef>,
 ) -> LibraryFloorsResultDto {
     let (floors, metadata) = value.into_parts();
@@ -1694,7 +1694,7 @@ fn library_floors_result(
 }
 
 fn library_sections_result(
-    value: ReadResult<tsinghua_kit_sdk::library::LibrarySections>,
+    value: ReadResult<thukit_sdk::library::LibrarySections>,
     references: &mut HashMap<String, SectionRef>,
 ) -> LibrarySectionsResultDto {
     let (sections, metadata) = value.into_parts();
@@ -5238,7 +5238,7 @@ impl ClientHandle {
                     unreachable!("the JSON-directory constructor returns its policy")
                 };
                 Some(
-                    root.join("TsinghuaKit")
+                    root.join("thukit")
                         .join("identity-session")
                         .join(namespace),
                 )
@@ -7292,7 +7292,7 @@ pub fn laundry_providers() -> Vec<LaundryOptionDto> {
 
 /// The laundry machine states and their display labels.
 pub fn laundry_statuses() -> Vec<LaundryOptionDto> {
-    tsinghua_kit_engine::laundry_api::LAUNDRY_STATUSES
+    thukit_engine::laundry_api::LAUNDRY_STATUSES
         .iter()
         .map(|(key, label)| LaundryOptionDto {
             key: (*key).to_owned(),
@@ -7374,16 +7374,16 @@ fn laundry_vendor_code(error: &LaundryError) -> &'static str {
     match error {
         LaundryError::UnknownProvider => "invalid_input",
         LaundryError::Vendor(vendor) => match vendor {
-            tsinghua_kit_engine::washer_read::WasherError::InvalidBaseUrl
-            | tsinghua_kit_engine::washer_read::WasherError::InvalidBuildingId => "invalid_input",
-            tsinghua_kit_engine::washer_read::WasherError::Transport(_) => "network_unavailable",
-            tsinghua_kit_engine::washer_read::WasherError::HttpStatus { .. } => {
+            thukit_engine::washer_read::WasherError::InvalidBaseUrl
+            | thukit_engine::washer_read::WasherError::InvalidBuildingId => "invalid_input",
+            thukit_engine::washer_read::WasherError::Transport(_) => "network_unavailable",
+            thukit_engine::washer_read::WasherError::HttpStatus { .. } => {
                 "service_unavailable"
             }
-            tsinghua_kit_engine::washer_read::WasherError::UnexpectedOrigin => "redirect_refused",
-            tsinghua_kit_engine::washer_read::WasherError::UnexpectedDeployment
-            | tsinghua_kit_engine::washer_read::WasherError::NotJson
-            | tsinghua_kit_engine::washer_read::WasherError::BusinessFailure => "invalid_response",
+            thukit_engine::washer_read::WasherError::UnexpectedOrigin => "redirect_refused",
+            thukit_engine::washer_read::WasherError::UnexpectedDeployment
+            | thukit_engine::washer_read::WasherError::NotJson
+            | thukit_engine::washer_read::WasherError::BusinessFailure => "invalid_response",
         },
     }
 }
@@ -7393,15 +7393,15 @@ fn water_error(error: &WaterLookupError) -> SdkErrorDto {
         service: "water".to_owned(),
         code: match error {
             WaterLookupError::Vendor(vendor) => match vendor {
-                tsinghua_kit_engine::water_read::WaterError::InvalidBaseUrl
-                | tsinghua_kit_engine::water_read::WaterError::InvalidDeliveryId => "invalid_input",
-                tsinghua_kit_engine::water_read::WaterError::Transport(_) => "network_unavailable",
-                tsinghua_kit_engine::water_read::WaterError::HttpStatus { .. } => {
+                thukit_engine::water_read::WaterError::InvalidBaseUrl
+                | thukit_engine::water_read::WaterError::InvalidDeliveryId => "invalid_input",
+                thukit_engine::water_read::WaterError::Transport(_) => "network_unavailable",
+                thukit_engine::water_read::WaterError::HttpStatus { .. } => {
                     "service_unavailable"
                 }
-                tsinghua_kit_engine::water_read::WaterError::UnexpectedOrigin => "redirect_refused",
-                tsinghua_kit_engine::water_read::WaterError::UnexpectedDeployment
-                | tsinghua_kit_engine::water_read::WaterError::NotJson => "invalid_response",
+                thukit_engine::water_read::WaterError::UnexpectedOrigin => "redirect_refused",
+                thukit_engine::water_read::WaterError::UnexpectedDeployment
+                | thukit_engine::water_read::WaterError::NotJson => "invalid_response",
             },
         }
         .to_owned(),

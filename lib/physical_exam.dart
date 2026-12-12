@@ -2,10 +2,10 @@
 /// reference total that must always be shown with its reference-only label.
 library;
 
-export 'tsinghua_kit.dart'
+export 'thukit.dart'
     show
         PhysicalExamClient,
         PhysicalExamItem,
         PhysicalExamReport,
         ReadResult,
-        TsinghuaKitClient;
+        ThuKitClient;

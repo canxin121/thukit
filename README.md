@@ -1,6 +1,6 @@
-# TsinghuaKit
+# ThuKit
 
-TsinghuaKit is split into a Flutter-independent Rust SDK, its internal Rust engine, and a Flutter FFI compatibility package. Rust owns authentication, HTTP transport, session state, parsing, caching, and domain rules. The public Rust SDK is `rust/crates/tsinghua-kit`; the engine is `rust/crates/tsinghua-kit-engine`; the existing bridge implementation remains under `rust/` while its Dart facade is migrated.
+ThuKit is split into a Flutter-independent Rust SDK, its internal Rust engine, and a Flutter FFI compatibility package. Rust owns authentication, HTTP transport, session state, parsing, caching, and domain rules. The public Rust SDK is `rust/crates/thukit`; the engine is `rust/crates/thukit-engine`; the existing bridge implementation remains under `rust/` while its Dart facade is migrated.
 
 ## Use from Flutter
 
@@ -11,16 +11,16 @@ path:
 
 ```yaml
 dependencies:
-  tsinghua_kit:
-    path: ../TsinghuaKit
+  thukit:
+    path: ../thukit
 ```
 
-`tsinghua_kit.dart` is the convenience umbrella. Applications can instead
+`thukit.dart` is the convenience umbrella. Applications can instead
 import `core.dart` for initialization, client creation, and common errors, then
 add focused entry points such as `auth.dart`, `network.dart`,
 `service_hall.dart`, `self_service.dart`, `registrar_calendar.dart`,
 `news.dart`, `overview.dart`, or `learn.dart` for a feature's types. All domain clients still
-come from the same `TsinghuaKitClient`; importing a domain library does not
+come from the same `ThuKitClient`; importing a domain library does not
 create another Rust runtime.
 
 The new facade exposes the two separate Auth domains, local campus-network
@@ -28,7 +28,7 @@ profile management, the online service hall, SelfService account data,
 Registrar/Calendar, library and classroom reads, campus-card and electricity
 reads, Learn, and INFO through one Rust Client:
 
-The returned `TsinghuaKitClient` owns the native Client. Call `client.dispose()`
+The returned `ThuKitClient` owns the native Client. Call `client.dispose()`
 when its application scope ends to release the Rust session and any profile
 store lock. Disposal is idempotent; its domain facades must not be used after
 the Client is disposed.
@@ -38,9 +38,9 @@ their optional account names. The names are presentation data rather than
 session proof; Rust `Debug` output redacts them.
 
 ```dart
-import 'package:tsinghua_kit/tsinghua_kit.dart';
+import 'package:thukit/thukit.dart';
 
-final client = await TsinghuaKit.createClient();
+final client = await ThuKit.createClient();
 final auth = await client.auth.status();
 final profiles = await client.network.profiles.list();
 final pending = await client.serviceHall.pending(
@@ -83,17 +83,17 @@ snapshot and local network profiles. The cache directory contains business
 read data only and never creates an authenticated session.
 
 All Auth and local network persistence is memory-only by default. The host
-chooses a directory and namespace for each optional store. TsinghuaKit writes
+chooses a directory and namespace for each optional store. ThuKit writes
 ordinary, readable JSON files and does not call Keychain, Keystore, Flutter
 Secure Storage, or another operating-system credential service. On Unix,
-TsinghuaKit creates directories with mode `0700` and files with mode `0600`;
+ThuKit creates directories with mode `0700` and files with mode `0600`;
 this does not encrypt the data or protect it from another process running as
 the same user. Other platforms use their normal filesystem permission model.
 
 Flutter can separately opt in to save an Identity cookie snapshot as JSON:
 
 ```dart
-final client = await TsinghuaKit.createClient(
+final client = await ThuKit.createClient(
   cache: ClientCachePersistence.directory(
     root: appPrivateCacheDirectory,
   ),
@@ -111,7 +111,7 @@ password. Restored Identity remains unverified until the app explicitly asks
 the SDK to revalidate it. Auth passwords use a separate opt-in policy:
 
 ```dart
-final client = await TsinghuaKit.createClient(
+final client = await ThuKit.createClient(
   authCredentials: AuthCredentialPersistence.jsonDirectory(
     root: appPrivateDataDirectory,
     namespace: 'org.example.campus-app',
@@ -152,10 +152,10 @@ With one host-selected root and namespace, the bridge stores them in separate
 locations:
 
 ```text
-<root>/TsinghuaKit/auth-credentials/<namespace>/credentials/credential-v2-<account-hash>.json
-<root>/TsinghuaKit/auth-credentials/<namespace>/self-service/credentials/credential-v2-<account-hash>.json
-<root>/TsinghuaKit/identity-session/<namespace>/campus-session-v3.json
-<root>/tsinghua-kit-network-profiles/<namespace-hash>/profiles-v2.json
+<root>/ThuKit/auth-credentials/<namespace>/credentials/credential-v2-<account-hash>.json
+<root>/ThuKit/auth-credentials/<namespace>/self-service/credentials/credential-v2-<account-hash>.json
+<root>/ThuKit/identity-session/<namespace>/campus-session-v3.json
+<root>/thukit-network-profiles/<namespace-hash>/profiles-v2.json
 ```
 
 The SDK stores the
@@ -163,7 +163,7 @@ shared Cookie jar once at the first successful Identity checkpoint; later
 business and SelfService responses do not refresh it. Cookies already present
 at that checkpoint may be included, so this is not per-account Cookie
 partitioning. Older encrypted or incompatible snapshot files are preserved
-and produce a storage error; TsinghuaKit does not migrate or delete them
+and produce a storage error; ThuKit does not migrate or delete them
 automatically. Restored
 Identity appears as `restoredUnverified`; call
 `client.auth.identity.revalidateRestoredSession()` only when the app explicitly
@@ -213,7 +213,7 @@ solution. The THUdo App has resolved the current package but still uses its
 legacy runtime for production requests. The App migration is not complete
 until all service calls use one Client lifecycle.
 
-The standalone Rust SDK `tsinghua_kit` is at `rust/crates/tsinghua-kit`. Its
+The standalone Rust SDK `thukit` is at `rust/crates/thukit`. Its
 unreleased working-tree API includes service-hall pending tasks, catalogue,
 four task views, and Client-bound phase details; SelfService
 account/device/usage reads with explicit `DeviceRef`-selected disconnection;
@@ -232,11 +232,11 @@ the App's old gateway methods to their new Rust ownership and bridge status.
 
 ## Rust API reference
 
-The [`tsinghua_kit` Rustdoc API reference](https://canxin121.github.io/TsinghuaKit/tsinghua_kit/) is built from the public SDK crate and published with GitHub Pages. The [Rust workspace guide](rust/README.md) covers the current FFI compatibility package and documentation workflow.
+The [`thukit` Rustdoc API reference](https://canxin121.github.io/ThuKit/thukit/) is built from the public SDK crate and published with GitHub Pages. The [Rust workspace guide](rust/README.md) covers the current FFI compatibility package and documentation workflow.
 
 ## 后端验收
 
-TsinghuaKit 仅保留真实账号的只读请求验收：在终端交互输入账号、密码及真实挑战要求的验证码，通过同一个 Rust Runtime 和 transport 读取校园服务。离线单元测试、夹具、契约测试及其回归脚本已移除。完整的定向 case、`--skip-usereg`、敏感数据和报告规则见 [`docs/backend-check.md`](docs/backend-check.md)。
+ThuKit 仅保留真实账号的只读请求验收：在终端交互输入账号、密码及真实挑战要求的验证码，通过同一个 Rust Runtime 和 transport 读取校园服务。离线单元测试、夹具、契约测试及其回归脚本已移除。完整的定向 case、`--skip-usereg`、敏感数据和报告规则见 [`docs/backend-check.md`](docs/backend-check.md)。
 
 构建验收程序、预览计划与开始真实交互验收：
 
@@ -250,7 +250,7 @@ TsinghuaKit 仅保留真实账号的只读请求验收：在终端交互输入�
 
 ## Repository layout
 
-- `rust/crates/tsinghua-kit/`: Flutter-independent Rust SDK crate.
+- `rust/crates/thukit/`: Flutter-independent Rust SDK crate.
 - `rust/`: Flutter FFI compatibility package and terminal read-only verifier.
 - `android/`, `ios/`, `linux/`, `macos/`, `windows/`: Flutter FFI plugin platform glue.
 - `cargokit/`: Rust build integration used by the Flutter plugin.
