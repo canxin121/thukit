@@ -149,8 +149,7 @@ pub(super) fn ready_batch(
 }
 
 fn dependency_chain_contains(case_id: &str, target: &str) -> bool {
-    CHECKS
-        .iter()
+    super::all_checks()
         .find(|spec| spec.id == case_id)
         .is_some_and(|spec| {
             spec.dependencies.iter().any(|dependency| {
@@ -165,8 +164,7 @@ fn portal_bootstrap_is_only_needed_for_skipped_usereg(
     cases.contains_key("usereg_session")
         && !cases.keys().any(|id| {
             id != "portal_bootstrap"
-                && CHECKS
-                    .iter()
+                && super::all_checks()
                     .find(|spec| spec.id == id)
                     .is_some_and(|spec| {
                         spec.service != "usereg"
@@ -238,7 +236,7 @@ pub(super) async fn execute(
         let mut changed = true;
         while changed {
             changed = false;
-            for spec in CHECKS {
+            for spec in super::all_checks() {
                 if !context
                     .report
                     .report
@@ -285,8 +283,7 @@ pub(super) async fn execute(
                 }
             }
         }
-        let ready: Vec<_> = CHECKS
-            .iter()
+        let ready: Vec<_> = super::all_checks()
             .filter(|spec| {
                 context
                     .report

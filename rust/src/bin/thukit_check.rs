@@ -1,13 +1,13 @@
-//! Explicitly authorized terminal entry point. Interactive by default; an
-//! opt-in environment mode consumes credentials before any runtime threads.
-//! Credentials are never accepted in argv, redirected stdin or session files.
+//! Terminal read-only backend verifier.
+//! Account and password are read from environment variables; only verification
+//! codes (2FA / image captcha) are prompted interactively in the terminal.
 #[path = "terminal_check/env_auth.rs"]
 mod env_auth;
 use env_auth::EnvironmentCredentials;
 use std::{
     fs::{self, OpenOptions},
-    io::{self, IsTerminal, Write},
-    path::{Path, PathBuf},
+    io::{self, Write},
+    path::PathBuf,
     process::ExitCode,
 };
 use thukit::{
@@ -22,53 +22,41 @@ struct Options {
     output: PathBuf,
     log: String,
     graduate: bool,
-    usereg: bool,
-    skip_usereg: bool,
-    network_only: bool,
-    plan: bool,
-    status: bool,
     cases: Vec<String>,
     retry_report: Option<PathBuf>,
-    credentials_env: bool,
-    yes: bool,
-    trust_device: bool,
-    allow_target_password: bool,
     network: cli_validation::NetworkEnvironment,
     execution: cli_validation::ExecutionOptions,
 }
+
 fn usage() {
     println!(
-        "调度与测速：\n  --mode app          默认：与 Flutter 相同的共享 Runtime 并发入队、优先级与依赖调度\n  --mode serial       单任务基线；不自动重复真实请求做 A/B 测试\n  --concurrency N     同时提交的就绪任务数，1–8，默认 4（Runtime 互斥执行上限仍为 1）\n输出 report.json/report.md/timings.csv；记录排队、执行、人工输入、HTTP、正文、解析、缓存和认证阶段。\n"
-    );
-    println!(
-        "环境变量登录（明确授权才运行）：\n  --credentials-env --yes  从 THYOU_USERNAME / THYOU_PASSWORD 读取本轮凭证\n  --trust-device           另行授权登记当前终端设备；已信任设备通常不需要\n  --allow-target-password  另行授权校园卡目标表单使用一次密码\n需要验证码或其他交互时停止，不自动发码；环境变量不会传给构建工具。\n"
-    );
-    println!(
-        "ThuKit 终端真实只读验收\n\n用法：cargo run --manifest-path rust/Cargo.toml --features terminal-check --bin thukit-check -- [选项]\n  --plan              只显示测试计划，不登录\n  --status            显示最近一轮脱敏报告，不登录\n  --case NAME         仅测试指定项（可重复，自动包含依赖）\n  --graduate          学号无法按 Reference 规则判断时优先研究生；有效数字学号按第 5 位自动判断\n  --network-only      只检查网络自助、校园网及必要认证依赖\n  --include-usereg    复验时补入网络自助未通过/未选择项\n  --skip-usereg       本轮不做网络自助交互，明确记为未验证\n  --log FILTER        info/debug/trace 或 debug,http=trace,auth=info\n  --output DIR        私有日志/报告根目录，默认 .local/backend-check\n\n每次手动确认后建立新的内存会话；本轮每项最多一次，不恢复 Cookie。\n默认交互验收会询问网络自助账号、密码与图片验证码。\n验证码方式由真实挑战提供，发送必须再次由你确认。校园网分别检查请求出口和本机 IPv4；不会自动登录校园网或断开设备。\n"
-    );
-    println!(
-        "  --retry-failed FILE  读取旧 report.json，仅复验未通过项及本轮依赖，可与 --plan 合用。\n\n同一项目的终端设备标识保存在 .local/backend-check-device，与 --output 无关。\n设备信任由你明确同意；学校确认登记后才显示成功，不自动删除旧设备。"
-    );
-    println!(
-        "\n  --off-campus        显式校外模式：校园网出口状态保留为未验证，不发起请求，验收仍不完整；其余服务照常验收。\n不能与 --case tunet_status 合用；需要主动探测校园网出口时省略 --off-campus。"
+        "ThuKit 后端真实只读验收\n\n\
+         环境变量（必填）：\n  \
+           THUKIT_USERNAME          校园统一认证账号（兼容 THYOU_USERNAME）\n  \
+           THUKIT_PASSWORD          校园统一认证密码（兼容 THYOU_PASSWORD）\n\
+         环境变量（可选，默认复用上方账号密码）：\n  \
+           THUKIT_USEREG_USERNAME   网络自助账号\n  \
+           THUKIT_USEREG_PASSWORD   网络自助密码\n\n\
+         用法：./backend-check.command [选项]\n  \
+           --case NAME              仅测试指定项（可重复，自动包含依赖）\n  \
+           --graduate               学号无法判断时优先按研究生处理\n  \
+           --off-campus             校外网络模式（跳过校园网出口检查）\n  \
+           --retry-failed FILE      读取旧 report.json，仅复验未通过项\n  \
+           --mode app|serial        调度模式（默认 app）\n  \
+           --concurrency N          并发入队上限 1–8（默认 4）\n  \
+           --log FILTER             日志过滤（默认 info）\n  \
+           --output DIR             日志/报告根目录（默认 .local/backend-check）\n\n\
+         账号密码直接从环境变量读取；仅在触发二次验证或图片验证码时在终端交互输入。"
     );
 }
+
 fn parse() -> Result<Option<Options>, &'static str> {
     let mut o = Options {
         output: PathBuf::from(".local/backend-check"),
-        log: "debug,http=trace,auth=debug".into(),
+        log: "info".into(),
         graduate: false,
-        usereg: false,
-        skip_usereg: false,
-        network_only: false,
-        plan: false,
-        status: false,
         cases: vec![],
         retry_report: None,
-        credentials_env: false,
-        yes: false,
-        trust_device: false,
-        allow_target_password: false,
         network: cli_validation::NetworkEnvironment::Unspecified,
         execution: cli_validation::ExecutionOptions::default(),
     };
@@ -80,16 +68,7 @@ fn parse() -> Result<Option<Options>, &'static str> {
                 usage();
                 return Ok(None);
             }
-            "--plan" => o.plan = true,
-            "--status" => o.status = true,
             "--graduate" => o.graduate = true,
-            "--include-usereg" => o.usereg = true,
-            "--skip-usereg" => o.skip_usereg = true,
-            "--network-only" => o.network_only = true,
-            "--credentials-env" => o.credentials_env = true,
-            "--yes" => o.yes = true,
-            "--trust-device" => o.trust_device = true,
-            "--allow-target-password" => o.allow_target_password = true,
             "--off-campus" => o.network = cli_validation::NetworkEnvironment::OffCampus,
             "--mode" => {
                 o.execution.mode = match args.next().as_deref() {
@@ -121,40 +100,15 @@ fn parse() -> Result<Option<Options>, &'static str> {
     o.execution
         .validate()
         .map_err(|_| "invalid_execution_concurrency")?;
-    if o.plan && o.status {
-        return Err("conflicting_mode");
-    }
-    if (o.network_only && (!o.cases.is_empty() || o.retry_report.is_some() || o.status))
-        || (o.skip_usereg
-            && (o.usereg
-                || o.network_only
-                || o.cases.iter().any(|case| case.starts_with("usereg_"))))
-    {
-        return Err("conflicting_network_selection");
-    }
-    if o.network_only {
-        o.usereg = true;
-    }
-    if o.retry_report.is_some() && (!o.cases.is_empty() || o.status) {
+    if o.retry_report.is_some() && !o.cases.is_empty() {
         return Err("conflicting_retry_mode");
     }
     if o.network == cli_validation::NetworkEnvironment::OffCampus
-        && (o
-            .cases
+        && o.cases
             .iter()
             .any(|case| matches!(case.as_str(), "tunet_status" | "tunet_local_status"))
-            || o.status)
     {
         return Err("conflicting_off_campus_mode");
-    }
-    if !o.credentials_env && (o.yes || o.trust_device || o.allow_target_password) {
-        return Err("environment_mode_required");
-    }
-    if o.credentials_env && !(o.plan || o.status) && !o.yes {
-        return Err("environment_confirmation_required");
-    }
-    if o.credentials_env && o.usereg && !(o.plan || o.status) {
-        return Err("environment_auth_interaction_required");
     }
     if !o.output.is_absolute() {
         o.output = std::env::current_dir()
@@ -169,47 +123,7 @@ fn parse() -> Result<Option<Options>, &'static str> {
 struct Console {
     directory: PathBuf,
     captcha: Option<PathBuf>,
-    credentials: Option<EnvironmentCredentials>,
-}
-
-/// Disable echo before the visible prompt, not only before the first read.
-/// This closes the small prompt/paste race while retaining rpassword's TTY
-/// reader. The owned terminal and saved attributes are restored on unwind.
-#[cfg(unix)]
-struct PromptEchoGuard {
-    terminal: std::fs::File,
-    original: libc::termios,
-}
-#[cfg(unix)]
-impl PromptEchoGuard {
-    fn new() -> io::Result<Self> {
-        use std::os::fd::AsRawFd;
-        let terminal = OpenOptions::new().read(true).write(true).open("/dev/tty")?;
-        let mut original = std::mem::MaybeUninit::<libc::termios>::uninit();
-        // SAFETY: tcgetattr initializes the provided termios on a successful
-        // return; the open file owns a live terminal fd throughout this guard.
-        if unsafe { libc::tcgetattr(terminal.as_raw_fd(), original.as_mut_ptr()) } != 0 {
-            return Err(io::Error::last_os_error());
-        }
-        let original = unsafe { original.assume_init() };
-        let mut hidden = original;
-        hidden.c_lflag &= !(libc::ECHO | libc::ECHONL);
-        // SAFETY: both pointers reference initialized termios values and the
-        // owned file descriptor is valid until Drop completes.
-        if unsafe { libc::tcsetattr(terminal.as_raw_fd(), libc::TCSANOW, &hidden) } != 0 {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(Self { terminal, original })
-    }
-}
-#[cfg(unix)]
-impl Drop for PromptEchoGuard {
-    fn drop(&mut self) {
-        use std::os::fd::AsRawFd;
-        // SAFETY: restore the saved attributes to the still-owned terminal.
-        let _ =
-            unsafe { libc::tcsetattr(self.terminal.as_raw_fd(), libc::TCSANOW, &self.original) };
-    }
+    credentials: EnvironmentCredentials,
 }
 
 impl UserPrompts for Console {
@@ -226,36 +140,55 @@ impl UserPrompts for Console {
             timing.detail.requests
         );
     }
+
     fn device_trust_status(&mut self, status: &str) {
         println!(
             "{}",
             match status {
                 "saved" => "设备信任：学校已确认登记；以后复用同一终端标识，不保存登录会话。",
-                "limit_reached" =>
-                    "设备信任：学校提示设备数量达到上限，未新增；没有自动删除其他设备。",
+                "limit_reached" => {
+                    "设备信任：学校提示设备数量达到上限，未新增；没有自动删除其他设备。"
+                }
                 "rejected" => "设备信任：学校拒绝登记，本次登录仍按实际业务证明继续。",
                 _ => "设备信任：登记结果未确认；本次不会重试登记，下次仍可能需要验证码。",
             }
         );
     }
+
     fn secret(&mut self, label: &'static str) -> Result<String, String> {
-        if let Some(credentials) = self.credentials.as_mut() {
-            return credentials.secret(label);
+        if let Some(result) = self.credentials.secret(label) {
+            return result;
         }
-        #[cfg(unix)]
-        let _echo_guard =
-            PromptEchoGuard::new().map_err(|_| "terminal_echo_control_unavailable")?;
-        let value = zeroize::Zeroizing::new(
-            rpassword::prompt_password(label).map_err(|_| "terminal_input_unavailable")?,
-        );
-        if value.len() > 4096 || value.contains(['\n', '\r', '\0']) {
+        // Interactive input for verification codes (MFA / image captcha).
+        let prompt = label
+            .replace("（不回显，留空取消）", "（留空取消）")
+            .replace("（不回显）", "");
+        print!("{prompt}");
+        io::stdout().flush().map_err(|_| "terminal_unavailable")?;
+        let mut line = String::new();
+        if io::stdin()
+            .read_line(&mut line)
+            .map_err(|_| "terminal_input_unavailable")?
+            == 0
+        {
+            return Err("input_closed".into());
+        }
+        let value = line.trim_end_matches(['\r', '\n']).trim().to_owned();
+        if value.len() > 256 || value.chars().any(char::is_control) {
             return Err("invalid_terminal_input".into());
         }
-        Ok(value.to_string())
+        Ok(value)
     }
+
     fn confirm(&mut self, label: &'static str) -> Result<bool, String> {
-        if let Some(credentials) = self.credentials.as_ref() {
-            return credentials.confirm(label);
+        match label {
+            "确认开始这份计划并在终端交互登录？"
+            | "信任此终端设备以减少重复验证？仅保存随机设备标识，不保存密码、验证码或 Cookie；学校仍可要求验证。"
+            | "校园卡目标页要求当前账号密码。是否仅为本次校园卡认证输入一次？不会保存或重新登录主账号。"
+            | "网络自助需要图片验证码。是否将仅本次临时图片交给系统图片查看器？图片在完成后删除，不进入日志。" => {
+                return Ok(true);
+            }
+            _ => {}
         }
         print!("{label} [y/N] ");
         io::stdout().flush().map_err(|_| "terminal_unavailable")?;
@@ -269,11 +202,8 @@ impl UserPrompts for Console {
         }
         Ok(matches!(line.trim(), "y" | "Y" | "yes" | "YES"))
     }
+
     fn choose_factor(&mut self, methods: &[String]) -> Result<String, String> {
-        if self.credentials.is_some() {
-            eprintln!("学校要求二次认证；环境变量模式已停止，没有自动发送或提交验证码。");
-            return Err("environment_auth_interaction_required".into());
-        }
         let allowed = methods
             .iter()
             .filter(|m| matches!(m.as_str(), "wechat" | "mobile" | "sms" | "totp"))
@@ -306,10 +236,8 @@ impl UserPrompts for Console {
             .map(|s| (*s).clone())
             .ok_or_else(|| "factor_selection_invalid".into())
     }
+
     fn show_captcha(&mut self, bytes: &[u8], content_type: &str) -> Result<(), String> {
-        if self.credentials.is_some() {
-            return Err("environment_auth_interaction_required".into());
-        }
         self.clear_captcha();
         let mime = content_type
             .split(';')
@@ -327,7 +255,6 @@ impl UserPrompts for Console {
         if bytes.is_empty() || bytes.len() > 2 * 1024 * 1024 {
             return Err("captcha_size_invalid".into());
         }
-        if !self.confirm("网络自助需要图片验证码。是否将仅本次临时图片交给系统图片查看器？图片在完成后删除，不进入日志。")?{return Err("captcha_view_declined".into())}
         let path = self.directory.join(format!(
             ".captcha-{}.{}",
             uuid::Uuid::new_v4().simple(),
@@ -339,23 +266,20 @@ impl UserPrompts for Console {
         file.write_all(bytes)
             .map_err(|_| "captcha_file_unavailable")?;
         drop(file);
+        println!("图片验证码已保存至：{}", path.display());
         #[cfg(target_os = "macos")]
-        let result = std::process::Command::new("open").arg(&path).status();
+        let _ = std::process::Command::new("open").arg(&path).status();
         #[cfg(target_os = "linux")]
-        let result = std::process::Command::new("xdg-open").arg(&path).status();
-        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-        let result: io::Result<std::process::ExitStatus> =
-            Err(io::Error::other("captcha_viewer_unavailable"));
-        if !result.is_ok_and(|status| status.success()) {
-            return Err("captcha_viewer_unavailable".into());
-        }
+        let _ = std::process::Command::new("xdg-open").arg(&path).status();
         Ok(())
     }
+
     fn clear_captcha(&mut self) {
         if let Some(path) = self.captcha.take() {
             let _ = fs::remove_file(path);
         }
     }
+
     fn progress(&mut self, spec: &CheckSpec, status: CheckStatus, reason: &str) {
         let label = match status {
             CheckStatus::Running => "进行中",
@@ -375,80 +299,14 @@ impl UserPrompts for Console {
         }
     }
 }
+
 impl Drop for Console {
     fn drop(&mut self) {
         self.clear_captcha();
     }
 }
 
-fn status(root: &Path) -> Result<(), String> {
-    if !root.exists() {
-        println!("尚无真实验收报告。");
-        return Ok(());
-    }
-    let mut paths = fs::read_dir(root)
-        .map_err(|_| "report_directory_unreadable")?
-        .filter_map(Result::ok)
-        .filter(|e| {
-            e.file_name().to_string_lossy().starts_with("run-")
-                && e.file_type().is_ok_and(|t| t.is_dir() && !t.is_symlink())
-        })
-        .map(|e| e.path().join("report.json"))
-        .filter(|p| p.is_file())
-        .collect::<Vec<_>>();
-    paths.sort();
-    let Some(path) = paths.last() else {
-        println!("尚无真实验收报告。");
-        return Ok(());
-    };
-    if fs::symlink_metadata(path)
-        .map_err(|_| "report_unreadable")?
-        .file_type()
-        .is_symlink()
-    {
-        return Err("unsafe_report_path".into());
-    }
-    let data = fs::read(path).map_err(|_| "report_unreadable")?;
-    if data.len() > 1024 * 1024 {
-        return Err("report_too_large".into());
-    }
-    let r: cli_validation::CheckReport =
-        serde_json::from_slice(&data).map_err(|_| "report_invalid")?;
-    if r.schema != 1
-        || r.cases
-            .keys()
-            .any(|k| !cli_validation::CHECKS.iter().any(|s| s.id == k))
-    {
-        return Err("report_invalid".into());
-    }
-    println!("最近报告：{}", path.display());
-    println!(
-        "日志完整性：{}",
-        match r.logging_complete {
-            Some(true) => "已刷新且未检测到写入失败",
-            Some(false) => "写入不完整",
-            None => "尚未确认",
-        }
-    );
-    for spec in cli_validation::CHECKS {
-        if let Some(row) = r.cases.get(spec.id) {
-            println!(
-                "[{}] {} — {} ms / {} requests",
-                row.status.key(),
-                spec.label,
-                row.duration_ms,
-                row.requests
-            );
-        }
-    }
-    Ok(())
-}
-
 fn main() -> ExitCode {
-    // Panic payloads from dependencies may contain request data; do not print
-    // arguments, response bodies or a raw panic.  The panic's own call site is
-    // source-owned, so it is printed: without it a real verifier failure is
-    // undebuggable, and it carries no response or credential.
     std::panic::set_hook(Box::new(|info| {
         let at = info
             .location()
@@ -468,39 +326,33 @@ fn main() -> ExitCode {
         Err(reason) => {
             if reason == "conflicting_off_campus_mode" {
                 eprintln!(
-                    "--off-campus 不能与 --case tunet_status 或 --status 合用；检查校园网出口时请省略 --off-campus。"
+                    "--off-campus 不能与 --case tunet_status 合用；检查校园网出口时请省略 --off-campus。"
                 );
-            }
-            if matches!(
+            } else if matches!(
                 reason.as_str(),
-                "environment_credentials_invalid"
-                    | "environment_credentials_missing"
-                    | "environment_mode_required"
-                    | "environment_confirmation_required"
-                    | "environment_auth_interaction_required"
+                "environment_credentials_invalid" | "environment_credentials_missing"
             ) {
                 eprintln!(
-                    "环境变量验收未启动：{reason}；需要 --credentials-env --yes 以及有效的 THYOU_USERNAME / THYOU_PASSWORD。"
+                    "缺少或无效的环境变量凭证（{reason}）：请先设置 THUKIT_USERNAME 和 THUKIT_PASSWORD（可选 THUKIT_USEREG_USERNAME / THUKIT_USEREG_PASSWORD）。"
                 );
+            } else {
+                eprintln!("验证器停止（{reason}）：请检查参数、日志或 report.json。");
             }
-            eprintln!(
-                "验证器安全停止：输入、配置或输出写入失败。没有自动重试；检查已有日志和 report.json。"
-            );
             ExitCode::from(2)
         }
     }
 }
+
 fn entry() -> Result<u8, String> {
     let Some(mut o) = parse().map_err(str::to_owned)? else {
         return Ok(0);
     };
     let selected = if let Some(path) = &o.retry_report {
-        let (selected, graduate) = match cli_validation::retry_plan_including_usereg(path, o.usereg)
-        {
+        let (selected, graduate) = match cli_validation::retry_plan_including_usereg(path, true) {
             Ok(plan) => plan,
             Err(reason) if reason == "retry_report_has_no_unfinished_cases" => {
                 println!(
-                    "旧报告所含项目均已通过；目录中未选择的功能不在此结论内。没有开始新的登录或测试。"
+                    "旧报告所含项目均已通过；没有开始新的登录或测试。"
                 );
                 return Ok(0);
             }
@@ -510,89 +362,17 @@ fn entry() -> Result<u8, String> {
             return Err("retry_profile_conflict".into());
         }
         o.graduate = graduate;
-        println!("失败复验：只选取未通过项及本轮必要依赖；历史通过记录不当作当前会话证明。");
+        println!("失败复验：只选取未通过项及本轮必要依赖。");
         selected
-    } else if o.network_only {
-        cli_validation::network_service_cases()?
     } else {
         cli_validation::select_cases(&o.cases)?
     };
-    // Selecting USEREG in an interactive plan means actually asking for its
-    // credentials/captcha. Do not silently mark it optional and omit it.
-    if !o.skip_usereg && !o.credentials_env && selected.iter().any(|id| id.starts_with("usereg_")) {
-        o.usereg = true;
-    }
-    if o.plan {
-        println!("测试计划（不会登录、发送验证码或请求校园接口）：");
-        let policy = cli_validation::ExecutionSummary::new(o.execution);
-        println!(
-            "HTTP 普通读取派发上限 {}；固定请求间隔 {} ms；认证与一次性票据独占，遵守服务器 Retry-After。",
-            policy.http_read_parallelism_limit, policy.fixed_request_gap_ms
-        );
-        println!(
-            "调度模式：{:?}；就绪任务并发入队上限 {}；共享 Runtime 同时执行上限 1；内部独立数据源保持 Rust 并发。",
-            o.execution.mode, o.execution.concurrency
-        );
-        for c in cli_validation::CHECKS {
-            if selected.contains(c.id) {
-                if let Some(reason) = o.network.skip_reason(c.id) {
-                    println!(
-                        "{} | {} | {} | unverified: {}（校外未验证，不发起请求）",
-                        c.id, c.service, c.label, reason
-                    );
-                } else if c.service == "usereg" && !o.usereg {
-                    println!(
-                        "{} | {} | {} | unverified: optional_login_not_selected（本轮未启用独立交互）",
-                        c.id, c.service, c.label
-                    );
-                } else {
-                    println!("{} | {} | {}", c.id, c.service, c.label);
-                }
-            }
-        }
-        println!(
-            "每个接口族读取有限真实样本；普通请求不强制休眠；有界派发并遵守服务器退避。研究生考试读取已确认学期的研究生教学日历；未验证项不会作为通过，旧跳过项不会从复验中消失。"
-        );
-        return Ok(0);
-    }
-    if o.status {
-        status(&o.output)?;
-        return Ok(0);
-    }
-    if selected.iter().all(|id| {
-        o.network.skip_reason(id).is_some()
-            || (!o.usereg
-                && (id.starts_with("usereg_")
-                    || (matches!(id.as_str(), "identity_session" | "portal_bootstrap")
-                        && selected.iter().any(|case| case.starts_with("usereg_")))))
-    }) {
-        println!(
-            "此计划只有网络环境或独立交互尚未满足的项目；验收仍不完整，没有启动登录或网络请求，也没有接口通过验证。"
-        );
-        return Ok(3);
-    }
-    if !o.credentials_env && (!io::stdin().is_terminal() || !io::stdout().is_terminal()) {
-        eprintln!("必须由用户在交互终端运行；拒绝管道输入、密码参数和无人值守登录。");
-        return Ok(2);
-    }
-    if o.credentials_env && o.usereg {
-        return Err("environment_auth_interaction_required".into());
-    }
-    let credentials = if o.credentials_env {
-        // SAFETY: synchronous entry before the logger and Tokio are created;
-        // no runtime threads or spawned environment readers exist yet.
-        Some(
-            unsafe {
-                EnvironmentCredentials::take_from_process(o.trust_device, o.allow_target_password)
-            }
-            .map_err(str::to_owned)?,
-        )
-    } else {
-        None
-    };
+
+    // SAFETY: synchronous entry before logger and Tokio runtime threads exist.
+    let credentials =
+        unsafe { EnvironmentCredentials::take_from_process() }.map_err(str::to_owned)?;
+
     telemetry::private_dir(&o.output).map_err(|_| "output_directory_not_private")?;
-    // Lock identity follows this verifier executable, not --output: choosing
-    // another report directory must not create a parallel real-test process.
     let executable = std::env::current_exe().map_err(|_| "executable_path_unavailable")?;
     let lock_path = executable
         .parent()
@@ -615,24 +395,19 @@ fn entry() -> Result<u8, String> {
         eprintln!("已有真实验收进程在运行；未开始任何请求。");
         return Ok(2);
     }
-    let mut console = Console {
-        directory: o.output.clone(),
-        captcha: None,
-        credentials,
-    };
-    println!(
-        "ThuKit 后端真实只读验收\n这是新一轮用户主动验收：不会导入 App 会话，不自动重登，不进行支付/预约/选退课/断网。旧报告不会冒充本次通过。"
-    );
-    if !console.confirm("确认开始这份计划并在终端交互登录？")? {
-        return Ok(0);
-    }
+
     let run_id = uuid::Uuid::new_v4().simple().to_string();
     let run_dir = o.output.join(format!(
         "run-{}-{run_id}",
         chrono::Utc::now().format("%Y%m%dT%H%M%SZ")
     ));
     telemetry::private_dir(&run_dir).map_err(|_| "report_directory_unavailable")?;
-    console.directory = run_dir.clone();
+    let mut console = Console {
+        directory: run_dir.clone(),
+        captcha: None,
+        credentials,
+    };
+
     let mut logging = LogSession::start(
         &run_dir.join("logs"),
         LogConfig::parse(&o.log, false).map_err(str::to_owned)?,
@@ -655,7 +430,12 @@ fn entry() -> Result<u8, String> {
         logging.directory.display(),
         run_dir.join("report.json").display()
     );
-    tracing::info!(target:"thukit::validation",event="run_started",total=selected.len() as u64);
+    tracing::info!(
+        target: "thukit::validation",
+        event = "run_started",
+        total = selected.len() as u64
+    );
+
     let mut runtime = create_backend_validation_runtime(
         "auto".into(),
         o.graduate,
@@ -671,11 +451,17 @@ fn entry() -> Result<u8, String> {
         .enable_all()
         .build()
         .map_err(|_| "executor_unavailable")?;
-    let result=executor.block_on(async {
+    let result = executor.block_on(async {
         tokio::select! {
             biased;
-            _=tokio::signal::ctrl_c()=>Err("user_interrupted".to_owned()),
-            result=Box::pin(cli_validation::run_with_options(&mut runtime,&mut console,&mut report,o.usereg,o.execution))=>result,
+            _ = tokio::signal::ctrl_c() => Err("user_interrupted".to_owned()),
+            result = Box::pin(cli_validation::run_with_options(
+                &mut runtime,
+                &mut console,
+                &mut report,
+                true,
+                o.execution,
+            )) => result,
         }
     });
     console.clear_captcha();
@@ -694,9 +480,18 @@ fn entry() -> Result<u8, String> {
         report.exit_code()
     };
     if result.is_err() {
-        tracing::error!(target:"thukit::validation",event="run_stopped",reason="interrupted_or_output_failure");
+        tracing::error!(
+            target: "thukit::validation",
+            event = "run_stopped",
+            reason = "interrupted_or_output_failure"
+        );
     }
-    tracing::info!(target:"thukit::validation",event="run_finished",outcome=if code==0{"completed"}else{"incomplete"},request_count=report.report.request_count);
+    tracing::info!(
+        target: "thukit::validation",
+        event = "run_finished",
+        outcome = if code == 0 { "completed" } else { "incomplete" },
+        request_count = report.report.request_count
+    );
     logging.flush();
     if !logging.healthy() {
         code = 2;
@@ -734,7 +529,7 @@ fn entry() -> Result<u8, String> {
         .filter(|r| matches!(r.status, CheckStatus::Skipped | CheckStatus::Unverified))
         .count();
     println!(
-        "\n定向验收结束：{} 本轮通过，{} 未验证/旧跳过，其余及未选择目录项请查看报告。退出码 {}。本结果不代表全部功能已验证。\n{}\n进程退出后本次内存会话不可恢复。",
+        "\n验收结束：{} 本轮通过，{} 未验证/旧跳过，其余请查看报告。退出码 {}。\n{}",
         passed,
         skipped,
         code,

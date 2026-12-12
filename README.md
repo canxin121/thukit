@@ -236,17 +236,21 @@ The [`thukit` Rustdoc API reference](https://canxin121.github.io/ThuKit/thukit/)
 
 ## 后端验收
 
-ThuKit 仅保留真实账号的只读请求验收：在终端交互输入账号、密码及真实挑战要求的验证码，通过同一个 Rust Runtime 和 transport 读取校园服务。离线单元测试、夹具、契约测试及其回归脚本已移除。完整的定向 case、`--skip-usereg`、敏感数据和报告规则见 [`docs/backend-check.md`](docs/backend-check.md)。
-
-构建验收程序、预览计划与开始真实交互验收：
+ThuKit 仅保留真实账号的只读请求验收：账号与密码直接通过环境变量提供，仅在触发二次验证或图片验证码时在终端交互输入，通过同一个 Rust Runtime 和 transport 读取校园服务。详细说明见 [`docs/backend-check.md`](docs/backend-check.md)。
 
 ```bash
-./backend-check.command --build-only
-./backend-check.command --plan --skip-usereg --case physical_exam_result
-./backend-check.command
-```
+export THUKIT_USERNAME="你的学号"
+export THUKIT_PASSWORD="你的密码"
+# 如网络自助账号密码与统一认证不同，可额外设置：
+# export THUKIT_USEREG_USERNAME="..."
+# export THUKIT_USEREG_PASSWORD="..."
 
-只有用户明确选择后才运行真实交互登录；不要把历史报告当作当前源码的通过证据。
+# 运行全量只读验收（包含网络自助）
+./backend-check.command
+
+# 或定向运行指定用例
+./backend-check.command --case physical_exam_result
+```
 
 ## Repository layout
 

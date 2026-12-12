@@ -19,6 +19,12 @@ pub struct CheckSpec {
 
 #[path = "cli_schedule.rs"]
 mod schedule;
+#[path = "cli_validation_extra.rs"]
+mod cli_validation_extra;
+
+pub(super) fn all_checks() -> impl Iterator<Item = &'static CheckSpec> {
+    CHECKS.iter().chain(cli_validation_extra::extra_case_specs().iter())
+}
 pub use schedule::{CaseTiming, ExecutionMode, ExecutionOptions, ExecutionSummary};
 macro_rules! check {($id:literal,$service:literal,$label:literal,[$($dep:literal),*])=>{CheckSpec{id:$id,service:$service,label:$label,dependencies:&[$($dep),*]}};}
 pub const CHECKS: &[CheckSpec] = &[
@@ -566,9 +572,8 @@ impl ReportWriter {
         if selected.is_empty()
             || selected
                 .iter()
-                .any(|id| !CHECKS.iter().any(|spec| spec.id == id))
-            || CHECKS
-                .iter()
+                .any(|id| !all_checks().any(|spec| spec.id == id))
+            || all_checks()
                 .filter(|spec| selected.contains(spec.id))
                 .any(|spec| spec.dependencies.iter().any(|dep| !selected.contains(*dep)))
         {
@@ -577,8 +582,7 @@ impl ReportWriter {
         if path.exists() {
             return Err("report_already_exists".into());
         }
-        let cases = CHECKS
-            .iter()
+        let cases = all_checks()
             .filter(|c| selected.contains(c.id))
             .map(|c| {
                 (
@@ -618,8 +622,7 @@ impl ReportWriter {
                 sample_policy: "one_real_course_for_lists_up_to_twelve_courses_for_homework_detail_one_article_one_area_one_building_seven_card_days"
                     .into(),
                 cases,
-                omitted_cases: CHECKS
-                    .iter()
+                omitted_cases: all_checks()
                     .filter(|spec| !selected.contains(spec.id))
                     .map(|spec| {
                         (
@@ -864,16 +867,16 @@ impl Drop for ReportWriter {
 
 pub fn select_cases(requested: &[String]) -> Result<BTreeSet<String>, String> {
     let mut selected: BTreeSet<String> = if requested.is_empty() {
-        CHECKS.iter().map(|s| s.id.to_owned()).collect()
+        all_checks().map(|s| s.id.to_owned()).collect()
     } else {
         requested.iter().cloned().collect()
     };
-    if selected.iter().any(|id| !CHECKS.iter().any(|s| s.id == id)) {
+    if selected.iter().any(|id| !all_checks().any(|s| s.id == id)) {
         return Err("unknown_case_selection".into());
     }
     loop {
         let count = selected.len();
-        for spec in CHECKS {
+        for spec in all_checks() {
             if selected.contains(spec.id) {
                 selected.extend(spec.dependencies.iter().map(|d| (*d).to_owned()));
             }
@@ -916,11 +919,11 @@ fn read_retry_report(path: &Path) -> Result<CheckReport, String> {
         || report
             .cases
             .keys()
-            .any(|id| !CHECKS.iter().any(|spec| spec.id == id))
+            .any(|id| !all_checks().any(|spec| spec.id == id))
         || report
             .omitted_cases
             .keys()
-            .any(|id| report.cases.contains_key(id) || !CHECKS.iter().any(|spec| spec.id == id))
+            .any(|id| report.cases.contains_key(id) || !all_checks().any(|spec| spec.id == id))
     {
         return Err("retry_report_invalid".into());
     }
@@ -940,7 +943,7 @@ pub fn retry_plan_including_usereg(
         .collect::<Vec<_>>();
     // Explicit selection adds missing independent reads, but never reruns
     // business cases with a prior success. Its login still needs interaction.
-    for spec in CHECKS.iter().filter(|spec| spec.service == "usereg") {
+    for spec in all_checks().filter(|spec| spec.service == "usereg") {
         if include_usereg
             && !report
                 .cases
@@ -1586,7 +1589,22 @@ async fn execute_case(
             return Ok(Outcome::Passed(Some(result.report.course_sets.len())));
         }
         "physical_exam_result" => {
-            let result = runtime.load_physical_exam_result().await?;
+            if runtime.resolved_academic_stage() == Some(crate::AcademicStage::Graduate)
+            {
+                return Ok(Outcome::Skipped("undergraduate_only_service"));
+            }
+            let result = match runtime.load_physical_exam_result().await {
+                Ok(result) => result,
+                Err(error)
+                    if runtime.resolved_academic_stage()
+                        == Some(crate::AcademicStage::Graduate)
+                        && crate::telemetry::diagnostic_reason(&error)
+                            == "info_handoff_result_with_message" =>
+                {
+                    return Ok(Outcome::Skipped("undergraduate_only_service"));
+                }
+                Err(error) => return Err(error),
+            };
             validation_scope::require_live_validation_result(&result.source, &result.status)?;
             if result.error.is_some() {
                 return Err("validation_live_result_required".into());
@@ -1892,7 +1910,12 @@ async fn execute_case(
             return local_network_status(&client, &ip).await;
         }
         "overview_live_inputs" => validate_overview_inputs(runtime, evidence)?,
-        _ => return Err("unknown_case_selection".into()),
+        _ => {
+            if let Some(outcome) = cli_validation_extra::run_extra_case(runtime, id).await {
+                return outcome;
+            }
+            return Err("unknown_case_selection".into());
+        }
     }
     Ok(Outcome::Passed(None))
 }
@@ -2031,7 +2054,7 @@ pub fn write_markdown(report: &CheckReport, path: &Path) -> Result<(), String> {
         "# THYou 真实只读验收\n\n运行 ID：`{}`\n\n范围：每个接口族的有限真实样本，不等于所有账户记录全量测试。\n\n| 检查 | 状态 | 原因 | 耗时 ms | HTTP 请求 |\n|---|---|---|---:|---:|\n",
         report.run_id
     );
-    for spec in CHECKS {
+    for spec in all_checks() {
         if let Some(row) = report.cases.get(spec.id) {
             text.push_str(&format!(
                 "| {} | {} | {} | {} | {} |\n",
@@ -2053,8 +2076,7 @@ pub fn write_markdown(report: &CheckReport, path: &Path) -> Result<(), String> {
     {
         text.push_str("\n验收未完整：缺少样本、独立登录未选择和网络环境限制均不等于通过；这些项目保留为未验证，退出码为 3（若另有失败则为 1）。旧 skipped 记录也不算完成。\n");
     }
-    let omitted: Vec<_> = CHECKS
-        .iter()
+    let omitted: Vec<_> = all_checks()
         .filter(|spec| !report.cases.contains_key(spec.id))
         .collect();
     if !omitted.is_empty() {
@@ -2082,7 +2104,7 @@ pub fn write_markdown(report: &CheckReport, path: &Path) -> Result<(), String> {
         text.push_str(&format!("\n检查点写入 {} 次，累计 {:.3} ms（已包含在墙钟，不重复相加；不含验收结束后的报告导出）。\n",
             summary.checkpoint_write_count, summary.checkpoint_write_us as f64 / 1000.0));
         text.push_str("\n| 检查 | 依赖等待 ms | 调度等待 ms | Runtime 排队 ms | 执行 ms | 人工输入 ms | 排除人工 ms | HTTP 响应头 P95 ms |\n|---|---:|---:|---:|---:|---:|---:|---:|\n");
-        for spec in CHECKS {
+        for spec in all_checks() {
             if let Some(t) = report
                 .cases
                 .get(spec.id)
@@ -2143,7 +2165,7 @@ pub fn write_timings_csv(report: &CheckReport, path: &Path) -> Result<(), String
         crate::telemetry::new_private_file(path).map_err(|_| "timing_csv_unavailable")?;
     file.write_all(b"case,status,measured,dependency_wait_us,scheduler_wait_us,queue_wait_us,execution_us,user_input_us,active_execution_us,finished_after_us,requests\n")
         .map_err(|_| "timing_csv_write_failed")?;
-    for spec in CHECKS {
+    for spec in all_checks() {
         if let Some(row) = report.cases.get(spec.id) {
             let line = if let Some(t) = row.timing.as_ref().filter(|t| t.measured) {
                 format!(
