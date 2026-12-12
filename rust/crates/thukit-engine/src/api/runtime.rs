@@ -201,6 +201,9 @@ mod school_calendar_runtime;
 #[path = "runtime_learn_homework.rs"]
 mod learn_homework_runtime;
 
+#[path = "runtime_learn_announcements.rs"]
+mod learn_announcements_runtime;
+
 #[path = "runtime_news_write.rs"]
 mod news_write_runtime;
 
@@ -1530,6 +1533,31 @@ pub struct InvoiceDocumentResultDto {
     pub error: Option<String>,
 }
 
+/// One course-reserve book search result row with transparent display fields
+/// and an opaque detail reference for FRB callers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReservesBookItemDto {
+    pub title: String,
+    pub image_url: String,
+    pub isbn: String,
+    pub author: String,
+    pub publisher: String,
+    pub reference: ReservesRef,
+}
+
+/// Source-aware course-reserve catalogue page with FRB-accessible book items.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReservesSearchItemsResultDto {
+    pub books: Vec<ReservesBookItemDto>,
+    pub total: u64,
+    pub page_count: u64,
+    pub page: u32,
+    pub generated_at: String,
+    pub source: String,
+    pub status: String,
+    pub error: Option<String>,
+}
+
 /// Source-aware course-reserve catalogue page.
 ///
 /// The page is read live on every request and never served from a cached copy.
@@ -1768,6 +1796,55 @@ pub struct LearnAnnouncementDto {
     pub important: Option<bool>,
     pub favorited: Option<bool>,
     pub expired: bool,
+    #[serde(default)]
+    pub attachment_name: Option<String>,
+}
+
+/// One inline text or safe link span inside a parsed Learn announcement block.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LearnAnnouncementSpanDto {
+    /// `"text"` or `"link"`.
+    pub kind: String,
+    pub text: String,
+    pub url: Option<String>,
+}
+
+/// One structured block inside a parsed Learn announcement body.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LearnAnnouncementBlockDto {
+    /// `"paragraph"`, `"list_item"`, or `"image"`.
+    pub kind: String,
+    pub spans: Vec<LearnAnnouncementSpanDto>,
+    pub image_selector: Option<String>,
+    pub image_alt: Option<String>,
+}
+
+/// Verified attachment metadata with a short-lived opaque download selector.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LearnAnnouncementAttachmentDto {
+    pub selector: String,
+    pub name: String,
+    pub suggested_filename: String,
+    pub size: Option<String>,
+}
+
+/// Validated raster bytes for an inline Learn announcement image.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LearnAnnouncementImageDto {
+    pub mime_type: String,
+    pub bytes: Vec<u8>,
+}
+
+/// Structured Learn announcement detail returned after fetching `beforeViewXs`
+/// / `beforeViewJs`, including parsed body blocks, inline image selectors,
+/// optional attachment metadata, and server read confirmation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LearnAnnouncementDetailDto {
+    pub course_id: String,
+    pub announcement_id: String,
+    pub blocks: Vec<LearnAnnouncementBlockDto>,
+    pub attachment: Option<LearnAnnouncementAttachmentDto>,
+    pub marked_read: bool,
 }
 
 /// Source-aware Learn announcement list.  A cache result is never flattened
@@ -2455,6 +2532,7 @@ fn map_learn_announcement(announcement: LearnAnnouncement) -> LearnAnnouncementD
         important: announcement.important,
         favorited: announcement.favorited,
         expired: announcement.expired,
+        attachment_name: announcement.attachment_name,
     }
 }
 
@@ -2934,6 +3012,8 @@ struct LearnAnnouncementCacheRecord {
     important: Option<bool>,
     favorited: Option<bool>,
     expired: bool,
+    #[serde(default)]
+    attachment_name: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -3170,6 +3250,7 @@ pub struct CampusRuntime {
     learn_course_ids: Vec<String>,
     learn_course_records: Option<Vec<LearnCourseRecord>>,
     learn_homework: learn_homework_runtime::HomeworkRuntimeState,
+    learn_announcements: learn_announcements_runtime::AnnouncementRuntimeState,
     // The constructor's bool is only a preferred first probe. Production
     // runtimes resolve the academic stage from one successful, stage-specific
     // Registrar calendar proof before exposing academic data.
@@ -4247,6 +4328,7 @@ impl CampusRuntime {
             learn_course_ids: Vec::new(),
             learn_course_records: None,
             learn_homework: learn_homework_runtime::HomeworkRuntimeState::default(),
+            learn_announcements: learn_announcements_runtime::AnnouncementRuntimeState::default(),
             stage_preference: if graduate {
                 AcademicStage::Graduate
             } else {
@@ -7359,6 +7441,7 @@ impl CampusRuntime {
                 .map(|course| course.course_id.clone())
                 .collect();
             self.learn_homework.clear();
+            self.learn_announcements.clear();
             self.learn_course_records = Some(records);
             let payload = LearnCourseListCachePayload {
                 account_scope: cache_account_scope(&user.username),
@@ -7436,6 +7519,7 @@ impl CampusRuntime {
             .map(|course| course.course_id.clone())
             .collect();
         self.learn_homework.clear();
+        self.learn_announcements.clear();
         self.learn_course_records = None;
     }
 
@@ -7907,6 +7991,7 @@ impl CampusRuntime {
                         important: announcement.important,
                         favorited: announcement.favorited,
                         expired: announcement.expired,
+                        attachment_name: announcement.attachment_name.clone(),
                     })
                     .collect(),
             };
@@ -7961,6 +8046,271 @@ impl CampusRuntime {
             .load_learn_announcement_list(course_id)
             .await?
             .announcements)
+    }
+
+    /// Loads one Learn announcement's full detail via `beforeViewXs`/`beforeViewJs`,
+    /// marks it read on the server, parses structured HTML blocks (including inline
+    /// images and safe links), and registers short-lived opaque selectors for any
+    /// inline images and attachment download.
+    pub async fn load_learn_announcement_detail(
+        &mut self,
+        course_id: String,
+        announcement_id: String,
+        fallback_body_html: Option<String>,
+        fallback_attachment_name: Option<String>,
+    ) -> Result<LearnAnnouncementDetailDto, String> {
+        crate::telemetry::observe("learn", "load_learn_announcement_detail", async {
+            let (user, detail) = learn_announcements_runtime::execute_detail(
+                self,
+                &course_id,
+                &announcement_id,
+                fallback_body_html.as_deref(),
+                fallback_attachment_name.as_deref(),
+            )
+            .await?;
+
+            let transport = self.identity.transport().clone();
+            self.learn_announcements.bind(&user, &transport);
+
+            let image_selectors = detail
+                .parsed_body
+                .images
+                .into_iter()
+                .map(|source| self.learn_announcements.register_image(&user, &transport, source))
+                .collect::<Vec<_>>();
+
+            let blocks = detail
+                .parsed_body
+                .blocks
+                .into_iter()
+                .filter_map(|block| match block {
+                    crate::learn_announcements::AnnouncementBlock::Paragraph { spans } => {
+                        Some(LearnAnnouncementBlockDto {
+                            kind: "paragraph".to_owned(),
+                            spans: map_announcement_spans(spans),
+                            image_selector: None,
+                            image_alt: None,
+                        })
+                    }
+                    crate::learn_announcements::AnnouncementBlock::ListItem { spans } => {
+                        Some(LearnAnnouncementBlockDto {
+                            kind: "list_item".to_owned(),
+                            spans: map_announcement_spans(spans),
+                            image_selector: None,
+                            image_alt: None,
+                        })
+                    }
+                    crate::learn_announcements::AnnouncementBlock::Image { image_index, alt } => {
+                        let selector = image_selectors.get(image_index)?.clone();
+                        Some(LearnAnnouncementBlockDto {
+                            kind: "image".to_owned(),
+                            spans: Vec::new(),
+                            image_selector: Some(selector),
+                            image_alt: alt,
+                        })
+                    }
+                })
+                .collect::<Vec<_>>();
+
+            let attachment = detail.attachment.map(|attachment| {
+                let name = attachment.name.clone();
+                let suggested_filename = attachment.suggested_filename.clone();
+                let size = attachment.size.clone();
+                let selector = self.learn_announcements.register_attachment(
+                    &user,
+                    &transport,
+                    detail.course_id.clone(),
+                    detail.announcement_id.clone(),
+                    attachment,
+                );
+                LearnAnnouncementAttachmentDto {
+                    selector,
+                    name,
+                    suggested_filename,
+                    size,
+                }
+            });
+
+            self.update_cached_learn_announcement_flags(
+                &user.username,
+                &detail.course_id,
+                &detail.announcement_id,
+                Some(true),
+                None,
+            );
+            self.last_error = None;
+            self.persist_resume_state_after_live_read(&user, "learn");
+
+            Ok(LearnAnnouncementDetailDto {
+                course_id: detail.course_id,
+                announcement_id: detail.announcement_id,
+                blocks,
+                attachment,
+                marked_read: detail.marked_read,
+            })
+        })
+        .await
+    }
+
+    /// Loads validated raster bytes for one inline announcement image identified
+    /// by an opaque selector returned from `load_learn_announcement_detail`.
+    pub async fn load_learn_announcement_image(
+        &mut self,
+        selector: String,
+    ) -> Result<LearnAnnouncementImageDto, String> {
+        crate::telemetry::observe("learn", "load_learn_announcement_image", async {
+            let user = learn_announcements_runtime::prove_session_for_selector(self).await?;
+            let source = match self.learn_announcements.take_or_get_image(
+                &user,
+                self.identity.transport(),
+                &selector,
+            ) {
+                Ok(source) => source,
+                Err(error) => {
+                    return Err(learn_announcements_runtime::map_selector_error(
+                        self, error, "image",
+                    ));
+                }
+            };
+            let image = learn_announcements_runtime::execute_image(self, source).await?;
+            self.last_error = None;
+            Ok(LearnAnnouncementImageDto {
+                mime_type: image.mime_type,
+                bytes: image.bytes,
+            })
+        })
+        .await
+    }
+
+    /// Downloads one verified announcement attachment to a user-selected path.
+    pub async fn download_learn_announcement_attachment(
+        &mut self,
+        selector: String,
+        output_path: String,
+    ) -> Result<LearnFileDownloadDto, String> {
+        crate::telemetry::observe("learn", "download_learn_announcement_attachment", async {
+            let user = learn_announcements_runtime::prove_session_for_selector(self).await?;
+            let attachment = match self.learn_announcements.get_attachment(
+                &user,
+                self.identity.transport(),
+                &selector,
+            ) {
+                Ok(attachment) => attachment,
+                Err(error) => {
+                    return Err(learn_announcements_runtime::map_selector_error(
+                        self,
+                        error,
+                        "attachment",
+                    ));
+                }
+            };
+            let bytes_written = learn_announcements_runtime::execute_attachment_download(
+                self,
+                &attachment,
+                &output_path,
+            )
+            .await?;
+            self.last_error = None;
+            Ok(LearnFileDownloadDto {
+                course_id: attachment.course_id,
+                file_id: attachment.announcement_id,
+                bytes_written,
+                generated_at: Utc::now().to_rfc3339(),
+                source: "live".to_owned(),
+                status: "ready".to_owned(),
+            })
+        })
+        .await
+    }
+
+    /// Updates a student's favorite state for one Learn announcement and keeps
+    /// the local announcement list cache consistent.
+    pub async fn set_learn_announcement_favorite(
+        &mut self,
+        course_id: String,
+        announcement_id: String,
+        favorited: bool,
+    ) -> Result<bool, String> {
+        crate::telemetry::observe("learn", "set_learn_announcement_favorite", async {
+            let confirmed =
+                learn_announcements_runtime::execute_set_favorite(self, &announcement_id, favorited)
+                    .await?;
+            if let Some(user) = self
+                .coordinator
+                .registry()
+                .snapshot_for(ServiceId::Learn)
+                .user
+            {
+                self.update_cached_learn_announcement_flags(
+                    &user.username,
+                    &course_id,
+                    &announcement_id,
+                    None,
+                    Some(confirmed),
+                );
+                self.persist_resume_state_after_live_read(&user, "learn");
+            }
+            self.last_error = None;
+            Ok(confirmed)
+        })
+        .await
+    }
+
+    fn update_cached_learn_announcement_flags(
+        &self,
+        username: &str,
+        course_id: &str,
+        announcement_id: &str,
+        read: Option<bool>,
+        favorited: Option<bool>,
+    ) {
+        if !self.stage_context_available_for_cache() {
+            return;
+        }
+        let cache = JsonFileCache::<LearnAnnouncementCachePayload>::new(
+            learn_announcement_cache_path(
+                &self.cache_path,
+                username,
+                &self.semester,
+                self.stage,
+                course_id,
+            ),
+            LEARN_ANNOUNCEMENT_CACHE_SCHEMA_VERSION,
+            LEARN_ANNOUNCEMENT_CACHE_SERVICE,
+        );
+        let Ok(Some(envelope)) = cache.read() else {
+            return;
+        };
+        let mut payload = envelope.payload;
+        if !learn_announcement_cache_payload_is_valid(
+            &payload,
+            username,
+            &self.semester,
+            self.stage,
+            course_id,
+        ) {
+            return;
+        }
+        let mut changed = false;
+        for record in &mut payload.announcements {
+            if record.announcement_id == announcement_id {
+                if let Some(value) = read {
+                    if record.read != Some(value) {
+                        record.read = Some(value);
+                        changed = true;
+                    }
+                }
+                if let Some(value) = favorited {
+                    if record.favorited != Some(value) {
+                        record.favorited = Some(value);
+                        changed = true;
+                    }
+                }
+            }
+        }
+        if changed {
+            let _ = cache.write(&payload);
+        }
     }
 
     /// Loads examinations through the authenticated, stage-bound Registrar
@@ -16947,6 +17297,86 @@ impl CampusRuntime {
         .await
     }
 
+    /// FRB-friendly wrapper around [`Self::submit_assessment_form`] that
+    /// constructs the validated [`AssessmentAnswers`] from transparent DTOs.
+    pub async fn submit_assessment_form_dto(
+        &mut self,
+        reference: &AssessmentRef,
+        answers: AssessmentAnswersDto,
+    ) -> Result<CampusRuntimeStatusDto, String> {
+        let mut built = match AssessmentAnswers::new(reference.clone(), answers.score) {
+            Ok(value) => value,
+            Err(error) => {
+                let reason = AssessmentAdapterError::Input(error).diagnostic_code();
+                self.last_assessment_failure_code = Some(reason);
+                return Err(self.record_business_failure(
+                    "assessment",
+                    "assessment_answers",
+                    reason,
+                ));
+            }
+        };
+        if let Some(comment) = answers.comment.as_deref() {
+            if let Err(error) = built.set_suggestion(comment) {
+                let reason = AssessmentAdapterError::Input(error).diagnostic_code();
+                self.last_assessment_failure_code = Some(reason);
+                return Err(self.record_business_failure(
+                    "assessment",
+                    "assessment_answers",
+                    reason,
+                ));
+            }
+        }
+        let build_people = |people: Vec<AssessmentPersonAnswersDto>| -> Result<
+            Vec<crate::assessment_read::AssessmentPersonAnswers>,
+            crate::assessment_read::AssessmentInputError,
+        > {
+            people
+                .into_iter()
+                .map(|person| {
+                    let questions = person
+                        .questions
+                        .into_iter()
+                        .map(|q| {
+                            crate::assessment_read::AssessmentQuestionAnswer::new(
+                                q.score, q.comment,
+                            )
+                        })
+                        .collect::<Result<Vec<_>, _>>()?;
+                    Ok(crate::assessment_read::AssessmentPersonAnswers::new(
+                        questions,
+                    ))
+                })
+                .collect()
+        };
+        let teachers = match build_people(answers.teachers) {
+            Ok(value) => value,
+            Err(error) => {
+                let reason = AssessmentAdapterError::Input(error).diagnostic_code();
+                self.last_assessment_failure_code = Some(reason);
+                return Err(self.record_business_failure(
+                    "assessment",
+                    "assessment_answers",
+                    reason,
+                ));
+            }
+        };
+        let assistants = match build_people(answers.assistants) {
+            Ok(value) => value,
+            Err(error) => {
+                let reason = AssessmentAdapterError::Input(error).diagnostic_code();
+                self.last_assessment_failure_code = Some(reason);
+                return Err(self.record_business_failure(
+                    "assessment",
+                    "assessment_answers",
+                    reason,
+                ));
+            }
+        };
+        built.set_people(teachers, assistants);
+        self.submit_assessment_form(&built).await
+    }
+
     /// Prepares the e-invoice adapter inside the already-confirmed INFO
     /// session.  Like the other INFO-hosted readers it performs no business
     /// read here: the list request that follows owns its own expiry
@@ -17985,6 +18415,37 @@ impl CampusRuntime {
             }
         })
         .await
+    }
+
+    /// FRB-friendly wrapper around [`Self::load_reserves_search_result`] that
+    /// exposes transparent book display fields alongside each opaque detail ref.
+    pub async fn load_reserves_search_items_result(
+        &mut self,
+        book_name: &str,
+        page: u32,
+    ) -> Result<ReservesSearchItemsResultDto, String> {
+        let result = self.load_reserves_search_result(book_name, page).await?;
+        Ok(ReservesSearchItemsResultDto {
+            books: result
+                .books
+                .into_iter()
+                .map(|book| ReservesBookItemDto {
+                    title: book.title,
+                    image_url: book.image_url,
+                    isbn: book.isbn,
+                    author: book.author,
+                    publisher: book.publisher,
+                    reference: book.reference,
+                })
+                .collect(),
+            total: result.total,
+            page_count: result.page_count,
+            page: result.page,
+            generated_at: result.generated_at,
+            source: result.source,
+            status: result.status,
+            error: result.error,
+        })
     }
 
     /// Reads one catalogue book's detail page, addressed by a reference this
@@ -19605,6 +20066,7 @@ impl CampusRuntime {
         self.learn_course_ids.clear();
         self.learn_course_records = None;
         self.learn_homework.clear();
+        self.learn_announcements.clear();
     }
 
     /// Drops only the Registrar proof and the aggregate resolver.  A failed
@@ -20832,6 +21294,7 @@ impl CampusRuntime {
         self.learn_course_ids.clear();
         self.learn_course_records = None;
         self.learn_homework = learn_homework_runtime::HomeworkRuntimeState::default();
+        self.learn_announcements = learn_announcements_runtime::AnnouncementRuntimeState::default();
         self.stage = self.stage_preference;
         self.stage_detected = !self.stage_auto_detection;
         self.info_adapter = None;
@@ -21065,6 +21528,14 @@ fn resolve_cache_path(value: &str, persistence_root: &Path) -> PathBuf {
 /// fixture-only, non-persistent runtimes free to use their isolated paths, but
 /// fail closed for the production boundary.
 fn resolve_persistent_cache_path(value: &str, cache_root: &Path) -> Result<PathBuf, String> {
+    if !cache_root.is_absolute()
+        || cache_root
+            .components()
+            .any(|component| matches!(component, std::path::Component::ParentDir))
+    {
+        return Err(String::from("应用私有数据目录不可用"));
+    }
+
     let path = resolve_cache_path(value, cache_root);
     if !path.is_absolute() {
         return Err(String::from("缓存路径必须是绝对路径"));
@@ -21080,6 +21551,11 @@ fn resolve_persistent_cache_path(value: &str, cache_root: &Path) -> Result<PathB
         return Err(String::from("缓存路径必须位于应用私有数据目录"));
     }
 
+    // Fresh sandbox containers do not have the private application directory
+    // until first startup. Create and verify it as an owner-only non-symlink
+    // directory before canonicalizing the boundary.
+    crate::session_persistence::ensure_private_directory(cache_root)
+        .map_err(|_| String::from("应用私有数据目录不可用"))?;
     let root = fs::canonicalize(cache_root).map_err(|_| String::from("应用私有数据目录不可用"))?;
     let existing =
         nearest_existing_path(&path).ok_or_else(|| String::from("缓存路径的父目录不可用"))?;
@@ -23036,6 +23512,30 @@ fn find_learn_announcement_cache(
     newest
 }
 
+fn map_announcement_spans(
+    spans: Vec<crate::learn_announcements::AnnouncementInlineSpan>,
+) -> Vec<LearnAnnouncementSpanDto> {
+    spans
+        .into_iter()
+        .map(|span| match span {
+            crate::learn_announcements::AnnouncementInlineSpan::Text { text } => {
+                LearnAnnouncementSpanDto {
+                    kind: "text".to_owned(),
+                    text,
+                    url: None,
+                }
+            }
+            crate::learn_announcements::AnnouncementInlineSpan::Link { label, url } => {
+                LearnAnnouncementSpanDto {
+                    kind: "link".to_owned(),
+                    text: label,
+                    url: Some(url),
+                }
+            }
+        })
+        .collect()
+}
+
 fn map_learn_announcement_cache_record(
     record: &LearnAnnouncementCacheRecord,
 ) -> LearnAnnouncementDto {
@@ -23052,6 +23552,7 @@ fn map_learn_announcement_cache_record(
         important: record.important,
         favorited: record.favorited,
         expired: record.expired,
+        attachment_name: record.attachment_name.clone(),
     }
 }
 
@@ -23172,6 +23673,8 @@ fn public_error(error: String) -> String {
     for message in [
         "当前会话已退出，但本地凭证清理未完整完成，请检查应用数据目录权限",
         "登录会话已退出或被其他窗口替换，请重新登录",
+        "登录恢复权限暂时无法更新，请检查应用数据目录权限",
+        "应用私有数据目录不可用",
         "统一认证会话已过期，请重新登录",
         "统一认证凭证已失效，请重新登录",
         "统一认证自动续接需要交互认证，请在登录页完成验证",
@@ -23691,5 +24194,46 @@ impl CampusRuntime {
 
     pub(crate) fn program_adapter(&self) -> Option<&crate::program_read::ProgramAdapter> {
         self.program_adapter.as_ref()
+    }
+}
+
+#[cfg(test)]
+mod persistent_storage_boundary_tests {
+    use super::*;
+
+    #[test]
+    fn resolve_persistent_cache_path_bootstraps_fresh_private_root() {
+        let base = std::env::temp_dir().join(format!("thukit-fresh-cache-root-{}", Uuid::new_v4()));
+        let fresh_root = base.join("Application Support/THUdo");
+        assert!(!fresh_root.exists());
+
+        let resolved = resolve_persistent_cache_path("", &fresh_root)
+            .expect("fresh persistent root should be created before canonicalization");
+        assert!(fresh_root.is_dir());
+        assert_eq!(resolved, fresh_root.join("cache").join(DEFAULT_CACHE_FILE));
+
+        assert!(resolve_persistent_cache_path("relative.json", &fresh_root).is_err());
+        assert!(resolve_persistent_cache_path("/tmp/outside-thudo.json", &fresh_root).is_err());
+
+        #[cfg(unix)]
+        {
+            let link = base.join("symlink-cache-root");
+            std::os::unix::fs::symlink(&fresh_root, &link).unwrap();
+            assert!(resolve_persistent_cache_path("", &link).is_err());
+        }
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn public_error_preserves_storage_directory_diagnostics() {
+        assert_eq!(
+            public_error("登录恢复权限暂时无法更新，请检查应用数据目录权限".to_owned()),
+            "登录恢复权限暂时无法更新，请检查应用数据目录权限"
+        );
+        assert_eq!(
+            public_error("应用私有数据目录不可用".to_owned()),
+            "应用私有数据目录不可用"
+        );
     }
 }

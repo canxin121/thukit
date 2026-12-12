@@ -45,7 +45,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -279176385;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1980936301;
 
 // Section: executor
 
@@ -2313,6 +2313,32 @@ fn wire__crate__api__runtime__CampusRuntime_disconnect_usereg_device_impl(
         },
     )
 }
+fn wire__crate__api__runtime__CampusRuntime_download_learn_announcement_attachment_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec,_,_,_>(flutter_rust_bridge::for_generated::TaskInfo{ debug_name: "CampusRuntime_download_learn_announcement_attachment", port: Some(port_), mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal }, move || {
+            let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
+            let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<CampusRuntime>>>::sse_decode(&mut deserializer);
+let api_selector = <String>::sse_decode(&mut deserializer);
+let api_output_path = <String>::sse_decode(&mut deserializer);deserializer.end(); move |context| async move {
+                    transform_result_sse::<_, String>((move || async move {
+                        let mut api_that_guard = None;
+let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(&api_that, 0, true)]);
+        for i in decode_indices_ {
+            match i {
+                0 => api_that_guard = Some(api_that.lockable_decode_async_ref_mut().await),
+                _ => unreachable!(),
+            }
+        }
+        let mut api_that_guard = api_that_guard.unwrap();
+ let output_ok = crate::api::runtime::CampusRuntime::download_learn_announcement_attachment(&mut *api_that_guard, api_selector, api_output_path).await?;   std::result::Result::Ok(output_ok)
+                    })().await)
+                } })
+}
 fn wire__crate__api__runtime__CampusRuntime_download_learn_file_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -4463,6 +4489,134 @@ fn wire__crate__api__runtime__CampusRuntime_load_invoice_list_result_impl(
         },
     )
 }
+fn wire__crate__api__runtime__CampusRuntime_load_learn_announcement_detail_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "CampusRuntime_load_learn_announcement_detail",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<CampusRuntime>,
+            >>::sse_decode(&mut deserializer);
+            let api_course_id = <String>::sse_decode(&mut deserializer);
+            let api_announcement_id = <String>::sse_decode(&mut deserializer);
+            let api_fallback_body_html = <Option<String>>::sse_decode(&mut deserializer);
+            let api_fallback_attachment_name = <Option<String>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, String>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, true,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let mut api_that_guard = api_that_guard.unwrap();
+                        let output_ok =
+                            crate::api::runtime::CampusRuntime::load_learn_announcement_detail(
+                                &mut *api_that_guard,
+                                api_course_id,
+                                api_announcement_id,
+                                api_fallback_body_html,
+                                api_fallback_attachment_name,
+                            )
+                            .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__runtime__CampusRuntime_load_learn_announcement_image_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "CampusRuntime_load_learn_announcement_image",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<CampusRuntime>,
+            >>::sse_decode(&mut deserializer);
+            let api_selector = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, String>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, true,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let mut api_that_guard = api_that_guard.unwrap();
+                        let output_ok =
+                            crate::api::runtime::CampusRuntime::load_learn_announcement_image(
+                                &mut *api_that_guard,
+                                api_selector,
+                            )
+                            .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__runtime__CampusRuntime_load_learn_announcement_list_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -6188,6 +6342,69 @@ fn wire__crate__api__runtime__CampusRuntime_load_reserves_detail_result_impl(
                             crate::api::runtime::CampusRuntime::load_reserves_detail_result(
                                 &mut *api_that_guard,
                                 &*api_reference_guard,
+                            )
+                            .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__runtime__CampusRuntime_load_reserves_search_items_result_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "CampusRuntime_load_reserves_search_items_result",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<CampusRuntime>,
+            >>::sse_decode(&mut deserializer);
+            let api_book_name = <String>::sse_decode(&mut deserializer);
+            let api_page = <u32>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, String>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, true,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let mut api_that_guard = api_that_guard.unwrap();
+                        let output_ok =
+                            crate::api::runtime::CampusRuntime::load_reserves_search_items_result(
+                                &mut *api_that_guard,
+                                &api_book_name,
+                                api_page,
                             )
                             .await?;
                         std::result::Result::Ok(output_ok)
@@ -8331,6 +8548,71 @@ fn wire__crate__api__runtime__CampusRuntime_session_recovery_retry_seconds_impl(
         },
     )
 }
+fn wire__crate__api__runtime__CampusRuntime_set_learn_announcement_favorite_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "CampusRuntime_set_learn_announcement_favorite",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<CampusRuntime>,
+            >>::sse_decode(&mut deserializer);
+            let api_course_id = <String>::sse_decode(&mut deserializer);
+            let api_announcement_id = <String>::sse_decode(&mut deserializer);
+            let api_favorited = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, String>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, true,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let mut api_that_guard = api_that_guard.unwrap();
+                        let output_ok =
+                            crate::api::runtime::CampusRuntime::set_learn_announcement_favorite(
+                                &mut *api_that_guard,
+                                api_course_id,
+                                api_announcement_id,
+                                api_favorited,
+                            )
+                            .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__runtime__CampusRuntime_set_library_socket_state_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -8640,6 +8922,85 @@ fn wire__crate__api__runtime__CampusRuntime_submit_assessment_form_impl(
                             &*api_answers_guard,
                         )
                         .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__runtime__CampusRuntime_submit_assessment_form_dto_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "CampusRuntime_submit_assessment_form_dto",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<CampusRuntime>,
+            >>::sse_decode(&mut deserializer);
+            let api_reference = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<AssessmentRef>,
+            >>::sse_decode(&mut deserializer);
+            let api_answers =
+                <crate::api::runtime::AssessmentAnswersDto>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, String>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let mut api_reference_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![
+                                    flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                        &api_that, 0, true,
+                                    ),
+                                    flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                        &api_reference,
+                                        1,
+                                        false,
+                                    ),
+                                ],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                }
+                                1 => {
+                                    api_reference_guard =
+                                        Some(api_reference.lockable_decode_async_ref().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_reference_guard = api_reference_guard.unwrap();
+                        let output_ok =
+                            crate::api::runtime::CampusRuntime::submit_assessment_form_dto(
+                                &mut *api_that_guard,
+                                &*api_reference_guard,
+                                api_answers,
+                            )
+                            .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -10166,6 +10527,588 @@ fn wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_title_impl(
         },
     )
 }
+fn wire__crate__api__runtime__ReservesBookItemDto_auto_accessor_get_author_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "ReservesBookItemDto_auto_accessor_get_author",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ReservesBookItemDto>,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let mut api_that_guard = None;
+                let decode_indices_ =
+                    flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_that, 0, false,
+                        ),
+                    ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                        _ => unreachable!(),
+                    }
+                }
+                let api_that_guard = api_that_guard.unwrap();
+                let output_ok = Ok::<_, ()>(api_that_guard.author.clone())?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__runtime__ReservesBookItemDto_auto_accessor_get_image_url_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "ReservesBookItemDto_auto_accessor_get_image_url",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ReservesBookItemDto>,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let mut api_that_guard = None;
+                let decode_indices_ =
+                    flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_that, 0, false,
+                        ),
+                    ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                        _ => unreachable!(),
+                    }
+                }
+                let api_that_guard = api_that_guard.unwrap();
+                let output_ok = Ok::<_, ()>(api_that_guard.image_url.clone())?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__runtime__ReservesBookItemDto_auto_accessor_get_isbn_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "ReservesBookItemDto_auto_accessor_get_isbn",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ReservesBookItemDto>,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let mut api_that_guard = None;
+                let decode_indices_ =
+                    flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_that, 0, false,
+                        ),
+                    ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                        _ => unreachable!(),
+                    }
+                }
+                let api_that_guard = api_that_guard.unwrap();
+                let output_ok = Ok::<_, ()>(api_that_guard.isbn.clone())?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__runtime__ReservesBookItemDto_auto_accessor_get_publisher_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "ReservesBookItemDto_auto_accessor_get_publisher",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ReservesBookItemDto>,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let mut api_that_guard = None;
+                let decode_indices_ =
+                    flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_that, 0, false,
+                        ),
+                    ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                        _ => unreachable!(),
+                    }
+                }
+                let api_that_guard = api_that_guard.unwrap();
+                let output_ok = Ok::<_, ()>(api_that_guard.publisher.clone())?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__runtime__ReservesBookItemDto_auto_accessor_get_reference_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "ReservesBookItemDto_auto_accessor_get_reference",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ReservesBookItemDto>,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let mut api_that_guard = None;
+                let decode_indices_ =
+                    flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_that, 0, false,
+                        ),
+                    ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                        _ => unreachable!(),
+                    }
+                }
+                let api_that_guard = api_that_guard.unwrap();
+                let output_ok = Ok::<_, ()>(api_that_guard.reference.clone())?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__runtime__ReservesBookItemDto_auto_accessor_get_title_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "ReservesBookItemDto_auto_accessor_get_title",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ReservesBookItemDto>,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let mut api_that_guard = None;
+                let decode_indices_ =
+                    flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_that, 0, false,
+                        ),
+                    ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                        _ => unreachable!(),
+                    }
+                }
+                let api_that_guard = api_that_guard.unwrap();
+                let output_ok = Ok::<_, ()>(api_that_guard.title.clone())?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__runtime__ReservesBookItemDto_auto_accessor_set_author_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "ReservesBookItemDto_auto_accessor_set_author",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ReservesBookItemDto>,
+            >>::sse_decode(&mut deserializer);
+            let api_author = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let mut api_that_guard = None;
+                let decode_indices_ =
+                    flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_that, 0, true,
+                        ),
+                    ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => api_that_guard = Some(api_that.lockable_decode_sync_ref_mut()),
+                        _ => unreachable!(),
+                    }
+                }
+                let mut api_that_guard = api_that_guard.unwrap();
+                let output_ok = Ok::<_, ()>({
+                    {
+                        api_that_guard.author = api_author;
+                    };
+                })?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__runtime__ReservesBookItemDto_auto_accessor_set_image_url_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "ReservesBookItemDto_auto_accessor_set_image_url",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ReservesBookItemDto>,
+            >>::sse_decode(&mut deserializer);
+            let api_image_url = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let mut api_that_guard = None;
+                let decode_indices_ =
+                    flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_that, 0, true,
+                        ),
+                    ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => api_that_guard = Some(api_that.lockable_decode_sync_ref_mut()),
+                        _ => unreachable!(),
+                    }
+                }
+                let mut api_that_guard = api_that_guard.unwrap();
+                let output_ok = Ok::<_, ()>({
+                    {
+                        api_that_guard.image_url = api_image_url;
+                    };
+                })?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__runtime__ReservesBookItemDto_auto_accessor_set_isbn_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "ReservesBookItemDto_auto_accessor_set_isbn",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ReservesBookItemDto>,
+            >>::sse_decode(&mut deserializer);
+            let api_isbn = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let mut api_that_guard = None;
+                let decode_indices_ =
+                    flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_that, 0, true,
+                        ),
+                    ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => api_that_guard = Some(api_that.lockable_decode_sync_ref_mut()),
+                        _ => unreachable!(),
+                    }
+                }
+                let mut api_that_guard = api_that_guard.unwrap();
+                let output_ok = Ok::<_, ()>({
+                    {
+                        api_that_guard.isbn = api_isbn;
+                    };
+                })?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__runtime__ReservesBookItemDto_auto_accessor_set_publisher_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "ReservesBookItemDto_auto_accessor_set_publisher",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ReservesBookItemDto>,
+            >>::sse_decode(&mut deserializer);
+            let api_publisher = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let mut api_that_guard = None;
+                let decode_indices_ =
+                    flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_that, 0, true,
+                        ),
+                    ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => api_that_guard = Some(api_that.lockable_decode_sync_ref_mut()),
+                        _ => unreachable!(),
+                    }
+                }
+                let mut api_that_guard = api_that_guard.unwrap();
+                let output_ok = Ok::<_, ()>({
+                    {
+                        api_that_guard.publisher = api_publisher;
+                    };
+                })?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__runtime__ReservesBookItemDto_auto_accessor_set_reference_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "ReservesBookItemDto_auto_accessor_set_reference",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ReservesBookItemDto>,
+            >>::sse_decode(&mut deserializer);
+            let api_reference = <ReservesRef>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let mut api_that_guard = None;
+                let decode_indices_ =
+                    flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_that, 0, true,
+                        ),
+                    ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => api_that_guard = Some(api_that.lockable_decode_sync_ref_mut()),
+                        _ => unreachable!(),
+                    }
+                }
+                let mut api_that_guard = api_that_guard.unwrap();
+                let output_ok = Ok::<_, ()>({
+                    {
+                        api_that_guard.reference = api_reference;
+                    };
+                })?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__runtime__ReservesBookItemDto_auto_accessor_set_title_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "ReservesBookItemDto_auto_accessor_set_title",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ReservesBookItemDto>,
+            >>::sse_decode(&mut deserializer);
+            let api_title = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let mut api_that_guard = None;
+                let decode_indices_ =
+                    flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_that, 0, true,
+                        ),
+                    ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => api_that_guard = Some(api_that.lockable_decode_sync_ref_mut()),
+                        _ => unreachable!(),
+                    }
+                }
+                let mut api_that_guard = api_that_guard.unwrap();
+                let output_ok = Ok::<_, ()>({
+                    {
+                        api_that_guard.title = api_title;
+                    };
+                })?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
 fn wire__crate__api__runtime__backend_validation_second_factor_plan_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -11408,6 +12351,9 @@ flutter_rust_bridge::frb_generated_moi_arc_impl_value!(
     flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ReservesBook>
 );
 flutter_rust_bridge::frb_generated_moi_arc_impl_value!(
+    flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ReservesBookItemDto>
+);
+flutter_rust_bridge::frb_generated_moi_arc_impl_value!(
     flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ReservesRef>
 );
 
@@ -11498,6 +12444,26 @@ impl SseDecode for ReservesBook {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut inner = <RustOpaqueMoi<
             flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ReservesBook>,
+        >>::sse_decode(deserializer);
+        return flutter_rust_bridge::for_generated::rust_auto_opaque_decode_owned(inner);
+    }
+}
+
+impl SseDecode for ReservesBookItemDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <RustOpaqueMoi<
+            flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ReservesBookItemDto>,
+        >>::sse_decode(deserializer);
+        return flutter_rust_bridge::for_generated::rust_auto_opaque_decode_owned(inner);
+    }
+}
+
+impl SseDecode for ReservesRef {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <RustOpaqueMoi<
+            flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ReservesRef>,
         >>::sse_decode(deserializer);
         return flutter_rust_bridge::for_generated::rust_auto_opaque_decode_owned(inner);
     }
@@ -11610,6 +12576,16 @@ impl SseDecode
 }
 
 impl SseDecode
+    for RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ReservesBookItemDto>>
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <usize>::sse_decode(deserializer);
+        return decode_rust_opaque_moi(inner);
+    }
+}
+
+impl SseDecode
     for RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ReservesRef>>
 {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -11624,6 +12600,24 @@ impl SseDecode for String {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut inner = <Vec<u8>>::sse_decode(deserializer);
         return String::from_utf8(inner).unwrap();
+    }
+}
+
+impl SseDecode for crate::api::runtime::AssessmentAnswersDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_score = <u32>::sse_decode(deserializer);
+        let mut var_comment = <Option<String>>::sse_decode(deserializer);
+        let mut var_teachers =
+            <Vec<crate::api::runtime::AssessmentPersonAnswersDto>>::sse_decode(deserializer);
+        let mut var_assistants =
+            <Vec<crate::api::runtime::AssessmentPersonAnswersDto>>::sse_decode(deserializer);
+        return crate::api::runtime::AssessmentAnswersDto {
+            score: var_score,
+            comment: var_comment,
+            teachers: var_teachers,
+            assistants: var_assistants,
+        };
     }
 }
 
@@ -11645,6 +12639,17 @@ impl SseDecode for crate::api::runtime::AssessmentListResultDto {
     }
 }
 
+impl SseDecode for crate::api::runtime::AssessmentPersonAnswersDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_questions =
+            <Vec<crate::api::runtime::AssessmentQuestionAnswerDto>>::sse_decode(deserializer);
+        return crate::api::runtime::AssessmentPersonAnswersDto {
+            questions: var_questions,
+        };
+    }
+}
+
 impl SseDecode for crate::api::runtime::AssessmentPersonDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -11656,6 +12661,18 @@ impl SseDecode for crate::api::runtime::AssessmentPersonDto {
             name: var_name,
             assistant: var_assistant,
             questions: var_questions,
+        };
+    }
+}
+
+impl SseDecode for crate::api::runtime::AssessmentQuestionAnswerDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_score = <u32>::sse_decode(deserializer);
+        let mut var_comment = <Option<String>>::sse_decode(deserializer);
+        return crate::api::runtime::AssessmentQuestionAnswerDto {
+            score: var_score,
+            comment: var_comment,
         };
     }
 }
@@ -13026,6 +14043,59 @@ impl SseDecode for crate::api::experience::LaundryBuildingPreferenceDto {
     }
 }
 
+impl SseDecode for crate::api::runtime::LearnAnnouncementAttachmentDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_selector = <String>::sse_decode(deserializer);
+        let mut var_name = <String>::sse_decode(deserializer);
+        let mut var_suggestedFilename = <String>::sse_decode(deserializer);
+        let mut var_size = <Option<String>>::sse_decode(deserializer);
+        return crate::api::runtime::LearnAnnouncementAttachmentDto {
+            selector: var_selector,
+            name: var_name,
+            suggested_filename: var_suggestedFilename,
+            size: var_size,
+        };
+    }
+}
+
+impl SseDecode for crate::api::runtime::LearnAnnouncementBlockDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_kind = <String>::sse_decode(deserializer);
+        let mut var_spans =
+            <Vec<crate::api::runtime::LearnAnnouncementSpanDto>>::sse_decode(deserializer);
+        let mut var_imageSelector = <Option<String>>::sse_decode(deserializer);
+        let mut var_imageAlt = <Option<String>>::sse_decode(deserializer);
+        return crate::api::runtime::LearnAnnouncementBlockDto {
+            kind: var_kind,
+            spans: var_spans,
+            image_selector: var_imageSelector,
+            image_alt: var_imageAlt,
+        };
+    }
+}
+
+impl SseDecode for crate::api::runtime::LearnAnnouncementDetailDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_courseId = <String>::sse_decode(deserializer);
+        let mut var_announcementId = <String>::sse_decode(deserializer);
+        let mut var_blocks =
+            <Vec<crate::api::runtime::LearnAnnouncementBlockDto>>::sse_decode(deserializer);
+        let mut var_attachment =
+            <Option<crate::api::runtime::LearnAnnouncementAttachmentDto>>::sse_decode(deserializer);
+        let mut var_markedRead = <bool>::sse_decode(deserializer);
+        return crate::api::runtime::LearnAnnouncementDetailDto {
+            course_id: var_courseId,
+            announcement_id: var_announcementId,
+            blocks: var_blocks,
+            attachment: var_attachment,
+            marked_read: var_markedRead,
+        };
+    }
+}
+
 impl SseDecode for crate::api::runtime::LearnAnnouncementDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -13040,6 +14110,7 @@ impl SseDecode for crate::api::runtime::LearnAnnouncementDto {
         let mut var_important = <Option<bool>>::sse_decode(deserializer);
         let mut var_favorited = <Option<bool>>::sse_decode(deserializer);
         let mut var_expired = <bool>::sse_decode(deserializer);
+        let mut var_attachmentName = <Option<String>>::sse_decode(deserializer);
         return crate::api::runtime::LearnAnnouncementDto {
             course_id: var_courseId,
             announcement_id: var_announcementId,
@@ -13052,6 +14123,19 @@ impl SseDecode for crate::api::runtime::LearnAnnouncementDto {
             important: var_important,
             favorited: var_favorited,
             expired: var_expired,
+            attachment_name: var_attachmentName,
+        };
+    }
+}
+
+impl SseDecode for crate::api::runtime::LearnAnnouncementImageDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_mimeType = <String>::sse_decode(deserializer);
+        let mut var_bytes = <Vec<u8>>::sse_decode(deserializer);
+        return crate::api::runtime::LearnAnnouncementImageDto {
+            mime_type: var_mimeType,
+            bytes: var_bytes,
         };
     }
 }
@@ -13073,6 +14157,20 @@ impl SseDecode for crate::api::runtime::LearnAnnouncementListDto {
             status: var_status,
             error: var_error,
             announcements: var_announcements,
+        };
+    }
+}
+
+impl SseDecode for crate::api::runtime::LearnAnnouncementSpanDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_kind = <String>::sse_decode(deserializer);
+        let mut var_text = <String>::sse_decode(deserializer);
+        let mut var_url = <Option<String>>::sse_decode(deserializer);
+        return crate::api::runtime::LearnAnnouncementSpanDto {
+            kind: var_kind,
+            text: var_text,
+            url: var_url,
         };
     }
 }
@@ -13799,6 +14897,18 @@ impl SseDecode for Vec<ReservesBook> {
     }
 }
 
+impl SseDecode for Vec<ReservesBookItemDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<ReservesBookItemDto>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<String> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -13806,6 +14916,18 @@ impl SseDecode for Vec<String> {
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
             ans_.push(<String>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::runtime::AssessmentPersonAnswersDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::runtime::AssessmentPersonAnswersDto>::sse_decode(deserializer));
         }
         return ans_;
     }
@@ -13820,6 +14942,18 @@ impl SseDecode for Vec<crate::api::runtime::AssessmentPersonDto> {
             ans_.push(<crate::api::runtime::AssessmentPersonDto>::sse_decode(
                 deserializer,
             ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::runtime::AssessmentQuestionAnswerDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::runtime::AssessmentQuestionAnswerDto>::sse_decode(deserializer));
         }
         return ans_;
     }
@@ -14143,6 +15277,18 @@ impl SseDecode for Vec<crate::api::runtime::InfoNewsSubscriptionDto> {
     }
 }
 
+impl SseDecode for Vec<crate::api::runtime::LearnAnnouncementBlockDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::runtime::LearnAnnouncementBlockDto>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<crate::api::runtime::LearnAnnouncementDto> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -14150,6 +15296,20 @@ impl SseDecode for Vec<crate::api::runtime::LearnAnnouncementDto> {
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
             ans_.push(<crate::api::runtime::LearnAnnouncementDto>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::runtime::LearnAnnouncementSpanDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::runtime::LearnAnnouncementSpanDto>::sse_decode(
                 deserializer,
             ));
         }
@@ -14859,6 +16019,19 @@ impl SseDecode for Option<crate::api::experience::LaundryBuildingPreferenceDto> 
     }
 }
 
+impl SseDecode for Option<crate::api::runtime::LearnAnnouncementAttachmentDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(
+                <crate::api::runtime::LearnAnnouncementAttachmentDto>::sse_decode(deserializer),
+            );
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<crate::api::runtime::LibraryAreaTreeResultDto> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -15116,6 +16289,30 @@ impl SseDecode for crate::api::runtime::ReservesDetailResultDto {
         let mut var_error = <Option<String>>::sse_decode(deserializer);
         return crate::api::runtime::ReservesDetailResultDto {
             book: var_book,
+            generated_at: var_generatedAt,
+            source: var_source,
+            status: var_status,
+            error: var_error,
+        };
+    }
+}
+
+impl SseDecode for crate::api::runtime::ReservesSearchItemsResultDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_books = <Vec<ReservesBookItemDto>>::sse_decode(deserializer);
+        let mut var_total = <u64>::sse_decode(deserializer);
+        let mut var_pageCount = <u64>::sse_decode(deserializer);
+        let mut var_page = <u32>::sse_decode(deserializer);
+        let mut var_generatedAt = <String>::sse_decode(deserializer);
+        let mut var_source = <String>::sse_decode(deserializer);
+        let mut var_status = <String>::sse_decode(deserializer);
+        let mut var_error = <Option<String>>::sse_decode(deserializer);
+        return crate::api::runtime::ReservesSearchItemsResultDto {
+            books: var_books,
+            total: var_total,
+            page_count: var_pageCount,
+            page: var_page,
             generated_at: var_generatedAt,
             source: var_source,
             status: var_status,
@@ -15850,153 +17047,159 @@ fn pde_ffi_dispatcher_primary_impl(
 40 => wire__crate__api__runtime__CampusRuntime_complete_usereg_login_with_result_impl(port, ptr, rust_vec_len, data_len),
 41 => wire__crate__api__runtime__CampusRuntime_disconnect_tunet_impl(port, ptr, rust_vec_len, data_len),
 42 => wire__crate__api__runtime__CampusRuntime_disconnect_usereg_device_impl(port, ptr, rust_vec_len, data_len),
-43 => wire__crate__api__runtime__CampusRuntime_download_learn_file_impl(port, ptr, rust_vec_len, data_len),
-44 => wire__crate__api__runtime__CampusRuntime_establish_service_session_impl(port, ptr, rust_vec_len, data_len),
-45 => wire__crate__api__runtime__CampusRuntime_link_schedule_course_impl(port, ptr, rust_vec_len, data_len),
-46 => wire__crate__api__runtime__CampusRuntime_load_assessment_form_result_impl(port, ptr, rust_vec_len, data_len),
-47 => wire__crate__api__runtime__CampusRuntime_load_assessment_list_result_impl(port, ptr, rust_vec_len, data_len),
-48 => wire__crate__api__runtime__CampusRuntime_load_bank_payment_ledger_result_impl(port, ptr, rust_vec_len, data_len),
-49 => wire__crate__api__runtime__CampusRuntime_load_campus_card_account_impl(port, ptr, rust_vec_len, data_len),
-50 => wire__crate__api__runtime__CampusRuntime_load_campus_card_account_result_impl(port, ptr, rust_vec_len, data_len),
-51 => wire__crate__api__runtime__CampusRuntime_load_campus_card_account_result_with_policy_impl(port, ptr, rust_vec_len, data_len),
-52 => wire__crate__api__runtime__CampusRuntime_load_campus_card_transactions_impl(port, ptr, rust_vec_len, data_len),
-53 => wire__crate__api__runtime__CampusRuntime_load_campus_card_transactions_result_impl(port, ptr, rust_vec_len, data_len),
-54 => wire__crate__api__runtime__CampusRuntime_load_campus_card_transactions_result_with_policy_impl(port, ptr, rust_vec_len, data_len),
-55 => wire__crate__api__runtime__CampusRuntime_load_classroom_buildings_impl(port, ptr, rust_vec_len, data_len),
-56 => wire__crate__api__runtime__CampusRuntime_load_classroom_buildings_result_impl(port, ptr, rust_vec_len, data_len),
-57 => wire__crate__api__runtime__CampusRuntime_load_classroom_buildings_result_with_policy_impl(port, ptr, rust_vec_len, data_len),
-58 => wire__crate__api__runtime__CampusRuntime_load_classroom_state_impl(port, ptr, rust_vec_len, data_len),
-59 => wire__crate__api__runtime__CampusRuntime_load_course_score_result_impl(port, ptr, rust_vec_len, data_len),
-60 => wire__crate__api__runtime__CampusRuntime_load_electricity_payment_history_impl(port, ptr, rust_vec_len, data_len),
-61 => wire__crate__api__runtime__CampusRuntime_load_electricity_payment_history_result_impl(port, ptr, rust_vec_len, data_len),
-62 => wire__crate__api__runtime__CampusRuntime_load_electricity_payment_history_result_with_policy_impl(port, ptr, rust_vec_len, data_len),
-63 => wire__crate__api__runtime__CampusRuntime_load_electricity_remainder_impl(port, ptr, rust_vec_len, data_len),
-64 => wire__crate__api__runtime__CampusRuntime_load_electricity_remainder_result_impl(port, ptr, rust_vec_len, data_len),
-65 => wire__crate__api__runtime__CampusRuntime_load_electricity_remainder_result_with_policy_impl(port, ptr, rust_vec_len, data_len),
-66 => wire__crate__api__runtime__CampusRuntime_load_exams_impl(port, ptr, rust_vec_len, data_len),
-67 => wire__crate__api__runtime__CampusRuntime_load_exams_with_policy_impl(port, ptr, rust_vec_len, data_len),
-68 => wire__crate__api__runtime__CampusRuntime_load_experience_preferences_impl(port, ptr, rust_vec_len, data_len),
-69 => wire__crate__api__runtime__CampusRuntime_load_grades_impl(port, ptr, rust_vec_len, data_len),
-70 => wire__crate__api__runtime__CampusRuntime_load_grades_with_policy_impl(port, ptr, rust_vec_len, data_len),
-71 => wire__crate__api__runtime__CampusRuntime_load_graduate_income_result_impl(port, ptr, rust_vec_len, data_len),
-72 => wire__crate__api__runtime__CampusRuntime_load_info_news_impl(port, ptr, rust_vec_len, data_len),
-73 => wire__crate__api__runtime__CampusRuntime_load_info_news_catalog_impl(port, ptr, rust_vec_len, data_len),
-74 => wire__crate__api__runtime__CampusRuntime_load_info_news_detail_impl(port, ptr, rust_vec_len, data_len),
-75 => wire__crate__api__runtime__CampusRuntime_load_info_news_detail_result_impl(port, ptr, rust_vec_len, data_len),
-76 => wire__crate__api__runtime__CampusRuntime_load_info_news_favorites_impl(port, ptr, rust_vec_len, data_len),
-77 => wire__crate__api__runtime__CampusRuntime_load_info_news_subscription_page_impl(port, ptr, rust_vec_len, data_len),
-78 => wire__crate__api__runtime__CampusRuntime_load_info_news_subscriptions_impl(port, ptr, rust_vec_len, data_len),
-79 => wire__crate__api__runtime__CampusRuntime_load_info_news_with_policy_api_impl(port, ptr, rust_vec_len, data_len),
-80 => wire__crate__api__runtime__CampusRuntime_load_invoice_document_result_impl(port, ptr, rust_vec_len, data_len),
-81 => wire__crate__api__runtime__CampusRuntime_load_invoice_list_result_impl(port, ptr, rust_vec_len, data_len),
-82 => wire__crate__api__runtime__CampusRuntime_load_learn_announcement_list_impl(port, ptr, rust_vec_len, data_len),
-83 => wire__crate__api__runtime__CampusRuntime_load_learn_announcement_list_with_policy_impl(port, ptr, rust_vec_len, data_len),
-84 => wire__crate__api__runtime__CampusRuntime_load_learn_announcements_impl(port, ptr, rust_vec_len, data_len),
-85 => wire__crate__api__runtime__CampusRuntime_load_learn_courses_impl(port, ptr, rust_vec_len, data_len),
-86 => wire__crate__api__runtime__CampusRuntime_load_learn_courses_with_policy_impl(port, ptr, rust_vec_len, data_len),
-87 => wire__crate__api__runtime__CampusRuntime_load_learn_discussions_impl(port, ptr, rust_vec_len, data_len),
-88 => wire__crate__api__runtime__CampusRuntime_load_learn_file_categories_impl(port, ptr, rust_vec_len, data_len),
-89 => wire__crate__api__runtime__CampusRuntime_load_learn_files_impl(port, ptr, rust_vec_len, data_len),
-90 => wire__crate__api__runtime__CampusRuntime_load_learn_homework_impl(port, ptr, rust_vec_len, data_len),
-91 => wire__crate__api__runtime__CampusRuntime_load_learn_homework_detail_impl(port, ptr, rust_vec_len, data_len),
-92 => wire__crate__api__runtime__CampusRuntime_load_learn_term_calendar_impl(port, ptr, rust_vec_len, data_len),
-93 => wire__crate__api__runtime__CampusRuntime_load_library_area_tree_impl(port, ptr, rust_vec_len, data_len),
-94 => wire__crate__api__runtime__CampusRuntime_load_library_area_tree_result_impl(port, ptr, rust_vec_len, data_len),
-95 => wire__crate__api__runtime__CampusRuntime_load_library_area_tree_result_with_policy_impl(port, ptr, rust_vec_len, data_len),
-96 => wire__crate__api__runtime__CampusRuntime_load_library_day_segments_impl(port, ptr, rust_vec_len, data_len),
-97 => wire__crate__api__runtime__CampusRuntime_load_library_day_segments_for_day_result_impl(port, ptr, rust_vec_len, data_len),
-98 => wire__crate__api__runtime__CampusRuntime_load_library_day_segments_result_impl(port, ptr, rust_vec_len, data_len),
-99 => wire__crate__api__runtime__CampusRuntime_load_library_floors_impl(port, ptr, rust_vec_len, data_len),
-100 => wire__crate__api__runtime__CampusRuntime_load_library_reservations_impl(port, ptr, rust_vec_len, data_len),
-101 => wire__crate__api__runtime__CampusRuntime_load_library_room_catalog_result_impl(port, ptr, rust_vec_len, data_len),
-102 => wire__crate__api__runtime__CampusRuntime_load_library_room_records_result_impl(port, ptr, rust_vec_len, data_len),
-103 => wire__crate__api__runtime__CampusRuntime_load_library_seats_impl(port, ptr, rust_vec_len, data_len),
-104 => wire__crate__api__runtime__CampusRuntime_load_library_seats_with_sockets_impl(port, ptr, rust_vec_len, data_len),
-105 => wire__crate__api__runtime__CampusRuntime_load_library_sections_for_day_impl(port, ptr, rust_vec_len, data_len),
-106 => wire__crate__api__runtime__CampusRuntime_load_library_socket_status_impl(port, ptr, rust_vec_len, data_len),
-107 => wire__crate__api__runtime__CampusRuntime_load_network_glance_impl(port, ptr, rust_vec_len, data_len),
-108 => wire__crate__api__runtime__CampusRuntime_load_overview_impl(port, ptr, rust_vec_len, data_len),
-109 => wire__crate__api__runtime__CampusRuntime_load_physical_exam_result_impl(port, ptr, rust_vec_len, data_len),
-110 => wire__crate__api__runtime__CampusRuntime_load_program_completion_result_impl(port, ptr, rust_vec_len, data_len),
-111 => wire__crate__api__runtime__CampusRuntime_load_reserves_detail_result_impl(port, ptr, rust_vec_len, data_len),
-112 => wire__crate__api__runtime__CampusRuntime_load_reserves_search_result_impl(port, ptr, rust_vec_len, data_len),
-113 => wire__crate__api__runtime__CampusRuntime_load_schedule_workspace_impl(port, ptr, rust_vec_len, data_len),
-114 => wire__crate__api__runtime__CampusRuntime_load_schedule_workspace_with_policy_impl(port, ptr, rust_vec_len, data_len),
-115 => wire__crate__api__runtime__CampusRuntime_load_school_calendar_impl(port, ptr, rust_vec_len, data_len),
-116 => wire__crate__api__runtime__CampusRuntime_load_semester_schedule_impl(port, ptr, rust_vec_len, data_len),
-117 => wire__crate__api__runtime__CampusRuntime_load_semester_schedule_with_policy_impl(port, ptr, rust_vec_len, data_len),
-118 => wire__crate__api__runtime__CampusRuntime_load_sports_captcha_impl(port, ptr, rust_vec_len, data_len),
-119 => wire__crate__api__runtime__CampusRuntime_load_sports_records_result_impl(port, ptr, rust_vec_len, data_len),
-120 => wire__crate__api__runtime__CampusRuntime_load_sports_resources_result_impl(port, ptr, rust_vec_len, data_len),
-121 => wire__crate__api__runtime__CampusRuntime_load_thos_pending_impl(port, ptr, rust_vec_len, data_len),
-122 => wire__crate__api__runtime__CampusRuntime_load_thos_phase_steps_impl(port, ptr, rust_vec_len, data_len),
-123 => wire__crate__api__runtime__CampusRuntime_load_thos_services_impl(port, ptr, rust_vec_len, data_len),
-124 => wire__crate__api__runtime__CampusRuntime_load_thos_task_list_impl(port, ptr, rust_vec_len, data_len),
-125 => wire__crate__api__runtime__CampusRuntime_load_tunet_status_impl(port, ptr, rust_vec_len, data_len),
-126 => wire__crate__api__runtime__CampusRuntime_load_usereg_account_impl(port, ptr, rust_vec_len, data_len),
-127 => wire__crate__api__runtime__CampusRuntime_load_usereg_balance_impl(port, ptr, rust_vec_len, data_len),
-128 => wire__crate__api__runtime__CampusRuntime_load_usereg_devices_impl(port, ptr, rust_vec_len, data_len),
-129 => wire__crate__api__runtime__CampusRuntime_login_impl(port, ptr, rust_vec_len, data_len),
-130 => wire__crate__api__runtime__CampusRuntime_login_tunet_impl(port, ptr, rust_vec_len, data_len),
-131 => wire__crate__api__runtime__CampusRuntime_logout_impl(port, ptr, rust_vec_len, data_len),
-132 => wire__crate__api__runtime__CampusRuntime_logout_campus_account_impl(port, ptr, rust_vec_len, data_len),
-133 => wire__crate__api__runtime__CampusRuntime_logout_usereg_impl(port, ptr, rust_vec_len, data_len),
-134 => wire__crate__api__runtime__CampusRuntime_peek_overview_impl(port, ptr, rust_vec_len, data_len),
-135 => wire__crate__api__runtime__CampusRuntime_refresh_overview_impl(port, ptr, rust_vec_len, data_len),
-136 => wire__crate__api__runtime__CampusRuntime_refresh_usereg_captcha_impl(port, ptr, rust_vec_len, data_len),
-137 => wire__crate__api__runtime__CampusRuntime_remove_info_news_favorite_impl(port, ptr, rust_vec_len, data_len),
-138 => wire__crate__api__runtime__CampusRuntime_remove_info_news_subscription_impl(port, ptr, rust_vec_len, data_len),
-139 => wire__crate__api__runtime__CampusRuntime_resume_restored_session_impl(port, ptr, rust_vec_len, data_len),
-140 => wire__crate__api__runtime__CampusRuntime_save_experience_preferences_impl(port, ptr, rust_vec_len, data_len),
-141 => wire__crate__api__runtime__CampusRuntime_save_schedule_event_impl(port, ptr, rust_vec_len, data_len),
-142 => wire__crate__api__runtime__CampusRuntime_search_info_news_impl(port, ptr, rust_vec_len, data_len),
-143 => wire__crate__api__runtime__CampusRuntime_send_second_factor_code_impl(port, ptr, rust_vec_len, data_len),
-144 => wire__crate__api__runtime__CampusRuntime_send_service_second_factor_code_impl(port, ptr, rust_vec_len, data_len),
-145 => wire__crate__api__runtime__CampusRuntime_service_catalog_impl(port, ptr, rust_vec_len, data_len),
-146 => wire__crate__api__runtime__CampusRuntime_service_second_factor_methods_impl(port, ptr, rust_vec_len, data_len),
-147 => wire__crate__api__runtime__CampusRuntime_session_recovery_requires_login_impl(port, ptr, rust_vec_len, data_len),
-148 => wire__crate__api__runtime__CampusRuntime_session_recovery_retry_seconds_impl(port, ptr, rust_vec_len, data_len),
-149 => wire__crate__api__runtime__CampusRuntime_set_library_socket_state_impl(port, ptr, rust_vec_len, data_len),
-150 => wire__crate__api__runtime__CampusRuntime_start_usereg_login_impl(port, ptr, rust_vec_len, data_len),
-151 => wire__crate__api__runtime__CampusRuntime_start_usereg_login_with_options_impl(port, ptr, rust_vec_len, data_len),
-152 => wire__crate__api__runtime__CampusRuntime_status_impl(port, ptr, rust_vec_len, data_len),
-153 => wire__crate__api__runtime__CampusRuntime_submit_assessment_form_impl(port, ptr, rust_vec_len, data_len),
-154 => wire__crate__api__runtime__CampusRuntime_take_login_continuation_impl(port, ptr, rust_vec_len, data_len),
-155 => wire__crate__api__runtime__CampusRuntime_update_usereg_login_credentials_impl(port, ptr, rust_vec_len, data_len),
-156 => wire__crate__api__runtime__CampusRuntime_usereg_login_phase_impl(port, ptr, rust_vec_len, data_len),
-185 => wire__crate__api__runtime__backend_validation_second_factor_plan_impl(port, ptr, rust_vec_len, data_len),
-186 => wire__crate__api__runtime__backend_validation_wechat_action_impl(port, ptr, rust_vec_len, data_len),
-187 => wire__crate__api__extra_services__build_learn_ics_calendar_impl(port, ptr, rust_vec_len, data_len),
-188 => wire__crate__api__extra_services__clear_extra_service_cache_impl(port, ptr, rust_vec_len, data_len),
-189 => wire__crate__api__extra_services__configure_extra_cache_dir_impl(port, ptr, rust_vec_len, data_len),
-190 => wire__crate__api__runtime__create_runtime_impl(port, ptr, rust_vec_len, data_len),
-191 => wire__crate__api__experience__experience_preferences_dto_default_impl(port, ptr, rust_vec_len, data_len),
-192 => wire__crate__api__extra_services__fetch_campus_bus_info_impl(port, ptr, rust_vec_len, data_len),
-193 => wire__crate__api__extra_services__fetch_campus_bus_info_with_policy_impl(port, ptr, rust_vec_len, data_len),
-194 => wire__crate__api__extra_services__fetch_career_talks_impl(port, ptr, rust_vec_len, data_len),
-195 => wire__crate__api__extra_services__fetch_career_talks_with_policy_impl(port, ptr, rust_vec_len, data_len),
-196 => wire__crate__api__extra_services__fetch_cloud_server_info_impl(port, ptr, rust_vec_len, data_len),
-197 => wire__crate__api__extra_services__fetch_cloud_server_info_with_policy_impl(port, ptr, rust_vec_len, data_len),
-198 => wire__crate__api__extra_services__fetch_discover_lib_scopes_impl(port, ptr, rust_vec_len, data_len),
-199 => wire__crate__api__extra_services__fetch_hall_events_impl(port, ptr, rust_vec_len, data_len),
-200 => wire__crate__api__extra_services__fetch_hall_events_with_policy_impl(port, ptr, rust_vec_len, data_len),
-201 => wire__crate__api__extra_services__fetch_library_traffic_impl(port, ptr, rust_vec_len, data_len),
-202 => wire__crate__api__extra_services__fetch_library_traffic_with_policy_impl(port, ptr, rust_vec_len, data_len),
-203 => wire__crate__api__runtime__infer_academic_stage_impl(port, ptr, rust_vec_len, data_len),
-204 => wire__crate__api__campus__init_app_impl(port, ptr, rust_vec_len, data_len),
-205 => wire__crate__api__service_catalog__list_service_catalog_impl(port, ptr, rust_vec_len, data_len),
-206 => wire__crate__api__runtime__peek_campus_card_account_fast_impl(port, ptr, rust_vec_len, data_len),
-207 => wire__crate__api__runtime__peek_classroom_buildings_fast_impl(port, ptr, rust_vec_len, data_len),
-208 => wire__crate__api__runtime__peek_electricity_remainder_fast_impl(port, ptr, rust_vec_len, data_len),
-209 => wire__crate__api__runtime__peek_exams_fast_impl(port, ptr, rust_vec_len, data_len),
-210 => wire__crate__api__runtime__peek_grades_fast_impl(port, ptr, rust_vec_len, data_len),
-211 => wire__crate__api__runtime__peek_info_news_fast_impl(port, ptr, rust_vec_len, data_len),
-212 => wire__crate__api__runtime__peek_library_areas_fast_impl(port, ptr, rust_vec_len, data_len),
-213 => wire__crate__api__runtime__peek_overview_fast_impl(port, ptr, rust_vec_len, data_len),
-214 => wire__crate__api__service_catalog__runtime_cache_capabilities_default_impl(port, ptr, rust_vec_len, data_len),
-215 => wire__crate__api__service_catalog__runtime_service_proofs_default_impl(port, ptr, rust_vec_len, data_len),
-216 => wire__crate__api__extra_services__search_discover_lib_impl(port, ptr, rust_vec_len, data_len),
-217 => wire__crate__api__extra_services__search_discover_lib_with_policy_impl(port, ptr, rust_vec_len, data_len),
+43 => wire__crate__api__runtime__CampusRuntime_download_learn_announcement_attachment_impl(port, ptr, rust_vec_len, data_len),
+44 => wire__crate__api__runtime__CampusRuntime_download_learn_file_impl(port, ptr, rust_vec_len, data_len),
+45 => wire__crate__api__runtime__CampusRuntime_establish_service_session_impl(port, ptr, rust_vec_len, data_len),
+46 => wire__crate__api__runtime__CampusRuntime_link_schedule_course_impl(port, ptr, rust_vec_len, data_len),
+47 => wire__crate__api__runtime__CampusRuntime_load_assessment_form_result_impl(port, ptr, rust_vec_len, data_len),
+48 => wire__crate__api__runtime__CampusRuntime_load_assessment_list_result_impl(port, ptr, rust_vec_len, data_len),
+49 => wire__crate__api__runtime__CampusRuntime_load_bank_payment_ledger_result_impl(port, ptr, rust_vec_len, data_len),
+50 => wire__crate__api__runtime__CampusRuntime_load_campus_card_account_impl(port, ptr, rust_vec_len, data_len),
+51 => wire__crate__api__runtime__CampusRuntime_load_campus_card_account_result_impl(port, ptr, rust_vec_len, data_len),
+52 => wire__crate__api__runtime__CampusRuntime_load_campus_card_account_result_with_policy_impl(port, ptr, rust_vec_len, data_len),
+53 => wire__crate__api__runtime__CampusRuntime_load_campus_card_transactions_impl(port, ptr, rust_vec_len, data_len),
+54 => wire__crate__api__runtime__CampusRuntime_load_campus_card_transactions_result_impl(port, ptr, rust_vec_len, data_len),
+55 => wire__crate__api__runtime__CampusRuntime_load_campus_card_transactions_result_with_policy_impl(port, ptr, rust_vec_len, data_len),
+56 => wire__crate__api__runtime__CampusRuntime_load_classroom_buildings_impl(port, ptr, rust_vec_len, data_len),
+57 => wire__crate__api__runtime__CampusRuntime_load_classroom_buildings_result_impl(port, ptr, rust_vec_len, data_len),
+58 => wire__crate__api__runtime__CampusRuntime_load_classroom_buildings_result_with_policy_impl(port, ptr, rust_vec_len, data_len),
+59 => wire__crate__api__runtime__CampusRuntime_load_classroom_state_impl(port, ptr, rust_vec_len, data_len),
+60 => wire__crate__api__runtime__CampusRuntime_load_course_score_result_impl(port, ptr, rust_vec_len, data_len),
+61 => wire__crate__api__runtime__CampusRuntime_load_electricity_payment_history_impl(port, ptr, rust_vec_len, data_len),
+62 => wire__crate__api__runtime__CampusRuntime_load_electricity_payment_history_result_impl(port, ptr, rust_vec_len, data_len),
+63 => wire__crate__api__runtime__CampusRuntime_load_electricity_payment_history_result_with_policy_impl(port, ptr, rust_vec_len, data_len),
+64 => wire__crate__api__runtime__CampusRuntime_load_electricity_remainder_impl(port, ptr, rust_vec_len, data_len),
+65 => wire__crate__api__runtime__CampusRuntime_load_electricity_remainder_result_impl(port, ptr, rust_vec_len, data_len),
+66 => wire__crate__api__runtime__CampusRuntime_load_electricity_remainder_result_with_policy_impl(port, ptr, rust_vec_len, data_len),
+67 => wire__crate__api__runtime__CampusRuntime_load_exams_impl(port, ptr, rust_vec_len, data_len),
+68 => wire__crate__api__runtime__CampusRuntime_load_exams_with_policy_impl(port, ptr, rust_vec_len, data_len),
+69 => wire__crate__api__runtime__CampusRuntime_load_experience_preferences_impl(port, ptr, rust_vec_len, data_len),
+70 => wire__crate__api__runtime__CampusRuntime_load_grades_impl(port, ptr, rust_vec_len, data_len),
+71 => wire__crate__api__runtime__CampusRuntime_load_grades_with_policy_impl(port, ptr, rust_vec_len, data_len),
+72 => wire__crate__api__runtime__CampusRuntime_load_graduate_income_result_impl(port, ptr, rust_vec_len, data_len),
+73 => wire__crate__api__runtime__CampusRuntime_load_info_news_impl(port, ptr, rust_vec_len, data_len),
+74 => wire__crate__api__runtime__CampusRuntime_load_info_news_catalog_impl(port, ptr, rust_vec_len, data_len),
+75 => wire__crate__api__runtime__CampusRuntime_load_info_news_detail_impl(port, ptr, rust_vec_len, data_len),
+76 => wire__crate__api__runtime__CampusRuntime_load_info_news_detail_result_impl(port, ptr, rust_vec_len, data_len),
+77 => wire__crate__api__runtime__CampusRuntime_load_info_news_favorites_impl(port, ptr, rust_vec_len, data_len),
+78 => wire__crate__api__runtime__CampusRuntime_load_info_news_subscription_page_impl(port, ptr, rust_vec_len, data_len),
+79 => wire__crate__api__runtime__CampusRuntime_load_info_news_subscriptions_impl(port, ptr, rust_vec_len, data_len),
+80 => wire__crate__api__runtime__CampusRuntime_load_info_news_with_policy_api_impl(port, ptr, rust_vec_len, data_len),
+81 => wire__crate__api__runtime__CampusRuntime_load_invoice_document_result_impl(port, ptr, rust_vec_len, data_len),
+82 => wire__crate__api__runtime__CampusRuntime_load_invoice_list_result_impl(port, ptr, rust_vec_len, data_len),
+83 => wire__crate__api__runtime__CampusRuntime_load_learn_announcement_detail_impl(port, ptr, rust_vec_len, data_len),
+84 => wire__crate__api__runtime__CampusRuntime_load_learn_announcement_image_impl(port, ptr, rust_vec_len, data_len),
+85 => wire__crate__api__runtime__CampusRuntime_load_learn_announcement_list_impl(port, ptr, rust_vec_len, data_len),
+86 => wire__crate__api__runtime__CampusRuntime_load_learn_announcement_list_with_policy_impl(port, ptr, rust_vec_len, data_len),
+87 => wire__crate__api__runtime__CampusRuntime_load_learn_announcements_impl(port, ptr, rust_vec_len, data_len),
+88 => wire__crate__api__runtime__CampusRuntime_load_learn_courses_impl(port, ptr, rust_vec_len, data_len),
+89 => wire__crate__api__runtime__CampusRuntime_load_learn_courses_with_policy_impl(port, ptr, rust_vec_len, data_len),
+90 => wire__crate__api__runtime__CampusRuntime_load_learn_discussions_impl(port, ptr, rust_vec_len, data_len),
+91 => wire__crate__api__runtime__CampusRuntime_load_learn_file_categories_impl(port, ptr, rust_vec_len, data_len),
+92 => wire__crate__api__runtime__CampusRuntime_load_learn_files_impl(port, ptr, rust_vec_len, data_len),
+93 => wire__crate__api__runtime__CampusRuntime_load_learn_homework_impl(port, ptr, rust_vec_len, data_len),
+94 => wire__crate__api__runtime__CampusRuntime_load_learn_homework_detail_impl(port, ptr, rust_vec_len, data_len),
+95 => wire__crate__api__runtime__CampusRuntime_load_learn_term_calendar_impl(port, ptr, rust_vec_len, data_len),
+96 => wire__crate__api__runtime__CampusRuntime_load_library_area_tree_impl(port, ptr, rust_vec_len, data_len),
+97 => wire__crate__api__runtime__CampusRuntime_load_library_area_tree_result_impl(port, ptr, rust_vec_len, data_len),
+98 => wire__crate__api__runtime__CampusRuntime_load_library_area_tree_result_with_policy_impl(port, ptr, rust_vec_len, data_len),
+99 => wire__crate__api__runtime__CampusRuntime_load_library_day_segments_impl(port, ptr, rust_vec_len, data_len),
+100 => wire__crate__api__runtime__CampusRuntime_load_library_day_segments_for_day_result_impl(port, ptr, rust_vec_len, data_len),
+101 => wire__crate__api__runtime__CampusRuntime_load_library_day_segments_result_impl(port, ptr, rust_vec_len, data_len),
+102 => wire__crate__api__runtime__CampusRuntime_load_library_floors_impl(port, ptr, rust_vec_len, data_len),
+103 => wire__crate__api__runtime__CampusRuntime_load_library_reservations_impl(port, ptr, rust_vec_len, data_len),
+104 => wire__crate__api__runtime__CampusRuntime_load_library_room_catalog_result_impl(port, ptr, rust_vec_len, data_len),
+105 => wire__crate__api__runtime__CampusRuntime_load_library_room_records_result_impl(port, ptr, rust_vec_len, data_len),
+106 => wire__crate__api__runtime__CampusRuntime_load_library_seats_impl(port, ptr, rust_vec_len, data_len),
+107 => wire__crate__api__runtime__CampusRuntime_load_library_seats_with_sockets_impl(port, ptr, rust_vec_len, data_len),
+108 => wire__crate__api__runtime__CampusRuntime_load_library_sections_for_day_impl(port, ptr, rust_vec_len, data_len),
+109 => wire__crate__api__runtime__CampusRuntime_load_library_socket_status_impl(port, ptr, rust_vec_len, data_len),
+110 => wire__crate__api__runtime__CampusRuntime_load_network_glance_impl(port, ptr, rust_vec_len, data_len),
+111 => wire__crate__api__runtime__CampusRuntime_load_overview_impl(port, ptr, rust_vec_len, data_len),
+112 => wire__crate__api__runtime__CampusRuntime_load_physical_exam_result_impl(port, ptr, rust_vec_len, data_len),
+113 => wire__crate__api__runtime__CampusRuntime_load_program_completion_result_impl(port, ptr, rust_vec_len, data_len),
+114 => wire__crate__api__runtime__CampusRuntime_load_reserves_detail_result_impl(port, ptr, rust_vec_len, data_len),
+115 => wire__crate__api__runtime__CampusRuntime_load_reserves_search_items_result_impl(port, ptr, rust_vec_len, data_len),
+116 => wire__crate__api__runtime__CampusRuntime_load_reserves_search_result_impl(port, ptr, rust_vec_len, data_len),
+117 => wire__crate__api__runtime__CampusRuntime_load_schedule_workspace_impl(port, ptr, rust_vec_len, data_len),
+118 => wire__crate__api__runtime__CampusRuntime_load_schedule_workspace_with_policy_impl(port, ptr, rust_vec_len, data_len),
+119 => wire__crate__api__runtime__CampusRuntime_load_school_calendar_impl(port, ptr, rust_vec_len, data_len),
+120 => wire__crate__api__runtime__CampusRuntime_load_semester_schedule_impl(port, ptr, rust_vec_len, data_len),
+121 => wire__crate__api__runtime__CampusRuntime_load_semester_schedule_with_policy_impl(port, ptr, rust_vec_len, data_len),
+122 => wire__crate__api__runtime__CampusRuntime_load_sports_captcha_impl(port, ptr, rust_vec_len, data_len),
+123 => wire__crate__api__runtime__CampusRuntime_load_sports_records_result_impl(port, ptr, rust_vec_len, data_len),
+124 => wire__crate__api__runtime__CampusRuntime_load_sports_resources_result_impl(port, ptr, rust_vec_len, data_len),
+125 => wire__crate__api__runtime__CampusRuntime_load_thos_pending_impl(port, ptr, rust_vec_len, data_len),
+126 => wire__crate__api__runtime__CampusRuntime_load_thos_phase_steps_impl(port, ptr, rust_vec_len, data_len),
+127 => wire__crate__api__runtime__CampusRuntime_load_thos_services_impl(port, ptr, rust_vec_len, data_len),
+128 => wire__crate__api__runtime__CampusRuntime_load_thos_task_list_impl(port, ptr, rust_vec_len, data_len),
+129 => wire__crate__api__runtime__CampusRuntime_load_tunet_status_impl(port, ptr, rust_vec_len, data_len),
+130 => wire__crate__api__runtime__CampusRuntime_load_usereg_account_impl(port, ptr, rust_vec_len, data_len),
+131 => wire__crate__api__runtime__CampusRuntime_load_usereg_balance_impl(port, ptr, rust_vec_len, data_len),
+132 => wire__crate__api__runtime__CampusRuntime_load_usereg_devices_impl(port, ptr, rust_vec_len, data_len),
+133 => wire__crate__api__runtime__CampusRuntime_login_impl(port, ptr, rust_vec_len, data_len),
+134 => wire__crate__api__runtime__CampusRuntime_login_tunet_impl(port, ptr, rust_vec_len, data_len),
+135 => wire__crate__api__runtime__CampusRuntime_logout_impl(port, ptr, rust_vec_len, data_len),
+136 => wire__crate__api__runtime__CampusRuntime_logout_campus_account_impl(port, ptr, rust_vec_len, data_len),
+137 => wire__crate__api__runtime__CampusRuntime_logout_usereg_impl(port, ptr, rust_vec_len, data_len),
+138 => wire__crate__api__runtime__CampusRuntime_peek_overview_impl(port, ptr, rust_vec_len, data_len),
+139 => wire__crate__api__runtime__CampusRuntime_refresh_overview_impl(port, ptr, rust_vec_len, data_len),
+140 => wire__crate__api__runtime__CampusRuntime_refresh_usereg_captcha_impl(port, ptr, rust_vec_len, data_len),
+141 => wire__crate__api__runtime__CampusRuntime_remove_info_news_favorite_impl(port, ptr, rust_vec_len, data_len),
+142 => wire__crate__api__runtime__CampusRuntime_remove_info_news_subscription_impl(port, ptr, rust_vec_len, data_len),
+143 => wire__crate__api__runtime__CampusRuntime_resume_restored_session_impl(port, ptr, rust_vec_len, data_len),
+144 => wire__crate__api__runtime__CampusRuntime_save_experience_preferences_impl(port, ptr, rust_vec_len, data_len),
+145 => wire__crate__api__runtime__CampusRuntime_save_schedule_event_impl(port, ptr, rust_vec_len, data_len),
+146 => wire__crate__api__runtime__CampusRuntime_search_info_news_impl(port, ptr, rust_vec_len, data_len),
+147 => wire__crate__api__runtime__CampusRuntime_send_second_factor_code_impl(port, ptr, rust_vec_len, data_len),
+148 => wire__crate__api__runtime__CampusRuntime_send_service_second_factor_code_impl(port, ptr, rust_vec_len, data_len),
+149 => wire__crate__api__runtime__CampusRuntime_service_catalog_impl(port, ptr, rust_vec_len, data_len),
+150 => wire__crate__api__runtime__CampusRuntime_service_second_factor_methods_impl(port, ptr, rust_vec_len, data_len),
+151 => wire__crate__api__runtime__CampusRuntime_session_recovery_requires_login_impl(port, ptr, rust_vec_len, data_len),
+152 => wire__crate__api__runtime__CampusRuntime_session_recovery_retry_seconds_impl(port, ptr, rust_vec_len, data_len),
+153 => wire__crate__api__runtime__CampusRuntime_set_learn_announcement_favorite_impl(port, ptr, rust_vec_len, data_len),
+154 => wire__crate__api__runtime__CampusRuntime_set_library_socket_state_impl(port, ptr, rust_vec_len, data_len),
+155 => wire__crate__api__runtime__CampusRuntime_start_usereg_login_impl(port, ptr, rust_vec_len, data_len),
+156 => wire__crate__api__runtime__CampusRuntime_start_usereg_login_with_options_impl(port, ptr, rust_vec_len, data_len),
+157 => wire__crate__api__runtime__CampusRuntime_status_impl(port, ptr, rust_vec_len, data_len),
+158 => wire__crate__api__runtime__CampusRuntime_submit_assessment_form_impl(port, ptr, rust_vec_len, data_len),
+159 => wire__crate__api__runtime__CampusRuntime_submit_assessment_form_dto_impl(port, ptr, rust_vec_len, data_len),
+160 => wire__crate__api__runtime__CampusRuntime_take_login_continuation_impl(port, ptr, rust_vec_len, data_len),
+161 => wire__crate__api__runtime__CampusRuntime_update_usereg_login_credentials_impl(port, ptr, rust_vec_len, data_len),
+162 => wire__crate__api__runtime__CampusRuntime_usereg_login_phase_impl(port, ptr, rust_vec_len, data_len),
+203 => wire__crate__api__runtime__backend_validation_second_factor_plan_impl(port, ptr, rust_vec_len, data_len),
+204 => wire__crate__api__runtime__backend_validation_wechat_action_impl(port, ptr, rust_vec_len, data_len),
+205 => wire__crate__api__extra_services__build_learn_ics_calendar_impl(port, ptr, rust_vec_len, data_len),
+206 => wire__crate__api__extra_services__clear_extra_service_cache_impl(port, ptr, rust_vec_len, data_len),
+207 => wire__crate__api__extra_services__configure_extra_cache_dir_impl(port, ptr, rust_vec_len, data_len),
+208 => wire__crate__api__runtime__create_runtime_impl(port, ptr, rust_vec_len, data_len),
+209 => wire__crate__api__experience__experience_preferences_dto_default_impl(port, ptr, rust_vec_len, data_len),
+210 => wire__crate__api__extra_services__fetch_campus_bus_info_impl(port, ptr, rust_vec_len, data_len),
+211 => wire__crate__api__extra_services__fetch_campus_bus_info_with_policy_impl(port, ptr, rust_vec_len, data_len),
+212 => wire__crate__api__extra_services__fetch_career_talks_impl(port, ptr, rust_vec_len, data_len),
+213 => wire__crate__api__extra_services__fetch_career_talks_with_policy_impl(port, ptr, rust_vec_len, data_len),
+214 => wire__crate__api__extra_services__fetch_cloud_server_info_impl(port, ptr, rust_vec_len, data_len),
+215 => wire__crate__api__extra_services__fetch_cloud_server_info_with_policy_impl(port, ptr, rust_vec_len, data_len),
+216 => wire__crate__api__extra_services__fetch_discover_lib_scopes_impl(port, ptr, rust_vec_len, data_len),
+217 => wire__crate__api__extra_services__fetch_hall_events_impl(port, ptr, rust_vec_len, data_len),
+218 => wire__crate__api__extra_services__fetch_hall_events_with_policy_impl(port, ptr, rust_vec_len, data_len),
+219 => wire__crate__api__extra_services__fetch_library_traffic_impl(port, ptr, rust_vec_len, data_len),
+220 => wire__crate__api__extra_services__fetch_library_traffic_with_policy_impl(port, ptr, rust_vec_len, data_len),
+221 => wire__crate__api__runtime__infer_academic_stage_impl(port, ptr, rust_vec_len, data_len),
+222 => wire__crate__api__campus__init_app_impl(port, ptr, rust_vec_len, data_len),
+223 => wire__crate__api__service_catalog__list_service_catalog_impl(port, ptr, rust_vec_len, data_len),
+224 => wire__crate__api__runtime__peek_campus_card_account_fast_impl(port, ptr, rust_vec_len, data_len),
+225 => wire__crate__api__runtime__peek_classroom_buildings_fast_impl(port, ptr, rust_vec_len, data_len),
+226 => wire__crate__api__runtime__peek_electricity_remainder_fast_impl(port, ptr, rust_vec_len, data_len),
+227 => wire__crate__api__runtime__peek_exams_fast_impl(port, ptr, rust_vec_len, data_len),
+228 => wire__crate__api__runtime__peek_grades_fast_impl(port, ptr, rust_vec_len, data_len),
+229 => wire__crate__api__runtime__peek_info_news_fast_impl(port, ptr, rust_vec_len, data_len),
+230 => wire__crate__api__runtime__peek_library_areas_fast_impl(port, ptr, rust_vec_len, data_len),
+231 => wire__crate__api__runtime__peek_overview_fast_impl(port, ptr, rust_vec_len, data_len),
+232 => wire__crate__api__service_catalog__runtime_cache_capabilities_default_impl(port, ptr, rust_vec_len, data_len),
+233 => wire__crate__api__service_catalog__runtime_service_proofs_default_impl(port, ptr, rust_vec_len, data_len),
+234 => wire__crate__api__extra_services__search_discover_lib_impl(port, ptr, rust_vec_len, data_len),
+235 => wire__crate__api__extra_services__search_discover_lib_with_policy_impl(port, ptr, rust_vec_len, data_len),
                         _ => unreachable!(),
                     }
 }
@@ -16031,34 +17234,46 @@ fn pde_ffi_dispatcher_sync_impl(
 20 => wire__crate__api__runtime__AssessmentListItemDto_auto_accessor_set_evaluated_impl(ptr, rust_vec_len, data_len),
 21 => wire__crate__api__runtime__AssessmentListItemDto_auto_accessor_set_name_impl(ptr, rust_vec_len, data_len),
 22 => wire__crate__api__runtime__AssessmentListItemDto_auto_accessor_set_reference_impl(ptr, rust_vec_len, data_len),
-157 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_bill_amount_cents_impl(ptr, rust_vec_len, data_len),
-158 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_business_no_impl(ptr, rust_vec_len, data_len),
-159 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_invoice_amount_cents_impl(ptr, rust_vec_len, data_len),
-160 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_invoice_no_impl(ptr, rust_vec_len, data_len),
-161 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_issued_on_impl(ptr, rust_vec_len, data_len),
-162 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_issuer_department_impl(ptr, rust_vec_len, data_len),
-163 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_kind_impl(ptr, rust_vec_len, data_len),
-164 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_note_impl(ptr, rust_vec_len, data_len),
-165 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_payment_item_impl(ptr, rust_vec_len, data_len),
-166 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_red_letter_impl(ptr, rust_vec_len, data_len),
-167 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_reference_impl(ptr, rust_vec_len, data_len),
-168 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_reimbursable_impl(ptr, rust_vec_len, data_len),
-169 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_tax_amount_cents_impl(ptr, rust_vec_len, data_len),
-170 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_title_impl(ptr, rust_vec_len, data_len),
-171 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_bill_amount_cents_impl(ptr, rust_vec_len, data_len),
-172 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_business_no_impl(ptr, rust_vec_len, data_len),
-173 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_invoice_amount_cents_impl(ptr, rust_vec_len, data_len),
-174 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_invoice_no_impl(ptr, rust_vec_len, data_len),
-175 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_issued_on_impl(ptr, rust_vec_len, data_len),
-176 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_issuer_department_impl(ptr, rust_vec_len, data_len),
-177 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_kind_impl(ptr, rust_vec_len, data_len),
-178 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_note_impl(ptr, rust_vec_len, data_len),
-179 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_payment_item_impl(ptr, rust_vec_len, data_len),
-180 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_red_letter_impl(ptr, rust_vec_len, data_len),
-181 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_reference_impl(ptr, rust_vec_len, data_len),
-182 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_reimbursable_impl(ptr, rust_vec_len, data_len),
-183 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_tax_amount_cents_impl(ptr, rust_vec_len, data_len),
-184 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_title_impl(ptr, rust_vec_len, data_len),
+163 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_bill_amount_cents_impl(ptr, rust_vec_len, data_len),
+164 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_business_no_impl(ptr, rust_vec_len, data_len),
+165 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_invoice_amount_cents_impl(ptr, rust_vec_len, data_len),
+166 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_invoice_no_impl(ptr, rust_vec_len, data_len),
+167 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_issued_on_impl(ptr, rust_vec_len, data_len),
+168 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_issuer_department_impl(ptr, rust_vec_len, data_len),
+169 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_kind_impl(ptr, rust_vec_len, data_len),
+170 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_note_impl(ptr, rust_vec_len, data_len),
+171 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_payment_item_impl(ptr, rust_vec_len, data_len),
+172 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_red_letter_impl(ptr, rust_vec_len, data_len),
+173 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_reference_impl(ptr, rust_vec_len, data_len),
+174 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_reimbursable_impl(ptr, rust_vec_len, data_len),
+175 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_tax_amount_cents_impl(ptr, rust_vec_len, data_len),
+176 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_title_impl(ptr, rust_vec_len, data_len),
+177 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_bill_amount_cents_impl(ptr, rust_vec_len, data_len),
+178 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_business_no_impl(ptr, rust_vec_len, data_len),
+179 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_invoice_amount_cents_impl(ptr, rust_vec_len, data_len),
+180 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_invoice_no_impl(ptr, rust_vec_len, data_len),
+181 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_issued_on_impl(ptr, rust_vec_len, data_len),
+182 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_issuer_department_impl(ptr, rust_vec_len, data_len),
+183 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_kind_impl(ptr, rust_vec_len, data_len),
+184 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_note_impl(ptr, rust_vec_len, data_len),
+185 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_payment_item_impl(ptr, rust_vec_len, data_len),
+186 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_red_letter_impl(ptr, rust_vec_len, data_len),
+187 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_reference_impl(ptr, rust_vec_len, data_len),
+188 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_reimbursable_impl(ptr, rust_vec_len, data_len),
+189 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_tax_amount_cents_impl(ptr, rust_vec_len, data_len),
+190 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_title_impl(ptr, rust_vec_len, data_len),
+191 => wire__crate__api__runtime__ReservesBookItemDto_auto_accessor_get_author_impl(ptr, rust_vec_len, data_len),
+192 => wire__crate__api__runtime__ReservesBookItemDto_auto_accessor_get_image_url_impl(ptr, rust_vec_len, data_len),
+193 => wire__crate__api__runtime__ReservesBookItemDto_auto_accessor_get_isbn_impl(ptr, rust_vec_len, data_len),
+194 => wire__crate__api__runtime__ReservesBookItemDto_auto_accessor_get_publisher_impl(ptr, rust_vec_len, data_len),
+195 => wire__crate__api__runtime__ReservesBookItemDto_auto_accessor_get_reference_impl(ptr, rust_vec_len, data_len),
+196 => wire__crate__api__runtime__ReservesBookItemDto_auto_accessor_get_title_impl(ptr, rust_vec_len, data_len),
+197 => wire__crate__api__runtime__ReservesBookItemDto_auto_accessor_set_author_impl(ptr, rust_vec_len, data_len),
+198 => wire__crate__api__runtime__ReservesBookItemDto_auto_accessor_set_image_url_impl(ptr, rust_vec_len, data_len),
+199 => wire__crate__api__runtime__ReservesBookItemDto_auto_accessor_set_isbn_impl(ptr, rust_vec_len, data_len),
+200 => wire__crate__api__runtime__ReservesBookItemDto_auto_accessor_set_publisher_impl(ptr, rust_vec_len, data_len),
+201 => wire__crate__api__runtime__ReservesBookItemDto_auto_accessor_set_reference_impl(ptr, rust_vec_len, data_len),
+202 => wire__crate__api__runtime__ReservesBookItemDto_auto_accessor_set_title_impl(ptr, rust_vec_len, data_len),
                         _ => unreachable!(),
                     }
 }
@@ -16219,6 +17434,62 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<ReservesBook>> for ReservesBoo
 }
 
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<ReservesBookItemDto> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        flutter_rust_bridge::for_generated::rust_auto_opaque_encode::<_, MoiArc<_>>(self.0)
+            .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<ReservesBookItemDto>
+{
+}
+
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<ReservesBookItemDto>> for ReservesBookItemDto {
+    fn into_into_dart(self) -> FrbWrapper<ReservesBookItemDto> {
+        self.into()
+    }
+}
+
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<ReservesRef> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        flutter_rust_bridge::for_generated::rust_auto_opaque_encode::<_, MoiArc<_>>(self.0)
+            .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for FrbWrapper<ReservesRef> {}
+
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<ReservesRef>> for ReservesRef {
+    fn into_into_dart(self) -> FrbWrapper<ReservesRef> {
+        self.into()
+    }
+}
+
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::runtime::AssessmentAnswersDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.score.into_into_dart().into_dart(),
+            self.comment.into_into_dart().into_dart(),
+            self.teachers.into_into_dart().into_dart(),
+            self.assistants.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::runtime::AssessmentAnswersDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::runtime::AssessmentAnswersDto>
+    for crate::api::runtime::AssessmentAnswersDto
+{
+    fn into_into_dart(self) -> crate::api::runtime::AssessmentAnswersDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::runtime::AssessmentListResultDto {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -16243,6 +17514,23 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::runtime::AssessmentListResult
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::runtime::AssessmentPersonAnswersDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [self.questions.into_into_dart().into_dart()].into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::runtime::AssessmentPersonAnswersDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::runtime::AssessmentPersonAnswersDto>
+    for crate::api::runtime::AssessmentPersonAnswersDto
+{
+    fn into_into_dart(self) -> crate::api::runtime::AssessmentPersonAnswersDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::runtime::AssessmentPersonDto {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -16261,6 +17549,27 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::runtime::AssessmentPersonDto>
     for crate::api::runtime::AssessmentPersonDto
 {
     fn into_into_dart(self) -> crate::api::runtime::AssessmentPersonDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::runtime::AssessmentQuestionAnswerDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.score.into_into_dart().into_dart(),
+            self.comment.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::runtime::AssessmentQuestionAnswerDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::runtime::AssessmentQuestionAnswerDto>
+    for crate::api::runtime::AssessmentQuestionAnswerDto
+{
+    fn into_into_dart(self) -> crate::api::runtime::AssessmentQuestionAnswerDto {
         self
     }
 }
@@ -17971,6 +19280,76 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::experience::LaundryBuildingPr
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::runtime::LearnAnnouncementAttachmentDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.selector.into_into_dart().into_dart(),
+            self.name.into_into_dart().into_dart(),
+            self.suggested_filename.into_into_dart().into_dart(),
+            self.size.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::runtime::LearnAnnouncementAttachmentDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::runtime::LearnAnnouncementAttachmentDto>
+    for crate::api::runtime::LearnAnnouncementAttachmentDto
+{
+    fn into_into_dart(self) -> crate::api::runtime::LearnAnnouncementAttachmentDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::runtime::LearnAnnouncementBlockDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.kind.into_into_dart().into_dart(),
+            self.spans.into_into_dart().into_dart(),
+            self.image_selector.into_into_dart().into_dart(),
+            self.image_alt.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::runtime::LearnAnnouncementBlockDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::runtime::LearnAnnouncementBlockDto>
+    for crate::api::runtime::LearnAnnouncementBlockDto
+{
+    fn into_into_dart(self) -> crate::api::runtime::LearnAnnouncementBlockDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::runtime::LearnAnnouncementDetailDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.course_id.into_into_dart().into_dart(),
+            self.announcement_id.into_into_dart().into_dart(),
+            self.blocks.into_into_dart().into_dart(),
+            self.attachment.into_into_dart().into_dart(),
+            self.marked_read.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::runtime::LearnAnnouncementDetailDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::runtime::LearnAnnouncementDetailDto>
+    for crate::api::runtime::LearnAnnouncementDetailDto
+{
+    fn into_into_dart(self) -> crate::api::runtime::LearnAnnouncementDetailDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::runtime::LearnAnnouncementDto {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -17985,6 +19364,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::runtime::LearnAnnouncementDto
             self.important.into_into_dart().into_dart(),
             self.favorited.into_into_dart().into_dart(),
             self.expired.into_into_dart().into_dart(),
+            self.attachment_name.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -17997,6 +19377,27 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::runtime::LearnAnnouncementDto
     for crate::api::runtime::LearnAnnouncementDto
 {
     fn into_into_dart(self) -> crate::api::runtime::LearnAnnouncementDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::runtime::LearnAnnouncementImageDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.mime_type.into_into_dart().into_dart(),
+            self.bytes.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::runtime::LearnAnnouncementImageDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::runtime::LearnAnnouncementImageDto>
+    for crate::api::runtime::LearnAnnouncementImageDto
+{
+    fn into_into_dart(self) -> crate::api::runtime::LearnAnnouncementImageDto {
         self
     }
 }
@@ -18022,6 +19423,28 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::runtime::LearnAnnouncementLis
     for crate::api::runtime::LearnAnnouncementListDto
 {
     fn into_into_dart(self) -> crate::api::runtime::LearnAnnouncementListDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::runtime::LearnAnnouncementSpanDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.kind.into_into_dart().into_dart(),
+            self.text.into_into_dart().into_dart(),
+            self.url.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::runtime::LearnAnnouncementSpanDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::runtime::LearnAnnouncementSpanDto>
+    for crate::api::runtime::LearnAnnouncementSpanDto
+{
+    fn into_into_dart(self) -> crate::api::runtime::LearnAnnouncementSpanDto {
         self
     }
 }
@@ -19161,6 +20584,33 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::runtime::ReservesDetailResult
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::runtime::ReservesSearchItemsResultDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.books.into_into_dart().into_dart(),
+            self.total.into_into_dart().into_dart(),
+            self.page_count.into_into_dart().into_dart(),
+            self.page.into_into_dart().into_dart(),
+            self.generated_at.into_into_dart().into_dart(),
+            self.source.into_into_dart().into_dart(),
+            self.status.into_into_dart().into_dart(),
+            self.error.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::runtime::ReservesSearchItemsResultDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::runtime::ReservesSearchItemsResultDto>
+    for crate::api::runtime::ReservesSearchItemsResultDto
+{
+    fn into_into_dart(self) -> crate::api::runtime::ReservesSearchItemsResultDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::runtime::ReservesSearchResultDto {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -20056,6 +21506,20 @@ impl SseEncode for ReservesBook {
     }
 }
 
+impl SseEncode for ReservesBookItemDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ReservesBookItemDto>>>::sse_encode(flutter_rust_bridge::for_generated::rust_auto_opaque_encode::<_, MoiArc<_>>(self), serializer);
+    }
+}
+
+impl SseEncode for ReservesRef {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ReservesRef>>>::sse_encode(flutter_rust_bridge::for_generated::rust_auto_opaque_encode::<_, MoiArc<_>>(self), serializer);
+    }
+}
+
 impl SseEncode
     for RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<AssessmentAnswers>>
 {
@@ -20173,6 +21637,17 @@ impl SseEncode
 }
 
 impl SseEncode
+    for RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ReservesBookItemDto>>
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        let (ptr, size) = self.sse_encode_raw();
+        <usize>::sse_encode(ptr, serializer);
+        <i32>::sse_encode(size, serializer);
+    }
+}
+
+impl SseEncode
     for RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ReservesRef>>
 {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -20190,6 +21665,22 @@ impl SseEncode for String {
     }
 }
 
+impl SseEncode for crate::api::runtime::AssessmentAnswersDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <u32>::sse_encode(self.score, serializer);
+        <Option<String>>::sse_encode(self.comment, serializer);
+        <Vec<crate::api::runtime::AssessmentPersonAnswersDto>>::sse_encode(
+            self.teachers,
+            serializer,
+        );
+        <Vec<crate::api::runtime::AssessmentPersonAnswersDto>>::sse_encode(
+            self.assistants,
+            serializer,
+        );
+    }
+}
+
 impl SseEncode for crate::api::runtime::AssessmentListResultDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -20201,12 +21692,30 @@ impl SseEncode for crate::api::runtime::AssessmentListResultDto {
     }
 }
 
+impl SseEncode for crate::api::runtime::AssessmentPersonAnswersDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Vec<crate::api::runtime::AssessmentQuestionAnswerDto>>::sse_encode(
+            self.questions,
+            serializer,
+        );
+    }
+}
+
 impl SseEncode for crate::api::runtime::AssessmentPersonDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.name, serializer);
         <bool>::sse_encode(self.assistant, serializer);
         <Vec<crate::api::runtime::AssessmentQuestionDto>>::sse_encode(self.questions, serializer);
+    }
+}
+
+impl SseEncode for crate::api::runtime::AssessmentQuestionAnswerDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <u32>::sse_encode(self.score, serializer);
+        <Option<String>>::sse_encode(self.comment, serializer);
     }
 }
 
@@ -21109,6 +22618,40 @@ impl SseEncode for crate::api::experience::LaundryBuildingPreferenceDto {
     }
 }
 
+impl SseEncode for crate::api::runtime::LearnAnnouncementAttachmentDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.selector, serializer);
+        <String>::sse_encode(self.name, serializer);
+        <String>::sse_encode(self.suggested_filename, serializer);
+        <Option<String>>::sse_encode(self.size, serializer);
+    }
+}
+
+impl SseEncode for crate::api::runtime::LearnAnnouncementBlockDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.kind, serializer);
+        <Vec<crate::api::runtime::LearnAnnouncementSpanDto>>::sse_encode(self.spans, serializer);
+        <Option<String>>::sse_encode(self.image_selector, serializer);
+        <Option<String>>::sse_encode(self.image_alt, serializer);
+    }
+}
+
+impl SseEncode for crate::api::runtime::LearnAnnouncementDetailDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.course_id, serializer);
+        <String>::sse_encode(self.announcement_id, serializer);
+        <Vec<crate::api::runtime::LearnAnnouncementBlockDto>>::sse_encode(self.blocks, serializer);
+        <Option<crate::api::runtime::LearnAnnouncementAttachmentDto>>::sse_encode(
+            self.attachment,
+            serializer,
+        );
+        <bool>::sse_encode(self.marked_read, serializer);
+    }
+}
+
 impl SseEncode for crate::api::runtime::LearnAnnouncementDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -21123,6 +22666,15 @@ impl SseEncode for crate::api::runtime::LearnAnnouncementDto {
         <Option<bool>>::sse_encode(self.important, serializer);
         <Option<bool>>::sse_encode(self.favorited, serializer);
         <bool>::sse_encode(self.expired, serializer);
+        <Option<String>>::sse_encode(self.attachment_name, serializer);
+    }
+}
+
+impl SseEncode for crate::api::runtime::LearnAnnouncementImageDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.mime_type, serializer);
+        <Vec<u8>>::sse_encode(self.bytes, serializer);
     }
 }
 
@@ -21138,6 +22690,15 @@ impl SseEncode for crate::api::runtime::LearnAnnouncementListDto {
             self.announcements,
             serializer,
         );
+    }
+}
+
+impl SseEncode for crate::api::runtime::LearnAnnouncementSpanDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.kind, serializer);
+        <String>::sse_encode(self.text, serializer);
+        <Option<String>>::sse_encode(self.url, serializer);
     }
 }
 
@@ -21605,6 +23166,16 @@ impl SseEncode for Vec<ReservesBook> {
     }
 }
 
+impl SseEncode for Vec<ReservesBookItemDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <ReservesBookItemDto>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<String> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -21615,12 +23186,32 @@ impl SseEncode for Vec<String> {
     }
 }
 
+impl SseEncode for Vec<crate::api::runtime::AssessmentPersonAnswersDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::runtime::AssessmentPersonAnswersDto>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<crate::api::runtime::AssessmentPersonDto> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <crate::api::runtime::AssessmentPersonDto>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::runtime::AssessmentQuestionAnswerDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::runtime::AssessmentQuestionAnswerDto>::sse_encode(item, serializer);
         }
     }
 }
@@ -21855,12 +23446,32 @@ impl SseEncode for Vec<crate::api::runtime::InfoNewsSubscriptionDto> {
     }
 }
 
+impl SseEncode for Vec<crate::api::runtime::LearnAnnouncementBlockDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::runtime::LearnAnnouncementBlockDto>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<crate::api::runtime::LearnAnnouncementDto> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <crate::api::runtime::LearnAnnouncementDto>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::runtime::LearnAnnouncementSpanDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::runtime::LearnAnnouncementSpanDto>::sse_encode(item, serializer);
         }
     }
 }
@@ -22397,6 +24008,16 @@ impl SseEncode for Option<crate::api::experience::LaundryBuildingPreferenceDto> 
     }
 }
 
+impl SseEncode for Option<crate::api::runtime::LearnAnnouncementAttachmentDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::runtime::LearnAnnouncementAttachmentDto>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<crate::api::runtime::LibraryAreaTreeResultDto> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -22566,6 +24187,20 @@ impl SseEncode for crate::api::runtime::ReservesDetailResultDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <crate::reserves_read::ReservesBookDetail>::sse_encode(self.book, serializer);
+        <String>::sse_encode(self.generated_at, serializer);
+        <String>::sse_encode(self.source, serializer);
+        <String>::sse_encode(self.status, serializer);
+        <Option<String>>::sse_encode(self.error, serializer);
+    }
+}
+
+impl SseEncode for crate::api::runtime::ReservesSearchItemsResultDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Vec<ReservesBookItemDto>>::sse_encode(self.books, serializer);
+        <u64>::sse_encode(self.total, serializer);
+        <u64>::sse_encode(self.page_count, serializer);
+        <u32>::sse_encode(self.page, serializer);
         <String>::sse_encode(self.generated_at, serializer);
         <String>::sse_encode(self.source, serializer);
         <String>::sse_encode(self.status, serializer);
@@ -23185,6 +24820,20 @@ mod io {
     }
 
     #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_thudo_rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerReservesBookItemDto(
+        ptr: *const std::ffi::c_void,
+    ) {
+        MoiArc::<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ReservesBookItemDto>>::increment_strong_count(ptr as _);
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_thudo_rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerReservesBookItemDto(
+        ptr: *const std::ffi::c_void,
+    ) {
+        MoiArc::<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ReservesBookItemDto>>::decrement_strong_count(ptr as _);
+    }
+
+    #[unsafe(no_mangle)]
     pub extern "C" fn frbgen_thudo_rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerReservesRef(
         ptr: *const std::ffi::c_void,
     ) {
@@ -23366,6 +25015,20 @@ mod web {
         ptr: *const std::ffi::c_void,
     ) {
         MoiArc::<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ReservesBook>>::decrement_strong_count(ptr as _);
+    }
+
+    #[wasm_bindgen]
+    pub fn rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerReservesBookItemDto(
+        ptr: *const std::ffi::c_void,
+    ) {
+        MoiArc::<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ReservesBookItemDto>>::increment_strong_count(ptr as _);
+    }
+
+    #[wasm_bindgen]
+    pub fn rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerReservesBookItemDto(
+        ptr: *const std::ffi::c_void,
+    ) {
+        MoiArc::<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ReservesBookItemDto>>::decrement_strong_count(ptr as _);
     }
 
     #[wasm_bindgen]

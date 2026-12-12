@@ -51,6 +51,14 @@ pub const LEARN_STUDENT_ANNOUNCEMENT_READ_PATH: &str =
 pub const LEARN_TEACHER_ANNOUNCEMENT_READ_PATH: &str =
     "/f/wlxt/kcgg/wlkc_ggb/teacher/beforeViewJs";
 
+/// Student announcement favorite addition route (`GET`, student-only).
+pub const LEARN_STUDENT_ANNOUNCEMENT_FAVORITE_ADD_PATH: &str = "/b/xt/wlkc_xsscb/student/add";
+
+/// Student announcement favorite removal route (`GET`, student-only).
+pub const LEARN_STUDENT_ANNOUNCEMENT_FAVORITE_DELETE_PATH: &str = "/b/xt/wlkc_xsscb/student/delete";
+
+const LEARN_FAVORITE_ANNOUNCEMENT_TYPE: &str = "KCGG";
+
 const DEFAULT_CSRF_PARAMETER: &str = "_csrf";
 const MAX_ID_CHARS: usize = 256;
 const MAX_TITLE_CHARS: usize = 512;
@@ -309,6 +317,23 @@ impl LearnWriteAdapter {
         })
     }
 
+    /// Favorites or unfavorites a Learn course announcement (student-only).
+    ///
+    /// - `favorited == true`: `GET /b/xt/wlkc_xsscb/student/add?ywid=...&ywlx=KCGG&_csrf=...`
+    /// - `favorited == false`: `GET /b/xt/wlkc_xsscb/student/delete?ywid=...&_csrf=...`
+    pub async fn set_announcement_favorite(
+        &self,
+        csrf: &BoundCsrfToken,
+        announcement_id: &str,
+        favorited: bool,
+    ) -> Result<bool, LearnWriteError> {
+        let request =
+            self.build_set_announcement_favorite_request(csrf, announcement_id, favorited)?;
+        let body = self.dispatch_exclusive(request).await?;
+        parse_announcement_favorite_json(&body)?;
+        Ok(favorited)
+    }
+
     /// Builds the `POST /b/wlxt/kczy/zy/student/tjzy` multipart request without
     /// sending it.
     pub fn build_submit_homework_request(
@@ -441,6 +466,44 @@ impl LearnWriteAdapter {
             .append_pair("id", announcement_id)
             .append_pair(&self.csrf_parameter, csrf.as_csrf_token().as_str());
 
+        self.transport
+            .client()
+            .get(url)
+            .build()
+            .map_err(|_| LearnWriteError::RouteRejected)
+    }
+
+    /// Builds the student-only `GET` request to favorite or unfavorite a Learn
+    /// course announcement without sending it.
+    pub fn build_set_announcement_favorite_request(
+        &self,
+        csrf: &BoundCsrfToken,
+        announcement_id: &str,
+        favorited: bool,
+    ) -> Result<reqwest::Request, LearnWriteError> {
+        if self.learn.config().role() != CourseRole::Student {
+            return Err(LearnWriteError::UnsupportedRole);
+        }
+        validate_bound_csrf(csrf, &self.csrf_parameter)?;
+        validate_id(announcement_id, "announcement_id")?;
+
+        let path = if favorited {
+            LEARN_STUDENT_ANNOUNCEMENT_FAVORITE_ADD_PATH
+        } else {
+            LEARN_STUDENT_ANNOUNCEMENT_FAVORITE_DELETE_PATH
+        };
+        let mut url = self
+            .learn
+            .resolve_endpoint(path)
+            .map_err(|_| LearnWriteError::RouteRejected)?;
+        {
+            let mut pairs = url.query_pairs_mut();
+            pairs.append_pair("ywid", announcement_id);
+            if favorited {
+                pairs.append_pair("ywlx", LEARN_FAVORITE_ANNOUNCEMENT_TYPE);
+            }
+            pairs.append_pair(&self.csrf_parameter, csrf.as_csrf_token().as_str());
+        }
         self.transport
             .client()
             .get(url)
@@ -668,6 +731,43 @@ pub fn validate_announcement_read_body(body: &str) -> Result<(), LearnWriteError
         return Err(LearnWriteError::SessionExpired);
     }
     Ok(())
+}
+
+/// Validates the strict JSON envelope returned by Learn2018 student
+/// announcement favorite add/delete endpoints (`"result": "success"`).
+pub fn parse_announcement_favorite_json(body: &str) -> Result<(), LearnWriteError> {
+    let trimmed = body.trim();
+    if trimmed.is_empty() {
+        return Err(LearnWriteError::Unconfirmed);
+    }
+    let value: Value = serde_json::from_str(trimmed).map_err(|_| LearnWriteError::Unconfirmed)?;
+    let object = value.as_object().ok_or(LearnWriteError::Unconfirmed)?;
+
+    if let Some(msg) = object.get("msg").and_then(Value::as_str)
+        && is_login_failure_message(msg)
+    {
+        return Err(LearnWriteError::SessionExpired);
+    }
+    if let Some(message) = object.get("message").and_then(Value::as_str)
+        && is_login_failure_message(message)
+    {
+        return Err(LearnWriteError::SessionExpired);
+    }
+
+    match object.get("result").and_then(Value::as_str) {
+        Some("success") => Ok(()),
+        Some(other) => {
+            let normalized = other.trim().to_ascii_lowercase();
+            if matches!(normalized.as_str(), "error" | "fail" | "false") {
+                Err(LearnWriteError::ServiceRejected {
+                    code: object.get("code").and_then(Value::as_i64),
+                })
+            } else {
+                Err(LearnWriteError::Unconfirmed)
+            }
+        }
+        None => Err(LearnWriteError::Unconfirmed),
+    }
 }
 
 fn validate_bound_csrf(csrf: &BoundCsrfToken, csrf_parameter: &str) -> Result<(), LearnWriteError> {
@@ -973,5 +1073,138 @@ mod tests {
                 .unwrap_err(),
             LearnWriteError::InvalidCsrf
         );
+        assert_eq!(
+            adapter
+                .build_set_announcement_favorite_request(&wrong_csrf, "gg-1", true)
+                .unwrap_err(),
+            LearnWriteError::InvalidCsrf
+        );
+    }
+
+    #[test]
+    fn build_set_announcement_favorite_requests_encode_add_and_delete_for_student_only() {
+        let student = test_adapter(CourseRole::Student);
+        let csrf = learn_csrf("fav-tok-1");
+
+        let add_req = student
+            .build_set_announcement_favorite_request(&csrf, "gg-99", true)
+            .expect("favorite add request");
+        assert_eq!(add_req.method(), reqwest::Method::GET);
+        assert_eq!(
+            add_req.url().as_str(),
+            "https://learn.tsinghua.edu.cn/b/xt/wlkc_xsscb/student/add?ywid=gg-99&ywlx=KCGG&_csrf=fav-tok-1"
+        );
+
+        let delete_req = student
+            .build_set_announcement_favorite_request(&csrf, "gg-99", false)
+            .expect("favorite delete request");
+        assert_eq!(delete_req.method(), reqwest::Method::GET);
+        assert_eq!(
+            delete_req.url().as_str(),
+            "https://learn.tsinghua.edu.cn/b/xt/wlkc_xsscb/student/delete?ywid=gg-99&_csrf=fav-tok-1"
+        );
+
+        let teacher = test_adapter(CourseRole::Teacher);
+        assert_eq!(
+            teacher
+                .build_set_announcement_favorite_request(&csrf, "gg-99", true)
+                .unwrap_err(),
+            LearnWriteError::UnsupportedRole
+        );
+        assert_eq!(
+            teacher
+                .build_set_announcement_favorite_request(&csrf, "gg-99", false)
+                .unwrap_err(),
+            LearnWriteError::UnsupportedRole
+        );
+
+        assert_eq!(
+            student
+                .build_set_announcement_favorite_request(&csrf, "  ", true)
+                .unwrap_err(),
+            LearnWriteError::InvalidInput {
+                field: "announcement_id"
+            }
+        );
+        assert_eq!(
+            student
+                .build_set_announcement_favorite_request(&csrf, "gg\n1", true)
+                .unwrap_err(),
+            LearnWriteError::InvalidInput {
+                field: "announcement_id"
+            }
+        );
+    }
+
+    #[test]
+    fn parse_announcement_favorite_json_enforces_strict_result_success() {
+        assert_eq!(
+            parse_announcement_favorite_json(r#"{"result":"success","msg":"操作成功"}"#),
+            Ok(())
+        );
+        assert_eq!(
+            parse_announcement_favorite_json(r#"{"result":"error","msg":"收藏失败","code":400}"#),
+            Err(LearnWriteError::ServiceRejected { code: Some(400) })
+        );
+        assert_eq!(
+            parse_announcement_favorite_json(r#"{"result":"error","msg":"登录失效，请重新登录"}"#),
+            Err(LearnWriteError::SessionExpired)
+        );
+        assert_eq!(
+            parse_announcement_favorite_json(r#"{"result":"ok"}"#),
+            Err(LearnWriteError::Unconfirmed)
+        );
+        assert_eq!(
+            parse_announcement_favorite_json(r#"{"code":0}"#),
+            Err(LearnWriteError::Unconfirmed)
+        );
+        assert_eq!(
+            parse_announcement_favorite_json("<html>login</html>"),
+            Err(LearnWriteError::Unconfirmed)
+        );
+    }
+
+    #[tokio::test]
+    async fn set_announcement_favorite_executes_exclusive_and_validates_response() {
+        use std::io::{Read, Write as _};
+        use std::net::TcpListener;
+        use std::thread;
+
+        let body = r#"{"result":"success","msg":"收藏成功"}"#;
+        let raw_resp = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        )
+        .into_bytes();
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+        let addr = listener.local_addr().expect("addr");
+        let handle = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept");
+            let mut buf = [0u8; 4096];
+            let n = stream.read(&mut buf).unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]).into_owned();
+            let _ = stream.write_all(&raw_resp);
+            let _ = stream.flush();
+            req
+        });
+
+        let transport = CampusHttpTransport::new("THYou/test").expect("transport");
+        let adapter = LearnWriteAdapter::with_base_url(
+            &format!("http://{addr}/"),
+            CourseRole::Student,
+            transport,
+        )
+        .expect("adapter");
+        let csrf = learn_csrf("tok-live-fav");
+        let result = adapter
+            .set_announcement_favorite(&csrf, "gg-55", true)
+            .await
+            .expect("favorite should succeed");
+        assert!(result);
+
+        let req_text = handle.join().expect("server thread");
+        assert!(req_text.contains(
+            "GET /b/xt/wlkc_xsscb/student/add?ywid=gg-55&ywlx=KCGG&_csrf=tok-live-fav "
+        ));
     }
 }

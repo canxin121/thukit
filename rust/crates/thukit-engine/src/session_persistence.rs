@@ -334,6 +334,17 @@ fn configured_storage_override(
     Ok(None)
 }
 
+#[cfg(any(target_os = "macos", test))]
+fn macos_storage_dir(home: PathBuf) -> PathBuf {
+    const CONTAINER_MARKER: &str = "/Library/Containers/io.github.canxin121.thudo/Data";
+    let container = if home.to_string_lossy().contains(CONTAINER_MARKER) {
+        home
+    } else {
+        home.join("Library/Containers/io.github.canxin121.thudo/Data")
+    };
+    container.join("Library/Application Support/THUdo")
+}
+
 fn storage_dir() -> Result<PathBuf, String> {
     let legacy = LEGACY_STORAGE_DIR_OVERRIDES
         .iter()
@@ -350,13 +361,7 @@ fn storage_dir() -> Result<PathBuf, String> {
         let home = std::env::var_os("HOME")
             .map(PathBuf::from)
             .ok_or_else(|| String::from("resume session home directory is unavailable"))?;
-        const CONTAINER_MARKER: &str = "/Library/Containers/com.thudo.thudo/Data";
-        let container = if home.to_string_lossy().contains(CONTAINER_MARKER) {
-            home
-        } else {
-            home.join("Library/Containers/com.thudo.thudo/Data")
-        };
-        return Ok(container.join("Library/Application Support/THUdo"));
+        return Ok(macos_storage_dir(home));
     }
 
     #[cfg(target_os = "ios")]
@@ -425,9 +430,32 @@ fn account_metadata_path() -> Result<PathBuf, String> {
     Ok(storage_dir()?.join(ACCOUNT_METADATA_FILE))
 }
 
-fn ensure_private_directory(path: &Path) -> Result<(), String> {
-    fs::create_dir_all(path)
-        .map_err(|_| String::from("resume session directory could not be created"))?;
+pub(crate) fn ensure_private_directory(path: &Path) -> Result<(), String> {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => {
+            return Err(String::from(
+                "resume session directory is not private storage",
+            ));
+        }
+        Ok(_) => {}
+        Err(error) if error.kind() == ErrorKind::NotFound => {
+            let mut builder = fs::DirBuilder::new();
+            builder.recursive(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::DirBuilderExt;
+                builder.mode(0o700);
+            }
+            builder
+                .create(path)
+                .map_err(|_| String::from("resume session directory could not be created"))?;
+        }
+        Err(_) => {
+            return Err(String::from(
+                "resume session directory metadata is unavailable",
+            ));
+        }
+    }
     let metadata = fs::symlink_metadata(path)
         .map_err(|_| String::from("resume session directory metadata is unavailable"))?;
     if metadata.file_type().is_symlink() || !metadata.is_dir() {
@@ -993,5 +1021,43 @@ mod storage_override_tests {
             LEGACY_STORAGE_DIR_OVERRIDES,
             ["SHUIMULI_SESSION_DIR", "THYOU_SESSION_DIR"]
         );
+    }
+
+    #[test]
+    fn macos_storage_dir_uses_current_sandbox_container_without_nesting() {
+        let sandboxed =
+            PathBuf::from("/Users/alice/Library/Containers/io.github.canxin121.thudo/Data");
+        assert_eq!(
+            macos_storage_dir(sandboxed),
+            PathBuf::from(
+                "/Users/alice/Library/Containers/io.github.canxin121.thudo/Data/Library/Application Support/THUdo"
+            )
+        );
+        let host_home = PathBuf::from("/Users/alice");
+        assert_eq!(
+            macos_storage_dir(host_home),
+            PathBuf::from(
+                "/Users/alice/Library/Containers/io.github.canxin121.thudo/Data/Library/Application Support/THUdo"
+            )
+        );
+    }
+
+    #[test]
+    fn ensure_private_directory_creates_missing_root_and_rejects_symlinks() {
+        let base =
+            std::env::temp_dir().join(format!("thukit-private-dir-{}", uuid::Uuid::new_v4()));
+        let nested = base.join("Application Support/THUdo");
+        assert!(ensure_private_directory(&nested).is_ok());
+        assert!(nested.is_dir());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::symlink_metadata(&nested).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o700);
+            let link = base.join("symlink-root");
+            std::os::unix::fs::symlink(&nested, &link).unwrap();
+            assert!(ensure_private_directory(&link).is_err());
+        }
+        let _ = fs::remove_dir_all(&base);
     }
 }
