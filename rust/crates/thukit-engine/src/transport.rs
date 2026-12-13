@@ -334,6 +334,7 @@ impl CampusHttpTransport {
     pub fn with_timeout(user_agent: &str, timeout: Duration) -> Result<Self, TransportError> {
         let cookie_jar = Arc::new(CampusCookieStore::default());
         let client = Client::builder()
+            .tls_backend_preconfigured(build_ring_webpki_tls_config())
             .cookie_provider(Arc::clone(&cookie_jar))
             // Redirect hops are dispatched explicitly below so they obey the
             // same request gate rather than bursting inside reqwest.
@@ -1180,4 +1181,25 @@ fn valid_callback_name(callback: &str) -> bool {
             character == '_' || character == '$' || character.is_ascii_alphanumeric()
         })
     })
+}
+
+
+/// Builds a cross-platform `rustls::ClientConfig` backed by `ring` and embedded
+/// Mozilla root certificates (`webpki-roots`).
+///
+/// This eliminates native C/C++ `aws-lc-sys` build dependencies on Windows and
+/// Android NDK, and avoids `rustls-platform-verifier-android`'s JNI startup
+/// requirement on Android.
+#[allow(deprecated)]
+pub(crate) fn build_ring_webpki_tls_config() -> rustls::ClientConfig {
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let roots = rustls::RootCertStore {
+        roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
+    };
+    rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .expect("ring provider supports safe default TLS versions")
+        .with_root_certificates(roots)
+        .with_no_client_auth()
 }

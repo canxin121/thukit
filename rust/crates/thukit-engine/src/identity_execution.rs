@@ -758,6 +758,7 @@ impl IdentityExecutionClient {
 
     fn no_redirect_client(&self) -> Result<Client, IdentityExecutionError> {
         Client::builder()
+            .tls_backend_preconfigured(crate::transport::build_ring_webpki_tls_config())
             .cookie_provider(Arc::clone(self.transport.cookie_jar()))
             .redirect(Policy::none())
             .retry(reqwest::retry::never())
