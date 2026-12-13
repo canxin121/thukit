@@ -1,6 +1,6 @@
 [package]
 name = "thukit_app_bridge"
-version = "0.2.0-alpha.1"
+version = "0.1.0"
 edition = "2024"
 rust-version = "1.85"
 description = "THUdo app bridge compiled from the current ThuKit engine source"

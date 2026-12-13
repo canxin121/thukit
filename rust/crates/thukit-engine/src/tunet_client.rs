@@ -36,7 +36,7 @@ use crate::{
     },
 };
 
-const DEFAULT_USER_AGENT: &str = "ThuKit/0.2.0-alpha.1";
+const DEFAULT_USER_AGENT: &str = "ThuKit/0.1.0";
 
 // The public Portal.js waits about three seconds for the RADIUS state after a
 // login/logout CGI response. The first request is immediate; the remaining

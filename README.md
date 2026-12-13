@@ -51,12 +51,14 @@ async fn demo() -> thukit::Result<()> {
 
 ### 在 Flutter 中使用
 
-在 `pubspec.yaml` 中通过本地路径或 Git 引用插件：
+在 `pubspec.yaml` 中通过 GitHub 仓库引用插件：
 
 ```yaml
 dependencies:
   thukit:
-    path: ../thukit
+    git:
+      url: https://github.com/canxin121/thukit.git
+      ref: main
 ```
 
 ```dart

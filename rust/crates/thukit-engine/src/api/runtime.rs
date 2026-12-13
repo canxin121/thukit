@@ -168,7 +168,7 @@ const USEREG_TARGET_PREFIX: &str =
     "/https/77726476706e69737468656265737421e5e4448e223726446d0187ab9040227b54b6c80fcd73/";
 const CAMPUS_CARD_BASE_URL: &str = "https://card.tsinghua.edu.cn/";
 const DEFAULT_CACHE_FILE: &str = "thudo-overview.json";
-const DEFAULT_USER_AGENT: &str = "ThuKit/0.2.0-alpha.1";
+const DEFAULT_USER_AGENT: &str = "ThuKit/0.1.0";
 const DEFAULT_DEVICE_NAME: &str = "thukit";
 const DEVICE_FINGERPRINT_FILE: &str = ".thudo-device-fingerprint";
 

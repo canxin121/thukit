@@ -148,7 +148,7 @@ pub struct RegistrarClientConfig {
 impl Default for RegistrarClientConfig {
     fn default() -> Self {
         Self {
-            user_agent: "ThuKit/0.2.0-alpha.1".to_owned(),
+            user_agent: "ThuKit/0.1.0".to_owned(),
             learn_base_url: "https://learn.tsinghua.edu.cn".to_owned(),
             registrar_base_url: "https://zhjw.cic.tsinghua.edu.cn".to_owned(),
             ticket_exchange: AllZhjwTicketProfile::default(),

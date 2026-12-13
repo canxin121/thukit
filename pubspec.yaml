@@ -1,6 +1,7 @@
 name: thukit
 description: "Flutter FFI plugin for the ThuKit Rust library"
-version: 0.2.0-alpha.1
+version: 0.1.0
+repository: https://github.com/canxin121/thukit
 publish_to: none
 
 environment:

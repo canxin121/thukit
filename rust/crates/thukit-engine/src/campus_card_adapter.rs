@@ -31,7 +31,7 @@ use crate::transport::CampusHttpTransport;
 pub const CAMPUS_CARD_SSO_POLICY: &str = "card";
 pub const CAMPUS_CARD_SSO_TARGET: &str = "eea30cbedcaf97c69d28b2d92f22a259/0?/userindex";
 
-const DEFAULT_USER_AGENT: &str = "ThuKit/0.2.0-alpha.1 campus-card-read";
+const DEFAULT_USER_AGENT: &str = "ThuKit/0.1.0 campus-card-read";
 const SESSION_PATH: &str = CARD_SESSION_USER_PATH;
 const ACCOUNT_PATH: &str = CARD_ACCOUNT_PATH;
 const TRANSACTIONS_PATH: &str = CARD_TRANSACTIONS_PATH;

@@ -2264,7 +2264,7 @@ dependencies = [
 
 [[package]]
 name = "thukit"
-version = "0.2.0-alpha.1"
+version = "0.1.0"
 dependencies = [
  "chrono",
  "thukit_engine",
@@ -2273,7 +2273,7 @@ dependencies = [
 
 [[package]]
 name = "thukit_app_bridge"
-version = "0.2.0-alpha.1"
+version = "0.1.0"
 dependencies = [
  "async-trait",
  "base64",
@@ -2307,7 +2307,7 @@ dependencies = [
 
 [[package]]
 name = "thukit_engine"
-version = "0.2.0-alpha.1"
+version = "0.1.0"
 dependencies = [
  "async-trait",
  "base64",
