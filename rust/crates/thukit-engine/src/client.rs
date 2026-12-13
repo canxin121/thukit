@@ -6339,6 +6339,80 @@ impl InfoPortalClient<'_> {
             .await
             .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
     }
+
+    pub async fn service_hall_count(
+        &mut self,
+    ) -> Result<crate::info_service_hall::InfoServiceHallCount, Error> {
+        self.runtime
+            .load_info_service_hall_count()
+            .await
+            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
+    }
+
+    pub async fn service_hall_list(
+        &mut self,
+        query: &crate::info_service_hall::InfoServiceHallQuery,
+    ) -> Result<crate::info_service_hall::InfoServiceHallPage, Error> {
+        self.runtime
+            .load_info_service_hall_list(query)
+            .await
+            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
+    }
+
+    pub async fn service_hall_init_codes(
+        &mut self,
+    ) -> Result<crate::info_service_hall::InfoServiceHallInitCodes, Error> {
+        self.runtime
+            .load_info_service_hall_init_codes()
+            .await
+            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
+    }
+
+    pub async fn service_hall_common_list(
+        &mut self,
+    ) -> Result<Vec<crate::info_service_hall::InfoServiceHallItem>, Error> {
+        self.runtime
+            .load_info_service_hall_common_list()
+            .await
+            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
+    }
+
+    pub async fn service_hall_favorites_list(
+        &mut self,
+    ) -> Result<Vec<crate::info_service_hall::InfoServiceHallItem>, Error> {
+        self.runtime
+            .load_info_service_hall_favorites_list()
+            .await
+            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
+    }
+
+    pub async fn portal_app_description(
+        &mut self,
+        yyfw_id: &str,
+    ) -> Result<crate::info_service_hall::InfoPortalAppDescription, Error> {
+        self.runtime
+            .load_info_portal_app_description(yyfw_id)
+            .await
+            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
+    }
+
+    pub async fn portal_search_history(
+        &mut self,
+    ) -> Result<crate::info_service_hall::InfoPortalSearchHistory, Error> {
+        self.runtime
+            .load_info_portal_search_history()
+            .await
+            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
+    }
+
+    pub async fn portal_filter_tree(
+        &mut self,
+    ) -> Result<crate::info_service_hall::InfoPortalFilterTree, Error> {
+        self.runtime
+            .load_info_portal_filter_tree()
+            .await
+            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
+    }
 }
 
 /// Public & logistics campus read-only client facade.

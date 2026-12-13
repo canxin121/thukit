@@ -28,6 +28,10 @@ Future<String?> canonicalWebviewUrl({required String flowKey}) =>
 Future<String> thosServiceWebviewUrl({required String serviceId}) =>
     RustLib.instance.api.crateSdkApiThosServiceWebviewUrl(serviceId: serviceId);
 
+/// Builds the validated canonical detail URL for a 师生综合服务大厅 item (`sxid`).
+Future<String> infoServiceHallDetailUrl({required String sxid}) =>
+    RustLib.instance.api.crateSdkApiInfoServiceHallDetailUrl(sxid: sxid);
+
 /// The laundry vendors and their display labels.
 Future<List<LaundryOptionDto>> laundryProviders() =>
     RustLib.instance.api.crateSdkApiLaundryProviders();
@@ -436,6 +440,9 @@ abstract class ClientHandle implements RustOpaqueInterface {
   /// Checks whether the current user has liked an INFO news article.
   Future<bool> infoNewsIsLike({required String xxid});
 
+  /// Loads a portal app's description (`getYyfwjs?yyfwid=...`) as JSON.
+  Future<String> infoPortalAppDescriptionJson({required String yyfwId});
+
   /// Loads portal app filters (categories & departments) as JSON.
   Future<String> infoPortalAppFiltersJson();
 
@@ -450,12 +457,18 @@ abstract class ClientHandle implements RustOpaqueInterface {
       required int page,
       required int pageSize});
 
+  /// Loads the portal app category & responsible department filter tree (`getYwlbAndFzbm?sbsp=p`) as JSON.
+  Future<String> infoPortalFilterTreeJson();
+
   /// Loads one INFO portal message detail as JSON.
   Future<String> infoPortalMessageDetailJson({required String msgId});
 
   /// Loads one page of INFO portal messages as JSON.
   Future<String> infoPortalMessagesJson(
       {required bool readOnlyFlag, required int page});
+
+  /// Loads the user's recent portal search history (`getSearchData`) as JSON.
+  Future<String> infoPortalSearchHistoryJson();
 
   /// Loads the user's favorited portal app IDs.
   Future<List<String>> infoPortalSelfFavoriteAppIds();
@@ -465,6 +478,29 @@ abstract class ClientHandle implements RustOpaqueInterface {
 
   /// Loads portal search suggestions as JSON.
   Future<String> infoSearchSuggestionsJson({String? query});
+
+  /// Loads common 师生综合服务大厅 items (`queryCommonServiceList`) as JSON.
+  Future<String> infoServiceHallCommonListJson();
+
+  /// Loads 师生综合服务大厅 summary counts (`queryServiceCount`) as JSON.
+  Future<String> infoServiceHallCountJson();
+
+  /// Loads favorited 师生综合服务大厅 items (`queryFavoritesServiceList`) as JSON.
+  Future<String> infoServiceHallFavoritesListJson();
+
+  /// Loads 师生综合服务大厅 filter dictionaries (`queryServiceInitCode`) as JSON.
+  Future<String> infoServiceHallInitCodesJson();
+
+  /// Loads a paginated & filtered 师生综合服务大厅 service list (`queryServiceList`) as JSON.
+  Future<String> infoServiceHallListJson(
+      {required int currentPage,
+      required int perPageNum,
+      String? keyword,
+      String? roleCode,
+      String? businessTypeCode,
+      String? handlingModeCode,
+      String? departmentCode,
+      String? orderBy});
 
   /// Loads paginated subscribed campus events as JSON.
   Future<String> infoSubscribedEventsJson(

@@ -7720,6 +7720,86 @@ impl ClientHandle {
             .map_err(Into::into)
     }
 
+    /// Loads 师生综合服务大厅 summary counts (`queryServiceCount`) as JSON.
+    pub async fn info_service_hall_count_json(&mut self) -> Result<String, SdkErrorDto> {
+        let value = self.inner.info_portal().service_hall_count().await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads a paginated & filtered 师生综合服务大厅 service list (`queryServiceList`) as JSON.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn info_service_hall_list_json(
+        &mut self,
+        current_page: u32,
+        per_page_num: u32,
+        keyword: Option<String>,
+        role_code: Option<String>,
+        business_type_code: Option<String>,
+        handling_mode_code: Option<String>,
+        department_code: Option<String>,
+        order_by: Option<String>,
+    ) -> Result<String, SdkErrorDto> {
+        let query = thukit_sdk::info_service_hall::InfoServiceHallQuery {
+            current_page,
+            per_page_num,
+            keyword,
+            role_code,
+            business_type_code,
+            handling_mode_code,
+            department_code,
+            order_by,
+        };
+        let value = self.inner.info_portal().service_hall_list(&query).await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads 师生综合服务大厅 filter dictionaries (`queryServiceInitCode`) as JSON.
+    pub async fn info_service_hall_init_codes_json(&mut self) -> Result<String, SdkErrorDto> {
+        let value = self.inner.info_portal().service_hall_init_codes().await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads common 师生综合服务大厅 items (`queryCommonServiceList`) as JSON.
+    pub async fn info_service_hall_common_list_json(&mut self) -> Result<String, SdkErrorDto> {
+        let value = self.inner.info_portal().service_hall_common_list().await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads favorited 师生综合服务大厅 items (`queryFavoritesServiceList`) as JSON.
+    pub async fn info_service_hall_favorites_list_json(&mut self) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .service_hall_favorites_list()
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads a portal app's description (`getYyfwjs?yyfwid=...`) as JSON.
+    pub async fn info_portal_app_description_json(
+        &mut self,
+        yyfw_id: String,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .portal_app_description(&yyfw_id)
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads the user's recent portal search history (`getSearchData`) as JSON.
+    pub async fn info_portal_search_history_json(&mut self) -> Result<String, SdkErrorDto> {
+        let value = self.inner.info_portal().portal_search_history().await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads the portal app category & responsible department filter tree (`getYwlbAndFzbm?sbsp=p`) as JSON.
+    pub async fn info_portal_filter_tree_json(&mut self) -> Result<String, SdkErrorDto> {
+        let value = self.inner.info_portal().portal_filter_tree().await?;
+        serialize_portal_json(&value)
+    }
+
     // -----------------------------------------------------------------------
     // Public Campus & Logistics (Phonebook, Hospital Medicine, Ecollection, 93001)
     // -----------------------------------------------------------------------
@@ -8788,6 +8868,12 @@ pub fn thos_service_webview_url(service_id: String) -> Result<String, SdkErrorDt
     thukit_sdk::service_hall::thos_service_webview_url(&service_id)
         .map(|url| url.to_string())
         .map_err(|_| invalid_input("service_hall"))
+}
+
+/// Builds the validated canonical detail URL for a 师生综合服务大厅 item (`sxid`).
+pub fn info_service_hall_detail_url(sxid: String) -> Result<String, SdkErrorDto> {
+    thukit_sdk::info_service_hall::info_service_hall_detail_url(&sxid)
+        .map_err(|_| invalid_input("info_service_hall"))
 }
 
 fn map_sports_write_outcome(

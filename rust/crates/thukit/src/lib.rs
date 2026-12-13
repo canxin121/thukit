@@ -794,6 +794,12 @@ pub mod info_extras_read {
     pub use thukit_engine::info_extras_read::*;
 }
 
+/// INFO Portal 师生综合服务大厅 (`/b/service/yzs_sxb/*`), app description,
+/// search history, and filter tree types, URL helpers, and parsers.
+pub mod info_service_hall {
+    pub use thukit_engine::info_service_hall::*;
+}
+
 /// INFO Portal client facade.
 pub mod info_portal {
     pub use crate::client::InfoPortalClient;

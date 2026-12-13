@@ -49,6 +49,17 @@ use crate::{
         parse_search_suggestions, parse_self_favorite_app_ids, parse_tag_suggestions,
         parse_unified_search_counts, parse_unified_search_page,
     },
+    info_service_hall::{
+        InfoPortalAppDescription, InfoPortalFilterTree, InfoPortalSearchHistory,
+        InfoServiceHallCount, InfoServiceHallInitCodes, InfoServiceHallItem, InfoServiceHallPage,
+        InfoServiceHallQuery, PORTAL_APP_DESCRIPTION_PATH, PORTAL_APP_FILTER_TREE_PATH,
+        PORTAL_SEARCH_HISTORY_PATH, SERVICE_HALL_COMMON_LIST_PATH, SERVICE_HALL_COUNT_PATH,
+        SERVICE_HALL_FAVORITES_LIST_PATH, SERVICE_HALL_INIT_CODE_PATH, SERVICE_HALL_LIST_PATH,
+        build_app_description_query, build_filter_tree_query, build_service_list_form,
+        parse_portal_app_description, parse_portal_filter_tree, parse_portal_search_history,
+        parse_service_count, parse_service_init_codes, parse_service_items_list,
+        parse_service_list,
+    },
     info_session::{InfoSessionError, InfoUserProfile},
     info_workbench::{
         InfoFavoriteDepartment, InfoLoginLogEntry, InfoPortalMessageDetail, InfoPortalMessagePage,
@@ -1383,5 +1394,140 @@ impl CampusRuntime {
             .resolve_app_redirect_url(yyfw_id_or_roaming_url)
             .await
             .map_err(|err| self.map_info_portal_error("info_app_redirect", err))
+    }
+
+    // -----------------------------------------------------------------------
+    // 6. 师生综合服务大厅 (/b/service/yzs_sxb/*) & Search History / Filter Tree
+    // -----------------------------------------------------------------------
+
+    /// Loads aggregate service hall counts (`xsSum`, `xmSum`, `fwlSum`).
+    pub async fn load_info_service_hall_count(&mut self) -> Result<InfoServiceHallCount, String> {
+        let body = self
+            .info_post_form("info_service_hall_count", SERVICE_HALL_COUNT_PATH, &[], &[])
+            .await?;
+        parse_service_count(&body)
+            .map_err(|err| self.record_error(format!("info service hall count: {err}")))
+    }
+
+    /// Loads a paginated & filtered page of 师生综合服务大厅 items.
+    pub async fn load_info_service_hall_list(
+        &mut self,
+        query: &InfoServiceHallQuery,
+    ) -> Result<InfoServiceHallPage, String> {
+        let form_owned = build_service_list_form(query)
+            .map_err(|err| self.record_error(format!("info service hall list query: {err}")))?;
+        let form_refs: Vec<(&str, &str)> = form_owned
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.as_str()))
+            .collect();
+        let body = self
+            .info_post_form(
+                "info_service_hall_list",
+                SERVICE_HALL_LIST_PATH,
+                &form_refs,
+                &[],
+            )
+            .await?;
+        parse_service_list(&body)
+            .map_err(|err| self.record_error(format!("info service hall list: {err}")))
+    }
+
+    /// Loads filter dictionary codes (roles, business types, handling modes, departments).
+    pub async fn load_info_service_hall_init_codes(
+        &mut self,
+    ) -> Result<InfoServiceHallInitCodes, String> {
+        let body = self
+            .info_post_form(
+                "info_service_hall_init_codes",
+                SERVICE_HALL_INIT_CODE_PATH,
+                &[],
+                &[],
+            )
+            .await?;
+        parse_service_init_codes(&body)
+            .map_err(|err| self.record_error(format!("info service hall init codes: {err}")))
+    }
+
+    /// Loads common/frequently used service hall items.
+    pub async fn load_info_service_hall_common_list(
+        &mut self,
+    ) -> Result<Vec<InfoServiceHallItem>, String> {
+        let body = self
+            .info_post_form(
+                "info_service_hall_common_list",
+                SERVICE_HALL_COMMON_LIST_PATH,
+                &[],
+                &[],
+            )
+            .await?;
+        parse_service_items_list(&body)
+            .map_err(|err| self.record_error(format!("info service hall common list: {err}")))
+    }
+
+    /// Loads the authenticated user's favorited service hall items.
+    pub async fn load_info_service_hall_favorites_list(
+        &mut self,
+    ) -> Result<Vec<InfoServiceHallItem>, String> {
+        let body = self
+            .info_post_form(
+                "info_service_hall_favorites_list",
+                SERVICE_HALL_FAVORITES_LIST_PATH,
+                &[],
+                &[],
+            )
+            .await?;
+        parse_service_items_list(&body)
+            .map_err(|err| self.record_error(format!("info service hall favorites list: {err}")))
+    }
+
+    /// Loads the description for a portal application (`getYyfwjs?yyfwid=...`).
+    pub async fn load_info_portal_app_description(
+        &mut self,
+        yyfw_id: &str,
+    ) -> Result<InfoPortalAppDescription, String> {
+        let query_owned = build_app_description_query(yyfw_id)
+            .map_err(|err| self.record_error(format!("info portal app description query: {err}")))?;
+        let query_refs: Vec<(&str, &str)> = query_owned
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.as_str()))
+            .collect();
+        let body = self
+            .info_get_page(
+                "info_portal_app_description",
+                PORTAL_APP_DESCRIPTION_PATH,
+                &query_refs,
+            )
+            .await?;
+        parse_portal_app_description(yyfw_id, &body)
+            .map_err(|err| self.record_error(format!("info portal app description: {err}")))
+    }
+
+    /// Loads the user's recent portal search history (`getSearchData`).
+    pub async fn load_info_portal_search_history(
+        &mut self,
+    ) -> Result<InfoPortalSearchHistory, String> {
+        let body = self
+            .info_get_page(
+                "info_portal_search_history",
+                PORTAL_SEARCH_HISTORY_PATH,
+                &[],
+            )
+            .await?;
+        parse_portal_search_history(&body)
+            .map_err(|err| self.record_error(format!("info portal search history: {err}")))
+    }
+
+    /// Loads the portal app category & responsible department filter tree (`getYwlbAndFzbm?sbsp=p`).
+    pub async fn load_info_portal_filter_tree(&mut self) -> Result<InfoPortalFilterTree, String> {
+        let query = build_filter_tree_query();
+        let body = self
+            .info_get_page(
+                "info_portal_filter_tree",
+                PORTAL_APP_FILTER_TREE_PATH,
+                &query,
+            )
+            .await?;
+        parse_portal_filter_tree(&body)
+            .map_err(|err| self.record_error(format!("info portal filter tree: {err}")))
     }
 }

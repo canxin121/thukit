@@ -64,6 +64,7 @@ pub mod info_events;
 pub mod info_extras_read;
 pub mod info_news;
 pub mod info_portal_apps;
+pub mod info_service_hall;
 pub mod info_session;
 pub mod info_workbench;
 pub mod invoice_read;

@@ -1222,6 +1222,273 @@ class InfoUserProfile {
   final Map<String, String> rawFields;
 }
 
+/// Aggregate counts from 师生综合服务大厅 (`queryServiceCount`).
+class InfoServiceHallCount {
+  const InfoServiceHallCount({
+    required this.onlineCount,
+    required this.totalItems,
+    required this.totalViews,
+  });
+
+  factory InfoServiceHallCount.fromJson(Map<String, dynamic> json) =>
+      InfoServiceHallCount(
+        onlineCount: (json['online_count'] as num?)?.toInt() ?? 0,
+        totalItems: (json['total_items'] as num?)?.toInt() ?? 0,
+        totalViews: (json['total_views'] as num?)?.toInt() ?? 0,
+      );
+
+  final int onlineCount;
+  final int totalItems;
+  final int totalViews;
+}
+
+/// One service item in 师生综合服务大厅 (`queryServiceList`,
+/// `queryCommonServiceList`, `queryFavoritesServiceList`).
+class InfoServiceHallItem {
+  const InfoServiceHallItem({
+    required this.sxid,
+    this.id,
+    this.code,
+    required this.name,
+    this.englishName,
+    this.department,
+    this.handlingMode,
+    required this.userRoles,
+    this.rawUserRoleCodes,
+    required this.views,
+    this.appId,
+    this.windowLocation,
+    this.status,
+    required this.detailUrl,
+  });
+
+  factory InfoServiceHallItem.fromJson(Map<String, dynamic> json) =>
+      InfoServiceHallItem(
+        sxid: json['sxid'] as String? ?? '',
+        id: json['id'] as String?,
+        code: json['code'] as String?,
+        name: json['name'] as String? ?? '',
+        englishName: json['english_name'] as String?,
+        department: json['department'] as String?,
+        handlingMode: json['handling_mode'] as String?,
+        userRoles: _decodeStringList(json['user_roles']),
+        rawUserRoleCodes: json['raw_user_role_codes'] as String?,
+        views: (json['views'] as num?)?.toInt() ?? 0,
+        appId: json['app_id'] as String?,
+        windowLocation: json['window_location'] as String?,
+        status: json['status'] as String?,
+        detailUrl: json['detail_url'] as String? ?? '',
+      );
+
+  final String sxid;
+  final String? id;
+  final String? code;
+  final String name;
+  final String? englishName;
+  final String? department;
+  final String? handlingMode;
+  final List<String> userRoles;
+  final String? rawUserRoleCodes;
+  final int views;
+  final String? appId;
+  final String? windowLocation;
+  final String? status;
+  final String detailUrl;
+}
+
+/// Paginated 师生综合服务大厅 list response (`queryServiceList`).
+class InfoServiceHallPage {
+  const InfoServiceHallPage({
+    required this.currentPage,
+    required this.perPage,
+    required this.totalRows,
+    required this.totalPages,
+    required this.items,
+  });
+
+  factory InfoServiceHallPage.fromJson(Map<String, dynamic> json) =>
+      InfoServiceHallPage(
+        currentPage: (json['current_page'] as num?)?.toInt() ?? 1,
+        perPage: (json['per_page'] as num?)?.toInt() ?? 10,
+        totalRows: (json['total_rows'] as num?)?.toInt() ?? 0,
+        totalPages: (json['total_pages'] as num?)?.toInt() ?? 0,
+        items: _decodeList(json['items'], InfoServiceHallItem.fromJson),
+      );
+
+  final int currentPage;
+  final int perPage;
+  final int totalRows;
+  final int totalPages;
+  final List<InfoServiceHallItem> items;
+}
+
+/// One filter dictionary option from `queryServiceInitCode`.
+class InfoServiceHallCodeOption {
+  const InfoServiceHallCodeOption({required this.code, required this.name});
+
+  factory InfoServiceHallCodeOption.fromJson(Map<String, dynamic> json) =>
+      InfoServiceHallCodeOption(
+        code: json['code'] as String? ?? '',
+        name: json['name'] as String? ?? '',
+      );
+
+  final String code;
+  final String name;
+}
+
+/// Filter code dictionaries from `queryServiceInitCode`.
+class InfoServiceHallInitCodes {
+  const InfoServiceHallInitCodes({
+    required this.roles,
+    required this.businessTypes,
+    required this.handlingModes,
+    required this.departments,
+  });
+
+  factory InfoServiceHallInitCodes.fromJson(Map<String, dynamic> json) =>
+      InfoServiceHallInitCodes(
+        roles: _decodeList(json['roles'], InfoServiceHallCodeOption.fromJson),
+        businessTypes: _decodeList(
+          json['business_types'],
+          InfoServiceHallCodeOption.fromJson,
+        ),
+        handlingModes: _decodeList(
+          json['handling_modes'],
+          InfoServiceHallCodeOption.fromJson,
+        ),
+        departments: _decodeList(
+          json['departments'],
+          InfoServiceHallCodeOption.fromJson,
+        ),
+      );
+
+  final List<InfoServiceHallCodeOption> roles;
+  final List<InfoServiceHallCodeOption> businessTypes;
+  final List<InfoServiceHallCodeOption> handlingModes;
+  final List<InfoServiceHallCodeOption> departments;
+}
+
+/// Portal application description from `getYyfwjs?yyfwid=...`.
+class InfoPortalAppDescription {
+  const InfoPortalAppDescription({
+    required this.appId,
+    this.name,
+    required this.description,
+    this.department,
+    this.contact,
+  });
+
+  factory InfoPortalAppDescription.fromJson(Map<String, dynamic> json) =>
+      InfoPortalAppDescription(
+        appId: json['app_id'] as String? ?? '',
+        name: json['name'] as String?,
+        description: json['description'] as String? ?? '',
+        department: json['department'] as String?,
+        contact: json['contact'] as String?,
+      );
+
+  final String appId;
+  final String? name;
+  final String description;
+  final String? department;
+  final String? contact;
+}
+
+/// One detailed record in the user's portal search history (`getSearchData`).
+class InfoPortalSearchHistoryEntry {
+  const InfoPortalSearchHistoryEntry({
+    required this.keyword,
+    this.id,
+    this.searchTime,
+    this.searchType,
+  });
+
+  factory InfoPortalSearchHistoryEntry.fromJson(Map<String, dynamic> json) =>
+      InfoPortalSearchHistoryEntry(
+        keyword: json['keyword'] as String? ?? '',
+        id: json['id'] as String?,
+        searchTime: json['search_time'] as String?,
+        searchType: json['search_type'] as String?,
+      );
+
+  final String keyword;
+  final String? id;
+  final String? searchTime;
+  final String? searchType;
+}
+
+/// User's recent portal search history from `getSearchData`.
+class InfoPortalSearchHistory {
+  const InfoPortalSearchHistory({
+    required this.recentQueries,
+    required this.popularQueries,
+    required this.entries,
+  });
+
+  factory InfoPortalSearchHistory.fromJson(Map<String, dynamic> json) =>
+      InfoPortalSearchHistory(
+        recentQueries: _decodeStringList(json['recent_queries']),
+        popularQueries: _decodeStringList(json['popular_queries']),
+        entries: _decodeList(
+          json['entries'],
+          InfoPortalSearchHistoryEntry.fromJson,
+        ),
+      );
+
+  final List<String> recentQueries;
+  final List<String> popularQueries;
+  final List<InfoPortalSearchHistoryEntry> entries;
+}
+
+/// Node in the portal app category / responsible department filter tree.
+class InfoPortalFilterTreeNode {
+  const InfoPortalFilterTreeNode({
+    required this.code,
+    required this.name,
+    this.parentCode,
+    required this.children,
+  });
+
+  factory InfoPortalFilterTreeNode.fromJson(Map<String, dynamic> json) =>
+      InfoPortalFilterTreeNode(
+        code: json['code'] as String? ?? '',
+        name: json['name'] as String? ?? '',
+        parentCode: json['parent_code'] as String?,
+        children: _decodeList(
+          json['children'],
+          InfoPortalFilterTreeNode.fromJson,
+        ),
+      );
+
+  final String code;
+  final String name;
+  final String? parentCode;
+  final List<InfoPortalFilterTreeNode> children;
+}
+
+/// Portal app category & responsible department filter tree (`getYwlbAndFzbm?sbsp=p`).
+class InfoPortalFilterTree {
+  const InfoPortalFilterTree({
+    required this.categories,
+    required this.departments,
+  });
+
+  factory InfoPortalFilterTree.fromJson(Map<String, dynamic> json) =>
+      InfoPortalFilterTree(
+        categories: _decodeList(
+          json['categories'],
+          InfoPortalFilterTreeNode.fromJson,
+        ),
+        departments: _decodeList(
+          json['departments'],
+          InfoPortalFilterTreeNode.fromJson,
+        ),
+      );
+
+  final List<InfoPortalFilterTreeNode> categories;
+  final List<InfoPortalFilterTreeNode> departments;
+}
+
 class InfoPortalClient {
   InfoPortalClient._(this._handle);
 
@@ -1664,6 +1931,95 @@ class InfoPortalClient {
         () => _handle.resolveInfoAppRedirectUrl(
           yyfwIdOrRoamingUrl: yyfwIdOrRoamingUrl,
         ),
+      );
+
+  /// Loads 师生综合服务大厅 aggregate counts (`queryServiceCount`).
+  Future<InfoServiceHallCount> serviceHallCount() async {
+    final raw = await _sdkCall(() => _handle.infoServiceHallCountJson());
+    return InfoServiceHallCount.fromJson(
+      jsonDecode(raw) as Map<String, dynamic>,
+    );
+  }
+
+  /// Loads a paginated & filtered 师生综合服务大厅 service list (`queryServiceList`).
+  Future<InfoServiceHallPage> serviceHallList({
+    int currentPage = 1,
+    int perPageNum = 10,
+    String? keyword,
+    String? roleCode,
+    String? businessTypeCode,
+    String? handlingModeCode,
+    String? departmentCode,
+    String? orderBy,
+  }) async {
+    final raw = await _sdkCall(
+      () => _handle.infoServiceHallListJson(
+        currentPage: currentPage,
+        perPageNum: perPageNum,
+        keyword: keyword,
+        roleCode: roleCode,
+        businessTypeCode: businessTypeCode,
+        handlingModeCode: handlingModeCode,
+        departmentCode: departmentCode,
+        orderBy: orderBy,
+      ),
+    );
+    return InfoServiceHallPage.fromJson(
+      jsonDecode(raw) as Map<String, dynamic>,
+    );
+  }
+
+  /// Loads 师生综合服务大厅 filter dictionaries (`queryServiceInitCode`).
+  Future<InfoServiceHallInitCodes> serviceHallInitCodes() async {
+    final raw = await _sdkCall(() => _handle.infoServiceHallInitCodesJson());
+    return InfoServiceHallInitCodes.fromJson(
+      jsonDecode(raw) as Map<String, dynamic>,
+    );
+  }
+
+  /// Loads common 师生综合服务大厅 items (`queryCommonServiceList`).
+  Future<List<InfoServiceHallItem>> serviceHallCommonList() async {
+    final raw = await _sdkCall(() => _handle.infoServiceHallCommonListJson());
+    return _decodeList(jsonDecode(raw), InfoServiceHallItem.fromJson);
+  }
+
+  /// Loads the user's favorited 师生综合服务大厅 items (`queryFavoritesServiceList`).
+  Future<List<InfoServiceHallItem>> serviceHallFavoritesList() async {
+    final raw = await _sdkCall(
+      () => _handle.infoServiceHallFavoritesListJson(),
+    );
+    return _decodeList(jsonDecode(raw), InfoServiceHallItem.fromJson);
+  }
+
+  /// Loads a portal application's description (`getYyfwjs?yyfwid=...`).
+  Future<InfoPortalAppDescription> portalAppDescription(String yyfwId) async {
+    final raw = await _sdkCall(
+      () => _handle.infoPortalAppDescriptionJson(yyfwId: yyfwId),
+    );
+    return InfoPortalAppDescription.fromJson(
+      jsonDecode(raw) as Map<String, dynamic>,
+    );
+  }
+
+  /// Loads the user's recent portal search history (`getSearchData`).
+  Future<InfoPortalSearchHistory> portalSearchHistory() async {
+    final raw = await _sdkCall(() => _handle.infoPortalSearchHistoryJson());
+    return InfoPortalSearchHistory.fromJson(
+      jsonDecode(raw) as Map<String, dynamic>,
+    );
+  }
+
+  /// Loads the portal app category & responsible department filter tree (`getYwlbAndFzbm?sbsp=p`).
+  Future<InfoPortalFilterTree> portalFilterTree() async {
+    final raw = await _sdkCall(() => _handle.infoPortalFilterTreeJson());
+    return InfoPortalFilterTree.fromJson(
+      jsonDecode(raw) as Map<String, dynamic>,
+    );
+  }
+
+  /// Builds the validated canonical detail URL for a 师生综合服务大厅 item (`sxid`).
+  Future<String> serviceHallDetailUrl(String sxid) => _sdkCall(
+        () => native.infoServiceHallDetailUrl(sxid: sxid),
       );
 }
 

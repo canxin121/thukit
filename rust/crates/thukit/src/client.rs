@@ -2257,6 +2257,64 @@ impl InfoPortalClient<'_> {
             .resolve_app_redirect_url(yyfw_id_or_roaming_url)
             .await
     }
+
+    /// Loads aggregate counts from 师生综合服务大厅 (`queryServiceCount`).
+    pub async fn service_hall_count(
+        &mut self,
+    ) -> Result<crate::info_service_hall::InfoServiceHallCount, Error> {
+        self.inner.service_hall_count().await
+    }
+
+    /// Loads a paginated & filtered service list from 师生综合服务大厅 (`queryServiceList`).
+    pub async fn service_hall_list(
+        &mut self,
+        query: &crate::info_service_hall::InfoServiceHallQuery,
+    ) -> Result<crate::info_service_hall::InfoServiceHallPage, Error> {
+        self.inner.service_hall_list(query).await
+    }
+
+    /// Loads filter code dictionaries from 师生综合服务大厅 (`queryServiceInitCode`).
+    pub async fn service_hall_init_codes(
+        &mut self,
+    ) -> Result<crate::info_service_hall::InfoServiceHallInitCodes, Error> {
+        self.inner.service_hall_init_codes().await
+    }
+
+    /// Loads common service items from 师生综合服务大厅 (`queryCommonServiceList`).
+    pub async fn service_hall_common_list(
+        &mut self,
+    ) -> Result<Vec<crate::info_service_hall::InfoServiceHallItem>, Error> {
+        self.inner.service_hall_common_list().await
+    }
+
+    /// Loads the user's favorited service items from 师生综合服务大厅 (`queryFavoritesServiceList`).
+    pub async fn service_hall_favorites_list(
+        &mut self,
+    ) -> Result<Vec<crate::info_service_hall::InfoServiceHallItem>, Error> {
+        self.inner.service_hall_favorites_list().await
+    }
+
+    /// Loads a portal app's description (`getYyfwjs?yyfwid=...`).
+    pub async fn portal_app_description(
+        &mut self,
+        yyfw_id: &str,
+    ) -> Result<crate::info_service_hall::InfoPortalAppDescription, Error> {
+        self.inner.portal_app_description(yyfw_id).await
+    }
+
+    /// Loads the user's recent portal search history (`getSearchData`).
+    pub async fn portal_search_history(
+        &mut self,
+    ) -> Result<crate::info_service_hall::InfoPortalSearchHistory, Error> {
+        self.inner.portal_search_history().await
+    }
+
+    /// Loads the portal app category & responsible department filter tree (`getYwlbAndFzbm?sbsp=p`).
+    pub async fn portal_filter_tree(
+        &mut self,
+    ) -> Result<crate::info_service_hall::InfoPortalFilterTree, Error> {
+        self.inner.portal_filter_tree().await
+    }
 }
 
 /// Public & logistics campus read-only client facade.
