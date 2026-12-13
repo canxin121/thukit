@@ -7145,6 +7145,276 @@ impl ClientHandle {
     pub fn water_brand_labels(&self) -> Vec<LaundryOptionDto> {
         water_brands()
     }
+
+    // -----------------------------------------------------------------------
+    // INFO Portal (Workbench, Events, Portal Apps, Dept Guide, Extras/zhjw)
+    // -----------------------------------------------------------------------
+
+    /// Loads the aggregated INFO workbench snapshot as JSON.
+    pub async fn info_workbench_summary_json(&mut self) -> Result<String, SdkErrorDto> {
+        let value = self.inner.info_portal().workbench_summary().await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads one page of INFO portal messages as JSON.
+    pub async fn info_portal_messages_json(
+        &mut self,
+        read_only_flag: bool,
+        page: u32,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .portal_messages(read_only_flag, page)
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads one INFO portal message detail as JSON.
+    pub async fn info_portal_message_detail_json(
+        &mut self,
+        msg_id: String,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .portal_message_detail(&msg_id)
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Marks one INFO portal message as read.
+    pub async fn mark_info_portal_message_read(
+        &mut self,
+        msg_id: String,
+    ) -> Result<(), SdkErrorDto> {
+        self.inner
+            .info_portal()
+            .mark_portal_message_read(&msg_id)
+            .await
+            .map_err(Into::into)
+    }
+
+    /// Loads frequent and favorite INFO workbench apps as JSON (`{"frequent": [...], "favorite": [...]}`).
+    pub async fn info_workbench_apps_json(&mut self) -> Result<String, SdkErrorDto> {
+        let (frequent, favorite) = self.inner.info_portal().workbench_apps().await?;
+        serialize_portal_json(&serde_json::json!({
+            "frequent": frequent,
+            "favorite": favorite,
+        }))
+    }
+
+    /// Loads INFO portal login logs as JSON.
+    pub async fn info_login_logs_json(&mut self) -> Result<String, SdkErrorDto> {
+        let value = self.inner.info_portal().login_logs().await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads paginated campus events as JSON.
+    pub async fn info_events_json(
+        &mut self,
+        category: Option<String>,
+        department: Option<String>,
+        page: u32,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .events(category.as_deref(), department.as_deref(), page)
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Searches campus events via Elasticsearch as JSON.
+    pub async fn search_info_events_json(
+        &mut self,
+        keyword: String,
+        scope: String,
+        page: u32,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .search_events(&keyword, &scope, page)
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads event category and department filter options as JSON (`{"categories": [...], "departments": [...]}`).
+    pub async fn info_event_filters_json(&mut self) -> Result<String, SdkErrorDto> {
+        let (categories, departments) = self.inner.info_portal().event_filters().await?;
+        serialize_portal_json(&serde_json::json!({
+            "categories": categories,
+            "departments": departments,
+        }))
+    }
+
+    /// Loads one campus event detail page as JSON.
+    pub async fn info_event_detail_json(
+        &mut self,
+        event_id: String,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self.inner.info_portal().event_detail(&event_id).await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads paginated favorited campus events as JSON.
+    pub async fn info_favorite_events_json(
+        &mut self,
+        past: bool,
+        page: u32,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self.inner.info_portal().favorite_events(past, page).await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Adds or removes a campus event favorite.
+    pub async fn set_info_event_favorite(
+        &mut self,
+        event_id: String,
+        favorited: bool,
+    ) -> Result<(), SdkErrorDto> {
+        self.inner
+            .info_portal()
+            .set_event_favorite(&event_id, favorited)
+            .await
+            .map_err(Into::into)
+    }
+
+    /// Pure RFC 5545 `.ics` export for an `InfoEventItem` supplied as JSON.
+    pub fn export_info_event_ics(&mut self, event_json: String) -> Result<String, SdkErrorDto> {
+        let event: thukit_sdk::info_events::InfoEventItem =
+            serde_json::from_str(&event_json).map_err(|_| invalid_input("info"))?;
+        Ok(self.inner.info_portal().export_event_ics(&event))
+    }
+
+    /// Loads portal app filters (categories & departments) as JSON.
+    pub async fn info_portal_app_filters_json(&mut self) -> Result<String, SdkErrorDto> {
+        let value = self.inner.info_portal().portal_app_filters().await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads all grouped student portal apps as JSON.
+    pub async fn info_portal_apps_all_json(&mut self) -> Result<String, SdkErrorDto> {
+        let value = self.inner.info_portal().portal_apps_all().await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Searches portal apps by keyword as JSON.
+    pub async fn search_info_portal_apps_json(
+        &mut self,
+        keyword: String,
+        page: u32,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .search_portal_apps(&keyword, page)
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Adds or removes a portal app favorite.
+    pub async fn set_info_portal_app_favorite(
+        &mut self,
+        yyfw_id: String,
+        favorited: bool,
+    ) -> Result<(), SdkErrorDto> {
+        self.inner
+            .info_portal()
+            .set_portal_app_favorite(&yyfw_id, favorited)
+            .await
+            .map_err(Into::into)
+    }
+
+    /// Loads portal search suggestions as JSON.
+    pub async fn info_search_suggestions_json(
+        &mut self,
+        query: Option<String>,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .search_suggestions(query.as_deref())
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads department service guide units as JSON.
+    pub async fn department_guide_units_json(&mut self) -> Result<String, SdkErrorDto> {
+        let value = self.inner.info_portal().department_guide_units().await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads department phonebook entries for a unit code as JSON.
+    pub async fn department_phonebook_json(
+        &mut self,
+        unit_code: String,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .department_phonebook(&unit_code)
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads campus news headline carousel items as JSON.
+    pub async fn campus_headlines_json(&mut self) -> Result<String, SdkErrorDto> {
+        let value = self.inner.info_portal().campus_headlines().await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads student news channels as JSON.
+    pub async fn student_news_channels_json(&mut self) -> Result<String, SdkErrorDto> {
+        let value = self.inner.info_portal().student_news_channels().await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Likes or unlikes an INFO news article.
+    pub async fn set_info_news_like(
+        &mut self,
+        xxid: String,
+        liked: bool,
+    ) -> Result<(), SdkErrorDto> {
+        self.inner
+            .info_portal()
+            .set_news_like(&xxid, liked)
+            .await
+            .map_err(Into::into)
+    }
+
+    /// Loads the read-only graduate academic progress overview (`zhjw`) as JSON.
+    pub async fn graduate_progress_overview_json(&mut self) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .graduate_progress_overview()
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads graduate self-print applications (`"transcript"` or `"enrollment"`) as JSON.
+    pub async fn self_print_applications_json(
+        &mut self,
+        kind: String,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .self_print_applications(&kind)
+            .await?;
+        serialize_portal_json(&value)
+    }
+}
+
+fn serialize_portal_json<T: serde::Serialize>(value: &T) -> Result<String, SdkErrorDto> {
+    serde_json::to_string(value).map_err(|_| SdkErrorDto {
+        service: "info".to_owned(),
+        code: "invalid_response".to_owned(),
+        retry_after_ms: None,
+        diagnostic_id: uuid::Uuid::new_v4().to_string(),
+    })
 }
 
 /// One laundry building as the bridge reports it.

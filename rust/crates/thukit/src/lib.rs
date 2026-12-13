@@ -750,6 +750,31 @@ pub mod service_cache {
     pub use thukit_engine::service_cache::*;
 }
 
+/// INFO Portal workbench types and parsers.
+pub mod info_workbench {
+    pub use thukit_engine::info_workbench::*;
+}
+
+/// INFO Portal campus events types, parsers, and RFC 5545 `.ics` exporter.
+pub mod info_events {
+    pub use thukit_engine::info_events::*;
+}
+
+/// INFO Portal app directory, unified search, and department guide types and parsers.
+pub mod info_portal_apps {
+    pub use thukit_engine::info_portal_apps::*;
+}
+
+/// INFO Portal news enhancements and graduate `zhjw` read-only types and parsers.
+pub mod info_extras_read {
+    pub use thukit_engine::info_extras_read::*;
+}
+
+/// INFO Portal client facade.
+pub mod info_portal {
+    pub use crate::client::InfoPortalClient;
+}
+
 /// The standard result type for public SDK operations.
 pub type Result<T> = std::result::Result<T, Error>;
 

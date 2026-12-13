@@ -207,6 +207,9 @@ mod learn_announcements_runtime;
 #[path = "runtime_news_write.rs"]
 mod news_write_runtime;
 
+#[path = "runtime_info_portal.rs"]
+mod info_portal_runtime;
+
 #[path = "runtime_library_write.rs"]
 mod library_write_runtime;
 
@@ -25283,22 +25286,146 @@ impl CampusRuntime {
 }
 
 impl CampusRuntime {
-    /// Prepares a domain-allowlisted WebView session handoff containing only
-    /// non-expired cookies scoped to `id.tsinghua.edu.cn`, `webvpn.tsinghua.edu.cn`,
-    /// and the validated `https://*.tsinghua.edu.cn` target host (plus its parent
-    /// `.tsinghua.edu.cn` domain).
+    /// Prepares a domain-allowlisted WebView session handoff.
+    ///
+    /// Keeps all credential, session warming, INFO `onlineAppRedirect` ticket
+    /// exchange, and WebVPN URL mapping inside ThuKit so the embedded WebView
+    /// opens directly into an authenticated campus page without bouncing to
+    /// `id.tsinghua.edu.cn` (which would prompt for 2FA due to missing WebView
+    /// device-fingerprint localStorage) or hitting broken legacy deep links.
     pub async fn prepare_webview_session(
         &mut self,
         target_url: String,
     ) -> Result<WebViewSessionHandoffDto, String> {
         crate::telemetry::observe("webview", "prepare_webview_session", async {
-            let authenticated = self.service_session_is_proven(ServiceId::Identity);
-            crate::webview_session::build_webview_session_handoff(
+            let validated = crate::webview_session::validate_webview_target_url(&target_url)
+                .map_err(|err| self.record_error(err))?;
+            let normalized = crate::webview_session::normalize_campus_webview_url(&validated);
+
+            // Attempt live Identity recovery/proof when live operations are allowed.
+            // Offline or signed-out callers gracefully fall through with authenticated=false.
+            let live_user = if self.allow_live_operation().is_ok() {
+                self.ensure_identity_user_for_live_read().await.ok()
+            } else {
+                None
+            };
+
+            let webvpn_origin =
+                reqwest::Url::parse(self.webvpn_identity_config.webvpn_origin().as_str())
+                    .unwrap_or_else(|_| {
+                        reqwest::Url::parse("https://webvpn.tsinghua.edu.cn/")
+                            .expect("static webvpn origin")
+                    });
+
+            let mut resolved_url = normalized.clone();
+            let mut extra_note: Option<String> = None;
+
+            if let Some(user) = live_user {
+                if let Some(yyfwid) =
+                    crate::webview_session::extract_info_roaming_yyfwid(&normalized)
+                {
+                    // Info Portal roaming links (`roamingToApp?yyfwid=...`) do NOT
+                    // work directly in WebView; exchange `yyfwid` via INFO's
+                    // `onlineAppRedirect` API to obtain a fresh one-time ticketed
+                    // roaming URL and wrap it in WebVPN HTTPS.
+                    match self.ensure_info_reader_session(&user).await {
+                        Ok(()) => {
+                            let roaming_res = match self.info_adapter.as_ref() {
+                                Some(info) => info.resolve_roaming_url(&yyfwid).await,
+                                None => Err(crate::info_session::InfoSessionError::LoginRequired),
+                            };
+                            match roaming_res {
+                                Ok(opaque) => {
+                                    match crate::webview_session::validate_tsinghua_roaming_url(
+                                        opaque.as_str(),
+                                    ) {
+                                        Ok(roaming_url) => {
+                                            let normalized_roaming =
+                                                crate::webview_session::normalize_campus_webview_url(
+                                                    &roaming_url,
+                                                );
+                                            if let Ok(mapped) =
+                                                crate::webview_session::map_tsinghua_url_to_webvpn(
+                                                    &normalized_roaming,
+                                                    &webvpn_origin,
+                                                )
+                                            {
+                                                resolved_url = mapped;
+                                            }
+                                        }
+                                        Err(err) => {
+                                            extra_note =
+                                                Some(format!("门户漫游链接校验未通过：{err}"));
+                                        }
+                                    }
+                                }
+                                Err(_) => {
+                                    extra_note = Some(String::from(
+                                        "门户单点漫游票据获取失败，已回退到默认地址",
+                                    ));
+                                }
+                            }
+                        }
+                        Err(_) => {
+                            extra_note = Some(String::from(
+                                "信息门户会话暂未就绪，WebView 可能需要重新验证",
+                            ));
+                        }
+                    }
+                } else {
+                    let host = normalized
+                        .host_str()
+                        .map(str::to_ascii_lowercase)
+                        .unwrap_or_default();
+
+                    if host == "learn.tsinghua.edu.cn" {
+                        let transport = self.identity.transport().clone();
+                        let _ = self.ensure_learn_session(&transport, &user).await;
+                    } else if host == "thos.tsinghua.edu.cn" {
+                        if self.ensure_info_reader_session(&user).await.is_ok() {
+                            if let Some(info) = self.info_adapter.as_ref() {
+                                let _ = info.additional_roaming(crate::thos::ROAM_ID).await;
+                            }
+                        }
+                    } else if host == "info.tsinghua.edu.cn" {
+                        let _ = self.ensure_info_reader_session(&user).await;
+                    }
+
+                    if crate::webview_session::jar_has_webvpn_session(
+                        self.identity.transport().cookie_jar(),
+                    ) {
+                        if let Ok(mapped) = crate::webview_session::map_tsinghua_url_to_webvpn(
+                            &normalized,
+                            &webvpn_origin,
+                        ) {
+                            resolved_url = mapped;
+                        }
+                    }
+                }
+            } else if crate::webview_session::jar_has_webvpn_session(
                 self.identity.transport().cookie_jar(),
-                &target_url,
+            ) && crate::webview_session::extract_info_roaming_yyfwid(&normalized).is_none()
+            {
+                if let Ok(mapped) = crate::webview_session::map_tsinghua_url_to_webvpn(
+                    &normalized,
+                    &webvpn_origin,
+                ) {
+                    resolved_url = mapped;
+                }
+            }
+
+            let authenticated = self.service_session_is_proven(ServiceId::Identity);
+            let mut handoff = crate::webview_session::build_webview_session_handoff(
+                self.identity.transport().cookie_jar(),
+                resolved_url.as_str(),
                 authenticated,
             )
-            .map_err(|err| self.record_error(err))
+            .map_err(|err| self.record_error(err))?;
+
+            if handoff.note.is_none() {
+                handoff.note = extra_note;
+            }
+            Ok(handoff)
         })
         .await
     }

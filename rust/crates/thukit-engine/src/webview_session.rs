@@ -15,7 +15,16 @@ use crate::transport::CampusCookieStore;
 const TSINGHUA_ROOT_DOMAIN: &str = "tsinghua.edu.cn";
 const TSINGHUA_DOMAIN_SUFFIX: &str = ".tsinghua.edu.cn";
 const IDENTITY_ORIGIN: &str = "https://id.tsinghua.edu.cn/";
+const OAUTH_ORIGIN: &str = "https://oauth.tsinghua.edu.cn/";
 const WEBVPN_ORIGIN: &str = "https://webvpn.tsinghua.edu.cn/";
+const WEBVPN_HOST: &str = "webvpn.tsinghua.edu.cn";
+const IDENTITY_HOST: &str = "id.tsinghua.edu.cn";
+const LEARN_HOST: &str = "learn.tsinghua.edu.cn";
+const LEARN_WEBVPN_MAPPING: &str =
+    "77726476706e69737468656265737421fcf2408e297e7c4377068ea48d546d30ca8cc97bcc";
+const WEBVPN_CIPHER_KEY: &[u8; 16] = b"wrdvpnisthebest!";
+const WEBVPN_CIPHER_IV_HEX: &str = "77726476706e69737468656265737421";
+const WEBVPN_TICKET_COOKIE_NAME: &str = "wengine_vpn_ticketwebvpn_tsinghua_edu_cn";
 
 /// One non-expired HTTP cookie handed off to a domain-allowlisted WebView.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -100,6 +109,286 @@ pub fn validate_webview_target_url(raw_url: &str) -> Result<Url, String> {
     Ok(url)
 }
 
+/// Validates an internal Tsinghua roaming target URL returned by INFO's
+/// `onlineAppRedirect` API. Unlike direct WebView URLs, some legacy campus
+/// backends (e.g. `xfzsf.tsinghua.edu.cn`, `zhjw.cic.tsinghua.edu.cn`,
+/// `myhome.tsinghua.edu.cn`, `mails.tsinghua.edu.cn`) return `http://` URLs
+/// that are immediately wrapped into `https://webvpn.tsinghua.edu.cn/http/...`.
+pub(crate) fn validate_tsinghua_roaming_url(raw_url: &str) -> Result<Url, String> {
+    let trimmed = raw_url.trim();
+    if trimmed.is_empty() || trimmed.chars().any(char::is_control) {
+        return Err(String::from("漫游目标链接无效"));
+    }
+    let url = Url::parse(trimmed).map_err(|_| String::from("漫游目标链接格式无效"))?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err(String::from("漫游目标链接仅允许 HTTP(S) 协议"));
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err(String::from("漫游目标链接不允许包含内嵌凭据"));
+    }
+    let Some(host) = url.host_str() else {
+        return Err(String::from("漫游目标链接缺少有效域名"));
+    };
+    let host_unbracketed = host.trim_start_matches('[').trim_end_matches(']');
+    if host.starts_with('[') || host_unbracketed.parse::<std::net::IpAddr>().is_ok() {
+        return Err(String::from("漫游目标链接不允许直接访问 IP 地址"));
+    }
+    if !host_is_allowed_tsinghua_domain(host) {
+        return Err(String::from("漫游目标链接仅允许访问 tsinghua.edu.cn 域内页面"));
+    }
+    Ok(url)
+}
+
+/// Extracts `yyfwid` from an Info Portal roaming URL such as
+/// `https://info.tsinghua.edu.cn/f/info/portal_fg/common/roamingToApp?yyfwid=...`.
+pub(crate) fn extract_info_roaming_yyfwid(url: &Url) -> Option<String> {
+    let host = url.host_str()?.to_ascii_lowercase();
+    if host != "info.tsinghua.edu.cn" {
+        return None;
+    }
+    if !url.path().ends_with("/roamingToApp") {
+        return None;
+    }
+    url.query_pairs()
+        .find(|(k, _)| k == "yyfwid")
+        .map(|(_, v)| v.trim().to_owned())
+        .filter(|v| {
+            !v.is_empty()
+                && !v.chars().any(char::is_control)
+                && !v.contains(['/', '?', '#', ':'])
+        })
+}
+
+/// Defensively normalizes known fragile Tsinghua WebView deep links before
+/// handoff so legacy/stale callers do not trigger server-side 500/404 errors:
+/// - Learn course files (`/f/wlxt/kj/wlkc_kjxxb/student/beforePageList`) MUST
+///   carry `sfgk=0`; omitting it causes Learn backend to return HTTP 500.
+/// - Learn course homework list moved from `/f/wlxt/kczy/zy/student/index`
+///   (HTTP 404) to `/f/wlxt/kczy/zy/student/beforePageList`.
+/// - Learn root `/` or `/f/wlxt/index/course/student/index` normalizes to
+///   `/f/wlxt/index/course/student/`.
+pub fn normalize_campus_webview_url(url: &Url) -> Url {
+    let Some(host) = url.host_str().map(str::to_ascii_lowercase) else {
+        return url.clone();
+    };
+
+    let learn_prefix = if host == LEARN_HOST {
+        Some(String::new())
+    } else if host == WEBVPN_HOST {
+        let prefix = format!("/https/{LEARN_WEBVPN_MAPPING}");
+        if url.path() == prefix || url.path().starts_with(&format!("{prefix}/")) {
+            Some(prefix)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+
+    let Some(prefix) = learn_prefix else {
+        return url.clone();
+    };
+
+    let sub_path = url.path().strip_prefix(&prefix).unwrap_or(url.path());
+    let mut normalized = url.clone();
+
+    if sub_path == "/f/wlxt/kj/wlkc_kjxxb/student/beforePageList" {
+        let has_sfgk = normalized.query_pairs().any(|(k, _)| k == "sfgk");
+        if !has_sfgk {
+            normalized.query_pairs_mut().append_pair("sfgk", "0");
+        }
+    } else if sub_path == "/f/wlxt/kczy/zy/student/index" {
+        normalized.set_path(&format!("{prefix}/f/wlxt/kczy/zy/student/beforePageList"));
+    } else if sub_path.is_empty()
+        || sub_path == "/"
+        || sub_path == "/f/wlxt/index/course/student/index"
+    {
+        normalized.set_path(&format!("{prefix}/f/wlxt/index/course/student/"));
+    }
+
+    normalized
+}
+
+/// Encodes a campus hostname using Tsinghua WebVPN's AES-128-CFB-128 scheme
+/// (`key = iv = "wrdvpnisthebest!"`, hex-prefixed with the IV).
+pub fn encode_webvpn_host(host: &str) -> String {
+    let lower = host.trim().to_ascii_lowercase();
+    let round_keys = aes128_expand_key(WEBVPN_CIPHER_KEY);
+    let mut feedback = *WEBVPN_CIPHER_KEY;
+    let mut out = String::with_capacity(WEBVPN_CIPHER_IV_HEX.len() + lower.len() * 2);
+    out.push_str(WEBVPN_CIPHER_IV_HEX);
+
+    for chunk in lower.as_bytes().chunks(16) {
+        let keystream = aes128_encrypt_block(&round_keys, &feedback);
+        let mut next_feedback = [0_u8; 16];
+        for (i, &plain_byte) in chunk.iter().enumerate() {
+            let cipher_byte = plain_byte ^ keystream[i];
+            next_feedback[i] = cipher_byte;
+            const HEX: &[u8; 16] = b"0123456789abcdef";
+            out.push(HEX[(cipher_byte >> 4) as usize] as char);
+            out.push(HEX[(cipher_byte & 0x0f) as usize] as char);
+        }
+        feedback = next_feedback;
+    }
+    out
+}
+
+/// Maps an allowlisted `http(s)://*.tsinghua.edu.cn/...` URL onto the WebVPN
+/// gateway (`https://webvpn.tsinghua.edu.cn/<proto>/<encoded_host><path>?<query>#<fragment>`).
+///
+/// Leaves `webvpn.tsinghua.edu.cn` and `id.tsinghua.edu.cn` unmapped.
+pub fn map_tsinghua_url_to_webvpn(url: &Url, webvpn_origin: &Url) -> Result<Url, String> {
+    let Some(host) = url.host_str() else {
+        return Err(String::from("目标链接缺少有效域名"));
+    };
+    let lower_host = host.to_ascii_lowercase();
+    let webvpn_host = webvpn_origin
+        .host_str()
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_else(|| WEBVPN_HOST.to_owned());
+
+    if lower_host == webvpn_host || lower_host == IDENTITY_HOST {
+        return Ok(url.clone());
+    }
+    if !host_is_allowed_tsinghua_domain(&lower_host) {
+        return Err(String::from("WebVPN 映射仅允许 tsinghua.edu.cn 域内页面"));
+    }
+
+    let scheme = url.scheme();
+    if !matches!(scheme, "http" | "https") {
+        return Err(String::from("WebVPN 映射仅支持 HTTP(S) 协议"));
+    }
+
+    let proto = match url.port() {
+        Some(port) => format!("{scheme}-{port}"),
+        None => scheme.to_owned(),
+    };
+    let encoded_host = encode_webvpn_host(&lower_host);
+    let path = if url.path().is_empty() {
+        "/"
+    } else {
+        url.path()
+    };
+
+    let mut mapped = webvpn_origin.clone();
+    mapped.set_path(&format!("/{proto}/{encoded_host}{path}"));
+    mapped.set_query(url.query());
+    mapped.set_fragment(url.fragment());
+    Ok(mapped)
+}
+
+/// Returns whether the cookie jar currently holds an unexpired WebVPN ticket
+/// cookie on `webvpn.tsinghua.edu.cn`.
+pub(crate) fn jar_has_webvpn_session(jar: &CampusCookieStore) -> bool {
+    let webvpn_url = Url::parse(WEBVPN_ORIGIN).expect("static webvpn origin");
+    jar.with_cookie_store(|store| {
+        store.iter_unexpired().any(|cookie| {
+            cookie.name() == WEBVPN_TICKET_COOKIE_NAME && cookie.domain.matches(&webvpn_url)
+        })
+    })
+    .unwrap_or(false)
+}
+
+fn webvpn_mapping_prefix(url: &Url) -> Option<String> {
+    let host = url.host_str()?.to_ascii_lowercase();
+    if host != WEBVPN_HOST {
+        return None;
+    }
+    let mut segments = url.path().split('/').filter(|s| !s.is_empty());
+    let proto = segments.next()?;
+    let mapping = segments.next()?;
+    if !mapping.starts_with(WEBVPN_CIPHER_IV_HEX) {
+        return None;
+    }
+    Some(format!("/{proto}/{mapping}"))
+}
+
+fn aes128_xtime(byte: u8) -> u8 {
+    if byte & 0x80 != 0 {
+        (byte << 1) ^ 0x1b
+    } else {
+        byte << 1
+    }
+}
+
+fn aes128_expand_key(key: &[u8; 16]) -> [u8; 176] {
+    let mut expanded = [0_u8; 176];
+    expanded[..16].copy_from_slice(key);
+    let mut generated = 16;
+    let mut rcon = 1_u8;
+    while generated < expanded.len() {
+        let mut temp = [0_u8; 4];
+        temp.copy_from_slice(&expanded[generated - 4..generated]);
+        if generated % 16 == 0 {
+            temp.rotate_left(1);
+            for byte in &mut temp {
+                *byte = AES_SBOX[*byte as usize];
+            }
+            temp[0] ^= rcon;
+            rcon = aes128_xtime(rcon);
+        }
+        for byte in temp {
+            expanded[generated] = expanded[generated - 16] ^ byte;
+            generated += 1;
+        }
+    }
+    expanded
+}
+
+fn aes128_encrypt_block(round_keys: &[u8; 176], block: &[u8; 16]) -> [u8; 16] {
+    let mut state = *block;
+    for (s, k) in state.iter_mut().zip(&round_keys[..16]) {
+        *s ^= *k;
+    }
+    for round in 1..=10 {
+        for byte in &mut state {
+            *byte = AES_SBOX[*byte as usize];
+        }
+        let orig = state;
+        for row in 1..4 {
+            for col in 0..4 {
+                state[4 * col + row] = orig[4 * ((col + row) % 4) + row];
+            }
+        }
+        if round < 10 {
+            for col in state.chunks_exact_mut(4) {
+                let [a, b, c, d] = [col[0], col[1], col[2], col[3]];
+                let xa = aes128_xtime(a);
+                let xb = aes128_xtime(b);
+                let xc = aes128_xtime(c);
+                let xd = aes128_xtime(d);
+                col[0] = xa ^ xb ^ b ^ c ^ d;
+                col[1] = a ^ xb ^ xc ^ c ^ d;
+                col[2] = a ^ b ^ xc ^ xd ^ d;
+                col[3] = xa ^ a ^ b ^ c ^ xd;
+            }
+        }
+        for (s, k) in state.iter_mut().zip(&round_keys[round * 16..(round + 1) * 16]) {
+            *s ^= *k;
+        }
+    }
+    state
+}
+
+const AES_SBOX: [u8; 256] = [
+    0x63, 0x7c, 0x77, 0x7b, 0xf2, 0x6b, 0x6f, 0xc5, 0x30, 0x01, 0x67, 0x2b, 0xfe, 0xd7, 0xab, 0x76,
+    0xca, 0x82, 0xc9, 0x7d, 0xfa, 0x59, 0x47, 0xf0, 0xad, 0xd4, 0xa2, 0xaf, 0x9c, 0xa4, 0x72, 0xc0,
+    0xb7, 0xfd, 0x93, 0x26, 0x36, 0x3f, 0xf7, 0xcc, 0x34, 0xa5, 0xe5, 0xf1, 0x71, 0xd8, 0x31, 0x15,
+    0x04, 0xc7, 0x23, 0xc3, 0x18, 0x96, 0x05, 0x9a, 0x07, 0x12, 0x80, 0xe2, 0xeb, 0x27, 0xb2, 0x75,
+    0x09, 0x83, 0x2c, 0x1a, 0x1b, 0x6e, 0x5a, 0xa0, 0x52, 0x3b, 0xd6, 0xb3, 0x29, 0xe3, 0x2f, 0x84,
+    0x53, 0xd1, 0x00, 0xed, 0x20, 0xfc, 0xb1, 0x5b, 0x6a, 0xcb, 0xbe, 0x39, 0x4a, 0x4c, 0x58, 0xcf,
+    0xd0, 0xef, 0xaa, 0xfb, 0x43, 0x4d, 0x33, 0x85, 0x45, 0xf9, 0x02, 0x7f, 0x50, 0x3c, 0x9f, 0xa8,
+    0x51, 0xa3, 0x40, 0x8f, 0x92, 0x9d, 0x38, 0xf5, 0xbc, 0xb6, 0xda, 0x21, 0x10, 0xff, 0xf3, 0xd2,
+    0xcd, 0x0c, 0x13, 0xec, 0x5f, 0x97, 0x44, 0x17, 0xc4, 0xa7, 0x7e, 0x3d, 0x64, 0x5d, 0x19, 0x73,
+    0x60, 0x81, 0x4f, 0xdc, 0x22, 0x2a, 0x90, 0x88, 0x46, 0xee, 0xb8, 0x14, 0xde, 0x5e, 0x0b, 0xdb,
+    0xe0, 0x32, 0x3a, 0x0a, 0x49, 0x06, 0x24, 0x5c, 0xc2, 0xd3, 0xac, 0x62, 0x91, 0x95, 0xe4, 0x79,
+    0xe7, 0xc8, 0x37, 0x6d, 0x8d, 0xd5, 0x4e, 0xa9, 0x6c, 0x56, 0xf4, 0xea, 0x65, 0x7a, 0xae, 0x08,
+    0xba, 0x78, 0x25, 0x2e, 0x1c, 0xa6, 0xb4, 0xc6, 0xe8, 0xdd, 0x74, 0x1f, 0x4b, 0xbd, 0x8b, 0x8a,
+    0x70, 0x3e, 0xb5, 0x66, 0x48, 0x03, 0xf6, 0x0e, 0x61, 0x35, 0x57, 0xb9, 0x86, 0xc1, 0x1d, 0x9e,
+    0xe1, 0xf8, 0x98, 0x11, 0x69, 0xd9, 0x8e, 0x94, 0x9b, 0x1e, 0x87, 0xe9, 0xce, 0x55, 0x28, 0xdf,
+    0x8c, 0xa1, 0x89, 0x0d, 0xbf, 0xe6, 0x42, 0x68, 0x41, 0x99, 0x2d, 0x0f, 0xb0, 0x54, 0xbb, 0x16,
+];
+
 fn cookie_name_looks_like_password(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     matches!(
@@ -111,7 +400,8 @@ fn cookie_name_looks_like_password(name: &str) -> bool {
 
 /// Extracts non-expired cookies from `jar` scoped strictly to:
 /// - `id.tsinghua.edu.cn` (SSO session + trusted device cookies)
-/// - `webvpn.tsinghua.edu.cn` (WebVPN gateway cookies, if any)
+/// - `oauth.tsinghua.edu.cn` (OAuth roaming cookies, e.g. Tsinghua Cloud)
+/// - `webvpn.tsinghua.edu.cn` (WebVPN gateway ticket + target mapping cookies)
 /// - the validated `target_url` host and its parent `.tsinghua.edu.cn` domain
 ///
 /// Never includes expired cookies, third-party cookies, or plaintext password cookies.
@@ -121,7 +411,9 @@ pub fn extract_webview_cookies(
 ) -> Result<Vec<WebViewCookieDto>, String> {
     let validated_target = validate_webview_target_url(target_url.as_str())?;
     let identity_url = Url::parse(IDENTITY_ORIGIN).expect("static identity origin");
+    let oauth_url = Url::parse(OAUTH_ORIGIN).expect("static oauth origin");
     let webvpn_url = Url::parse(WEBVPN_ORIGIN).expect("static webvpn origin");
+    let target_webvpn_prefix = webvpn_mapping_prefix(&validated_target);
 
     jar.with_cookie_store(|store| {
         let mut cookies = Vec::new();
@@ -138,11 +430,27 @@ pub fn extract_webview_cookies(
                 continue;
             }
 
+            let matches_webvpn = cookie.domain.matches(&webvpn_url);
             let matches_scope = cookie.domain.matches(&identity_url)
-                || cookie.domain.matches(&webvpn_url)
+                || cookie.domain.matches(&oauth_url)
+                || matches_webvpn
                 || cookie.domain.matches(&validated_target);
             if !matches_scope {
                 continue;
+            }
+
+            let cookie_path = cookie.path.as_ref();
+            if let Some(ref target_prefix) = target_webvpn_prefix {
+                if normalized_domain.eq_ignore_ascii_case(WEBVPN_HOST)
+                    && cookie_path != "/"
+                    && !cookie_path.is_empty()
+                {
+                    let matches_mapping = cookie_path == target_prefix
+                        || cookie_path.starts_with(&format!("{target_prefix}/"));
+                    if !matches_mapping {
+                        continue;
+                    }
+                }
             }
 
             let domain = match &cookie.domain {
@@ -170,7 +478,7 @@ pub fn extract_webview_cookies(
                 name: cookie.name().to_owned(),
                 value: cookie.value().to_owned(),
                 domain,
-                path: cookie.path.as_ref().to_owned(),
+                path: cookie_path.to_owned(),
                 secure: cookie.secure().unwrap_or(false),
                 http_only: cookie.http_only().unwrap_or(false),
                 expires_epoch_ms,
@@ -191,7 +499,7 @@ pub fn build_webview_session_handoff(
     raw_target_url: &str,
     authenticated: bool,
 ) -> Result<WebViewSessionHandoffDto, String> {
-    let target_url = validate_webview_target_url(raw_target_url)?;
+    let target_url = normalize_campus_webview_url(&validate_webview_target_url(raw_target_url)?);
     let cookies = extract_webview_cookies(jar, &target_url)?;
     let note = if !authenticated {
         Some(String::from("统一身份认证会话尚未建立，WebView 可能需要重新登录"))
@@ -389,5 +697,162 @@ mod tests {
             .find(|c| c.name == "thu_global")
             .unwrap();
         assert_eq!(global.domain, ".tsinghua.edu.cn");
+    }
+
+    #[test]
+    fn encode_webvpn_host_matches_observed_tsinghua_mappings() {
+        assert_eq!(
+            encode_webvpn_host("learn.tsinghua.edu.cn"),
+            "77726476706e69737468656265737421fcf2408e297e7c4377068ea48d546d30ca8cc97bcc"
+        );
+        assert_eq!(
+            encode_webvpn_host("info.tsinghua.edu.cn"),
+            "77726476706e69737468656265737421f9f9479369247b59700f81b9991b2631506205de"
+        );
+        assert_eq!(
+            encode_webvpn_host("thos.tsinghua.edu.cn"),
+            "77726476706e69737468656265737421e4ff4e8f69247b59700f81b9991b2631ca359dd4"
+        );
+        assert_eq!(
+            encode_webvpn_host("zhjw.cic.tsinghua.edu.cn"),
+            "77726476706e69737468656265737421eaff4b8b69336153301c9aa596522b20bc86e6e559a9b290"
+        );
+        assert_eq!(
+            encode_webvpn_host("xfzsf.tsinghua.edu.cn"),
+            "77726476706e69737468656265737421e8f15b8f217e7c4377068ea48d546d30157e803fde"
+        );
+        assert_eq!(
+            encode_webvpn_host("card.tsinghua.edu.cn"),
+            "77726476706e69737468656265737421f3f6539869247b59700f81b9991b2631a3818bc8"
+        );
+    }
+
+    #[test]
+    fn map_tsinghua_url_to_webvpn_preserves_query_fragment_and_upgrades_http() {
+        let webvpn = Url::parse("https://webvpn.tsinghua.edu.cn/").unwrap();
+
+        let pay = Url::parse(
+            "http://xfzsf.tsinghua.edu.cn/xsglxt/b/j_spring_security_thauth_roaming_entry?gotoYwxt=gotoYwxt&gotoUrl=/jy/netpay/wszf.jsp&ticket=abc123",
+        )
+        .unwrap();
+        let mapped_pay = map_tsinghua_url_to_webvpn(&pay, &webvpn).unwrap();
+        assert_eq!(
+            mapped_pay.as_str(),
+            "https://webvpn.tsinghua.edu.cn/http/77726476706e69737468656265737421e8f15b8f217e7c4377068ea48d546d30157e803fde/xsglxt/b/j_spring_security_thauth_roaming_entry?gotoYwxt=gotoYwxt&gotoUrl=/jy/netpay/wszf.jsp&ticket=abc123"
+        );
+
+        let thos = Url::parse(
+            "https://thos.tsinghua.edu.cn/fp/view?m=fp#from=hall&serveID=srv-001",
+        )
+        .unwrap();
+        let mapped_thos = map_tsinghua_url_to_webvpn(&thos, &webvpn).unwrap();
+        assert_eq!(
+            mapped_thos.as_str(),
+            "https://webvpn.tsinghua.edu.cn/https/77726476706e69737468656265737421e4ff4e8f69247b59700f81b9991b2631ca359dd4/fp/view?m=fp#from=hall&serveID=srv-001"
+        );
+
+        // Already-mapped WebVPN and id.tsinghua.edu.cn remain untouched
+        assert_eq!(
+            map_tsinghua_url_to_webvpn(&mapped_thos, &webvpn).unwrap(),
+            mapped_thos
+        );
+        let id = Url::parse("https://id.tsinghua.edu.cn/").unwrap();
+        assert_eq!(map_tsinghua_url_to_webvpn(&id, &webvpn).unwrap(), id);
+    }
+
+    #[test]
+    fn normalize_learn_urls_prevents_500_and_404() {
+        let files_missing_sfgk = Url::parse(
+            "https://learn.tsinghua.edu.cn/f/wlxt/kj/wlkc_kjxxb/student/beforePageList?wlkcid=2026-2027-1152230221",
+        )
+        .unwrap();
+        assert_eq!(
+            normalize_campus_webview_url(&files_missing_sfgk).as_str(),
+            "https://learn.tsinghua.edu.cn/f/wlxt/kj/wlkc_kjxxb/student/beforePageList?wlkcid=2026-2027-1152230221&sfgk=0"
+        );
+
+        let files_with_sfgk = Url::parse(
+            "https://learn.tsinghua.edu.cn/f/wlxt/kj/wlkc_kjxxb/student/beforePageList?wlkcid=2026-2027-1152230221&sfgk=0",
+        )
+        .unwrap();
+        assert_eq!(
+            normalize_campus_webview_url(&files_with_sfgk).as_str(),
+            files_with_sfgk.as_str()
+        );
+
+        let hw_old = Url::parse(
+            "https://learn.tsinghua.edu.cn/f/wlxt/kczy/zy/student/index?wlkcid=2026-2027-1152230221",
+        )
+        .unwrap();
+        assert_eq!(
+            normalize_campus_webview_url(&hw_old).as_str(),
+            "https://learn.tsinghua.edu.cn/f/wlxt/kczy/zy/student/beforePageList?wlkcid=2026-2027-1152230221"
+        );
+
+        let learn_root = Url::parse("https://learn.tsinghua.edu.cn/").unwrap();
+        assert_eq!(
+            normalize_campus_webview_url(&learn_root).as_str(),
+            "https://learn.tsinghua.edu.cn/f/wlxt/index/course/student/"
+        );
+    }
+
+    #[test]
+    fn extract_info_roaming_yyfwid_parses_only_info_roaming_urls() {
+        let pay = Url::parse(
+            "https://info.tsinghua.edu.cn/f/info/portal_fg/common/roamingToApp?yyfwid=FF64DE15F6E17E49236E60789BD789E2",
+        )
+        .unwrap();
+        assert_eq!(
+            extract_info_roaming_yyfwid(&pay).as_deref(),
+            Some("FF64DE15F6E17E49236E60789BD789E2")
+        );
+
+        let non_roaming = Url::parse("https://learn.tsinghua.edu.cn/").unwrap();
+        assert_eq!(extract_info_roaming_yyfwid(&non_roaming), None);
+    }
+
+    #[test]
+    fn webvpn_cookie_extraction_filters_unrelated_service_mapping_paths() {
+        let jar = CampusCookieStore::default();
+        let webvpn_root = Url::parse("https://webvpn.tsinghua.edu.cn/").unwrap();
+        jar.add_cookie_str(
+            "wengine_vpn_ticketwebvpn_tsinghua_edu_cn=vpn-master; Path=/; Secure; HttpOnly",
+            &webvpn_root,
+        );
+
+        let learn_base = Url::parse(&format!(
+            "https://webvpn.tsinghua.edu.cn/https/{LEARN_WEBVPN_MAPPING}/"
+        ))
+        .unwrap();
+        jar.add_cookie_str(
+            &format!(
+                "JSESSIONID=learn-sess; Path=/https/{LEARN_WEBVPN_MAPPING}/; Secure; HttpOnly"
+            ),
+            &learn_base,
+        );
+        jar.add_cookie_str(
+            &format!("XSRF-TOKEN=learn-xsrf; Path=/https/{LEARN_WEBVPN_MAPPING}/; Secure"),
+            &learn_base,
+        );
+
+        let info_mapping = encode_webvpn_host("info.tsinghua.edu.cn");
+        let info_base =
+            Url::parse(&format!("https://webvpn.tsinghua.edu.cn/https/{info_mapping}/")).unwrap();
+        jar.add_cookie_str(
+            &format!("INFO_ONLY=info-sess; Path=/https/{info_mapping}/; Secure"),
+            &info_base,
+        );
+
+        let target = format!(
+            "https://webvpn.tsinghua.edu.cn/https/{LEARN_WEBVPN_MAPPING}/f/wlxt/kj/wlkc_kjxxb/student/beforePageList?wlkcid=123"
+        );
+        let handoff = build_webview_session_handoff(&jar, &target, true).unwrap();
+        assert!(handoff.target_url.ends_with("wlkcid=123&sfgk=0"));
+
+        let names: Vec<&str> = handoff.cookies.iter().map(|c| c.name.as_str()).collect();
+        assert!(names.contains(&"wengine_vpn_ticketwebvpn_tsinghua_edu_cn"));
+        assert!(names.contains(&"JSESSIONID"));
+        assert!(names.contains(&"XSRF-TOKEN"));
+        assert!(!names.contains(&"INFO_ONLY"));
     }
 }

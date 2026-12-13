@@ -5,6 +5,7 @@
 /// to Dart without exposing protocol implementation types.
 library;
 
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'src/rust/frb_generated.dart' show RustLib;
@@ -38,6 +39,7 @@ part 'src/course_score.dart';
 part 'src/learn.dart';
 part 'src/registrar_calendar.dart';
 part 'src/news.dart';
+part 'src/info_portal.dart';
 part 'src/service_hall.dart';
 part 'src/self_service.dart';
 
@@ -341,6 +343,7 @@ class ThuKitClient {
         courseScore = CourseScoreClient._(handle),
         learn = LearnClient._(handle),
         news = NewsClient._(handle),
+        infoPortal = InfoPortalClient._(handle),
         serviceHall = ServiceHallClient._(handle),
         selfService = SelfServiceClient._(handle);
 
@@ -351,6 +354,10 @@ class ThuKitClient {
 
   /// Local campus-network profile operations.
   final NetworkClient network;
+
+  /// INFO Portal workbench, campus events, portal apps, department guide,
+  /// news enhancements, and graduate `zhjw` read-only APIs.
+  final InfoPortalClient infoPortal;
 
   /// Academic schedule, grades, and examination reads.
   final RegistrarClient registrar;

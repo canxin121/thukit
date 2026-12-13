@@ -657,6 +657,39 @@ impl InfoSessionAdapter {
         result
     }
 
+    /// Resolves a single INFO portal `onlineAppRedirect` roaming URL for any
+    /// valid `yyfwid` without consuming the returned one-time ticket.
+    ///
+    /// Used by `CampusRuntime::prepare_webview_session` so embedded WebViews
+    /// receive a fresh ticketed roaming URL mapped through WebVPN rather than
+    /// hitting the unauthenticated `roamingToApp` redirector (which bounces to
+    /// `id.tsinghua.edu.cn` and triggers 2FA).
+    pub async fn resolve_roaming_url(
+        &self,
+        yyfwid: &str,
+    ) -> Result<crate::info::OpaqueUrl, InfoSessionError> {
+        if yyfwid.trim().is_empty()
+            || yyfwid.chars().any(char::is_control)
+            || yyfwid.contains(['/', '?', '#', ':'])
+        {
+            return Err(InfoSessionError::InvalidConfig(
+                "INFO yyfwid must be non-empty and contain no control characters".to_owned(),
+            ));
+        }
+        let csrf = self.bootstrap_cookie().await?;
+        let roaming = self
+            .client
+            .online_app_redirect_with_encoding(
+                &self.transport,
+                yyfwid,
+                csrf.as_str(),
+                self.config.portal_encoding,
+            )
+            .await
+            .map_err(map_info_handoff_error)?;
+        Ok(roaming.roaming_url().clone())
+    }
+
     /// Obtains and proves another INFO/WebVPN application handoff using the
     /// already authenticated identity Cookie jar.  This is used for services
     /// such as the library whose `yyfwid` differs from the main INFO portal.
@@ -2413,6 +2446,196 @@ impl InfoSessionAdapter {
         // value aligned with the current XSRF-TOKEN in the same Cookie jar,
         // including after another application handoff has refreshed it.
         self.bootstrap_cookie().await
+    }
+
+    /// Dispatches a read-only POST form request against an INFO portal endpoint,
+    /// automatically attaching the current `_csrf` query token and routing
+    /// through the shared [`CampusHttpTransport`].
+    pub async fn post_portal_form(
+        &self,
+        coordinator: &SessionCoordinator,
+        path: &str,
+        form: &[(&str, &str)],
+        query: &[(&str, &str)],
+    ) -> Result<String, InfoSessionError> {
+        let csrf = self.news_csrf(coordinator).await?;
+        let endpoint = self.config.target_url(path)?;
+        let mut all_query: Vec<(&str, &str)> = Vec::with_capacity(query.len() + 1);
+        all_query.extend_from_slice(query);
+        all_query.push(("_csrf", csrf.as_str()));
+        let request = self
+            .transport
+            .client()
+            .post(endpoint)
+            .query(&all_query)
+            .form(form)
+            .build()
+            .map_err(|error| {
+                InfoSessionError::InvalidConfig(format!("INFO portal form request: {error}"))
+            })?;
+        let response = self
+            .transport
+            .execute_once(self.transport.client(), request)
+            .await
+            .map_err(|_| {
+                InfoSessionError::Transport(TransportError::DecodeBody {
+                    message: "INFO portal form request failed".to_owned(),
+                })
+            })?;
+        self.read_portal_response(response, 8 * 1024 * 1024).await
+    }
+
+    /// Dispatches a read-only POST JSON request against an INFO portal endpoint,
+    /// automatically attaching `_csrf` in the query string and setting
+    /// `Content-Type: application/json`.
+    pub async fn post_portal_json(
+        &self,
+        coordinator: &SessionCoordinator,
+        path: &str,
+        json_body: &str,
+    ) -> Result<String, InfoSessionError> {
+        let csrf = self.news_csrf(coordinator).await?;
+        let endpoint = self.config.target_url(path)?;
+        let request = self
+            .transport
+            .client()
+            .post(endpoint)
+            .query(&[("_csrf", csrf.as_str())])
+            .header(CONTENT_TYPE, "application/json")
+            .body(json_body.to_owned())
+            .build()
+            .map_err(|error| {
+                InfoSessionError::InvalidConfig(format!("INFO portal JSON request: {error}"))
+            })?;
+        let response = self
+            .transport
+            .execute_once(self.transport.client(), request)
+            .await
+            .map_err(|_| {
+                InfoSessionError::Transport(TransportError::DecodeBody {
+                    message: "INFO portal JSON request failed".to_owned(),
+                })
+            })?;
+        self.read_portal_response(response, 8 * 1024 * 1024).await
+    }
+
+    /// Dispatches a read-only GET request against an INFO portal HTML or JSON
+    /// endpoint via [`CampusHttpTransport`].
+    pub async fn get_portal_page(
+        &self,
+        coordinator: &SessionCoordinator,
+        path: &str,
+        query: &[(&str, &str)],
+    ) -> Result<String, InfoSessionError> {
+        self.ensure_info_snapshot(coordinator)?;
+        let endpoint = self.config.target_url(path)?;
+        let request = self
+            .transport
+            .client()
+            .get(endpoint)
+            .query(query)
+            .build()
+            .map_err(|error| {
+                InfoSessionError::InvalidConfig(format!("INFO portal GET request: {error}"))
+            })?;
+        let response = self
+            .transport
+            .execute_once(self.transport.client(), request)
+            .await
+            .map_err(|_| {
+                InfoSessionError::Transport(TransportError::DecodeBody {
+                    message: "INFO portal GET request failed".to_owned(),
+                })
+            })?;
+        self.read_portal_response(response, 8 * 1024 * 1024).await
+    }
+
+    /// Dispatches a single-shot state-changing POST request against an INFO
+    /// portal endpoint using [`CampusHttpTransport::execute_once_exclusive`]
+    /// with no retries.
+    pub async fn post_portal_write(
+        &self,
+        coordinator: &SessionCoordinator,
+        path: &str,
+        form: &[(&str, &str)],
+        query: &[(&str, &str)],
+    ) -> Result<String, InfoSessionError> {
+        let csrf = self.news_csrf(coordinator).await?;
+        let endpoint = self.config.target_url(path)?;
+        let mut all_query: Vec<(&str, &str)> = Vec::with_capacity(query.len() + 1);
+        all_query.extend_from_slice(query);
+        all_query.push(("_csrf", csrf.as_str()));
+        let request = self
+            .transport
+            .client()
+            .post(endpoint)
+            .query(&all_query)
+            .form(form)
+            .build()
+            .map_err(|error| {
+                InfoSessionError::InvalidConfig(format!("INFO portal write request: {error}"))
+            })?;
+        let response = self
+            .transport
+            .execute_once_exclusive(self.transport.client(), request)
+            .await
+            .map_err(|_| {
+                InfoSessionError::Transport(TransportError::DecodeBody {
+                    message: "INFO portal write request failed".to_owned(),
+                })
+            })?;
+        self.read_portal_response(response, 256 * 1024).await
+    }
+
+    async fn read_portal_response(
+        &self,
+        response: reqwest::Response,
+        max_bytes: usize,
+    ) -> Result<String, InfoSessionError> {
+        let status = response.status();
+        let final_url = response.url().clone();
+        let location = response
+            .headers()
+            .get(LOCATION)
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_owned);
+        let content_type = response
+            .headers()
+            .get(CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_owned);
+
+        if is_authentication_status(status) || self.config.is_identity_login_target(&final_url) {
+            return Err(InfoSessionError::LoginRequired);
+        }
+        if let Some(loc) = location.as_deref() {
+            if let Ok(resolved) = final_url.join(loc) {
+                if self.config.is_identity_login_target(&resolved)
+                    || (same_origin(&self.config.webvpn_base_url, &resolved)
+                        && matches!(resolved.path(), "/" | "/login" | "/f/login"))
+                {
+                    return Err(InfoSessionError::LoginRequired);
+                }
+            }
+        }
+        if !same_origin(&self.config.webvpn_base_url, &final_url) {
+            return Err(InfoSessionError::UnexpectedOrigin);
+        }
+        if !status.is_success() {
+            return Err(InfoSessionError::NewsHttpStatus { status });
+        }
+        let bytes = crate::telemetry::timing::read_bounded_bytes(response, max_bytes)
+            .await
+            .map_err(|_| {
+                InfoSessionError::Transport(TransportError::DecodeBody {
+                    message: "INFO portal response could not be read".to_owned(),
+                })
+            })?;
+        let body = String::from_utf8_lossy(&bytes).into_owned();
+        if is_login_page(&final_url, content_type.as_deref(), &body) {
+            return Err(InfoSessionError::LoginRequired);
+        }
+        Ok(body)
     }
 }
 

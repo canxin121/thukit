@@ -29,6 +29,7 @@ use thukit_engine::{
         CredentialStoragePolicy as EngineCredentialStoragePolicy,
         ElectricityClient as EngineElectricityClient, IdentityLoginOutcome, IdentityLoginRequest,
         IdentitySessionStoragePolicy as EngineIdentitySessionStoragePolicy,
+        InfoPortalClient as EngineInfoPortalClient,
         InvoiceClient as EngineInvoiceClient, LearnClient as EngineLearnClient,
         LibraryClient as EngineLibraryClient, LibraryRoomClient as EngineLibraryRoomClient,
         NetworkClient as EngineNetworkClient, NetworkProfilesClient as EngineNetworkProfilesClient,
@@ -244,6 +245,14 @@ impl Client {
     pub fn news(&mut self) -> NewsClient<'_> {
         NewsClient {
             inner: self.inner.news(),
+        }
+    }
+
+    /// Borrows the INFO Portal workbench, campus events, portal apps,
+    /// department guide, news enhancements, and graduate `zhjw` facade.
+    pub fn info_portal(&mut self) -> InfoPortalClient<'_> {
+        InfoPortalClient {
+            inner: self.inner.info_portal(),
         }
     }
 
@@ -1638,5 +1647,211 @@ impl NetworkProfilesClient<'_> {
     /// current network connection.
     pub fn delete(&mut self, id: NetworkProfileId) -> Result<bool, Error> {
         self.inner.delete(id)
+    }
+}
+
+/// INFO Portal workbench, campus events, portal apps, department guide,
+/// news enhancements, and graduate `zhjw` read-only facade.
+pub struct InfoPortalClient<'a> {
+    inner: EngineInfoPortalClient<'a>,
+}
+
+impl InfoPortalClient<'_> {
+    /// Loads the aggregated INFO workbench snapshot.
+    pub async fn workbench_summary(
+        &mut self,
+    ) -> Result<crate::info_workbench::InfoWorkbenchSummary, Error> {
+        self.inner.workbench_summary().await
+    }
+
+    /// Loads one page of INFO portal messages (`read_only_flag == false` for unread).
+    pub async fn portal_messages(
+        &mut self,
+        read_only_flag: bool,
+        page: u32,
+    ) -> Result<crate::info_workbench::InfoPortalMessagePage, Error> {
+        self.inner.portal_messages(read_only_flag, page).await
+    }
+
+    /// Loads one INFO portal message detail page.
+    pub async fn portal_message_detail(
+        &mut self,
+        msg_id: &str,
+    ) -> Result<crate::info_workbench::InfoPortalMessageDetail, Error> {
+        self.inner.portal_message_detail(msg_id).await
+    }
+
+    /// Marks one INFO portal message as read.
+    pub async fn mark_portal_message_read(&mut self, msg_id: &str) -> Result<(), Error> {
+        self.inner.mark_portal_message_read(msg_id).await
+    }
+
+    /// Loads frequent and favorite INFO workbench apps.
+    pub async fn workbench_apps(
+        &mut self,
+    ) -> Result<
+        (
+            Vec<crate::info_workbench::InfoWorkbenchApp>,
+            Vec<crate::info_workbench::InfoWorkbenchApp>,
+        ),
+        Error,
+    > {
+        self.inner.workbench_apps().await
+    }
+
+    /// Loads INFO portal login audit log entries.
+    pub async fn login_logs(
+        &mut self,
+    ) -> Result<Vec<crate::info_workbench::InfoLoginLogEntry>, Error> {
+        self.inner.login_logs().await
+    }
+
+    /// Loads paginated campus events optionally filtered by category and department.
+    pub async fn events(
+        &mut self,
+        category: Option<&str>,
+        department: Option<&str>,
+        page: u32,
+    ) -> Result<crate::info_events::InfoEventPage, Error> {
+        self.inner.events(category, department, page).await
+    }
+
+    /// Searches campus events via the Elasticsearch-backed endpoint.
+    pub async fn search_events(
+        &mut self,
+        keyword: &str,
+        scope: &str,
+        page: u32,
+    ) -> Result<crate::info_events::InfoEventPage, Error> {
+        self.inner.search_events(keyword, scope, page).await
+    }
+
+    /// Loads campus event category and publishing department filter options.
+    pub async fn event_filters(
+        &mut self,
+    ) -> Result<
+        (
+            Vec<crate::info_events::InfoEventCategoryOption>,
+            Vec<crate::info_events::InfoEventDepartmentOption>,
+        ),
+        Error,
+    > {
+        self.inner.event_filters().await
+    }
+
+    /// Loads full parsed details for one campus event.
+    pub async fn event_detail(
+        &mut self,
+        event_id: &str,
+    ) -> Result<crate::info_events::InfoEventDetail, Error> {
+        self.inner.event_detail(event_id).await
+    }
+
+    /// Loads paginated favorited campus events (`past == false` for upcoming).
+    pub async fn favorite_events(
+        &mut self,
+        past: bool,
+        page: u32,
+    ) -> Result<crate::info_events::InfoEventPage, Error> {
+        self.inner.favorite_events(past, page).await
+    }
+
+    /// Adds or removes a campus event favorite.
+    pub async fn set_event_favorite(&mut self, event_id: &str, favorited: bool) -> Result<(), Error> {
+        self.inner.set_event_favorite(event_id, favorited).await
+    }
+
+    /// Exports a campus event item to RFC 5545 `.ics` calendar text.
+    pub fn export_event_ics(&self, event: &crate::info_events::InfoEventItem) -> String {
+        self.inner.export_event_ics(event)
+    }
+
+    /// Loads portal app category and department filter options.
+    pub async fn portal_app_filters(
+        &mut self,
+    ) -> Result<crate::info_portal_apps::PortalAppFilters, Error> {
+        self.inner.portal_app_filters().await
+    }
+
+    /// Loads all grouped student portal apps.
+    pub async fn portal_apps_all(
+        &mut self,
+    ) -> Result<Vec<crate::info_portal_apps::PortalAppCategoryGroup>, Error> {
+        self.inner.portal_apps_all().await
+    }
+
+    /// Searches portal apps by keyword.
+    pub async fn search_portal_apps(
+        &mut self,
+        keyword: &str,
+        page: u32,
+    ) -> Result<Vec<crate::info_portal_apps::PortalAppEntry>, Error> {
+        self.inner.search_portal_apps(keyword, page).await
+    }
+
+    /// Adds or removes a portal app favorite.
+    pub async fn set_portal_app_favorite(
+        &mut self,
+        yyfw_id: &str,
+        favorited: bool,
+    ) -> Result<(), Error> {
+        self.inner.set_portal_app_favorite(yyfw_id, favorited).await
+    }
+
+    /// Loads portal search suggestions and optional tag autocomplete.
+    pub async fn search_suggestions(
+        &mut self,
+        query: Option<&str>,
+    ) -> Result<crate::info_portal_apps::PortalSearchSuggestions, Error> {
+        self.inner.search_suggestions(query).await
+    }
+
+    /// Loads department service guide units (`xjgfwcx`).
+    pub async fn department_guide_units(
+        &mut self,
+    ) -> Result<Vec<crate::info_portal_apps::DepartmentGuideUnit>, Error> {
+        self.inner.department_guide_units().await
+    }
+
+    /// Loads department phonebook entries for a given unit code (`dwh`).
+    pub async fn department_phonebook(
+        &mut self,
+        unit_code: &str,
+    ) -> Result<Vec<crate::info_portal_apps::DepartmentPhoneEntry>, Error> {
+        self.inner.department_phonebook(unit_code).await
+    }
+
+    /// Loads campus news headline carousel items.
+    pub async fn campus_headlines(
+        &mut self,
+    ) -> Result<Vec<crate::info_extras_read::CampusHeadlineItem>, Error> {
+        self.inner.campus_headlines().await
+    }
+
+    /// Loads student news channels.
+    pub async fn student_news_channels(
+        &mut self,
+    ) -> Result<Vec<crate::info_extras_read::InfoStudentNewsChannel>, Error> {
+        self.inner.student_news_channels().await
+    }
+
+    /// Likes or unlikes an INFO news article.
+    pub async fn set_news_like(&mut self, xxid: &str, liked: bool) -> Result<(), Error> {
+        self.inner.set_news_like(xxid, liked).await
+    }
+
+    /// Loads the read-only graduate academic progress overview from `zhjw`.
+    pub async fn graduate_progress_overview(
+        &mut self,
+    ) -> Result<crate::info_extras_read::GraduateProgressOverview, Error> {
+        self.inner.graduate_progress_overview().await
+    }
+
+    /// Loads graduate self-print applications (`"transcript"` or `"enrollment"`).
+    pub async fn self_print_applications(
+        &mut self,
+        kind: &str,
+    ) -> Result<Vec<crate::info_extras_read::SelfPrintApplication>, Error> {
+        self.inner.self_print_applications(kind).await
     }
 }

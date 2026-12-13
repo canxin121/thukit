@@ -1,0 +1,2451 @@
+//! Tsinghua INFO Portal (`gxfw_fg`) Workbench endpoint constants, DTOs,
+//! input validators, and strict JSON/HTML parsers.
+//!
+//! This module is intentionally transport-free: it defines the relative route
+//! paths, validates caller inputs, and strictly parses upstream JSON envelopes
+//! and HTML documents into typed DTOs without ever silently converting
+//! malformed JSON, HTML login redirects, or envelope errors into empty lists.
+
+use scraper::{ElementRef, Html, Node, Selector};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use thiserror::Error;
+
+// ---------------------------------------------------------------------------
+// Endpoint path constants
+// ---------------------------------------------------------------------------
+
+pub const WORKBENCH_CALENDAR_PATH: &str = "/b/info/gxfw_fg/common/xl";
+pub const WORKBENCH_TODO_LIST_PATH: &str = "/b/info/gxfw_fg/common/todo/xtList";
+pub const WORKBENCH_TODO_MORE_PATH: &str = "/b/info/gxfw_fg/common/todo/xtList/more";
+pub const WORKBENCH_TODO_DONE_PATH: &str = "/b/info/gxfw_fg/common/todo/pageList";
+pub const WORKBENCH_TODO_CLEAR_CACHE_PATH: &str = "/b/info/gxfw_fg/common/todo/clearCache";
+pub const WORKBENCH_DEADLINE_LIST_PATH: &str = "/b/info/gxfw_fg/common/deadline/list";
+pub const WORKBENCH_MSG_UNREAD_COUNT_PATH: &str = "/b/info/gxfw_fg/common/msg/unReadCount";
+pub const WORKBENCH_MSG_UNREAD_FIVE_PATH: &str = "/b/info/gxfw_fg/common/msg/unReadlist/five";
+pub const WORKBENCH_MSG_PAGE_LIST_PATH: &str = "/b/info/gxfw_fg/common/msg/pageList";
+pub const WORKBENCH_MSG_VIEW_PREFIX: &str = "/f/info/gxfw_fg/common/msg/view";
+pub const WORKBENCH_MSG_MARK_READ_PATH: &str = "/b/info/gxfw_fg/common/msg/updateRead";
+pub const WORKBENCH_FREQUENT_APPS_PATH: &str = "/b/info/gxfw_fg/common/cyfw";
+pub const WORKBENCH_FAVORITE_APPS_PATH: &str = "/b/info/gxfw_fg/common/queryFavoriteAppList";
+pub const WORKBENCH_UPDATE_FAVORITE_SORT_PATH: &str = "/b/info/gxfw_fg/common/updateFavoriteSort";
+pub const WORKBENCH_FAVORITE_DEPS_PATH: &str = "/b/info/gxfw_fg/common/queryFavoriteDepInfo";
+pub const WORKBENCH_LAST_LOGIN_PATH: &str = "/b/info/gxfw_fg/common/zjdlsj";
+pub const WORKBENCH_LOGIN_LOG_PATH: &str = "/f/info/gxfw_fg/common/loginLog";
+
+/// Upper bound on accepted JSON/HTML workbench response payloads.
+pub const MAX_WORKBENCH_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
+/// Upper bound on accepted write-endpoint JSON response payloads.
+pub const MAX_WORKBENCH_WRITE_RESPONSE_BYTES: usize = 64 * 1024;
+
+const MAX_IDENTIFIER_LEN: usize = 128;
+const MAX_FAVORITE_SORT_ITEMS: usize = 200;
+const MAX_COLLECTION_ITEMS: usize = 2_000;
+const WRITE_SUCCESS_RESULT: &str = "success";
+
+// ---------------------------------------------------------------------------
+// Error types
+// ---------------------------------------------------------------------------
+
+/// Errors produced when validating workbench inputs or parsing INFO workbench
+/// JSON/HTML responses.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum InfoWorkbenchError {
+    #[error("invalid workbench input `{field}`: {reason}")]
+    InvalidInput { field: &'static str, reason: String },
+
+    #[error("workbench response exceeds maximum size of {max_bytes} bytes")]
+    ResponseTooLarge { max_bytes: usize },
+
+    #[error("workbench response is an HTML login page")]
+    HtmlLoginPage,
+
+    #[error("workbench response indicates that INFO login or session is required")]
+    LoginRequired,
+
+    #[error("workbench response is HTML instead of expected JSON")]
+    HtmlPage,
+
+    #[error("workbench response JSON is malformed: {message}")]
+    MalformedJson { message: String },
+
+    #[error("workbench service returned a business failure: {message:?}")]
+    BusinessFailure { message: Option<String> },
+
+    #[error("workbench {context} payload is malformed at `{field}`: {reason}")]
+    MalformedPayload {
+        context: &'static str,
+        field: String,
+        reason: String,
+    },
+
+    #[error("workbench {context} HTML is malformed: {reason}")]
+    HtmlMalformed {
+        context: &'static str,
+        reason: String,
+    },
+}
+
+// ---------------------------------------------------------------------------
+// Typed DTOs
+// ---------------------------------------------------------------------------
+
+/// Academic calendar state returned by `/b/info/gxfw_fg/common/xl`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InfoAcademicCalendarState {
+    pub term_code: String,
+    pub term_name: String,
+    pub term_name_en: String,
+    pub week_label: String,
+    pub weekday_label: String,
+    pub date: String,
+    pub date_label: String,
+    pub term_start_date: String,
+}
+
+/// One pending todo entry inside a workbench todo group.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InfoWorkbenchTodoItem {
+    pub title: String,
+    pub url: String,
+    pub created_at: String,
+}
+
+/// A grouped application todo bucket returned by `/b/info/gxfw_fg/common/todo/xtList`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InfoWorkbenchTodoGroup {
+    pub id: String,
+    pub app_id: String,
+    pub yyfw_id: String,
+    pub app_name: String,
+    pub department: String,
+    pub count: u32,
+    pub updated_at: String,
+    pub items: Vec<InfoWorkbenchTodoItem>,
+}
+
+/// One completed todo entry returned by `/b/info/gxfw_fg/common/todo/pageList?status=1`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InfoWorkbenchDoneTodo {
+    pub title: String,
+    pub url: String,
+    pub created_at: String,
+}
+
+/// Paginated completed-todo response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InfoWorkbenchDonePage {
+    pub page: u32,
+    pub total_pages: u32,
+    pub total_rows: u32,
+    pub items: Vec<InfoWorkbenchDoneTodo>,
+}
+
+/// A countdown/deadline entry returned by `/b/info/gxfw_fg/common/deadline/list`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InfoWorkbenchDeadline {
+    pub title: String,
+    pub url: String,
+    pub content_text: String,
+    pub days_remaining: i32,
+    pub date_prefix: String,
+    pub date_suffix: String,
+}
+
+/// One portal message summary entry.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InfoPortalMessage {
+    pub id: String,
+    pub title: String,
+    pub source: String,
+    pub created_at: String,
+    pub is_read: bool,
+}
+
+/// Paginated portal message list response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InfoPortalMessagePage {
+    pub page: u32,
+    pub total_pages: u32,
+    pub total_rows: u32,
+    pub items: Vec<InfoPortalMessage>,
+}
+
+/// Parsed portal message detail page from `/f/info/gxfw_fg/common/msg/view/{msg_id}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InfoPortalMessageDetail {
+    pub id: String,
+    pub title: String,
+    pub source: String,
+    pub created_at: String,
+    pub content_text: String,
+    pub content_html: String,
+}
+
+/// A frequent or favorite workbench application entry.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InfoWorkbenchApp {
+    pub favorite_id: String,
+    pub yyfw_id: String,
+    pub name: String,
+    pub name_en: String,
+    pub category: String,
+    pub department: String,
+    pub url: String,
+    pub mobile_friendly: bool,
+}
+
+/// A favorite department entry returned by `/b/info/gxfw_fg/common/queryFavoriteDepInfo`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InfoFavoriteDepartment {
+    pub code: String,
+    pub name: String,
+}
+
+/// One login log row parsed from `/f/info/gxfw_fg/common/loginLog`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InfoLoginLogEntry {
+    pub login_time: String,
+    pub ip_address: String,
+    pub location_or_note: String,
+}
+
+/// Aggregated workbench snapshot assembled from individual workbench endpoints.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InfoWorkbenchSummary {
+    pub calendar: Option<InfoAcademicCalendarState>,
+    pub todo_groups: Vec<InfoWorkbenchTodoGroup>,
+    pub total_todo_count: u32,
+    pub deadlines: Vec<InfoWorkbenchDeadline>,
+    pub unread_message_count: u32,
+    pub recent_unread_messages: Vec<InfoPortalMessage>,
+    pub last_login_time: Option<String>,
+}
+
+impl InfoWorkbenchSummary {
+    /// Builds a summary and computes `total_todo_count` from `todo_groups`
+    /// using saturating addition.
+    pub fn from_parts(
+        calendar: Option<InfoAcademicCalendarState>,
+        todo_groups: Vec<InfoWorkbenchTodoGroup>,
+        deadlines: Vec<InfoWorkbenchDeadline>,
+        unread_message_count: u32,
+        recent_unread_messages: Vec<InfoPortalMessage>,
+        last_login_time: Option<String>,
+    ) -> Self {
+        let total_todo_count = todo_groups
+            .iter()
+            .fold(0u32, |acc, group| acc.saturating_add(group.count));
+        Self {
+            calendar,
+            todo_groups,
+            total_todo_count,
+            deadlines,
+            unread_message_count,
+            recent_unread_messages,
+            last_login_time,
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Input validation & request parameter builders
+// ---------------------------------------------------------------------------
+
+/// Validates a portal message identifier before embedding it in a path or form
+/// parameter. Rejects empty strings, whitespace, control characters, path
+/// traversal, and URL/query delimiters.
+pub fn validate_message_id(msg_id: &str) -> Result<String, InfoWorkbenchError> {
+    validate_safe_identifier("msg_id", msg_id)
+}
+
+/// Validates a comma-separated `scids` string for `updateFavoriteSort`.
+///
+/// Requires at least one non-empty identifier, rejects empty segments (such as
+/// leading, trailing, or consecutive commas), rejects duplicate IDs, and
+/// restricts each ID to safe identifier characters (`[A-Za-z0-9_-]`).
+pub fn validate_favorite_sort_scids(scids: &str) -> Result<String, InfoWorkbenchError> {
+    let trimmed = scids.trim();
+    if trimmed.is_empty() {
+        return Err(invalid_input("scids", "must not be empty"));
+    }
+    let parts: Vec<&str> = trimmed.split(',').collect();
+    validate_favorite_sort_ids(&parts)
+}
+
+/// Validates a slice of favorite IDs (`scid`) and formats them as a canonical
+/// comma-separated `scids` value for `updateFavoriteSort`.
+pub fn validate_favorite_sort_ids(scids: &[&str]) -> Result<String, InfoWorkbenchError> {
+    if scids.is_empty() {
+        return Err(invalid_input("scids", "must contain at least one scid"));
+    }
+    if scids.len() > MAX_FAVORITE_SORT_ITEMS {
+        return Err(invalid_input(
+            "scids",
+            format!("must contain at most {MAX_FAVORITE_SORT_ITEMS} items"),
+        ));
+    }
+
+    let mut normalized = Vec::with_capacity(scids.len());
+    for raw in scids {
+        let id = validate_safe_identifier("scids", raw)?;
+        if normalized.contains(&id) {
+            return Err(invalid_input("scids", format!("duplicate scid `{id}`")));
+        }
+        normalized.push(id);
+    }
+    Ok(normalized.join(","))
+}
+
+/// Validates a 1-based page number.
+pub fn validate_page(page: u32) -> Result<u32, InfoWorkbenchError> {
+    if page == 0 {
+        return Err(invalid_input("page", "must be at least 1"));
+    }
+    Ok(page)
+}
+
+/// Builds the relative path `/f/info/gxfw_fg/common/msg/view/{msg_id}` after
+/// validating `msg_id`.
+pub fn message_view_path(msg_id: &str) -> Result<String, InfoWorkbenchError> {
+    let id = validate_message_id(msg_id)?;
+    Ok(format!("{WORKBENCH_MSG_VIEW_PREFIX}/{id}"))
+}
+
+/// Builds the query parameters for `WORKBENCH_MSG_PAGE_LIST_PATH`.
+pub fn message_page_query(
+    is_read: bool,
+    page: u32,
+) -> Result<Vec<(String, String)>, InfoWorkbenchError> {
+    let page = validate_page(page)?;
+    Ok(vec![
+        (
+            "status".to_owned(),
+            if is_read { "1" } else { "0" }.to_owned(),
+        ),
+        ("page".to_owned(), page.to_string()),
+    ])
+}
+
+/// Builds the query parameters for `WORKBENCH_TODO_DONE_PATH` (`status=1`).
+pub fn done_todo_page_query(page: u32) -> Result<Vec<(String, String)>, InfoWorkbenchError> {
+    let page = validate_page(page)?;
+    Ok(vec![
+        ("status".to_owned(), "1".to_owned()),
+        ("page".to_owned(), page.to_string()),
+    ])
+}
+
+/// Builds the query parameters for `WORKBENCH_FAVORITE_APPS_PATH` (`lx=2`).
+pub fn favorite_apps_query() -> Vec<(String, String)> {
+    vec![("lx".to_owned(), "2".to_owned())]
+}
+
+/// Builds the form/query parameters for `WORKBENCH_UPDATE_FAVORITE_SORT_PATH`.
+pub fn update_favorite_sort_params(
+    scids: &str,
+) -> Result<Vec<(String, String)>, InfoWorkbenchError> {
+    let validated = validate_favorite_sort_scids(scids)?;
+    Ok(vec![("scids".to_owned(), validated)])
+}
+
+/// Builds the form/query parameters for `WORKBENCH_MSG_MARK_READ_PATH`.
+pub fn mark_message_read_params(
+    msg_id: &str,
+) -> Result<Vec<(String, String)>, InfoWorkbenchError> {
+    let validated = validate_message_id(msg_id)?;
+    Ok(vec![("xxid".to_owned(), validated)])
+}
+
+fn validate_safe_identifier(field: &'static str, raw: &str) -> Result<String, InfoWorkbenchError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(invalid_input(field, "must not be empty"));
+    }
+    if trimmed.len() > MAX_IDENTIFIER_LEN {
+        return Err(invalid_input(
+            field,
+            format!("must be at most {MAX_IDENTIFIER_LEN} bytes"),
+        ));
+    }
+    if !trimmed
+        .bytes()
+        .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+    {
+        return Err(invalid_input(
+            field,
+            "must contain only ASCII alphanumeric, `_`, or `-` characters",
+        ));
+    }
+    Ok(trimmed.to_owned())
+}
+
+fn invalid_input(field: &'static str, reason: impl Into<String>) -> InfoWorkbenchError {
+    InfoWorkbenchError::InvalidInput {
+        field,
+        reason: reason.into(),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Strict JSON parsers
+// ---------------------------------------------------------------------------
+
+/// Parses `/b/info/gxfw_fg/common/xl` into [`InfoAcademicCalendarState`].
+pub fn parse_academic_calendar_state(
+    body: &str,
+) -> Result<InfoAcademicCalendarState, InfoWorkbenchError> {
+    const CTX: &str = "academic_calendar";
+    let root = parse_json_envelope(body, CTX, MAX_WORKBENCH_RESPONSE_BYTES)?;
+    let object = require_object_field(&root, "object", CTX)?;
+
+    let term_code = required_string(object, "xnxq", CTX)?;
+    let term_name = optional_string(object, "xnxqmc", CTX)?;
+    let term_name_en = optional_string(object, "xnxqywmc", CTX)?;
+    let week_label = optional_string(object, "zcmc", CTX)?;
+    let weekday_label = optional_string(object, "xqmc", CTX)?;
+    let date = required_string(object, "rq", CTX)?;
+    let date_label = optional_string(object, "rqmc", CTX)?;
+    let term_start_date = optional_string(object, "jyzdyt", CTX)?;
+
+    Ok(InfoAcademicCalendarState {
+        term_code,
+        term_name,
+        term_name_en,
+        week_label,
+        weekday_label,
+        date,
+        date_label,
+        term_start_date,
+    })
+}
+
+/// Parses `/b/info/gxfw_fg/common/todo/xtList` (and `/more`) into grouped todo
+/// buckets.
+pub fn parse_workbench_todo_groups(
+    body: &str,
+) -> Result<Vec<InfoWorkbenchTodoGroup>, InfoWorkbenchError> {
+    const CTX: &str = "todo_groups";
+    let root = parse_json_envelope(body, CTX, MAX_WORKBENCH_RESPONSE_BYTES)?;
+    let rows = require_object_array(&root, CTX)?;
+
+    let mut groups = Vec::with_capacity(rows.len());
+    for (index, row_value) in rows.iter().enumerate() {
+        let row = row_value.as_object().ok_or_else(|| {
+            malformed_payload(CTX, format!("object[{index}]"), "must be an object")
+        })?;
+
+        let id = optional_string(row, "id", CTX)?;
+        let app_id = optional_string(row, "apiappid", CTX)?;
+        let yyfw_id = optional_string(row, "yyfwid", CTX)?;
+        let app_name = required_indexed_string(row, index, "yyfwmc", CTX)?;
+        let department = optional_string(row, "fzbmmc", CTX)?;
+        let count = required_indexed_u32(row, index, "dbs", CTX)?;
+        let updated_at = optional_string(row, "gxsj", CTX)?;
+
+        let items = parse_nested_todo_items(row, index, CTX)?;
+
+        groups.push(InfoWorkbenchTodoGroup {
+            id,
+            app_id,
+            yyfw_id,
+            app_name,
+            department,
+            count,
+            updated_at,
+            items,
+        });
+    }
+
+    Ok(groups)
+}
+
+fn parse_nested_todo_items(
+    row: &Map<String, Value>,
+    group_index: usize,
+    ctx: &'static str,
+) -> Result<Vec<InfoWorkbenchTodoItem>, InfoWorkbenchError> {
+    let candidates = ["dbList", "todoList", "list", "dataList", "items"];
+    let Some((field_name, field_value)) = candidates
+        .iter()
+        .find_map(|key| row.get(*key).map(|v| (*key, v)))
+    else {
+        return Ok(Vec::new());
+    };
+
+    if field_value.is_null() {
+        return Ok(Vec::new());
+    }
+
+    let array = field_value.as_array().ok_or_else(|| {
+        malformed_payload(
+            ctx,
+            format!("object[{group_index}].{field_name}"),
+            "must be an array or null",
+        )
+    })?;
+    if array.len() > MAX_COLLECTION_ITEMS {
+        return Err(malformed_payload(
+            ctx,
+            format!("object[{group_index}].{field_name}"),
+            "exceeds maximum item count",
+        ));
+    }
+
+    let mut items = Vec::with_capacity(array.len());
+    for (item_index, item_value) in array.iter().enumerate() {
+        let item = item_value.as_object().ok_or_else(|| {
+            malformed_payload(
+                ctx,
+                format!("object[{group_index}].{field_name}[{item_index}]"),
+                "must be an object",
+            )
+        })?;
+        let title_raw = required_string_at(
+            item,
+            "dbbt",
+            ctx,
+            &format!("object[{group_index}].{field_name}[{item_index}].dbbt"),
+        )?;
+        let title = clean_plain_text(&title_raw);
+        if title.is_empty() {
+            return Err(malformed_payload(
+                ctx,
+                format!("object[{group_index}].{field_name}[{item_index}].dbbt"),
+                "title must not be empty",
+            ));
+        }
+        let url = optional_string_at(
+            item,
+            "dburl",
+            ctx,
+            &format!("object[{group_index}].{field_name}[{item_index}].dburl"),
+        )?;
+        let created_at = optional_string_at(
+            item,
+            "cjsjStr",
+            ctx,
+            &format!("object[{group_index}].{field_name}[{item_index}].cjsjStr"),
+        )?;
+        items.push(InfoWorkbenchTodoItem {
+            title,
+            url,
+            created_at,
+        });
+    }
+
+    Ok(items)
+}
+
+/// Parses `/b/info/gxfw_fg/common/todo/pageList` (`status=1`) into
+/// [`InfoWorkbenchDonePage`].
+pub fn parse_workbench_done_page(
+    body: &str,
+) -> Result<InfoWorkbenchDonePage, InfoWorkbenchError> {
+    const CTX: &str = "todo_done_page";
+    let root = parse_json_envelope(body, CTX, MAX_WORKBENCH_RESPONSE_BYTES)?;
+    let page_obj = require_object_field(&root, "object", CTX)?;
+
+    let (page, total_pages, total_rows, rows) = extract_paged_collection(page_obj, CTX)?;
+    let mut items = Vec::with_capacity(rows.len());
+
+    for (index, row_value) in rows.iter().enumerate() {
+        let row = row_value.as_object().ok_or_else(|| {
+            malformed_payload(CTX, format!("items[{index}]"), "must be an object")
+        })?;
+        let title_raw = required_indexed_string(row, index, "dbbt", CTX)?;
+        let title = clean_plain_text(&title_raw);
+        if title.is_empty() {
+            return Err(malformed_payload(
+                CTX,
+                format!("items[{index}].dbbt"),
+                "title must not be empty",
+            ));
+        }
+        let url = optional_indexed_string(row, index, "yburl", CTX)?;
+        let created_at = optional_indexed_string(row, index, "cjsjStr", CTX)?;
+
+        items.push(InfoWorkbenchDoneTodo {
+            title,
+            url,
+            created_at,
+        });
+    }
+
+    if total_pages == 0 && !items.is_empty() {
+        return Err(malformed_payload(
+            CTX,
+            "object.totalPages",
+            "totalPages cannot be 0 when items are non-empty",
+        ));
+    }
+
+    Ok(InfoWorkbenchDonePage {
+        page,
+        total_pages,
+        total_rows,
+        items,
+    })
+}
+
+/// Parses `/b/info/gxfw_fg/common/deadline/list` into countdown items.
+///
+/// Strips HTML markup and decodes HTML entities from `djsnr` into
+/// `content_text`.
+pub fn parse_workbench_deadlines(
+    body: &str,
+) -> Result<Vec<InfoWorkbenchDeadline>, InfoWorkbenchError> {
+    const CTX: &str = "deadlines";
+    let root = parse_json_envelope(body, CTX, MAX_WORKBENCH_RESPONSE_BYTES)?;
+    let rows = require_object_array(&root, CTX)?;
+
+    let mut deadlines = Vec::with_capacity(rows.len());
+    for (index, row_value) in rows.iter().enumerate() {
+        let row = row_value.as_object().ok_or_else(|| {
+            malformed_payload(CTX, format!("object[{index}]"), "must be an object")
+        })?;
+        let title_raw = required_indexed_string(row, index, "djsbt", CTX)?;
+        let title = clean_plain_text(&title_raw);
+        if title.is_empty() {
+            return Err(malformed_payload(
+                CTX,
+                format!("object[{index}].djsbt"),
+                "title must not be empty",
+            ));
+        }
+        let url = optional_indexed_string(row, index, "djsurl", CTX)?;
+        let raw_content = optional_indexed_string_allow_multiline(row, index, "djsnr", CTX)?;
+        let content_text = strip_html_and_unescape(&raw_content);
+        let days_remaining = required_indexed_i32(row, index, "ts", CTX)?;
+        let date_prefix = optional_indexed_string(row, index, "jzrqqms", CTX)?;
+        let date_suffix = optional_indexed_string(row, index, "jzrqhms", CTX)?;
+
+        deadlines.push(InfoWorkbenchDeadline {
+            title,
+            url,
+            content_text,
+            days_remaining,
+            date_prefix,
+            date_suffix,
+        });
+    }
+
+    Ok(deadlines)
+}
+
+/// Parses `/b/info/gxfw_fg/common/msg/unReadCount` into an unread message count.
+pub fn parse_unread_message_count(body: &str) -> Result<u32, InfoWorkbenchError> {
+    const CTX: &str = "unread_message_count";
+    let root = parse_json_envelope(body, CTX, MAX_WORKBENCH_RESPONSE_BYTES)?;
+    let object = root
+        .get("object")
+        .ok_or_else(|| malformed_payload(CTX, "object", "missing required field"))?;
+
+    match object {
+        Value::Number(_) | Value::String(_) => parse_u32_value(object, CTX, "object"),
+        Value::Object(map) => {
+            for key in ["unReadCount", "unreadCount", "count", "total"] {
+                if let Some(value) = map.get(key) {
+                    return parse_u32_value(value, CTX, &format!("object.{key}"));
+                }
+            }
+            Err(malformed_payload(
+                CTX,
+                "object",
+                "expected integer count or object with count field",
+            ))
+        }
+        _ => Err(malformed_payload(
+            CTX,
+            "object",
+            "must be a non-negative integer, numeric string, or count object",
+        )),
+    }
+}
+
+/// Parses `/b/info/gxfw_fg/common/msg/unReadlist/five` into unread messages.
+pub fn parse_unread_messages_five(
+    body: &str,
+) -> Result<Vec<InfoPortalMessage>, InfoWorkbenchError> {
+    const CTX: &str = "unread_messages_five";
+    let root = parse_json_envelope(body, CTX, MAX_WORKBENCH_RESPONSE_BYTES)?;
+    let rows = require_object_array(&root, CTX)?;
+
+    rows.iter()
+        .enumerate()
+        .map(|(index, row)| parse_portal_message_row(row, index, false, CTX))
+        .collect()
+}
+
+/// Parses `/b/info/gxfw_fg/common/msg/pageList` (`status=0|1`, `page=1..`) into
+/// [`InfoPortalMessagePage`].
+pub fn parse_message_page(
+    body: &str,
+    is_read: bool,
+) -> Result<InfoPortalMessagePage, InfoWorkbenchError> {
+    const CTX: &str = "message_page";
+    let root = parse_json_envelope(body, CTX, MAX_WORKBENCH_RESPONSE_BYTES)?;
+    let page_obj = require_object_field(&root, "object", CTX)?;
+
+    let (page, total_pages, total_rows, rows) = extract_paged_collection(page_obj, CTX)?;
+    let items = rows
+        .iter()
+        .enumerate()
+        .map(|(index, row)| parse_portal_message_row(row, index, is_read, CTX))
+        .collect::<Result<Vec<_>, _>>()?;
+
+    if total_pages == 0 && !items.is_empty() {
+        return Err(malformed_payload(
+            CTX,
+            "object.totalPages",
+            "totalPages cannot be 0 when items are non-empty",
+        ));
+    }
+
+    Ok(InfoPortalMessagePage {
+        page,
+        total_pages,
+        total_rows,
+        items,
+    })
+}
+
+fn parse_portal_message_row(
+    value: &Value,
+    index: usize,
+    is_read: bool,
+    ctx: &'static str,
+) -> Result<InfoPortalMessage, InfoWorkbenchError> {
+    let row = value
+        .as_object()
+        .ok_or_else(|| malformed_payload(ctx, format!("items[{index}]"), "must be an object"))?;
+
+    let id = if let Some(raw_xxid) = row.get("xxid") {
+        parse_non_empty_id_value(raw_xxid, ctx, &format!("items[{index}].xxid"))?
+    } else if let Some(raw_id) = row.get("id") {
+        parse_non_empty_id_value(raw_id, ctx, &format!("items[{index}].id"))?
+    } else {
+        return Err(malformed_payload(
+            ctx,
+            format!("items[{index}].xxid"),
+            "missing required `xxid` or `id` field",
+        ));
+    };
+
+    let title_raw = required_indexed_string(row, index, "xxbt", ctx)?;
+    let title = clean_plain_text(&title_raw);
+    if title.is_empty() {
+        return Err(malformed_payload(
+            ctx,
+            format!("items[{index}].xxbt"),
+            "title must not be empty",
+        ));
+    }
+    let source = optional_indexed_string(row, index, "xxly", ctx)?;
+    let created_at = optional_indexed_string(row, index, "cjsjStr", ctx)?;
+
+    Ok(InfoPortalMessage {
+        id,
+        title,
+        source,
+        created_at,
+        is_read,
+    })
+}
+
+/// Parses `/b/info/gxfw_fg/common/cyfw` and
+/// `/b/info/gxfw_fg/common/queryFavoriteAppList` into [`InfoWorkbenchApp`] items.
+pub fn parse_workbench_apps(body: &str) -> Result<Vec<InfoWorkbenchApp>, InfoWorkbenchError> {
+    const CTX: &str = "workbench_apps";
+    let root = parse_json_envelope(body, CTX, MAX_WORKBENCH_RESPONSE_BYTES)?;
+    let rows = require_object_array(&root, CTX)?;
+
+    let mut apps = Vec::with_capacity(rows.len());
+    for (index, row_value) in rows.iter().enumerate() {
+        let row = row_value.as_object().ok_or_else(|| {
+            malformed_payload(CTX, format!("object[{index}]"), "must be an object")
+        })?;
+        let favorite_id = optional_indexed_string(row, index, "scid", CTX)?;
+        let yyfw_id = optional_indexed_string(row, index, "yyfwid", CTX)?;
+        let name = required_indexed_string(row, index, "yyfwmc", CTX)?;
+        let name_en = optional_indexed_string(row, index, "yyfwywmc", CTX)?;
+        let category = optional_indexed_string(row, index, "fwlbmc", CTX)?;
+        let department = optional_indexed_string(row, index, "fzbmmc", CTX)?;
+        let url = optional_indexed_string(row, index, "url", CTX)?;
+        let mobile_friendly = parse_optional_bool_flag(row, index, "sbsp", CTX)?;
+
+        apps.push(InfoWorkbenchApp {
+            favorite_id,
+            yyfw_id,
+            name,
+            name_en,
+            category,
+            department,
+            url,
+            mobile_friendly,
+        });
+    }
+
+    Ok(apps)
+}
+
+/// Parses `/b/info/gxfw_fg/common/queryFavoriteDepInfo` into favorite
+/// departments.
+pub fn parse_favorite_departments(
+    body: &str,
+) -> Result<Vec<InfoFavoriteDepartment>, InfoWorkbenchError> {
+    const CTX: &str = "favorite_departments";
+    let root = parse_json_envelope(body, CTX, MAX_WORKBENCH_RESPONSE_BYTES)?;
+    let rows = require_object_array(&root, CTX)?;
+
+    let mut departments = Vec::with_capacity(rows.len());
+    for (index, row_value) in rows.iter().enumerate() {
+        let row = row_value.as_object().ok_or_else(|| {
+            malformed_payload(CTX, format!("object[{index}]"), "must be an object")
+        })?;
+        let code = required_indexed_string(row, index, "id", CTX)?;
+        let name = required_indexed_string(row, index, "dwmc", CTX)?;
+        departments.push(InfoFavoriteDepartment { code, name });
+    }
+
+    Ok(departments)
+}
+
+/// Parses `/b/info/gxfw_fg/common/zjdlsj` into the optional last-login time
+/// string.
+pub fn parse_last_login_time(body: &str) -> Result<Option<String>, InfoWorkbenchError> {
+    const CTX: &str = "last_login_time";
+    let root = parse_json_envelope(body, CTX, MAX_WORKBENCH_RESPONSE_BYTES)?;
+    let Some(object) = root.get("object") else {
+        return Err(malformed_payload(CTX, "object", "missing required field"));
+    };
+
+    match object {
+        Value::Null => Ok(None),
+        Value::String(raw) => normalize_optional_timestamp(raw, CTX, "object"),
+        Value::Object(map) => {
+            for key in ["zjdlsj", "lastLoginTime", "loginTime", "time"] {
+                if let Some(value) = map.get(key) {
+                    return match value {
+                        Value::Null => Ok(None),
+                        Value::String(raw) => {
+                            normalize_optional_timestamp(raw, CTX, &format!("object.{key}"))
+                        }
+                        _ => Err(malformed_payload(
+                            CTX,
+                            format!("object.{key}"),
+                            "must be a string or null",
+                        )),
+                    };
+                }
+            }
+            Err(malformed_payload(
+                CTX,
+                "object",
+                "expected timestamp string, null, or object with zjdlsj/loginTime field",
+            ))
+        }
+        _ => Err(malformed_payload(
+            CTX,
+            "object",
+            "must be a string, null, or timestamp object",
+        )),
+    }
+}
+
+fn normalize_optional_timestamp(
+    raw: &str,
+    ctx: &'static str,
+    field: &str,
+) -> Result<Option<String>, InfoWorkbenchError> {
+    if raw.chars().any(char::is_control) {
+        return Err(malformed_payload(
+            ctx,
+            field,
+            "must not contain control characters",
+        ));
+    }
+    let trimmed = collapse_whitespace(raw);
+    if trimmed.is_empty() {
+        Ok(None)
+    } else {
+        Ok(Some(trimmed))
+    }
+}
+
+/// Verifies a workbench write response (`clearCache`, `updateRead`,
+/// `updateFavoriteSort`, etc.) strictly returned `result == "success"`.
+pub fn parse_write_result(body: &str) -> Result<(), InfoWorkbenchError> {
+    const CTX: &str = "write_result";
+    let root = parse_json_envelope(body, CTX, MAX_WORKBENCH_WRITE_RESPONSE_BYTES)?;
+    match root.get("result") {
+        Some(Value::String(result)) if result == WRITE_SUCCESS_RESULT => Ok(()),
+        Some(Value::String(other)) => Err(InfoWorkbenchError::BusinessFailure {
+            message: Some(other.clone()),
+        }),
+        Some(_) => Err(malformed_payload(CTX, "result", "must be a string")),
+        None => Err(malformed_payload(
+            CTX,
+            "result",
+            "missing required `result` field",
+        )),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Strict HTML parsers
+// ---------------------------------------------------------------------------
+
+/// Parses `/f/info/gxfw_fg/common/msg/view/{msg_id}` HTML into
+/// [`InfoPortalMessageDetail`].
+pub fn parse_message_detail_html(
+    id: &str,
+    html: &str,
+) -> Result<InfoPortalMessageDetail, InfoWorkbenchError> {
+    const CTX: &str = "message_detail";
+    let id = validate_message_id(id)?;
+    ensure_non_login_html(html, CTX)?;
+
+    let document = Html::parse_document(html);
+
+    let title = select_first_text(
+        &document,
+        &[
+            ".msg-title",
+            ".xx-title",
+            ".detail-title",
+            ".article-title",
+            "#xxbt",
+            "[data-field='xxbt']",
+            "h1",
+            "h2",
+            "h3",
+            ".title",
+            "title",
+        ],
+    )
+    .ok_or_else(|| InfoWorkbenchError::HtmlMalformed {
+        context: CTX,
+        reason: "message title element was not found".to_owned(),
+    })?;
+
+    let mut source = select_first_text(
+        &document,
+        &[
+            ".msg-source",
+            ".xx-source",
+            ".detail-source",
+            "#xxly",
+            "[data-field='xxly']",
+            ".source",
+        ],
+    )
+    .unwrap_or_default();
+
+    let mut created_at = select_first_text(
+        &document,
+        &[
+            ".msg-time",
+            ".xx-time",
+            ".detail-time",
+            "#cjsj",
+            "[data-field='cjsj']",
+            ".time",
+            ".date",
+        ],
+    )
+    .unwrap_or_default();
+
+    if source.is_empty() || created_at.is_empty() {
+        let meta_text = select_first_text(
+            &document,
+            &[".msg-meta", ".xx-meta", ".detail-meta", ".meta", ".info"],
+        )
+        .unwrap_or_default();
+        if source.is_empty() {
+            source = extract_labeled_value(&meta_text, &["来源：", "来源:", "发布单位：", "发送人："])
+                .unwrap_or_default();
+        }
+        if created_at.is_empty() {
+            created_at = extract_labeled_value(
+                &meta_text,
+                &["时间：", "时间:", "发布时间：", "发送时间："],
+            )
+            .unwrap_or_default();
+        }
+    }
+
+    let content_el = select_first_element(
+        &document,
+        &[
+            ".msg-content",
+            ".xx-content",
+            ".detail-content",
+            ".article-content",
+            "#xxnr",
+            "[data-field='xxnr']",
+            ".content",
+            "article",
+            "main",
+        ],
+    )
+    .ok_or_else(|| InfoWorkbenchError::HtmlMalformed {
+        context: CTX,
+        reason: "message content element was not found".to_owned(),
+    })?;
+
+    let content_html = content_el.inner_html().trim().to_owned();
+    let content_text = extract_visible_text(content_el);
+    if content_text.is_empty() {
+        return Err(InfoWorkbenchError::HtmlMalformed {
+            context: CTX,
+            reason: "message content is empty".to_owned(),
+        });
+    }
+
+    Ok(InfoPortalMessageDetail {
+        id,
+        title,
+        source,
+        created_at,
+        content_text,
+        content_html,
+    })
+}
+
+/// Parses `/f/info/gxfw_fg/common/loginLog` HTML table into login log entries.
+pub fn parse_login_log_html(html: &str) -> Result<Vec<InfoLoginLogEntry>, InfoWorkbenchError> {
+    const CTX: &str = "login_log";
+    ensure_non_login_html(html, CTX)?;
+
+    let document = Html::parse_document(html);
+    let table_sel = static_selector("table");
+    let tr_sel = static_selector("tr");
+    let th_sel = static_selector("th");
+    let td_sel = static_selector("td");
+
+    let table = document
+        .select(&table_sel)
+        .next()
+        .ok_or_else(|| InfoWorkbenchError::HtmlMalformed {
+            context: CTX,
+            reason: "login log table was not found".to_owned(),
+        })?;
+
+    let mut has_leading_index_col = false;
+    let mut entries = Vec::new();
+
+    for row in table.select(&tr_sel) {
+        let headers: Vec<String> = row
+            .select(&th_sel)
+            .map(extract_visible_text)
+            .collect();
+        if !headers.is_empty() {
+            if let Some(first) = headers.first() {
+                let first_lower = first.to_ascii_lowercase();
+                if first == "序号" || first == "#" || first_lower == "no" || first_lower == "no." {
+                    has_leading_index_col = true;
+                }
+            }
+            continue;
+        }
+
+        let td_elements: Vec<ElementRef<'_>> = row.select(&td_sel).collect();
+        if td_elements.is_empty() {
+            continue;
+        }
+
+        let cells: Vec<String> = td_elements.iter().copied().map(extract_visible_text).collect();
+
+        // Explicit empty-state table row (e.g., `<td colspan="3">暂无数据</td>`).
+        if cells.len() == 1 && is_empty_table_marker(&cells[0]) {
+            continue;
+        }
+
+        let data_cells: &[String] = if has_leading_index_col && cells.len() >= 3 {
+            &cells[1..]
+        } else {
+            &cells[..]
+        };
+
+        if data_cells.len() < 2 {
+            return Err(InfoWorkbenchError::HtmlMalformed {
+                context: CTX,
+                reason: format!(
+                    "expected at least 2 data columns per login log row, found {}",
+                    data_cells.len()
+                ),
+            });
+        }
+
+        let login_time = data_cells[0].clone();
+        let ip_address = data_cells[1].clone();
+        let location_or_note = data_cells.get(2).cloned().unwrap_or_default();
+
+        if login_time.is_empty() || ip_address.is_empty() {
+            return Err(InfoWorkbenchError::HtmlMalformed {
+                context: CTX,
+                reason: "login log row has empty login_time or ip_address".to_owned(),
+            });
+        }
+
+        entries.push(InfoLoginLogEntry {
+            login_time,
+            ip_address,
+            location_or_note,
+        });
+    }
+
+    Ok(entries)
+}
+
+// ---------------------------------------------------------------------------
+// Internal envelope, JSON, and HTML helpers
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HtmlClass {
+    LoginPage,
+    OtherHtml,
+}
+
+fn parse_json_envelope(
+    body: &str,
+    context: &'static str,
+    max_bytes: usize,
+) -> Result<Map<String, Value>, InfoWorkbenchError> {
+    if body.len() > max_bytes {
+        return Err(InfoWorkbenchError::ResponseTooLarge { max_bytes });
+    }
+    if let Some(html_class) = classify_html(body) {
+        return match html_class {
+            HtmlClass::LoginPage => Err(InfoWorkbenchError::HtmlLoginPage),
+            HtmlClass::OtherHtml => Err(InfoWorkbenchError::HtmlPage),
+        };
+    }
+
+    let trimmed = body.trim_start_matches('\u{feff}').trim();
+    if trimmed.is_empty() {
+        return Err(InfoWorkbenchError::MalformedJson {
+            message: "response body is empty".to_owned(),
+        });
+    }
+
+    let value: Value = serde_json::from_str(trimmed).map_err(|error| {
+        InfoWorkbenchError::MalformedJson {
+            message: error.to_string(),
+        }
+    })?;
+    let root = value
+        .as_object()
+        .ok_or_else(|| malformed_payload(context, "root", "response root must be a JSON object"))?;
+
+    inspect_envelope(root, context)?;
+    Ok(root.clone())
+}
+
+fn inspect_envelope(
+    root: &Map<String, Value>,
+    context: &'static str,
+) -> Result<(), InfoWorkbenchError> {
+    if let Some(result) = root.get("result") {
+        let result = result
+            .as_str()
+            .ok_or_else(|| malformed_payload(context, "result", "must be a string when present"))?;
+        if !result.eq_ignore_ascii_case(WRITE_SUCCESS_RESULT) {
+            return Err(classify_business_failure(root, result));
+        }
+    }
+
+    if let Some(success) = root.get("success") {
+        match success {
+            Value::Bool(true) => {}
+            Value::Bool(false) => return Err(classify_business_failure(root, "success=false")),
+            _ => {
+                return Err(malformed_payload(
+                    context,
+                    "success",
+                    "must be a boolean when present",
+                ));
+            }
+        }
+    }
+
+    if let Some(error) = root.get("error") {
+        match error {
+            Value::Null | Value::Bool(false) => {}
+            Value::Bool(true) => return Err(classify_business_failure(root, "error")),
+            Value::String(s) if s.trim().is_empty() => {}
+            Value::String(s) => return Err(classify_business_failure(root, s)),
+            _ => return Err(classify_business_failure(root, "error")),
+        }
+    }
+
+    for field in ["message", "msg"] {
+        let Some(message) = root.get(field).and_then(Value::as_str) else {
+            continue;
+        };
+        if has_login_marker(message) {
+            return Err(InfoWorkbenchError::LoginRequired);
+        }
+        if has_failure_marker(message) {
+            return Err(InfoWorkbenchError::BusinessFailure {
+                message: business_message(root, message),
+            });
+        }
+    }
+
+    Ok(())
+}
+
+fn classify_business_failure(root: &Map<String, Value>, fallback: &str) -> InfoWorkbenchError {
+    let message = business_message(root, fallback);
+    let has_login = ["msg", "message", "error"].iter().any(|field| {
+        root.get(*field)
+            .and_then(Value::as_str)
+            .is_some_and(has_login_marker)
+    });
+    if has_login_marker(fallback)
+        || has_login
+        || message.as_deref().is_some_and(has_login_marker)
+    {
+        InfoWorkbenchError::LoginRequired
+    } else {
+        InfoWorkbenchError::BusinessFailure { message }
+    }
+}
+
+fn business_message(root: &Map<String, Value>, fallback: &str) -> Option<String> {
+    for field in ["msg", "message", "error", "result"] {
+        if let Some(value) = root.get(field).and_then(Value::as_str) {
+            let trimmed = value.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_owned());
+            }
+        }
+    }
+    let fallback = fallback.trim();
+    (!fallback.is_empty()).then(|| fallback.to_owned())
+}
+
+fn classify_html(body: &str) -> Option<HtmlClass> {
+    let trimmed = body.trim_start_matches('\u{feff}').trim_start();
+    if matches!(trimmed.as_bytes().first(), Some(b'{' | b'[' | b'"')) {
+        return None;
+    }
+    if !trimmed.starts_with('<') {
+        return has_login_marker(trimmed).then_some(HtmlClass::LoginPage);
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    let compact: String = lower
+        .chars()
+        .filter(|ch| !ch.is_ascii_whitespace())
+        .collect();
+    let identity_form = contains_input_name(&compact, "i_user")
+        && contains_input_name(&compact, "i_pass")
+        && (compact.contains("password") || compact.contains("i_pass") || compact.contains("登录"));
+    let generic_login_form = lower.contains("<form")
+        && (lower.contains("password") || lower.contains("username") || lower.contains("登录"));
+    let webvpn_login = trimmed.contains("清华大学WebVPN") || trimmed.contains("您即将登录");
+
+    Some(
+        if identity_form || generic_login_form || webvpn_login || has_login_marker(&lower) {
+            HtmlClass::LoginPage
+        } else {
+            HtmlClass::OtherHtml
+        },
+    )
+}
+
+fn ensure_non_login_html(html: &str, context: &'static str) -> Result<(), InfoWorkbenchError> {
+    if html.len() > MAX_WORKBENCH_RESPONSE_BYTES {
+        return Err(InfoWorkbenchError::ResponseTooLarge {
+            max_bytes: MAX_WORKBENCH_RESPONSE_BYTES,
+        });
+    }
+    let trimmed = html.trim_start_matches('\u{feff}').trim();
+    if trimmed.is_empty() {
+        return Err(InfoWorkbenchError::HtmlMalformed {
+            context,
+            reason: "HTML document is empty".to_owned(),
+        });
+    }
+    match classify_html(trimmed) {
+        Some(HtmlClass::LoginPage) => Err(InfoWorkbenchError::HtmlLoginPage),
+        Some(HtmlClass::OtherHtml) => Ok(()),
+        None => Err(InfoWorkbenchError::HtmlMalformed {
+            context,
+            reason: "response does not appear to be an HTML document".to_owned(),
+        }),
+    }
+}
+
+fn contains_input_name(compact_html: &str, name: &str) -> bool {
+    [
+        format!("name=\"{name}\""),
+        format!("name='{name}'"),
+        format!("name={name}"),
+    ]
+    .iter()
+    .any(|pattern| compact_html.contains(pattern))
+}
+
+fn has_login_marker(value: &str) -> bool {
+    let lower = value.to_ascii_lowercase();
+    [
+        "/do/off/ui/auth/login",
+        "登录失效",
+        "登录已失效",
+        "登录超时",
+        "登陆超时",
+        "会话已过期",
+        "会话已失效",
+        "请先登录",
+        "请重新登录",
+        "未登录",
+        "请登录",
+        "session expired",
+        "not logged in",
+        "session invalid",
+        "login required",
+        "authentication required",
+        "unauthorized",
+    ]
+    .iter()
+    .any(|marker| lower.contains(marker))
+}
+
+fn has_failure_marker(value: &str) -> bool {
+    let lower = value.to_ascii_lowercase();
+    [
+        "系统异常",
+        "系统错误",
+        "内部错误",
+        "操作失败",
+        "请求失败",
+        "查询失败",
+        "无权限",
+        "没有权限",
+        "非法请求",
+        "参数错误",
+        "forbidden",
+        "internal server error",
+    ]
+    .iter()
+    .any(|marker| lower.contains(marker))
+}
+
+fn require_object_field<'a>(
+    root: &'a Map<String, Value>,
+    field: &str,
+    context: &'static str,
+) -> Result<&'a Map<String, Value>, InfoWorkbenchError> {
+    root.get(field)
+        .and_then(Value::as_object)
+        .ok_or_else(|| malformed_payload(context, field, "must be a JSON object"))
+}
+
+fn require_object_array<'a>(
+    root: &'a Map<String, Value>,
+    context: &'static str,
+) -> Result<&'a [Value], InfoWorkbenchError> {
+    let object = root
+        .get("object")
+        .ok_or_else(|| malformed_payload(context, "object", "missing required field"))?;
+
+    let slice = match object {
+        Value::Array(items) => items.as_slice(),
+        Value::Object(map) => {
+            let mut found = None;
+            for key in ["dataList", "resultList", "list", "rows"] {
+                if let Some(val) = map.get(key) {
+                    let arr = val.as_array().ok_or_else(|| {
+                        malformed_payload(context, format!("object.{key}"), "must be an array")
+                    })?;
+                    found = Some(arr.as_slice());
+                    break;
+                }
+            }
+            found.ok_or_else(|| {
+                malformed_payload(
+                    context,
+                    "object",
+                    "must be an array or an object containing dataList/resultList/list/rows",
+                )
+            })?
+        }
+        _ => {
+            return Err(malformed_payload(
+                context,
+                "object",
+                "must be an array or collection object",
+            ));
+        }
+    };
+
+    if slice.len() > MAX_COLLECTION_ITEMS {
+        return Err(malformed_payload(
+            context,
+            "object",
+            "collection exceeds maximum item limit",
+        ));
+    }
+    Ok(slice)
+}
+
+fn extract_paged_collection<'a>(
+    page_obj: &'a Map<String, Value>,
+    context: &'static str,
+) -> Result<(u32, u32, u32, &'a [Value]), InfoWorkbenchError> {
+    let rows = ["resultList", "dataList", "list", "rows"]
+        .iter()
+        .find_map(|key| page_obj.get(*key).map(|value| (*key, value)))
+        .ok_or_else(|| {
+            malformed_payload(
+                context,
+                "object",
+                "missing required list field (resultList/dataList/list/rows)",
+            )
+        })?;
+    let rows = rows
+        .1
+        .as_array()
+        .ok_or_else(|| malformed_payload(context, format!("object.{}", rows.0), "must be an array"))?
+        .as_slice();
+    if rows.len() > MAX_COLLECTION_ITEMS {
+        return Err(malformed_payload(
+            context,
+            "object",
+            "page exceeds maximum item limit",
+        ));
+    }
+
+    let page = optional_u32_any(
+        page_obj,
+        &["currentPage", "page", "pageNo", "pageNum"],
+        context,
+    )?
+    .unwrap_or(1);
+    let total_pages = optional_u32_any(page_obj, &["totalPages", "totalPage"], context)?
+        .ok_or_else(|| {
+            malformed_payload(
+                context,
+                "object.totalPages",
+                "missing required pagination field `totalPages`",
+            )
+        })?;
+    let total_rows = optional_u32_any(
+        page_obj,
+        &["totalRows", "totalCount", "total", "recordsTotal"],
+        context,
+    )?
+    .unwrap_or(rows.len() as u32);
+
+    Ok((page, total_pages, total_rows, rows))
+}
+
+fn required_string(
+    map: &Map<String, Value>,
+    field: &str,
+    context: &'static str,
+) -> Result<String, InfoWorkbenchError> {
+    required_string_at(map, field, context, &format!("object.{field}"))
+}
+
+fn required_indexed_string(
+    map: &Map<String, Value>,
+    index: usize,
+    field: &str,
+    context: &'static str,
+) -> Result<String, InfoWorkbenchError> {
+    required_string_at(map, field, context, &format!("object[{index}].{field}"))
+}
+
+fn required_string_at(
+    map: &Map<String, Value>,
+    field: &str,
+    context: &'static str,
+    path: &str,
+) -> Result<String, InfoWorkbenchError> {
+    let raw = map
+        .get(field)
+        .and_then(Value::as_str)
+        .ok_or_else(|| malformed_payload(context, path, "must be a non-empty string"))?;
+    if raw.chars().any(char::is_control) {
+        return Err(malformed_payload(
+            context,
+            path,
+            "must not contain control characters",
+        ));
+    }
+    let trimmed = collapse_whitespace(raw);
+    if trimmed.is_empty() {
+        return Err(malformed_payload(context, path, "must not be empty"));
+    }
+    Ok(trimmed)
+}
+
+fn optional_string(
+    map: &Map<String, Value>,
+    field: &str,
+    context: &'static str,
+) -> Result<String, InfoWorkbenchError> {
+    optional_string_at(map, field, context, &format!("object.{field}"))
+}
+
+fn optional_indexed_string(
+    map: &Map<String, Value>,
+    index: usize,
+    field: &str,
+    context: &'static str,
+) -> Result<String, InfoWorkbenchError> {
+    optional_string_at(map, field, context, &format!("object[{index}].{field}"))
+}
+
+fn optional_string_at(
+    map: &Map<String, Value>,
+    field: &str,
+    context: &'static str,
+    path: &str,
+) -> Result<String, InfoWorkbenchError> {
+    match map.get(field) {
+        None | Some(Value::Null) => Ok(String::new()),
+        Some(Value::String(raw)) => {
+            if raw.chars().any(char::is_control) {
+                return Err(malformed_payload(
+                    context,
+                    path,
+                    "must not contain control characters",
+                ));
+            }
+            Ok(collapse_whitespace(raw))
+        }
+        Some(_) => Err(malformed_payload(context, path, "must be a string or null")),
+    }
+}
+
+fn optional_indexed_string_allow_multiline(
+    map: &Map<String, Value>,
+    index: usize,
+    field: &str,
+    context: &'static str,
+) -> Result<String, InfoWorkbenchError> {
+    let path = format!("object[{index}].{field}");
+    match map.get(field) {
+        None | Some(Value::Null) => Ok(String::new()),
+        Some(Value::String(raw)) => Ok(raw.clone()),
+        Some(_) => Err(malformed_payload(context, path, "must be a string or null")),
+    }
+}
+
+fn parse_non_empty_id_value(
+    value: &Value,
+    context: &'static str,
+    path: &str,
+) -> Result<String, InfoWorkbenchError> {
+    let raw = match value {
+        Value::String(s) => s.trim().to_owned(),
+        Value::Number(n) => n.to_string(),
+        _ => {
+            return Err(malformed_payload(
+                context,
+                path,
+                "must be a non-empty string or integer id",
+            ));
+        }
+    };
+    if raw.is_empty() || raw.chars().any(char::is_control) {
+        return Err(malformed_payload(
+            context,
+            path,
+            "id must be non-empty and free of control characters",
+        ));
+    }
+    Ok(raw)
+}
+
+fn required_indexed_u32(
+    map: &Map<String, Value>,
+    index: usize,
+    field: &str,
+    context: &'static str,
+) -> Result<u32, InfoWorkbenchError> {
+    let path = format!("object[{index}].{field}");
+    let value = map
+        .get(field)
+        .ok_or_else(|| malformed_payload(context, &path, "missing required integer field"))?;
+    parse_u32_value(value, context, &path)
+}
+
+fn required_indexed_i32(
+    map: &Map<String, Value>,
+    index: usize,
+    field: &str,
+    context: &'static str,
+) -> Result<i32, InfoWorkbenchError> {
+    let path = format!("object[{index}].{field}");
+    let value = map
+        .get(field)
+        .ok_or_else(|| malformed_payload(context, &path, "missing required integer field"))?;
+    parse_i32_value(value, context, &path)
+}
+
+fn optional_u32_any(
+    map: &Map<String, Value>,
+    fields: &[&str],
+    context: &'static str,
+) -> Result<Option<u32>, InfoWorkbenchError> {
+    for field in fields {
+        if let Some(value) = map.get(*field) {
+            if value.is_null() {
+                continue;
+            }
+            return parse_u32_value(value, context, &format!("object.{field}")).map(Some);
+        }
+    }
+    Ok(None)
+}
+
+fn parse_u32_value(
+    value: &Value,
+    context: &'static str,
+    path: &str,
+) -> Result<u32, InfoWorkbenchError> {
+    match value {
+        Value::Number(num) => num
+            .as_u64()
+            .and_then(|v| u32::try_from(v).ok())
+            .ok_or_else(|| malformed_payload(context, path, "must be a non-negative 32-bit integer")),
+        Value::String(s) => s
+            .trim()
+            .parse::<u32>()
+            .map_err(|_| malformed_payload(context, path, "must be a non-negative integer string")),
+        _ => Err(malformed_payload(
+            context,
+            path,
+            "must be a non-negative integer or numeric string",
+        )),
+    }
+}
+
+fn parse_i32_value(
+    value: &Value,
+    context: &'static str,
+    path: &str,
+) -> Result<i32, InfoWorkbenchError> {
+    match value {
+        Value::Number(num) => num
+            .as_i64()
+            .and_then(|v| i32::try_from(v).ok())
+            .ok_or_else(|| malformed_payload(context, path, "must be a 32-bit integer")),
+        Value::String(s) => s
+            .trim()
+            .parse::<i32>()
+            .map_err(|_| malformed_payload(context, path, "must be an integer string")),
+        _ => Err(malformed_payload(
+            context,
+            path,
+            "must be an integer or integer string",
+        )),
+    }
+}
+
+fn parse_optional_bool_flag(
+    map: &Map<String, Value>,
+    index: usize,
+    field: &str,
+    context: &'static str,
+) -> Result<bool, InfoWorkbenchError> {
+    let path = format!("object[{index}].{field}");
+    match map.get(field) {
+        None | Some(Value::Null) => Ok(false),
+        Some(Value::Bool(b)) => Ok(*b),
+        Some(Value::Number(n)) => match n.as_i64() {
+            Some(0) => Ok(false),
+            Some(1) => Ok(true),
+            _ => Err(malformed_payload(context, path, "must be 0 or 1")),
+        },
+        Some(Value::String(s)) => match s.trim().to_ascii_lowercase().as_str() {
+            "" | "0" | "false" | "no" | "否" | "n" => Ok(false),
+            "1" | "true" | "yes" | "是" | "y" => Ok(true),
+            _ => Err(malformed_payload(
+                context,
+                path,
+                "must be a recognized boolean flag",
+            )),
+        },
+        Some(_) => Err(malformed_payload(
+            context,
+            path,
+            "must be a boolean, 0/1, string flag, or null",
+        )),
+    }
+}
+
+fn malformed_payload(
+    context: &'static str,
+    field: impl Into<String>,
+    reason: impl Into<String>,
+) -> InfoWorkbenchError {
+    InfoWorkbenchError::MalformedPayload {
+        context,
+        field: field.into(),
+        reason: reason.into(),
+    }
+}
+
+fn static_selector(selector: &str) -> Selector {
+    Selector::parse(selector).expect("static CSS selector must be valid")
+}
+
+fn select_first_element<'a>(document: &'a Html, selectors: &[&str]) -> Option<ElementRef<'a>> {
+    for raw_sel in selectors {
+        let sel = static_selector(raw_sel);
+        if let Some(element) = document.select(&sel).next() {
+            return Some(element);
+        }
+    }
+    None
+}
+
+fn select_first_text(document: &Html, selectors: &[&str]) -> Option<String> {
+    for raw_sel in selectors {
+        let sel = static_selector(raw_sel);
+        for element in document.select(&sel) {
+            let text = extract_visible_text(element);
+            if !text.is_empty() {
+                return Some(text);
+            }
+        }
+    }
+    None
+}
+
+fn extract_visible_text(element: ElementRef<'_>) -> String {
+    let mut out = String::new();
+    collect_visible_text(element, &mut out);
+    collapse_whitespace(&out)
+}
+
+fn collect_visible_text(element: ElementRef<'_>, out: &mut String) {
+    let tag = element.value().name();
+    if matches!(tag, "script" | "style" | "noscript") {
+        return;
+    }
+    if tag == "br" {
+        out.push(' ');
+        return;
+    }
+
+    let is_block = matches!(
+        tag,
+        "p" | "div" | "li" | "tr" | "td" | "th" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6"
+            | "section" | "article" | "header" | "footer" | "blockquote"
+    );
+    if is_block && !out.is_empty() {
+        out.push(' ');
+    }
+
+    for child in element.children() {
+        match child.value() {
+            Node::Text(text) => out.push_str(text),
+            Node::Element(_) => {
+                if let Some(child_el) = ElementRef::wrap(child) {
+                    collect_visible_text(child_el, out);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    if is_block {
+        out.push(' ');
+    }
+}
+
+fn strip_html_and_unescape(raw: &str) -> String {
+    if raw.trim().is_empty() {
+        return String::new();
+    }
+    let pass1 = html_fragment_to_text(raw);
+    // Handle entity-encoded HTML such as `&lt;p&gt;Hello &amp;amp; world&lt;/p&gt;`.
+    if looks_like_html_markup(&pass1) {
+        html_fragment_to_text(&pass1)
+    } else {
+        pass1
+    }
+}
+
+fn html_fragment_to_text(raw: &str) -> String {
+    let fragment = Html::parse_fragment(raw);
+    let mut out = String::new();
+    collect_visible_text(fragment.root_element(), &mut out);
+    collapse_whitespace(&out)
+}
+
+fn looks_like_html_markup(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    for (idx, &byte) in bytes.iter().enumerate() {
+        if byte == b'<' {
+            if let Some(&next) = bytes.get(idx + 1) {
+                if next.is_ascii_alphabetic() || next == b'/' {
+                    if bytes[idx + 1..].contains(&b'>') {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    false
+}
+
+fn clean_plain_text(raw: &str) -> String {
+    if raw.contains('&') || looks_like_html_markup(raw) {
+        strip_html_and_unescape(raw)
+    } else {
+        collapse_whitespace(raw)
+    }
+}
+
+fn collapse_whitespace(value: &str) -> String {
+    value
+        .split(|ch: char| ch.is_whitespace() || ch == '\u{00a0}')
+        .filter(|segment| !segment.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn extract_labeled_value(text: &str, labels: &[&str]) -> Option<String> {
+    for label in labels {
+        if let Some(pos) = text.find(label) {
+            let rest = text[pos + label.len()..].trim_start();
+            let value = rest
+                .split(['|', '｜', '\t'])
+                .next()
+                .unwrap_or("")
+                .trim();
+            if !value.is_empty() {
+                return Some(value.to_owned());
+            }
+        }
+    }
+    None
+}
+
+fn is_empty_table_marker(text: &str) -> bool {
+    let lower = text.trim().to_ascii_lowercase();
+    matches!(
+        lower.as_str(),
+        "暂无数据" | "暂无记录" | "没有数据" | "无数据" | "no data" | "no records"
+    )
+}
+
+// ---------------------------------------------------------------------------
+// Unit tests
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn endpoint_constants_match_gxfw_fg_routes() {
+        assert_eq!(WORKBENCH_CALENDAR_PATH, "/b/info/gxfw_fg/common/xl");
+        assert_eq!(
+            WORKBENCH_TODO_LIST_PATH,
+            "/b/info/gxfw_fg/common/todo/xtList"
+        );
+        assert_eq!(
+            WORKBENCH_TODO_MORE_PATH,
+            "/b/info/gxfw_fg/common/todo/xtList/more"
+        );
+        assert_eq!(
+            WORKBENCH_TODO_DONE_PATH,
+            "/b/info/gxfw_fg/common/todo/pageList"
+        );
+        assert_eq!(
+            WORKBENCH_TODO_CLEAR_CACHE_PATH,
+            "/b/info/gxfw_fg/common/todo/clearCache"
+        );
+        assert_eq!(
+            WORKBENCH_DEADLINE_LIST_PATH,
+            "/b/info/gxfw_fg/common/deadline/list"
+        );
+        assert_eq!(
+            WORKBENCH_MSG_UNREAD_COUNT_PATH,
+            "/b/info/gxfw_fg/common/msg/unReadCount"
+        );
+        assert_eq!(
+            WORKBENCH_MSG_UNREAD_FIVE_PATH,
+            "/b/info/gxfw_fg/common/msg/unReadlist/five"
+        );
+        assert_eq!(
+            WORKBENCH_MSG_PAGE_LIST_PATH,
+            "/b/info/gxfw_fg/common/msg/pageList"
+        );
+        assert_eq!(
+            WORKBENCH_MSG_VIEW_PREFIX,
+            "/f/info/gxfw_fg/common/msg/view"
+        );
+        assert_eq!(
+            WORKBENCH_MSG_MARK_READ_PATH,
+            "/b/info/gxfw_fg/common/msg/updateRead"
+        );
+        assert_eq!(WORKBENCH_FREQUENT_APPS_PATH, "/b/info/gxfw_fg/common/cyfw");
+        assert_eq!(
+            WORKBENCH_FAVORITE_APPS_PATH,
+            "/b/info/gxfw_fg/common/queryFavoriteAppList"
+        );
+        assert_eq!(
+            WORKBENCH_UPDATE_FAVORITE_SORT_PATH,
+            "/b/info/gxfw_fg/common/updateFavoriteSort"
+        );
+        assert_eq!(
+            WORKBENCH_FAVORITE_DEPS_PATH,
+            "/b/info/gxfw_fg/common/queryFavoriteDepInfo"
+        );
+        assert_eq!(WORKBENCH_LAST_LOGIN_PATH, "/b/info/gxfw_fg/common/zjdlsj");
+        assert_eq!(WORKBENCH_LOGIN_LOG_PATH, "/f/info/gxfw_fg/common/loginLog");
+    }
+
+    #[test]
+    fn input_validators_and_builders_accept_valid_and_reject_unsafe_values() {
+        assert_eq!(validate_message_id(" msg_123-abc ").unwrap(), "msg_123-abc");
+        assert_eq!(
+            message_view_path("msg_123").unwrap(),
+            "/f/info/gxfw_fg/common/msg/view/msg_123"
+        );
+        assert_eq!(
+            mark_message_read_params("msg_123").unwrap(),
+            vec![("xxid".to_owned(), "msg_123".to_owned())]
+        );
+
+        for bad in ["", "   ", "../etc", "a/b", "a?b=1", "a#frag", "a b", "a\nb"] {
+            assert!(
+                matches!(
+                    validate_message_id(bad),
+                    Err(InfoWorkbenchError::InvalidInput {
+                        field: "msg_id",
+                        ..
+                    })
+                ),
+                "expected invalid msg_id for {bad:?}"
+            );
+        }
+
+        assert_eq!(
+            validate_favorite_sort_scids(" sc1 , sc_2 , sc-3 ").unwrap(),
+            "sc1,sc_2,sc-3"
+        );
+        assert_eq!(
+            update_favorite_sort_params("a1,b2").unwrap(),
+            vec![("scids".to_owned(), "a1,b2".to_owned())]
+        );
+
+        for bad_scids in ["", "   ", "a1,,b2", ",a1", "a1,", "a1,a1", "a1,b2&x=1", "a1,../b2"] {
+            assert!(
+                matches!(
+                    validate_favorite_sort_scids(bad_scids),
+                    Err(InfoWorkbenchError::InvalidInput { field: "scids", .. })
+                ),
+                "expected invalid scids for {bad_scids:?}"
+            );
+        }
+
+        assert!(matches!(
+            validate_page(0),
+            Err(InfoWorkbenchError::InvalidInput { field: "page", .. })
+        ));
+        assert_eq!(
+            message_page_query(false, 1).unwrap(),
+            vec![
+                ("status".to_owned(), "0".to_owned()),
+                ("page".to_owned(), "1".to_owned()),
+            ]
+        );
+        assert_eq!(
+            message_page_query(true, 3).unwrap(),
+            vec![
+                ("status".to_owned(), "1".to_owned()),
+                ("page".to_owned(), "3".to_owned()),
+            ]
+        );
+        assert_eq!(
+            done_todo_page_query(2).unwrap(),
+            vec![
+                ("status".to_owned(), "1".to_owned()),
+                ("page".to_owned(), "2".to_owned()),
+            ]
+        );
+        assert_eq!(
+            favorite_apps_query(),
+            vec![("lx".to_owned(), "2".to_owned())]
+        );
+    }
+
+    #[test]
+    fn parse_academic_calendar_state_success_and_errors() {
+        let body = r#"{
+            "result": "success",
+            "msg": "",
+            "object": {
+                "xnxq": "2025-2026-1",
+                "xnxqmc": "2025-2026学年秋季学期",
+                "xnxqywmc": "2025-2026 Autumn Semester",
+                "zcmc": "第13周",
+                "xqmc": "星期日",
+                "rq": "2025-12-14",
+                "rqmc": "2025年12月14日",
+                "jyzdyt": "2025-09-15"
+            }
+        }"#;
+        let state = parse_academic_calendar_state(body).unwrap();
+        assert_eq!(state.term_code, "2025-2026-1");
+        assert_eq!(state.term_name, "2025-2026学年秋季学期");
+        assert_eq!(state.term_name_en, "2025-2026 Autumn Semester");
+        assert_eq!(state.week_label, "第13周");
+        assert_eq!(state.weekday_label, "星期日");
+        assert_eq!(state.date, "2025-12-14");
+        assert_eq!(state.date_label, "2025年12月14日");
+        assert_eq!(state.term_start_date, "2025-09-15");
+
+        // Missing required xnxq must fail strictly.
+        let missing = r#"{"result":"success","object":{"rq":"2025-12-14"}}"#;
+        assert!(matches!(
+            parse_academic_calendar_state(missing),
+            Err(InfoWorkbenchError::MalformedPayload {
+                context: "academic_calendar",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn parse_workbench_todo_groups_success_and_errors() {
+        let body = r#"{
+            "result": "success",
+            "object": [
+                {
+                    "id": "g1",
+                    "apiappid": "APP01",
+                    "yyfwid": "FW01",
+                    "yyfwmc": "教学门户",
+                    "fzbmmc": "教务处",
+                    "dbs": 2,
+                    "gxsj": "2025-12-13 10:00:00",
+                    "dbList": [
+                        {
+                            "dbbt": "选课确认 &amp; 提交",
+                            "dburl": "https://info.tsinghua.edu.cn/todo/1",
+                            "cjsjStr": "2025-12-12 09:00"
+                        }
+                    ]
+                }
+            ]
+        }"#;
+        let groups = parse_workbench_todo_groups(body).unwrap();
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].app_name, "教学门户");
+        assert_eq!(groups[0].count, 2);
+        assert_eq!(groups[0].items.len(), 1);
+        assert_eq!(groups[0].items[0].title, "选课确认 & 提交");
+
+        // Non-array nested dbList must fail strictly.
+        let bad_items = r#"{
+            "result": "success",
+            "object": [{"yyfwmc":"教学门户","dbs":1,"dbList":"not-an-array"}]
+        }"#;
+        assert!(matches!(
+            parse_workbench_todo_groups(bad_items),
+            Err(InfoWorkbenchError::MalformedPayload {
+                context: "todo_groups",
+                ..
+            })
+        ));
+
+        // Envelope error must never silently become empty vec.
+        let err_env = r#"{"result":"error","msg":"系统异常","object":[]}"#;
+        assert!(matches!(
+            parse_workbench_todo_groups(err_env),
+            Err(InfoWorkbenchError::BusinessFailure { .. })
+        ));
+    }
+
+    #[test]
+    fn parse_workbench_done_page_success_and_errors() {
+        let body = r#"{
+            "result": "success",
+            "object": {
+                "currentPage": 1,
+                "totalPages": 2,
+                "totalRows": 15,
+                "resultList": [
+                    {
+                        "dbbt": "奖学金申请审批",
+                        "yburl": "https://info.tsinghua.edu.cn/done/1",
+                        "cjsjStr": "2025-11-20 14:30"
+                    }
+                ]
+            }
+        }"#;
+        let page = parse_workbench_done_page(body).unwrap();
+        assert_eq!(page.page, 1);
+        assert_eq!(page.total_pages, 2);
+        assert_eq!(page.total_rows, 15);
+        assert_eq!(page.items.len(), 1);
+        assert_eq!(page.items[0].title, "奖学金申请审批");
+        assert_eq!(page.items[0].url, "https://info.tsinghua.edu.cn/done/1");
+
+        // Inconsistent totalPages == 0 with non-empty items must fail.
+        let inconsistent = r#"{
+            "result": "success",
+            "object": {
+                "currentPage": 1,
+                "totalPages": 0,
+                "resultList": [{"dbbt": "已办事项", "yburl": "", "cjsjStr": ""}]
+            }
+        }"#;
+        assert!(matches!(
+            parse_workbench_done_page(inconsistent),
+            Err(InfoWorkbenchError::MalformedPayload {
+                context: "todo_done_page",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn parse_workbench_deadlines_strips_html_and_unescapes() {
+        let body = r#"{
+            "result": "success",
+            "object": [
+                {
+                    "djsbt": "期末选课退课截止",
+                    "djsurl": "https://zhjw.cic.tsinghua.edu.cn/",
+                    "djsnr": "<p>请在<b>12月20日</b>前完成 &amp; 确认<script>alert(1)</script></p>",
+                    "ts": "7",
+                    "jzrqqms": "距离截止还有",
+                    "jzrqhms": "天"
+                },
+                {
+                    "djsbt": "双层转义测试",
+                    "djsurl": "",
+                    "djsnr": "&lt;div&gt;第一行&lt;br/&gt;第二行 &amp;amp; 结束&lt;/div&gt;",
+                    "ts": -1,
+                    "jzrqqms": "已过期",
+                    "jzrqhms": "天"
+                }
+            ]
+        }"#;
+        let deadlines = parse_workbench_deadlines(body).unwrap();
+        assert_eq!(deadlines.len(), 2);
+        assert_eq!(deadlines[0].content_text, "请在12月20日前完成 & 确认");
+        assert_eq!(deadlines[0].days_remaining, 7);
+        assert_eq!(deadlines[1].content_text, "第一行 第二行 & 结束");
+        assert_eq!(deadlines[1].days_remaining, -1);
+
+        let bad_ts = r#"{"result":"success","object":[{"djsbt":"A","ts":"abc"}]}"#;
+        assert!(matches!(
+            parse_workbench_deadlines(bad_ts),
+            Err(InfoWorkbenchError::MalformedPayload {
+                context: "deadlines",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn parse_unread_message_count_variants_and_errors() {
+        assert_eq!(
+            parse_unread_message_count(r#"{"result":"success","object":5}"#).unwrap(),
+            5
+        );
+        assert_eq!(
+            parse_unread_message_count(r#"{"result":"success","object":"12"}"#).unwrap(),
+            12
+        );
+        assert_eq!(
+            parse_unread_message_count(r#"{"result":"success","object":{"unReadCount":3}}"#)
+                .unwrap(),
+            3
+        );
+
+        assert!(matches!(
+            parse_unread_message_count(r#"{"result":"success","object":-1}"#),
+            Err(InfoWorkbenchError::MalformedPayload { .. })
+        ));
+        assert!(matches!(
+            parse_unread_message_count(r#"{"result":"success","object":"nan"}"#),
+            Err(InfoWorkbenchError::MalformedPayload { .. })
+        ));
+    }
+
+    #[test]
+    fn parse_unread_messages_five_and_message_page() {
+        let five_body = r#"{
+            "result": "success",
+            "object": [
+                {
+                    "xxid": "M001",
+                    "xxbt": "图书馆预约提醒",
+                    "xxly": "图书馆",
+                    "cjsjStr": "2025-12-13 08:30"
+                }
+            ]
+        }"#;
+        let five = parse_unread_messages_five(five_body).unwrap();
+        assert_eq!(five.len(), 1);
+        assert_eq!(five[0].id, "M001");
+        assert!(!five[0].is_read);
+
+        let page_body = r#"{
+            "result": "success",
+            "object": {
+                "currentPage": 2,
+                "totalPages": 4,
+                "totalCount": 38,
+                "resultList": [
+                    {
+                        "id": "M002",
+                        "xxbt": "校园卡消费通知",
+                        "xxly": "校园卡中心",
+                        "cjsjStr": "2025-12-10 12:00"
+                    }
+                ]
+            }
+        }"#;
+        let page = parse_message_page(page_body, true).unwrap();
+        assert_eq!(page.page, 2);
+        assert_eq!(page.total_pages, 4);
+        assert_eq!(page.total_rows, 38);
+        assert_eq!(page.items[0].id, "M002");
+        assert!(page.items[0].is_read);
+    }
+
+    #[test]
+    fn parse_message_detail_html_success_and_errors() {
+        let html = r#"<!DOCTYPE html>
+        <html>
+        <head><title>消息详情</title></head>
+        <body>
+            <h1 class="msg-title">关于期末考试安排的通知</h1>
+            <div class="msg-meta">来源：教务处 | 时间：2025-12-13 09:00</div>
+            <div class="msg-content">
+                <p>请各位同学按时参加考试。</p>
+                <script>console.log("ignore")</script>
+                <p>祝考试顺利！</p>
+            </div>
+        </body>
+        </html>"#;
+
+        let detail = parse_message_detail_html("msg_42", html).unwrap();
+        assert_eq!(detail.id, "msg_42");
+        assert_eq!(detail.title, "关于期末考试安排的通知");
+        assert_eq!(detail.source, "教务处");
+        assert_eq!(detail.created_at, "2025-12-13 09:00");
+        assert_eq!(detail.content_text, "请各位同学按时参加考试。 祝考试顺利！");
+        assert!(detail.content_html.contains("请各位同学按时参加考试。"));
+
+        // Invalid msg_id rejected before parsing.
+        assert!(matches!(
+            parse_message_detail_html("../bad", html),
+            Err(InfoWorkbenchError::InvalidInput {
+                field: "msg_id",
+                ..
+            })
+        ));
+
+        // Login page HTML rejected as HtmlLoginPage.
+        let login_html =
+            r#"<html><body><form><input name="i_user"><input name="i_pass"></form></body></html>"#;
+        assert!(matches!(
+            parse_message_detail_html("msg_42", login_html),
+            Err(InfoWorkbenchError::HtmlLoginPage)
+        ));
+
+        // Missing content element rejected as HtmlMalformed.
+        let no_content = r#"<html><body><h1>只有标题</h1></body></html>"#;
+        assert!(matches!(
+            parse_message_detail_html("msg_42", no_content),
+            Err(InfoWorkbenchError::HtmlMalformed {
+                context: "message_detail",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn parse_workbench_apps_and_favorite_departments() {
+        let apps_body = r#"{
+            "result": "success",
+            "object": [
+                {
+                    "scid": "SC100",
+                    "yyfwid": "YY200",
+                    "yyfwmc": "网络学堂",
+                    "yyfwywmc": "Web Learning",
+                    "fwlbmc": "教学服务",
+                    "fzbmmc": "信息化技术中心",
+                    "url": "https://learn.tsinghua.edu.cn",
+                    "sbsp": "1"
+                },
+                {
+                    "scid": "",
+                    "yyfwid": "YY201",
+                    "yyfwmc": "财务查询",
+                    "yyfwywmc": null,
+                    "fwlbmc": "财务服务",
+                    "fzbmmc": "财务处",
+                    "url": "https://cw.tsinghua.edu.cn",
+                    "sbsp": false
+                }
+            ]
+        }"#;
+        let apps = parse_workbench_apps(apps_body).unwrap();
+        assert_eq!(apps.len(), 2);
+        assert_eq!(apps[0].favorite_id, "SC100");
+        assert_eq!(apps[0].name, "网络学堂");
+        assert!(apps[0].mobile_friendly);
+        assert!(!apps[1].mobile_friendly);
+
+        let deps_body = r#"{
+            "result": "success",
+            "object": [
+                {"id": "001", "dwmc": "计算机系"},
+                {"id": "002", "dwmc": "教务处"}
+            ]
+        }"#;
+        let deps = parse_favorite_departments(deps_body).unwrap();
+        assert_eq!(
+            deps,
+            vec![
+                InfoFavoriteDepartment {
+                    code: "001".to_owned(),
+                    name: "计算机系".to_owned(),
+                },
+                InfoFavoriteDepartment {
+                    code: "002".to_owned(),
+                    name: "教务处".to_owned(),
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn parse_last_login_time_and_login_log_html() {
+        assert_eq!(
+            parse_last_login_time(r#"{"result":"success","object":"2025-12-13 21:00:00"}"#)
+                .unwrap(),
+            Some("2025-12-13 21:00:00".to_owned())
+        );
+        assert_eq!(
+            parse_last_login_time(r#"{"result":"success","object":null}"#).unwrap(),
+            None
+        );
+        assert_eq!(
+            parse_last_login_time(r#"{"result":"success","object":{"zjdlsj":"2025-12-12 08:00"}}"#)
+                .unwrap(),
+            Some("2025-12-12 08:00".to_owned())
+        );
+
+        let log_html = r#"<!DOCTYPE html>
+        <html><body>
+            <table>
+                <thead><tr><th>序号</th><th>登录时间</th><th>IP地址</th><th>说明</th></tr></thead>
+                <tbody>
+                    <tr><td>1</td><td>2025-12-13 21:00:00</td><td>166.111.4.100</td><td>校内网</td></tr>
+                    <tr><td>2</td><td>2025-12-12 18:30:00</td><td>59.66.1.2</td><td>WebVPN</td></tr>
+                </tbody>
+            </table>
+        </body></html>"#;
+        let entries = parse_login_log_html(log_html).unwrap();
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].login_time, "2025-12-13 21:00:00");
+        assert_eq!(entries[0].ip_address, "166.111.4.100");
+        assert_eq!(entries[0].location_or_note, "校内网");
+
+        // Explicit empty table row returns empty vec.
+        let empty_log = r#"<html><body><table><tbody><tr><td colspan="3">暂无数据</td></tr></tbody></table></body></html>"#;
+        assert!(parse_login_log_html(empty_log).unwrap().is_empty());
+
+        // HTML without a table must fail strictly.
+        let no_table = r#"<html><body><p>服务器维护中</p></body></html>"#;
+        assert!(matches!(
+            parse_login_log_html(no_table),
+            Err(InfoWorkbenchError::HtmlMalformed {
+                context: "login_log",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn parse_write_result_and_common_error_envelopes() {
+        assert!(parse_write_result(r#"{"result":"success","msg":""}"#).is_ok());
+
+        assert!(matches!(
+            parse_write_result(r#"{"result":"fail","msg":"保存失败"}"#),
+            Err(InfoWorkbenchError::BusinessFailure { .. })
+        ));
+        assert!(matches!(
+            parse_write_result(r#"{"result":"fail","msg":"登录已失效，请重新登录"}"#),
+            Err(InfoWorkbenchError::LoginRequired)
+        ));
+        assert!(matches!(
+            parse_write_result(r#"{"msg":"ok"}"#),
+            Err(InfoWorkbenchError::MalformedPayload {
+                context: "write_result",
+                ..
+            })
+        ));
+        assert!(matches!(
+            parse_write_result("not json"),
+            Err(InfoWorkbenchError::MalformedJson { .. })
+        ));
+        assert!(matches!(
+            parse_write_result("<html><body><p>404</p></body></html>"),
+            Err(InfoWorkbenchError::HtmlPage)
+        ));
+        assert!(matches!(
+            parse_write_result("<html><body>清华大学WebVPN</body></html>"),
+            Err(InfoWorkbenchError::HtmlLoginPage)
+        ));
+    }
+
+    #[test]
+    fn workbench_summary_computes_total_todo_count_and_roundtrips_json() {
+        let summary = InfoWorkbenchSummary::from_parts(
+            None,
+            vec![
+                InfoWorkbenchTodoGroup {
+                    id: "1".to_owned(),
+                    app_id: "A".to_owned(),
+                    yyfw_id: "Y1".to_owned(),
+                    app_name: "系统A".to_owned(),
+                    department: "部门A".to_owned(),
+                    count: 3,
+                    updated_at: String::new(),
+                    items: Vec::new(),
+                },
+                InfoWorkbenchTodoGroup {
+                    id: "2".to_owned(),
+                    app_id: "B".to_owned(),
+                    yyfw_id: "Y2".to_owned(),
+                    app_name: "系统B".to_owned(),
+                    department: "部门B".to_owned(),
+                    count: 4,
+                    updated_at: String::new(),
+                    items: Vec::new(),
+                },
+            ],
+            Vec::new(),
+            5,
+            Vec::new(),
+            Some("2025-12-13 21:00:00".to_owned()),
+        );
+        assert_eq!(summary.total_todo_count, 7);
+        let serialized = serde_json::to_string(&summary).unwrap();
+        let deserialized: InfoWorkbenchSummary = serde_json::from_str(&serialized).unwrap();
+        assert_eq!(deserialized, summary);
+    }
+}
