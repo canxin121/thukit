@@ -185,6 +185,194 @@ impl InvoiceProfile {
     }
 }
 
+/// Optional filter parameters for [`InvoiceAdapter::read_list_filtered`].
+///
+/// An empty [`InvoiceListFilter::default`] produces the exact same 4-field form
+/// payload as [`InvoiceAdapter::read_list`], preserving full backwards
+/// compatibility.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct InvoiceListFilter {
+    /// Inclusive lower bound on issue date (`YYYY-MM-DD`).
+    pub start_date: Option<String>,
+    /// Inclusive upper bound on issue date (`YYYY-MM-DD`).
+    pub end_date: Option<String>,
+    /// Optional invoice type label/code filter (e.g. `电子普通发票` or type code).
+    pub invoice_type: Option<String>,
+}
+
+impl InvoiceListFilter {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn with_start_date(
+        mut self,
+        start_date: impl Into<String>,
+    ) -> Result<Self, InvoiceAdapterError> {
+        let value = validate_filter_date(&start_date.into())?;
+        self.start_date = Some(value);
+        self.validate()?;
+        Ok(self)
+    }
+
+    pub fn with_end_date(
+        mut self,
+        end_date: impl Into<String>,
+    ) -> Result<Self, InvoiceAdapterError> {
+        let value = validate_filter_date(&end_date.into())?;
+        self.end_date = Some(value);
+        self.validate()?;
+        Ok(self)
+    }
+
+    pub fn with_date_range(
+        mut self,
+        start_date: impl Into<String>,
+        end_date: impl Into<String>,
+    ) -> Result<Self, InvoiceAdapterError> {
+        self.start_date = Some(validate_filter_date(&start_date.into())?);
+        self.end_date = Some(validate_filter_date(&end_date.into())?);
+        self.validate()?;
+        Ok(self)
+    }
+
+    pub fn with_invoice_type(
+        mut self,
+        invoice_type: impl Into<String>,
+    ) -> Result<Self, InvoiceAdapterError> {
+        let value = validate_filter_type(&invoice_type.into())?;
+        self.invoice_type = Some(value);
+        Ok(self)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.start_date.is_none() && self.end_date.is_none() && self.invoice_type.is_none()
+    }
+
+    /// Validates all configured filter fields and date ordering.
+    pub fn validate(&self) -> Result<(), InvoiceAdapterError> {
+        let parsed_start = match self.start_date.as_deref() {
+            Some(raw) => Some(parse_filter_date(raw)?),
+            None => None,
+        };
+        let parsed_end = match self.end_date.as_deref() {
+            Some(raw) => Some(parse_filter_date(raw)?),
+            None => None,
+        };
+        if let (Some(start), Some(end)) = (parsed_start, parsed_end) {
+            if start > end {
+                return Err(InvoiceAdapterError::InvalidFilter);
+            }
+        }
+        if let Some(raw_type) = self.invoice_type.as_deref() {
+            validate_filter_type(raw_type)?;
+        }
+        Ok(())
+    }
+
+    /// Builds the POST form fields for `/invoiceSys/getList.do`.
+    ///
+    /// When no filter fields are set, this returns the exact 4 default fields
+    /// (`page`, `limit`, `columnName`, `sort`).
+    pub fn to_form_fields(&self, page: u32) -> Result<Vec<(String, String)>, InvoiceAdapterError> {
+        if page == 0 || page > MAX_INVOICE_PAGE {
+            return Err(InvoiceAdapterError::PageOutOfRange);
+        }
+        self.validate()?;
+        let mut form = vec![
+            ("page".to_owned(), page.to_string()),
+            ("limit".to_owned(), INVOICE_PAGE_SIZE.to_string()),
+            ("columnName".to_owned(), ORDER_COLUMN.to_owned()),
+            ("sort".to_owned(), ORDER_DIRECTION.to_owned()),
+        ];
+        if let Some(start_date) = self.start_date.as_deref() {
+            form.push(("startDate".to_owned(), start_date.trim().to_owned()));
+        }
+        if let Some(end_date) = self.end_date.as_deref() {
+            form.push(("endDate".to_owned(), end_date.trim().to_owned()));
+        }
+        if let Some(invoice_type) = self.invoice_type.as_deref() {
+            form.push(("inv_type".to_owned(), invoice_type.trim().to_owned()));
+        }
+        Ok(form)
+    }
+
+    /// Evaluates whether an [`InvoiceRecord`] satisfies this filter locally.
+    pub fn matches_record(&self, record: &InvoiceRecord) -> bool {
+        if let Some(start) = self
+            .start_date
+            .as_deref()
+            .and_then(|value| parse_filter_date(value).ok())
+        {
+            let Some(issued) = extract_record_date(&record.issued_on) else {
+                return false;
+            };
+            if issued < start {
+                return false;
+            }
+        }
+        if let Some(end) = self
+            .end_date
+            .as_deref()
+            .and_then(|value| parse_filter_date(value).ok())
+        {
+            let Some(issued) = extract_record_date(&record.issued_on) else {
+                return false;
+            };
+            if issued > end {
+                return false;
+            }
+        }
+        if let Some(invoice_type) = self.invoice_type.as_deref() {
+            let needle = invoice_type.trim().to_ascii_lowercase();
+            let hay = record.kind.trim().to_ascii_lowercase();
+            if !hay.contains(&needle) {
+                return false;
+            }
+        }
+        true
+    }
+}
+
+fn parse_filter_date(raw: &str) -> Result<chrono::NaiveDate, InvoiceAdapterError> {
+    let trimmed = raw.trim();
+    if trimmed.len() != 10 || trimmed.chars().any(char::is_control) {
+        return Err(InvoiceAdapterError::InvalidFilter);
+    }
+    chrono::NaiveDate::parse_from_str(trimmed, "%Y-%m-%d")
+        .map_err(|_| InvoiceAdapterError::InvalidFilter)
+}
+
+fn validate_filter_date(raw: &str) -> Result<String, InvoiceAdapterError> {
+    let parsed = parse_filter_date(raw)?;
+    Ok(parsed.format("%Y-%m-%d").to_string())
+}
+
+fn validate_filter_type(raw: &str) -> Result<String, InvoiceAdapterError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.chars().count() > 64
+        || trimmed.chars().any(char::is_control)
+    {
+        return Err(InvoiceAdapterError::InvalidFilter);
+    }
+    Ok(trimmed.to_owned())
+}
+
+fn extract_record_date(issued_on: &str) -> Option<chrono::NaiveDate> {
+    let date_part = issued_on.trim().split_whitespace().next()?;
+    if date_part.len() >= 10 {
+        let prefix = &date_part[..10];
+        if let Ok(date) = chrono::NaiveDate::parse_from_str(prefix, "%Y-%m-%d") {
+            return Some(date);
+        }
+        if let Ok(date) = chrono::NaiveDate::parse_from_str(prefix, "%Y/%m/%d") {
+            return Some(date);
+        }
+    }
+    None
+}
+
 /// One parsed invoice record, before the adapter attaches its opaque reference.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InvoiceRow {
@@ -418,6 +606,9 @@ pub enum InvoiceAdapterError {
     #[error("the invoice page request is outside the allowed bound")]
     PageOutOfRange,
 
+    #[error("the invoice list filter is invalid")]
+    InvalidFilter,
+
     #[error("the referenced invoice document is no longer available")]
     UnknownReference,
 
@@ -428,7 +619,7 @@ pub enum InvoiceAdapterError {
 impl InvoiceAdapterError {
     pub(crate) fn diagnostic_code(&self) -> &'static str {
         match self {
-            Self::InvalidBaseUrl | Self::PageOutOfRange => "invoice_config",
+            Self::InvalidBaseUrl | Self::PageOutOfRange | Self::InvalidFilter => "invoice_config",
             Self::Transport(_) => "invoice_network",
             Self::HttpStatus { .. } => "invoice_http",
             Self::UnexpectedOrigin => "invoice_origin",
@@ -614,16 +805,31 @@ impl InvoiceAdapter {
         &self,
         page: u32,
     ) -> Result<InvoicePageRead, InvoiceAdapterError> {
-        if page == 0 || page > MAX_INVOICE_PAGE {
-            return Err(InvoiceAdapterError::PageOutOfRange);
-        }
+        self.read_list_filtered_with_proof(page, &InvoiceListFilter::default())
+            .await
+    }
+
+    /// Reads one page of invoice records using optional date-range and type
+    /// filter parameters.
+    pub async fn read_list_filtered(
+        &self,
+        page: u32,
+        filter: &InvoiceListFilter,
+    ) -> Result<InvoicePage, InvoiceAdapterError> {
+        self.read_list_filtered_with_proof(page, filter)
+            .await
+            .map(|read| read.value)
+    }
+
+    /// Reads one page of invoice records with session proof and optional
+    /// date-range / type filters.
+    pub async fn read_list_filtered_with_proof(
+        &self,
+        page: u32,
+        filter: &InvoiceListFilter,
+    ) -> Result<InvoicePageRead, InvoiceAdapterError> {
         let plan = self.profile.list_request();
-        let form = vec![
-            ("page".to_owned(), page.to_string()),
-            ("limit".to_owned(), INVOICE_PAGE_SIZE.to_string()),
-            ("columnName".to_owned(), ORDER_COLUMN.to_owned()),
-            ("sort".to_owned(), ORDER_DIRECTION.to_owned()),
-        ];
+        let form = filter.to_form_fields(page)?;
         let response = self.execute(&plan, Some(&form)).await?;
         let body = self.accept_json(response).await?;
         let parsed = parse_invoice_list_json(&body).map_err(InvoiceAdapter::map_parse_error)?;
@@ -1389,5 +1595,108 @@ fn hex_value(value: u8) -> Option<u8> {
         b'a'..=b'f' => Some(value - b'a' + 10),
         b'A'..=b'F' => Some(value - b'A' + 10),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod invoice_filter_tests {
+    use super::*;
+
+    fn sample_record(issued_on: &str, kind: &str) -> InvoiceRecord {
+        InvoiceRecord {
+            business_no: "BIZ-1".to_owned(),
+            title: "Tuition".to_owned(),
+            issuer_department: "Finance".to_owned(),
+            payment_item: "Tuition".to_owned(),
+            invoice_no: "INV-001".to_owned(),
+            issued_on: issued_on.to_owned(),
+            note: String::new(),
+            kind: kind.to_owned(),
+            reimbursable: true,
+            red_letter: false,
+            bill_amount_cents: 10000,
+            invoice_amount_cents: 10000,
+            tax_amount_cents: 0,
+            reference: InvoiceRef::new(1, 1, 0),
+        }
+    }
+
+    #[test]
+    fn default_filter_builds_backwards_compatible_four_field_form() {
+        let form = InvoiceListFilter::default().to_form_fields(2).unwrap();
+        assert_eq!(
+            form,
+            vec![
+                ("page".to_owned(), "2".to_owned()),
+                ("limit".to_owned(), INVOICE_PAGE_SIZE.to_string()),
+                ("columnName".to_owned(), ORDER_COLUMN.to_owned()),
+                ("sort".to_owned(), ORDER_DIRECTION.to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn date_range_and_type_filter_appends_form_fields() {
+        let filter = InvoiceListFilter::new()
+            .with_date_range("2026-01-01", "2026-06-30")
+            .unwrap()
+            .with_invoice_type("电子普通发票")
+            .unwrap();
+        let form = filter.to_form_fields(1).unwrap();
+        assert_eq!(
+            form,
+            vec![
+                ("page".to_owned(), "1".to_owned()),
+                ("limit".to_owned(), INVOICE_PAGE_SIZE.to_string()),
+                ("columnName".to_owned(), ORDER_COLUMN.to_owned()),
+                ("sort".to_owned(), ORDER_DIRECTION.to_owned()),
+                ("startDate".to_owned(), "2026-01-01".to_owned()),
+                ("endDate".to_owned(), "2026-06-30".to_owned()),
+                ("inv_type".to_owned(), "电子普通发票".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn filter_rejects_inverted_date_range_malformed_dates_and_bad_types() {
+        assert!(matches!(
+            InvoiceListFilter::new().with_date_range("2026-07-01", "2026-06-30"),
+            Err(InvoiceAdapterError::InvalidFilter)
+        ));
+        assert!(matches!(
+            InvoiceListFilter::new().with_start_date("2026/01/01"),
+            Err(InvoiceAdapterError::InvalidFilter)
+        ));
+        assert!(matches!(
+            InvoiceListFilter::new().with_end_date("2026-13-45"),
+            Err(InvoiceAdapterError::InvalidFilter)
+        ));
+        assert!(matches!(
+            InvoiceListFilter::new().with_invoice_type("   "),
+            Err(InvoiceAdapterError::InvalidFilter)
+        ));
+        assert!(matches!(
+            InvoiceListFilter::new().with_invoice_type("bad
+type"),
+            Err(InvoiceAdapterError::InvalidFilter)
+        ));
+        assert!(matches!(
+            InvoiceListFilter::default().to_form_fields(0),
+            Err(InvoiceAdapterError::PageOutOfRange)
+        ));
+    }
+
+    #[test]
+    fn matches_record_filters_by_date_range_and_type() {
+        let filter = InvoiceListFilter::new()
+            .with_date_range("2026-03-01", "2026-03-31")
+            .unwrap()
+            .with_invoice_type("普通发票")
+            .unwrap();
+
+        assert!(filter.matches_record(&sample_record("2026-03-15 10:30:00", "电子普通发票")));
+        assert!(!filter.matches_record(&sample_record("2026-02-28", "电子普通发票")));
+        assert!(!filter.matches_record(&sample_record("2026-04-01", "电子普通发票")));
+        assert!(!filter.matches_record(&sample_record("2026-03-15", "财政票据")));
     }
 }

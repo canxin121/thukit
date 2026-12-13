@@ -76,6 +76,14 @@ pub const ELECTRICITY_PAYMENT_HISTORY_PATH: &str = "/Netweb_List/netweb_ele_pay_
 /// Its ASP.NET ViewState must never be collected by a read-only client.
 pub const ELECTRICITY_RECHARGE_NOT_IN_READ_PROFILE: &str = "/netweb_user/recharge_ele.aspx";
 
+/// Canonical WebView-only entry URL for dormitory electricity recharge.
+///
+/// Electricity recharge stays a WebView-only flow (never a direct POST or
+/// ViewState scrape in this engine); callers such as `thudo` open this URL
+/// directly in an authenticated campus WebView.
+pub const ELECTRICITY_RECHARGE_WEBVIEW_URL: &str =
+    "https://myhome.tsinghua.edu.cn/netweb_user/recharge_ele.aspx";
+
 const ELECTRICITY_TIMEOUT_MESSAGE: &str = "time out用户登陆超时或访问内容不存在。请重试";
 const MAX_HTML_BYTES: usize = 4 * 1024 * 1024;
 
@@ -140,6 +148,48 @@ impl DormElectricityProfile {
             webvpn_target: ELECTRICITY_WEBVPN_TARGET,
             session_prerequisite: DormElectricitySessionPrerequisite::ExistingInfoWebVpnSession,
         }
+    }
+
+    /// Returns the canonical WebView-only URL for electricity recharge.
+    ///
+    /// This helper never performs an HTTP request or collects ASP.NET
+    /// ViewState; callers hand the URL to a campus WebView.
+    pub const fn recharge_webview_url(&self) -> &'static str {
+        ELECTRICITY_RECHARGE_WEBVIEW_URL
+    }
+
+    /// Resolves the electricity recharge WebView URL under a caller-supplied
+    /// validated base URL (such as a direct `myhome.tsinghua.edu.cn` origin or
+    /// its active WebVPN mapping root) without issuing any HTTP request.
+    pub fn recharge_webview_url_for_base(
+        &self,
+        base_url: &Url,
+    ) -> Result<Url, DormElectricityAdapterError> {
+        if !matches!(base_url.scheme(), "http" | "https")
+            || base_url.host_str().is_none()
+            || !base_url.username().is_empty()
+            || base_url.password().is_some()
+            || base_url.query().is_some()
+            || base_url.fragment().is_some()
+        {
+            return Err(DormElectricityAdapterError::InvalidBaseUrl);
+        }
+        let mut endpoint = base_url.clone();
+        let base_path = endpoint.path().trim_end_matches('/');
+        endpoint.set_path(&format!("{base_path}{ELECTRICITY_RECHARGE_NOT_IN_READ_PROFILE}"));
+        endpoint.set_query(None);
+        endpoint.set_fragment(None);
+        Ok(endpoint)
+    }
+
+    /// Returns the documented WebVPN selector for the dormitory health-chart
+    /// page ([`HEALTH_WEBVPN_TARGET`]).
+    ///
+    /// This returns the selector constant only and does not execute an HTTP
+    /// read, because the health-chart host mapping and chart `src` shape have
+    /// not been verified live.
+    pub const fn health_webvpn_target(&self) -> &'static str {
+        HEALTH_WEBVPN_TARGET
     }
 }
 
@@ -1475,4 +1525,64 @@ fn is_void_tag(name: &str) -> bool {
             | "track"
             | "wbr"
     )
+}
+
+#[cfg(test)]
+mod webview_helper_tests {
+    use super::*;
+
+    #[test]
+    fn recharge_webview_url_is_canonical_and_passes_webview_validation() {
+        let profile = DormElectricityProfile::standard();
+        let url = profile.recharge_webview_url();
+        assert_eq!(url, ELECTRICITY_RECHARGE_WEBVIEW_URL);
+        assert!(url.ends_with(ELECTRICITY_RECHARGE_NOT_IN_READ_PROFILE));
+        let validated = crate::webview_session::validate_webview_target_url(url)
+            .expect("canonical recharge URL must pass WebView validation");
+        assert_eq!(validated.as_str(), ELECTRICITY_RECHARGE_WEBVIEW_URL);
+    }
+
+    #[test]
+    fn recharge_webview_url_for_base_joins_cleanly_and_rejects_unsafe_bases() {
+        let profile = DormElectricityProfile::standard();
+        let direct = Url::parse("https://myhome.tsinghua.edu.cn/").unwrap();
+        assert_eq!(
+            profile.recharge_webview_url_for_base(&direct).unwrap().as_str(),
+            "https://myhome.tsinghua.edu.cn/netweb_user/recharge_ele.aspx"
+        );
+
+        let webvpn = Url::parse(
+            "https://webvpn.tsinghua.edu.cn/http/77726476706e69737468656265737421fdee49932a3526446d0187ab9040227bca90a6e14cc9/",
+        )
+        .unwrap();
+        assert_eq!(
+            profile.recharge_webview_url_for_base(&webvpn).unwrap().as_str(),
+            "https://webvpn.tsinghua.edu.cn/http/77726476706e69737468656265737421fdee49932a3526446d0187ab9040227bca90a6e14cc9/netweb_user/recharge_ele.aspx"
+        );
+
+        let with_query = Url::parse("https://myhome.tsinghua.edu.cn/?a=1").unwrap();
+        assert!(matches!(
+            profile.recharge_webview_url_for_base(&with_query),
+            Err(DormElectricityAdapterError::InvalidBaseUrl)
+        ));
+
+        let with_creds = Url::parse("https://user:pass@myhome.tsinghua.edu.cn/").unwrap();
+        assert!(matches!(
+            profile.recharge_webview_url_for_base(&with_creds),
+            Err(DormElectricityAdapterError::InvalidBaseUrl)
+        ));
+
+        let ftp = Url::parse("ftp://myhome.tsinghua.edu.cn/").unwrap();
+        assert!(matches!(
+            profile.recharge_webview_url_for_base(&ftp),
+            Err(DormElectricityAdapterError::InvalidBaseUrl)
+        ));
+    }
+
+    #[test]
+    fn health_webvpn_target_matches_documented_selector() {
+        let profile = DormElectricityProfile::standard();
+        assert_eq!(profile.health_webvpn_target(), HEALTH_WEBVPN_TARGET);
+        assert_eq!(profile.health_webvpn_target(), "0a993de7e533cd43a594459abdcab27d/0");
+    }
 }

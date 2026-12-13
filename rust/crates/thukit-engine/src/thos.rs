@@ -387,22 +387,23 @@ impl ThosClient {
     }
 
     pub(crate) async fn services(&self) -> Result<ThosServicesDto, ThosError> {
+        self.services_filtered(&ThosServiceFilter::default()).await
+    }
+
+    pub(crate) async fn services_filtered(
+        &self,
+        filter: &ThosServiceFilter,
+    ) -> Result<ThosServicesDto, ThosError> {
+        filter.validate()?;
         let mut items = Vec::<ThosServiceDto>::new();
         let mut positions = HashMap::<String, usize>::new();
         let mut first_total = None;
         let mut total = 0;
         let mut stable = true;
+        let mut complete = false;
         for page in 1..=MAX_PAGES {
-            let value = self
-                .read(
-                    SERVICES,
-                    json!({
-                        "pageNum": page, "pageSize": 100, "project_id": "",
-                        "category_ids": "", "firstCharacter": "", "unit_id": "",
-                        "orderBy": "defaultAsc", "isCollect": "all", "isRecommend": "no"
-                    }),
-                )
-                .await?;
+            let params = build_services_page_params_internal(page, filter)?;
+            let value = self.read(SERVICES, params).await?;
             let (rows, count) = parse_page_with_limit(&value, page, 100)?;
             total = count;
             if let Some(first) = first_total {
@@ -423,14 +424,19 @@ impl ThosClient {
                 }
             }
             if items.len() >= total as usize {
-                let complete = stable && items.len() == total as usize;
-                return Ok(service_result(items, total, complete));
+                complete = stable && items.len() == total as usize;
+                break;
             }
             if items.len() == previous {
                 break;
             }
         }
-        Ok(service_result(items, total, false))
+        let raw = service_result(items, total, complete);
+        if filter.has_client_filter() {
+            filter_thos_services(&raw, filter).map_err(|_| ThosError::InvalidInput)
+        } else {
+            Ok(raw)
+        }
     }
 
     pub(crate) async fn task_list(&self, kind: ThosListKind) -> Result<ThosTaskListDto, ThosError> {
@@ -1218,4 +1224,374 @@ fn page_params(todo: bool, page: u32) -> Value {
         object.insert("status".into(), Value::String("1".into()));
     }
     params
+}
+
+/// Canonical THOS service portal origin for WebView handoff.
+pub const THOS_WEBVIEW_ORIGIN: &str = "https://thos.tsinghua.edu.cn/fp/";
+
+/// Search and category filter for THOS online service hall catalogue queries.
+///
+/// Server-side parameters (`category_ids`, `unit_id`, `first_character`) map
+/// directly onto the existing `AllSvsByConditionpage` endpoint; client-side
+/// filters (`keyword`, `department`, `kind`, `open_only`) narrow the returned
+/// catalogue entries safely without inventing new endpoints.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ThosServiceFilter {
+    /// Case-insensitive substring query matched against service name,
+    /// department, kind, or ID.
+    pub keyword: Option<String>,
+    /// Server-side `category_ids` parameter for `AllSvsByConditionpage`.
+    pub category_ids: Option<String>,
+    /// Server-side `unit_id` parameter for `AllSvsByConditionpage`.
+    pub unit_id: Option<String>,
+    /// Server-side `firstCharacter` filter (single ASCII letter `A`-`Z`).
+    pub first_character: Option<String>,
+    /// Client-side case-insensitive substring filter on department name.
+    pub department: Option<String>,
+    /// Client-side case-insensitive substring filter on service kind.
+    pub kind: Option<String>,
+    /// When true, retain only services currently in their open period.
+    pub open_only: bool,
+}
+
+impl ThosServiceFilter {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn with_keyword(mut self, keyword: impl Into<String>) -> Self {
+        self.keyword = Some(keyword.into());
+        self
+    }
+
+    pub fn with_category_ids(mut self, category_ids: impl Into<String>) -> Self {
+        self.category_ids = Some(category_ids.into());
+        self
+    }
+
+    pub fn with_unit_id(mut self, unit_id: impl Into<String>) -> Self {
+        self.unit_id = Some(unit_id.into());
+        self
+    }
+
+    pub fn with_first_character(mut self, first_character: impl Into<String>) -> Self {
+        self.first_character = Some(first_character.into());
+        self
+    }
+
+    pub fn with_department(mut self, department: impl Into<String>) -> Self {
+        self.department = Some(department.into());
+        self
+    }
+
+    pub fn with_kind(mut self, kind: impl Into<String>) -> Self {
+        self.kind = Some(kind.into());
+        self
+    }
+
+    pub fn open_only(mut self, open_only: bool) -> Self {
+        self.open_only = open_only;
+        self
+    }
+
+    pub fn has_server_filter(&self) -> bool {
+        self.category_ids
+            .as_deref()
+            .is_some_and(|v| !v.trim().is_empty())
+            || self
+                .unit_id
+                .as_deref()
+                .is_some_and(|v| !v.trim().is_empty())
+            || self
+                .first_character
+                .as_deref()
+                .is_some_and(|v| !v.trim().is_empty())
+    }
+
+    pub fn has_client_filter(&self) -> bool {
+        self.keyword.as_deref().is_some_and(|v| !v.trim().is_empty())
+            || self
+                .department
+                .as_deref()
+                .is_some_and(|v| !v.trim().is_empty())
+            || self.kind.as_deref().is_some_and(|v| !v.trim().is_empty())
+            || self.open_only
+    }
+
+    pub(crate) fn validate(&self) -> Result<(), ThosError> {
+        for field in [
+            self.keyword.as_deref(),
+            self.category_ids.as_deref(),
+            self.unit_id.as_deref(),
+            self.department.as_deref(),
+            self.kind.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if field.chars().count() > 128 || field.chars().any(char::is_control) {
+                return Err(ThosError::InvalidInput);
+            }
+        }
+        if let Some(ch) = self.first_character.as_deref() {
+            let trimmed = ch.trim();
+            if !trimmed.is_empty()
+                && (trimmed.len() != 1 || !trimmed.bytes().all(|b| b.is_ascii_alphabetic()))
+            {
+                return Err(ThosError::InvalidInput);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Builds the JSON payload for `AllSvsByConditionpage` from a page number and
+/// [`ThosServiceFilter`].
+pub fn build_services_page_params(
+    page: u32,
+    filter: &ThosServiceFilter,
+) -> Result<Value, String> {
+    if page == 0 || page > MAX_PAGES {
+        return Err("THOS 服务目录页码超出范围".to_owned());
+    }
+    filter
+        .validate()
+        .map_err(|_| "THOS 服务筛选参数格式无效".to_owned())?;
+    let category_ids = filter
+        .category_ids
+        .as_deref()
+        .map(str::trim)
+        .unwrap_or_default();
+    let unit_id = filter.unit_id.as_deref().map(str::trim).unwrap_or_default();
+    let first_character = filter
+        .first_character
+        .as_deref()
+        .map(|s| s.trim().to_ascii_uppercase())
+        .unwrap_or_default();
+    Ok(json!({
+        "pageNum": page,
+        "pageSize": 100,
+        "project_id": "",
+        "category_ids": category_ids,
+        "firstCharacter": first_character,
+        "unit_id": unit_id,
+        "orderBy": "defaultAsc",
+        "isCollect": "all",
+        "isRecommend": "no"
+    }))
+}
+
+fn build_services_page_params_internal(
+    page: u32,
+    filter: &ThosServiceFilter,
+) -> Result<Value, ThosError> {
+    build_services_page_params(page, filter).map_err(|_| ThosError::InvalidInput)
+}
+
+/// Filters a [`ThosServicesDto`] snapshot locally using the client-side
+/// predicates in [`ThosServiceFilter`].
+pub fn filter_thos_services(
+    services: &ThosServicesDto,
+    filter: &ThosServiceFilter,
+) -> Result<ThosServicesDto, String> {
+    filter
+        .validate()
+        .map_err(|_| "THOS 服务筛选参数格式无效".to_owned())?;
+    let keyword = filter
+        .keyword
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_lowercase);
+    let department = filter
+        .department
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_lowercase);
+    let kind = filter
+        .kind
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_lowercase);
+
+    let items: Vec<ThosServiceDto> = services
+        .items
+        .iter()
+        .filter(|item| {
+            if filter.open_only && item.in_open_period != Some(true) {
+                return false;
+            }
+            if let Some(dept_needle) = department.as_deref() {
+                if !item.department.to_lowercase().contains(dept_needle) {
+                    return false;
+                }
+            }
+            if let Some(kind_needle) = kind.as_deref() {
+                let matches_kind = item
+                    .kind
+                    .as_deref()
+                    .is_some_and(|k| k.to_lowercase().contains(kind_needle));
+                if !matches_kind {
+                    return false;
+                }
+            }
+            if let Some(kw) = keyword.as_deref() {
+                let in_name = item.name.to_lowercase().contains(kw);
+                let in_dept = item.department.to_lowercase().contains(kw);
+                let in_id = item.id.to_lowercase().contains(kw);
+                let in_kind = item
+                    .kind
+                    .as_deref()
+                    .is_some_and(|k| k.to_lowercase().contains(kw));
+                if !(in_name || in_dept || in_id || in_kind) {
+                    return false;
+                }
+            }
+            true
+        })
+        .cloned()
+        .collect();
+
+    Ok(ThosServicesDto {
+        reported_total: items.len() as u32,
+        items,
+        complete: services.complete,
+        generated_at: services.generated_at.clone(),
+        source: services.source.clone(),
+        status: services.status.clone(),
+        error: services.error.clone(),
+    })
+}
+
+/// Builds the canonical WebView entry URL for opening a THOS online service by
+/// its service ID (`https://thos.tsinghua.edu.cn/fp/view?m=fp#from=hall&serveID=<id>`).
+pub fn thos_service_webview_url(service_id: &str) -> Result<Url, String> {
+    let trimmed = service_id.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 128
+        || trimmed.chars().any(|c| {
+            c.is_control() || c.is_whitespace() || matches!(c, '/' | '?' | '#' | '&' | '=' | ':')
+        })
+    {
+        return Err("THOS 服务标识格式无效".to_owned());
+    }
+    Url::parse(&format!(
+        "https://thos.tsinghua.edu.cn/fp/view?m=fp#from=hall&serveID={trimmed}"
+    ))
+    .map_err(|_| "THOS 服务链接构造失败".to_owned())
+}
+
+#[cfg(test)]
+mod thos_filter_and_webview_tests {
+    use super::*;
+
+    fn sample_services() -> ThosServicesDto {
+        ThosServicesDto {
+            items: vec![
+                ThosServiceDto {
+                    id: "srv-001".into(),
+                    name: "在读证明申请".into(),
+                    department: "教务处".into(),
+                    kind: Some("证明类".into()),
+                    in_open_period: Some(true),
+                },
+                ThosServiceDto {
+                    id: "srv-002".into(),
+                    name: "宿舍调换申请".into(),
+                    department: "学生社区管理服务中心".into(),
+                    kind: Some("住宿类".into()),
+                    in_open_period: Some(false),
+                },
+                ThosServiceDto {
+                    id: "srv-003".into(),
+                    name: "成绩单英文翻译".into(),
+                    department: "教务处".into(),
+                    kind: Some("证明类".into()),
+                    in_open_period: Some(true),
+                },
+            ],
+            reported_total: 3,
+            complete: true,
+            generated_at: "2026-12-13T00:00:00Z".into(),
+            source: "live".into(),
+            status: "ready".into(),
+            error: None,
+        }
+    }
+
+    #[test]
+    fn build_services_page_params_populates_server_filters_and_normalizes_letter() {
+        let filter = ThosServiceFilter::new()
+            .with_category_ids("cat-1,cat-2")
+            .with_unit_id("unit-42")
+            .with_first_character("c");
+        let params = build_services_page_params(1, &filter).unwrap();
+        assert_eq!(params["pageNum"], 1);
+        assert_eq!(params["pageSize"], 100);
+        assert_eq!(params["category_ids"], "cat-1,cat-2");
+        assert_eq!(params["unit_id"], "unit-42");
+        assert_eq!(params["firstCharacter"], "C");
+    }
+
+    #[test]
+    fn build_services_page_params_rejects_invalid_inputs() {
+        assert!(build_services_page_params(0, &ThosServiceFilter::default()).is_err());
+        assert!(build_services_page_params(
+            1,
+            &ThosServiceFilter::new().with_first_character("AB")
+        )
+        .is_err());
+        assert!(build_services_page_params(
+            1,
+            &ThosServiceFilter::new().with_category_ids("bad
+cat")
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn filter_thos_services_matches_keyword_department_kind_and_open_only() {
+        let all = sample_services();
+
+        let by_kw = filter_thos_services(&all, &ThosServiceFilter::new().with_keyword("成绩")).unwrap();
+        assert_eq!(by_kw.items.len(), 1);
+        assert_eq!(by_kw.items[0].id, "srv-003");
+        assert_eq!(by_kw.reported_total, 1);
+
+        let by_dept = filter_thos_services(
+            &all,
+            &ThosServiceFilter::new()
+                .with_department("教务处")
+                .with_kind("证明")
+                .open_only(true),
+        )
+        .unwrap();
+        assert_eq!(by_dept.items.len(), 2);
+
+        let closed_excluded = filter_thos_services(
+            &all,
+            &ThosServiceFilter::new()
+                .with_keyword("宿舍")
+                .open_only(true),
+        )
+        .unwrap();
+        assert!(closed_excluded.items.is_empty());
+    }
+
+    #[test]
+    fn thos_service_webview_url_builds_canonical_url_and_passes_validation() {
+        let url = thos_service_webview_url("srv-001").unwrap();
+        assert_eq!(
+            url.as_str(),
+            "https://thos.tsinghua.edu.cn/fp/view?m=fp#from=hall&serveID=srv-001"
+        );
+        crate::webview_session::validate_webview_target_url(url.as_str())
+            .expect("THOS service URL must pass WebView validation");
+
+        assert!(thos_service_webview_url("").is_err());
+        assert!(thos_service_webview_url("bad&id=1").is_err());
+        assert!(thos_service_webview_url("../evil").is_err());
+    }
 }

@@ -6897,6 +6897,22 @@ impl CampusRuntime {
         .await
     }
 
+    /// Searches and filters the THOS online service hall catalogue using
+    /// validated server-side category/unit filters and/or client-side keyword
+    /// predicates.
+    pub async fn search_thos_services(
+        &mut self,
+        filter: crate::thos::ThosServiceFilter,
+        force_refresh: bool,
+    ) -> Result<super::thos::ThosServicesDto, String> {
+        crate::telemetry::observe(
+            "info",
+            "search_thos_services",
+            thos_runtime::search_services(self, &filter, force_refresh),
+        )
+        .await
+    }
+
     /// Completed items, drafts, unread copies and phased workflows from THOS.
     /// The selector is closed over these four read-only views in Rust.
     pub async fn load_thos_task_list(
@@ -9343,6 +9359,66 @@ impl CampusRuntime {
     ) -> Result<CampusExamReportDto, String> {
         self.load_exams_with_policy(start_date, end_date, RuntimeReadPolicy::PreferFreshCache)
             .await
+    }
+
+    /// Fetches undergraduate per-course examination records from the Registrar
+    /// AJAX JSONP endpoint through the existing Registrar session.
+    pub async fn fetch_exam_course(
+        &mut self,
+        course_code: String,
+        course_sequence: String,
+        term: String,
+    ) -> Result<CampusExamReportDto, String> {
+        crate::telemetry::observe("registrar", "fetch_exam_course", async {
+            let parsed_term = crate::registrar_client::RegistrarExamTerm::parse(term.trim())
+                .map_err(|_| String::from("学期格式无效，应为 YYYY-YYYY-P"))?;
+            let query = crate::registrar_client::RegistrarExamCourseQuery::new(
+                course_code.trim(),
+                course_sequence.trim(),
+                parsed_term,
+                "thukitExamCallback",
+            )
+            .map_err(|_| String::from("课程号或课序号格式无效"))?;
+
+            self.allow_live_operation()?;
+            let user = self.ensure_identity_user_for_live_read().await?;
+            self.apply_reference_academic_stage(&user);
+            if !self.service_session_is_proven(ServiceId::Registrar) {
+                self.ensure_academic_reader_session(ServiceId::Registrar)
+                    .await?;
+            }
+            self.apply_reference_academic_stage(&user);
+            if self.stage != AcademicStage::Undergraduate {
+                return self.fail("按课程查询考试仅支持本科生教务考试接口");
+            }
+            let Some(source) = self.grades_source.clone() else {
+                self.invalidate_registrar_session();
+                return self.fail("教务服务会话未建立，请重新建立");
+            };
+            if !self.service_session_is_proven(ServiceId::Registrar) {
+                self.invalidate_registrar_session();
+                return self.fail("教务服务会话未建立，请重新建立");
+            }
+            match source.fetch_exam_course(&query).await {
+                Ok(records) => {
+                    let mut report = map_exam_report(records);
+                    report.generated_at = Some(Utc::now().to_rfc3339());
+                    report.source = Some(String::from("live"));
+                    report.status = Some(String::from("ready"));
+                    report.error = None;
+                    self.last_error = None;
+                    Ok(report)
+                }
+                Err(error) => {
+                    if error.is_session_expired(ServiceId::Registrar) {
+                        self.invalidate_registrar_session();
+                        return self.fail("教务服务会话已失效，请重新建立");
+                    }
+                    self.fail(&format!("教务考试查询失败：{error}"))
+                }
+            }
+        })
+        .await
     }
 
     pub async fn load_exams_with_policy(

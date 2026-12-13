@@ -1363,6 +1363,19 @@ impl RegistrarClient<'_> {
     pub async fn exams(&mut self) -> Result<ReadResult<ExamReport>, Error> {
         self.inner.exams().await
     }
+
+    /// Reads undergraduate per-course examination records for a specific
+    /// course code, course sequence, and term (`YYYY-YYYY-P`).
+    pub async fn fetch_exam_course(
+        &mut self,
+        course_code: &str,
+        course_sequence: &str,
+        term: &str,
+    ) -> Result<ReadResult<ExamReport>, Error> {
+        self.inner
+            .fetch_exam_course(course_code, course_sequence, term)
+            .await
+    }
 }
 
 impl LibraryClient<'_> {

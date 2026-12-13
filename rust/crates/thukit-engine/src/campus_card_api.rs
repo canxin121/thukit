@@ -9,6 +9,11 @@ use std::fmt;
 use crate::campus_card_write::CampusCardSecret;
 use crate::error::{Error, ErrorCode, Service};
 
+/// Returns the canonical WebView-only entry URL for campus card QR-code top-up.
+pub const fn campus_card_qr_topup_webview_url() -> &'static str {
+    crate::campus_card_write::CARD_QR_TOPUP_WEBVIEW_URL
+}
+
 /// A fixed campus-card ledger filter. It cannot select an account or a
 /// server-side transaction identifier.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

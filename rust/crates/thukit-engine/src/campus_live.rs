@@ -513,6 +513,18 @@ impl CampusLiveDataSource {
             .map_err(map_registrar_error)
     }
 
+    /// Fetches the undergraduate per-course examination JSONP records through
+    /// the existing Registrar Cookie-aware session.
+    pub async fn fetch_exam_course(
+        &self,
+        query: &crate::registrar_client::RegistrarExamCourseQuery,
+    ) -> Result<Vec<RegistrarExamRecord>, ServiceError> {
+        self.registrar
+            .fetch_exam_course(query)
+            .await
+            .map_err(map_registrar_error)
+    }
+
     /// Supplies the CSRF token extracted from the learning session and the
     /// deployment-specific query parameter used by the course endpoint.
     ///

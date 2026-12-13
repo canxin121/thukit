@@ -191,7 +191,7 @@ pub use campus_card_read::{
 };
 pub use campus_card_write::{
     CARD_BANK_TOPUP_PATH, CARD_CANCEL_LOSS_PATH, CARD_CHANGE_PASSWORD_PATH, CARD_MODIFY_LIMIT_PATH,
-    CARD_QR_TOPUP_PATH, CARD_REPORT_LOSS_PATH, CampusCardSecret, CampusCardWriteBody,
+    CARD_QR_TOPUP_PATH, CARD_QR_TOPUP_WEBVIEW_URL, CARD_REPORT_LOSS_PATH, CampusCardSecret, CampusCardWriteBody,
     CampusCardWriteMethod, CampusCardWriteOperation, CampusCardWriteOutcome, CampusCardWritePlan,
     CampusCardWriteProfile, CampusCardWriteRequestError, CampusCardWriteSessionPrerequisite,
     MAX_CARD_LIMIT_CENTS, MAX_CARD_SECRET_CHARS, MAX_CARD_TOPUP_CENTS, MIN_CARD_TOPUP_CENTS,
@@ -218,7 +218,7 @@ pub use dorm_electricity_read::{
     DormElectricityAdapter, DormElectricityAdapterConfig, DormElectricityAdapterError,
     DormElectricityMethod, DormElectricityOperation, DormElectricityParseError,
     DormElectricityProfile, DormElectricityRequestPlan, DormElectricitySessionPrerequisite,
-    ELECTRICITY_PAYMENT_HISTORY_PATH, ELECTRICITY_REMAINDER_PATH, ELECTRICITY_WEBVPN_TARGET,
+    ELECTRICITY_PAYMENT_HISTORY_PATH, ELECTRICITY_RECHARGE_WEBVIEW_URL, ELECTRICITY_REMAINDER_PATH, ELECTRICITY_WEBVPN_TARGET,
     ElectricityPaymentHistory, ElectricityPaymentRecord, ElectricityRemainder,
     parse_electricity_payment_history_html, parse_electricity_remainder_html,
 };
@@ -273,7 +273,7 @@ pub use info_session::{
 pub use invoice_read::{
     INVOICE_DOCUMENT_PATH, INVOICE_LIST_PATH, INVOICE_PAGE_SIZE, INVOICE_ROAM_AUTH_PATH,
     INVOICE_WEBVPN_TARGET, InvoiceAdapter, InvoiceAdapterConfig, InvoiceAdapterError,
-    InvoiceBusinessProof, InvoiceDocument, InvoiceDocumentRead, InvoiceListRows, InvoiceMethod,
+    InvoiceBusinessProof, InvoiceDocument, InvoiceDocumentRead, InvoiceListFilter, InvoiceListRows, InvoiceMethod,
     InvoiceOperation, InvoicePage, InvoicePageRead, InvoiceParseError, InvoiceProfile,
     InvoiceRecord, InvoiceRef, InvoiceRequestPlan, InvoiceRow, InvoiceSessionPrerequisite,
     MAX_INVOICE_PAGE, handoff_ticket, parse_invoice_list_json,
@@ -378,11 +378,17 @@ pub use reserves_read::{
     ReservesSessionPrerequisite, encode_book_name, parse_reserves_detail_html,
     parse_reserves_search_html,
 };
+pub use thos::{
+    THOS_WEBVIEW_ORIGIN, ThosServiceFilter, build_services_page_params, filter_thos_services,
+    thos_service_webview_url,
+};
 pub use service_catalog::{
-    ALL_CATALOG_SERVICE_IDS, AuthenticationRequirement, CapabilityAccess, CatalogServiceId,
-    STANDARD_SERVICE_DEFINITIONS, ServiceAvailability, ServiceCapabilities, ServiceCapability,
-    ServiceCapabilityMetadata, ServiceCatalog, ServiceCatalogEntry, ServiceCategory,
-    ServiceDefinition, ServicePresentation,
+    ALL_CAMPUS_WEBVIEW_FLOWS, ALL_CATALOG_SERVICE_IDS, AuthenticationRequirement,
+    CANONICAL_WEBVIEW_ENTRIES, CampusWebViewEntry, CampusWebViewFlow, CapabilityAccess,
+    CatalogServiceId, STANDARD_SERVICE_DEFINITIONS, ServiceAvailability, ServiceCapabilities,
+    ServiceCapability, ServiceCapabilityMetadata, ServiceCatalog, ServiceCatalogEntry,
+    ServiceCategory, ServiceDefinition, ServicePresentation, canonical_webview_entries,
+    canonical_webview_entry, canonical_webview_entry_by_key, canonical_webview_url,
 };
 pub use services::{
     CampusDataSource, CampusOverviewSectionErrors, CampusOverviewSections, DynCampusDataSource,

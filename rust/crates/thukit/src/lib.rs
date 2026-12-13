@@ -264,11 +264,12 @@ pub mod campus_card {
     pub use thukit_engine::campus_card_api::{
         CampusCardAccount, CampusCardInteraction, CampusCardPasswordRequest, CampusCardTransaction,
         CampusCardTransactionRange, CampusCardTransactionType, CampusCardTransactions,
-        CampusCardWriteRequest,
+        CampusCardWriteRequest, campus_card_qr_topup_webview_url,
     };
     pub use thukit_engine::campus_card_write::{
         CARD_BANK_TOPUP_PATH, CARD_CANCEL_LOSS_PATH, CARD_CHANGE_PASSWORD_PATH,
-        CARD_MODIFY_LIMIT_PATH, CARD_QR_TOPUP_PATH, CARD_REPORT_LOSS_PATH, MAX_CARD_LIMIT_CENTS,
+        CARD_MODIFY_LIMIT_PATH, CARD_QR_TOPUP_PATH, CARD_QR_TOPUP_WEBVIEW_URL,
+        CARD_REPORT_LOSS_PATH, MAX_CARD_LIMIT_CENTS,
         MAX_CARD_TOPUP_CENTS, MIN_CARD_TOPUP_CENTS,
     };
 }
@@ -320,8 +321,10 @@ pub mod electricity {
     pub use thukit_engine::dorm_password_write::{
         DORM_CHANGE_PASSWORD_ANCHOR, DORM_CHANGE_PASSWORD_PATH, MAX_DORM_PASSWORD_CHARS,
     };
+    pub use thukit_engine::dorm_electricity_read::ELECTRICITY_RECHARGE_WEBVIEW_URL;
     pub use thukit_engine::electricity_api::{
         ElectricityPaymentHistory, ElectricityPaymentRecord, ElectricityRemainder,
+        electricity_recharge_webview_url,
     };
 }
 
@@ -370,8 +373,8 @@ pub mod invoice {
 
     pub use crate::client::InvoiceClient;
     pub use thukit_engine::invoice_read::{
-        INVOICE_PAGE_SIZE, InvoiceDocument, InvoicePage, InvoiceRecord, InvoiceRef,
-        MAX_INVOICE_PAGE,
+        INVOICE_PAGE_SIZE, InvoiceDocument, InvoiceListFilter, InvoicePage, InvoiceRecord,
+        InvoiceRef, MAX_INVOICE_PAGE,
     };
 }
 
@@ -542,6 +545,10 @@ pub mod service_hall {
         PendingReadPolicy, PendingTasks, PhaseDetails, PhaseStep, PhaseStepItem, ServiceDirectory,
         ServiceEntry, ServiceHallReadPolicy, Task, TaskReference, TaskView, WorkflowTask,
         WorkflowTaskList, WorkflowTaskRef,
+    };
+    pub use thukit_engine::{
+        THOS_WEBVIEW_ORIGIN, ThosServiceFilter, build_services_page_params, filter_thos_services,
+        thos_service_webview_url,
     };
 }
 
@@ -830,6 +837,15 @@ pub type Result<T> = std::result::Result<T, Error>;
 /// Legacy FFI types are available only to the bridge compatibility package.
 #[cfg(feature = "ffi-compat")]
 #[doc(hidden)]
+/// Canonical WebView-only entry URLs for high-risk campus flows.
+pub mod webview {
+    pub use thukit_engine::service_catalog::{
+        ALL_CAMPUS_WEBVIEW_FLOWS, CANONICAL_WEBVIEW_ENTRIES, CampusWebViewEntry,
+        CampusWebViewFlow, canonical_webview_entries, canonical_webview_entry,
+        canonical_webview_entry_by_key, canonical_webview_url,
+    };
+}
+
 pub mod ffi_compat {
     pub use thukit_engine::*;
 }

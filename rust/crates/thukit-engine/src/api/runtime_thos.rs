@@ -252,6 +252,73 @@ pub(super) async fn read(
     Ok(result)
 }
 
+#[cfg_attr(feature = "ffi-bridge", flutter_rust_bridge::frb(ignore))]
+pub(super) async fn search_services(
+    runtime: &mut CampusRuntime,
+    filter: &crate::thos::ThosServiceFilter,
+    force_refresh: bool,
+) -> Result<ThosServicesDto, String> {
+    if !filter.has_server_filter() {
+        let services = read_services(runtime, force_refresh).await?;
+        return crate::thos::filter_thos_services(&services, filter);
+    }
+    // Validate filter before touching live session.
+    let _ = crate::thos::build_services_page_params(1, filter)?;
+    runtime.allow_live_operation()?;
+    let user = runtime
+        .ensure_identity_user_for_live_read()
+        .await
+        .map_err(|_| "请先完成统一认证后检索网上服务大厅服务目录".to_owned())?;
+    runtime
+        .ensure_info_reader_session(&user)
+        .await
+        .map_err(|_| "网上服务大厅所需的门户会话未建立，请重试".to_owned())?;
+    if !runtime.service_session_is_proven(ServiceId::Identity)
+        || !runtime.service_session_is_proven(ServiceId::Info)
+        || runtime
+            .coordinator
+            .registry()
+            .snapshot_for(ServiceId::Info)
+            .user
+            .as_ref()
+            != Some(&user)
+    {
+        return Err("网上服务大厅账号会话未确认，请重新登录".into());
+    }
+    let info = runtime
+        .info_adapter
+        .as_ref()
+        .ok_or("网上服务大厅缺少门户会话")?;
+    let transport = runtime.identity.transport().clone();
+    if !Arc::ptr_eq(info.transport().cookie_jar(), transport.cookie_jar()) {
+        return Err("网上服务大厅账号会话未确认，请重新登录".into());
+    }
+    runtime.thos.bind(&user, &transport);
+    let client = ThosClient::new(&info.config().webvpn_base_url, transport)
+        .map_err(|e| e.message().to_owned())?;
+    let _counts = match client.counts().await {
+        Ok(counts) => counts,
+        Err(ThosError::Session) if !runtime.thos.handoff_attempted => {
+            runtime.thos.handoff_attempted = true;
+            info.additional_roaming(crate::thos::ROAM_ID)
+                .await
+                .map_err(|_| "网上服务大厅会话续接未确认，请重新建立登录会话".to_owned())?;
+            client.counts().await.map_err(|e| e.message().to_owned())?
+        }
+        Err(error) => return Err(error.message().into()),
+    };
+    let result = client.services_filtered(filter).await.map_err(|error| {
+        if error == ThosError::Response {
+            "网上服务大厅服务目录数据格式未确认，请稍后重试".to_owned()
+        } else {
+            error.message().to_owned()
+        }
+    })?;
+    runtime.allow_live_operation()?;
+    runtime.persist_resume_state_after_live_read(&user, "info");
+    Ok(result)
+}
+
 fn identity_error_code(state: AccountAuthState) -> ErrorCode {
     match state {
         AccountAuthState::SignedOut => ErrorCode::SessionRequired,
