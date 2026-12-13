@@ -19,11 +19,9 @@ use crate::protocol::AcademicStage;
 
 const VAULT_DIRECTORY: &str = "credentials";
 const VAULT_LOCK_FILE: &str = "vault.lock";
-const RECORD_FILE_PREFIX: &str = "credential-v2-";
+const RECORD_FILE_PREFIX: &str = "credential-v1-";
 const RECORD_FILE_SUFFIX: &str = ".json";
-const LEGACY_RECORD_FILE_PREFIX: &str = "credential-v1-";
-const LEGACY_RECORD_FILE_SUFFIX: &str = ".bin";
-const RECORD_SCHEMA: u32 = 2;
+const RECORD_SCHEMA: u32 = 1;
 const MAX_USERNAME_BYTES: usize = 128;
 const MAX_PASSWORD_BYTES: usize = 4096;
 const MAX_DEVICE_FINGERPRINT_BYTES: usize = 32;
@@ -41,8 +39,6 @@ pub(crate) enum CredentialStoreError {
     InvalidRecord,
     #[error("credential storage record belongs to another device")]
     BindingMismatch,
-    #[error("credential record uses an unsupported encrypted file format")]
-    LegacyEncryptedRecord,
 }
 
 /// A credential loaded into Rust memory for one bounded recovery attempt.
@@ -123,13 +119,6 @@ fn vault_lock_path(vault: &Path) -> PathBuf {
 fn record_path(vault: &Path, account: &str) -> PathBuf {
     vault.join(format!(
         "{RECORD_FILE_PREFIX}{}{RECORD_FILE_SUFFIX}",
-        account_file_id(account)
-    ))
-}
-
-fn legacy_record_path(vault: &Path, account: &str) -> PathBuf {
-    vault.join(format!(
-        "{LEGACY_RECORD_FILE_PREFIX}{}{LEGACY_RECORD_FILE_SUFFIX}",
         account_file_id(account)
     ))
 }
@@ -432,9 +421,6 @@ fn save_at_with_stage_selection(
     validate_password(password)?;
     let vault = ensure_vault_directory(root)?;
     with_locked_vault(&vault, |vault| {
-        if reject_non_regular_file(&legacy_record_path(vault, account))? {
-            return Err(CredentialStoreError::LegacyEncryptedRecord);
-        }
         let record = encode_record(
             account,
             device_fingerprint,
@@ -457,9 +443,6 @@ fn load_at(
         return Ok(None);
     };
     with_locked_vault(&vault, |vault| {
-        if reject_non_regular_file(&legacy_record_path(vault, account))? {
-            return Err(CredentialStoreError::LegacyEncryptedRecord);
-        }
         let path = record_path(vault, account);
         if !reject_non_regular_file(&path)? {
             return Ok(None);
@@ -478,10 +461,7 @@ fn clear_at(root: &Path, account: &str) -> Result<(), CredentialStoreError> {
     let Some(vault) = existing_vault_directory(root)? else {
         return Ok(());
     };
-    with_locked_vault(&vault, |vault| {
-        remove_record(&record_path(vault, account))?;
-        remove_record(&legacy_record_path(vault, account))
-    })
+    with_locked_vault(&vault, |vault| remove_record(&record_path(vault, account)))
 }
 
 pub(crate) fn save(

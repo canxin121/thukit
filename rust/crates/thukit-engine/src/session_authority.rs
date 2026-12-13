@@ -171,7 +171,6 @@ pub(crate) fn load_authorized_state(
             generation: state.generation,
         };
         with_session_store_lock(root, || {
-            ensure_no_legacy_session_files(root)?;
             let metadata = load_account_metadata_at_unlocked(&root.join(ACCOUNT_METADATA_FILE))?;
             let snapshot = load_at_unlocked(&root.join(SESSION_FILE))?;
             Ok((Some(lease), snapshot, metadata))
@@ -196,7 +195,6 @@ pub(crate) fn begin_explicit_authority_with_opt_in(
     remember_credentials: bool,
 ) -> Result<SessionLease, String> {
     with_lock(root, || {
-        with_session_store_lock(root, || ensure_no_legacy_session_files(root))?;
         let previous = read_unlocked(root)?;
         let mut state = Authority {
             schema: 1,

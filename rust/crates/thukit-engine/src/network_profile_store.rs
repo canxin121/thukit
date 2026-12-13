@@ -25,12 +25,10 @@ use crate::{
     },
 };
 
-const SCHEMA: u32 = 2;
+const SCHEMA: u32 = 1;
 const MAX_PROFILES: usize = 256;
 const MAX_STORE_BYTES: usize = 2 * 1024 * 1024;
-const DATA_FILE: &str = "profiles-v2.json";
-const LEGACY_DATA_FILE: &str = "profiles-v1.bin";
-const LEGACY_KEY_FILE: &str = "profiles-key-v1.bin";
+const DATA_FILE: &str = "profiles-v1.json";
 const LOCK_FILE: &str = "profiles.lock";
 const PRIVATE_DIR: &str = "thukit-network-profiles";
 
@@ -116,9 +114,6 @@ impl JsonDirectoryStore {
     }
 
     fn load(&self) -> Result<(u64, HashMap<NetworkProfileId, StoredNetworkProfile>), Error> {
-        if self.legacy_format_present()? {
-            return Err(storage_error());
-        }
         let path = self.directory.join(DATA_FILE);
         match fs::symlink_metadata(&path) {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -180,21 +175,6 @@ impl JsonDirectoryStore {
             }
         }
         Ok((payload.generation, profiles))
-    }
-
-    fn legacy_format_present(&self) -> Result<bool, Error> {
-        for name in [LEGACY_DATA_FILE, LEGACY_KEY_FILE] {
-            let path = self.directory.join(name);
-            match fs::symlink_metadata(&path) {
-                Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_file() => {
-                    return Err(storage_error());
-                }
-                Ok(_) => return Ok(true),
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(_) => return Err(storage_error()),
-            }
-        }
-        Ok(false)
     }
 
     fn persist(

@@ -15,10 +15,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const SCHEMA: u32 = 2;
-// Version 2 marks the SDK's Identity-only checkpoint semantics. Older
-// snapshots may have been refreshed from the shared jar after SelfService or
-// service handoffs, so they are deliberately rejected rather than migrated.
+const SCHEMA: u32 = 1;
 const MAX_AGE: Duration = Duration::days(30);
 // Account metadata contains no authentication material, but it can locate a
 // matching explicitly saved private-vault record and account-scoped cache. Keep
@@ -26,12 +23,7 @@ const MAX_AGE: Duration = Duration::days(30);
 // every successful login/service proof refreshes the timestamp.
 const ACCOUNT_METADATA_MAX_AGE: Duration = Duration::days(365);
 const MAX_PAYLOAD_BYTES: usize = 512 * 1024;
-const SESSION_FILE: &str = "campus-session-v3.json";
-const LEGACY_SESSION_FILES: [&str; 3] = [
-    "campus-session-v2.bin",
-    "campus-session-v1.json",
-    "campus-session-key-v1.bin",
-];
+const SESSION_FILE: &str = "campus-session-v1.json";
 const SESSION_LOCK_FILE: &str = "campus-session-store-v1.lock";
 const ACCOUNT_METADATA_SCHEMA: u32 = 1;
 const ACCOUNT_METADATA_FILE: &str = "campus-account-v1.json";
@@ -577,7 +569,6 @@ fn save_at_unlocked(path: &Path, snapshot: &ResumeSnapshot) -> Result<(), String
         .parent()
         .ok_or_else(|| String::from("resume session path is invalid"))?;
     ensure_private_directory(parent)?;
-    ensure_no_legacy_session_files(parent)?;
     reject_symlink(path)?;
     let payload = encode_snapshot(snapshot)?;
     let suffix = Utc::now().timestamp_nanos_opt().unwrap_or_default();
@@ -636,39 +627,6 @@ fn clear_at_unlocked(path: &Path) -> Result<(), String> {
     }
 }
 
-fn clear_legacy_session_files_unlocked(parent: &Path) -> Result<(), String> {
-    for name in LEGACY_SESSION_FILES {
-        clear_at_unlocked(&parent.join(name))?;
-    }
-    Ok(())
-}
-
-pub(crate) fn ensure_no_legacy_session_files(parent: &Path) -> Result<(), String> {
-    // Only snapshots carry a legacy session. Old App builds can leave the
-    // encryption key behind after removing their last snapshot. That inert
-    // key must not block current metadata or even an explicit fresh login.
-    // Preserve it in place, never read it or use it as authentication proof.
-    for name in &LEGACY_SESSION_FILES[..2] {
-        match fs::symlink_metadata(parent.join(name)) {
-            Ok(_) => {
-                return Err(String::from(
-                    "legacy session storage exists; preserve it and remove it explicitly before using JSON persistence",
-                ));
-            }
-            Err(error) if error.kind() == ErrorKind::NotFound => {}
-            Err(_) => return Err(String::from("legacy session storage is unavailable")),
-        }
-    }
-    let orphan_key = parent.join(LEGACY_SESSION_FILES[2]);
-    reject_symlink(&orphan_key)?;
-    match fs::symlink_metadata(&orphan_key) {
-        Ok(_) => private_file_permissions(&orphan_key)?,
-        Err(error) if error.kind() == ErrorKind::NotFound => {}
-        Err(_) => return Err(String::from("legacy session storage is unavailable")),
-    }
-    Ok(())
-}
-
 fn clear_at(path: &Path) -> Result<(), String> {
     let parent = path
         .parent()
@@ -722,10 +680,7 @@ fn load_at(path: &Path) -> Result<Option<ResumeSnapshot>, String> {
 }
 
 fn load_from_root(root: &Path) -> Result<Option<ResumeSnapshot>, String> {
-    with_session_store_lock(root, || {
-        ensure_no_legacy_session_files(root)?;
-        load_at_unlocked(&root.join(SESSION_FILE))
-    })
+    with_session_store_lock(root, || load_at_unlocked(&root.join(SESSION_FILE)))
 }
 
 pub(crate) fn save_at_root(root: &Path, snapshot: &ResumeSnapshot) -> Result<(), String> {
@@ -869,7 +824,6 @@ pub(crate) fn save_resume_state_at_root(
         return Err(String::from("resume state account binding is invalid"));
     }
     with_session_store_lock(root, || {
-        ensure_no_legacy_session_files(root)?;
         let session_path = root.join(SESSION_FILE);
         if let Err(error) = save_at_unlocked(&session_path, snapshot) {
             let _ = clear_at_unlocked(&session_path);
@@ -906,10 +860,7 @@ pub(crate) fn load_account_metadata() -> Result<Option<ResumeAccountMetadata>, S
 }
 
 pub(crate) fn clear_session_at_root(root: &Path) -> Result<(), String> {
-    with_session_store_lock(root, || {
-        clear_at_unlocked(&root.join(SESSION_FILE))?;
-        clear_legacy_session_files_unlocked(root)
-    })
+    with_session_store_lock(root, || clear_at_unlocked(&root.join(SESSION_FILE)))
 }
 
 pub(crate) fn clear_session() -> Result<(), String> {
@@ -937,7 +888,6 @@ pub(crate) fn load_at_root(root: &Path) -> Result<Option<ResumeSnapshot>, String
 pub(crate) fn clear_at_root(root: &Path) -> Result<(), String> {
     with_session_store_lock(root, || {
         clear_at_unlocked(&root.join(SESSION_FILE))?;
-        clear_legacy_session_files_unlocked(root)?;
         clear_at_unlocked(&root.join(ACCOUNT_METADATA_FILE))
     })
 }

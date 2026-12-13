@@ -152,7 +152,7 @@
 //! - [`config::ClientCachePolicy::Directory`]: Persists non-credential business
 //!   read caches only; never creates an authenticated session.
 //! - [`config::IdentitySessionStoragePolicy::JsonDirectory`]: Stores a
-//!   device-bound JSON cookie snapshot (`campus-session-v3.json`) without any
+//!   device-bound JSON cookie snapshot (`campus-session-v1.json`) without any
 //!   password. Restored sessions start as unverified until explicitly checked
 //!   with [`auth::IdentityAuthClient::revalidate_restored_session()`].
 //! - [`config::CredentialStoragePolicy::JsonDirectory`]: Stores explicitly
