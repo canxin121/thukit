@@ -14,8 +14,8 @@ doctest = false
 
 [dependencies]
 thukit_engine = { version = "0.2.0-alpha.1", path = "../thukit-engine", features = ["internal-sdk"] }
-chrono = { version = "0.4.45", default-features = false, features = ["std"] }
-zeroize = "1.9.0"
+chrono = { version = "0.4.46", default-features = false, features = ["std"] }
+zeroize = "1.9.2"
 
 [features]
 default = []

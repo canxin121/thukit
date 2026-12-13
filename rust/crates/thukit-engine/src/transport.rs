@@ -130,6 +130,17 @@ impl CampusCookieStore {
         Ok(output)
     }
 
+    pub(crate) fn with_cookie_store<F, R>(&self, f: F) -> Result<R, String>
+    where
+        F: FnOnce(&cookie_store::CookieStore) -> R,
+    {
+        let store = self
+            .inner
+            .read()
+            .map_err(|_| String::from("cookie store lock unavailable"))?;
+        Ok(f(&store))
+    }
+
     pub(crate) fn restore_bytes(&self, bytes: &[u8]) -> Result<usize, String> {
         let restored = cookie_store::serde::json::load(BufReader::new(Cursor::new(bytes)))
             .map_err(|_| String::from("cookie store snapshot is invalid"))?;

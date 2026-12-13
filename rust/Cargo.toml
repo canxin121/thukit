@@ -21,14 +21,14 @@ resolver = "3"
 [dependencies]
 thukit_engine = { path = "crates/thukit-engine", features = ["ffi-compat"] }
 async-trait = "0.1.92"
-base64 = "0.22.1"
-chrono = { version = "0.4.45", default-features = false, features = ["clock", "serde"] }
-cookie_store = "0.22.0"
+base64 = "0.23.1"
+chrono = { version = "0.4.46", default-features = false, features = ["clock", "serde"] }
+cookie_store = "0.22.1"
 thukit_sdk = { package = "thukit", path = "crates/thukit", features = ["ffi-compat"] }
 
-hmac = "0.12.1"
+hmac = "0.13.0"
 flutter_rust_bridge = { version = "=2.13.0", optional = true }
-md-5 = "0.10.6"
+md-5 = "0.11.0"
 reqwest = { version = "0.13.5", default-features = false, features = [
     "rustls",
     "json",
@@ -38,11 +38,11 @@ reqwest = { version = "0.13.5", default-features = false, features = [
     "charset",
     "http2",
 ] }
-rsa = "0.9.9"
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = { version = "1.0.151", features = ["raw_value"] }
-scraper = { version = "=0.27.0", default-features = false }
-sm2 = { version = "0.14.0-rc.15", default-features = false, features = [
+rsa = { version = "0.10.0", features = ["pkcs1v15"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = { version = "1.0.157", features = ["raw_value"] }
+scraper = { version = "0.29.0", default-features = false }
+sm2 = { version = "0.14.0", default-features = false, features = [
     "arithmetic",
     "pke",
     "getrandom",
@@ -51,17 +51,17 @@ sm2 = { version = "0.14.0-rc.15", default-features = false, features = [
 ] }
 sm3 = { version = "0.5.0", default-features = false }
 sha1 = "0.11.0"
-thiserror = "2.0.20"
-tokio = { version = "1.53.1", features = ["rt", "sync", "time", "macros"] }
-uuid = { version = "1.26.1", features = ["serde", "v4"] }
+thiserror = "2.0.21"
+tokio = { version = "1.54.2", features = ["rt", "sync", "time", "macros"] }
+uuid = { version = "1.29.3", features = ["serde", "v4"] }
 tracing = { version = "0.1.44", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["registry", "std"] }
 tracing-appender = "0.2.5"
 fs2 = "0.4.3"
 ring = "0.17.14"
-rpassword = { version = "7.5.4", optional = true }
-zeroize = "1.9.0"
-libc = "0.2.189"
+rpassword = { version = "7.5.5", optional = true }
+zeroize = "1.9.2"
+libc = "0.2.191"
 
 [features]
 default = ["ffi-bridge"]

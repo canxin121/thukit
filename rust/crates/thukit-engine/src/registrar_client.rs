@@ -326,6 +326,10 @@ pub struct RegistrarEvent {
     pub category: Option<String>,
     pub course_code: Option<String>,
     pub instructor: Option<String>,
+    #[serde(default)]
+    pub seat: Option<String>,
+    #[serde(default)]
+    pub note: Option<String>,
 }
 
 impl RegistrarEvent {
@@ -1487,11 +1491,16 @@ fn parse_event(value: &Value, index: usize) -> Result<RegistrarEvent, RegistrarP
         title,
         starts_at,
         ends_at,
-        location: first_text(object, &["dd", "location", "place", "room"]).map(|(_, value)| value),
+        location: first_text(object, &["dd", "ksdd", "kcdd", "location", "place", "room"])
+            .map(|(_, value)| value),
         category: first_text(object, &["fl", "category", "type"]).map(|(_, value)| value),
         course_code: first_text(object, &["kcdm", "courseCode", "course_code", "code"])
             .map(|(_, value)| value),
         instructor: first_text(object, &["jsxm", "teacher", "instructor", "teacherName"])
+            .map(|(_, value)| value),
+        seat: first_text(object, &["zwh", "zw", "seat", "seatNo", "seat_no"])
+            .map(|(_, value)| value),
+        note: first_text(object, &["sm", "bz", "note", "remark", "description"])
             .map(|(_, value)| value),
     })
 }

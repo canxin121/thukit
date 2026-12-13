@@ -18,7 +18,7 @@
 use std::fmt;
 
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
-use rsa::{Pkcs1v15Encrypt, RsaPublicKey, pkcs1::DecodeRsaPublicKey, pkcs8::DecodePublicKey};
+use rsa::{Pkcs1v15Encrypt, PublicKey, pkcs1::DecodeRsaPublicKey, pkcs8::DecodePublicKey};
 use sha1::{Digest, Sha1};
 use thiserror::Error;
 
@@ -1841,10 +1841,10 @@ fn encrypt_password(
     page: &UseregLoginPage,
     credentials: &UseregLoginCredentials,
 ) -> Result<EncryptedPassword, UseregAdapterError> {
-    let key = RsaPublicKey::from_public_key_pem(&page.public_key_pem)
-        .or_else(|_| RsaPublicKey::from_pkcs1_pem(&page.public_key_pem))
+    let key = PublicKey::from_public_key_pem(&page.public_key_pem)
+        .or_else(|_| PublicKey::from_pkcs1_pem(&page.public_key_pem))
         .map_err(|_| UseregAdapterError::InvalidPublicKey)?;
-    let mut rng = rsa::rand_core::OsRng;
+    let mut rng = sm2::elliptic_curve::common::getrandom::SysRng;
     let encrypted = key
         .encrypt(&mut rng, Pkcs1v15Encrypt, credentials.password().as_bytes())
         .map_err(|_| UseregAdapterError::PasswordEncryption)?;
