@@ -1,13 +1,57 @@
+<div align="center">
+
 # ThuKit
 
-ThuKit is split into a Flutter-independent Rust SDK, its internal Rust engine, and a Flutter FFI compatibility package. Rust owns authentication, HTTP transport, session state, parsing, caching, and domain rules. The public Rust SDK is `rust/crates/thukit`; the engine is `rust/crates/thukit-engine`; the existing bridge implementation remains under `rust/` while its Dart facade is migrated.
+**面向清华大学校园服务的跨平台 Rust SDK 与 Flutter FFI 插件**
 
-## Use from Flutter
+[![Rustdoc](https://img.shields.io/badge/docs-Rustdoc%20Pages-660874?logo=rust&logoColor=white)](https://canxin121.github.io/thukit/)
+[![Rust](https://img.shields.io/badge/Rust-1.85%2B-orange?logo=rust&logoColor=white)](https://www.rust-lang.org/)
+[![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](LICENSE)
+[![Platforms](https://img.shields.io/badge/platforms-Android%20%7C%20iOS%20%7C%20macOS%20%7C%20Windows%20%7C%20Linux-lightgrey)](#快速开始)
 
-The next Flutter API is an unreleased `0.2.0-alpha.1` facade in this working
-tree. The existing `v0.1.1` tag remains the older compatibility API and does
-not contain the new methods. During local development, consume the checkout by
-path:
+</div>
+
+ThuKit 是跨平台校园应用 [THUdo](https://github.com/canxin121/thudo) 的核心底层引擎，也可以作为独立的 Rust SDK 直接接入各类命令行工具、桌面端或移动应用。它将清华大学常用校园服务的登录认证、网络请求、数据解析与本地缓存统一封装在单一的 Rust 客户端中，提供类型安全、跨五端一致的调用体验。
+
+## 功能一览
+
+| 模块 | 覆盖能力 |
+| :--- | :--- |
+| **身份与网络** | 统一身份认证（含二次验证）、校园网自助服务（在线设备与用量）、TUNet 准入观察与本地配置 |
+| **教学与学业** | 网络学堂（课程、公告、作业、课件与讨论）、教务课表/成绩/考试、培养方案、教学评估、校历、雨课堂只读、体测成绩 |
+| **校园与场馆** | 网上服务大厅、图书馆选座与研读间、水木搜索与馆藏、空教室查询、体育场馆预约、教参书目、校车时刻 |
+| **财务与生活** | 校园一卡通（余额、流水与卡片管理）、宿舍电费与缴费记录、银行财务与发票、宿舍洗衣房、订水查询 |
+| **资讯与工具** | 信息门户资讯与收藏、清华学生邮箱、清华云盘、新清华学堂演出、职业发展宣讲会、每日学业概览 |
+
+## 快速开始
+
+### 在 Rust 中使用
+
+在 `Cargo.toml` 中引入 `thukit`：
+
+```toml
+[dependencies]
+thukit = { git = "https://github.com/canxin121/thukit", package = "thukit" }
+```
+
+创建客户端并访问校园服务：
+
+```rust
+use thukit::{Client, auth::IdentityLoginRequest};
+
+async fn demo() -> thukit::Result<()> {
+    let mut client = Client::builder().build()?;
+    client.auth().identity().login(IdentityLoginRequest::new("学号", "密码")).await?;
+
+    let courses = client.learn().courses().await?;
+    println!("当前课程数: {}", courses.data().courses().len());
+    Ok(())
+}
+```
+
+### 在 Flutter 中使用
+
+在 `pubspec.yaml` 中通过本地路径或 Git 引用插件：
 
 ```yaml
 dependencies:
@@ -15,248 +59,34 @@ dependencies:
     path: ../thukit
 ```
 
-`thukit.dart` is the convenience umbrella. Applications can instead
-import `core.dart` for initialization, client creation, and common errors, then
-add focused entry points such as `auth.dart`, `network.dart`,
-`service_hall.dart`, `self_service.dart`, `registrar_calendar.dart`,
-`news.dart`, `overview.dart`, or `learn.dart` for a feature's types. All domain clients still
-come from the same `ThuKitClient`; importing a domain library does not
-create another Rust runtime.
-
-The new facade exposes the two separate Auth domains, local campus-network
-profile management, the online service hall, SelfService account data,
-Registrar/Calendar, library and classroom reads, campus-card and electricity
-reads, Learn, and INFO through one Rust Client:
-
-The returned `ThuKitClient` owns the native Client. Call `client.dispose()`
-when its application scope ends to release the Rust session and any profile
-store lock. Disposal is idempotent; its domain facades must not be used after
-the Client is disposed.
-
-`client.auth.status()` returns separate Identity and SelfService states and
-their optional account names. The names are presentation data rather than
-session proof; Rust `Debug` output redacts them.
-
 ```dart
 import 'package:thukit/thukit.dart';
 
 final client = await ThuKit.createClient();
 final auth = await client.auth.status();
-final profiles = await client.network.profiles.list();
-final pending = await client.serviceHall.pending(
-  policy: ServiceHallReadPolicy.preferFreshCache,
-);
-final phases = await client.serviceHall.tasks(
-  view: ServiceHallTaskView.phases,
-  policy: ServiceHallReadPolicy.preferFreshCache,
-);
 final schedule = await client.registrar.semesterSchedule();
-final terms = await client.calendar.learnTerms();
-final schoolCalendar = await client.calendar.schoolCalendarImage(
-  semester: SchoolCalendarSemester.autumn,
-  language: SchoolCalendarLanguage.chinese,
-);
-final news = await client.news.articles(
-  page: 1,
-  policy: ReadPolicy.preferFreshCache,
-);
-// After an explicit Identity login:
-final courses = await client.learn.courses();
-if (courses.data.courses.isNotEmpty) {
-  final course = courses.data.courses.first;
-  final assignments = await client.learn.homework(course.reference);
-}
-if (phases.data.tasks.isNotEmpty) {
-  final reference = phases.data.tasks.first.phaseReference;
-  if (reference != null) {
-    final details = await client.serviceHall.phaseDetails(
-      reference: reference,
-      policy: ServiceHallReadPolicy.preferFreshCache,
-    );
-  }
-}
 ```
 
-Service read caches are memory-only by default. The host may explicitly
-choose a cache directory; it is independent from Identity's optional session
-snapshot and local network profiles. The cache directory contains business
-read data only and never creates an authenticated session.
+## 文档
 
-All Auth and local network persistence is memory-only by default. The host
-chooses a directory and namespace for each optional store. ThuKit writes
-ordinary, readable JSON files and does not call Keychain, Keystore, Flutter
-Secure Storage, or another operating-system credential service. On Unix,
-ThuKit creates directories with mode `0700` and files with mode `0600`;
-this does not encrypt the data or protect it from another process running as
-the same user. Other platforms use their normal filesystem permission model.
+完整的模块架构、类型说明、缓存策略、存储与安全边界以及示例代码均通过 `cargo doc` 生成并部署在 GitHub Pages：
 
-Flutter can separately opt in to save an Identity cookie snapshot as JSON:
+👉 **[查看在线 Rustdoc API 文档](https://canxin121.github.io/thukit/)**
 
-```dart
-final client = await ThuKit.createClient(
-  cache: ClientCachePersistence.directory(
-    root: appPrivateCacheDirectory,
-  ),
-  identitySession: IdentitySessionPersistence.jsonDirectory(
-    root: appPrivateDataDirectory,
-    namespace: 'org.example.campus-app',
-  ),
-);
-```
-
-The snapshot is device-bound but not encrypted. It contains the serialized
-shared Cookie jar, so the file is authentication material and can be read or
-copied by anyone with filesystem access. It never includes an account
-password. Restored Identity remains unverified until the app explicitly asks
-the SDK to revalidate it. Auth passwords use a separate opt-in policy:
-
-```dart
-final client = await ThuKit.createClient(
-  authCredentials: AuthCredentialPersistence.jsonDirectory(
-    root: appPrivateDataDirectory,
-    namespace: 'org.example.campus-app',
-  ),
-  identitySession: IdentitySessionPersistence.jsonDirectory(
-    root: appPrivateDataDirectory,
-    namespace: 'org.example.campus-app',
-  ),
-);
-
-await client.auth.identity.login(
-  username: identityUsername,
-  password: identityPassword,
-  rememberCredentials: true,
-);
-```
-
-Identity and SelfService credentials are stored in separate account domains,
-even if both accounts use the same username. Identity credentials are saved
-only after a successful login; cross-process recovery also requires an
-Identity session snapshot. SelfService credentials are saved only after a
-successful captcha login. `startSavedLogin(username: ...)` opens a new captcha
-flow and never bypasses captcha entry. Setting either login's option to false
-removes a previously saved password for that account. Credential JSON contains
-the username, plaintext password, device binding, and login-stage preference.
-The host-selected root and namespace make these files available for the app
-owner to inspect, back up, or delete.
-
-The main files are named `campus-session-v3.json` for the Identity cookie
-snapshot, `credential-v2-<account-hash>.json` for each remembered credential,
-and `profiles-v2.json` for local network profiles. Identity and SelfService
-credentials use separate folders. A JSON format or permission error is
-reported and the existing file is kept. Older encrypted formats are not
-silently migrated or removed; explicitly clear or handle them before using the
-new file format.
-
-With one host-selected root and namespace, the bridge stores them in separate
-locations:
-
-```text
-<root>/ThuKit/auth-credentials/<namespace>/credentials/credential-v2-<account-hash>.json
-<root>/ThuKit/auth-credentials/<namespace>/self-service/credentials/credential-v2-<account-hash>.json
-<root>/ThuKit/identity-session/<namespace>/campus-session-v3.json
-<root>/thukit-network-profiles/<namespace-hash>/profiles-v2.json
-```
-
-The SDK stores the
-shared Cookie jar once at the first successful Identity checkpoint; later
-business and SelfService responses do not refresh it. Cookies already present
-at that checkpoint may be included, so this is not per-account Cookie
-partitioning. Older encrypted or incompatible snapshot files are preserved
-and produce a storage error; ThuKit does not migrate or delete them
-automatically. Restored
-Identity appears as `restoredUnverified`; call
-`client.auth.identity.revalidateRestoredSession()` only when the app explicitly
-wants Rust to perform the read-only check. SelfService status and network
-online proof are not restored. Identity snapshots do not restore passwords or
-the second Auth slot. A saved SelfService password only starts a new explicit
-captcha flow.
-
-It also supports explicit captcha/code steps, profile editing, version-bound
-form preparation, and user-requested password filling. Identity and
-SelfService remain the only Auth accounts. Portal and system Wi-Fi/EAP data
-are local profiles; creating or filling one does not connect the device or
-restore either Auth session. Profile persistence is memory-only by default.
-To keep profiles across app restarts, use
-`NetworkProfilePersistence.jsonDirectory(root: ..., namespace: ...)`.
-Rust stores profile labels, usernames, access method, and any password the
-user explicitly chose to save in readable JSON under the selected directory.
-These files are local Portal/EAP form data, not an Auth session or online
-proof. The SDK does not call a system credential service.
-
-Logout scope is explicit: `client.auth.identity.logout()` closes Identity and
-its derived service proofs; a selected SelfService account remains visible as
-expired if its shared Identity/WebVPN access route has closed.
-`client.auth.selfService.logout()` clears only SelfService state and its
-pending device targets, while `client.auth.logoutAll()` closes both account
-domains. All three leave local network profiles and the current Wi-Fi
-connection alone.
-
-All successful service-hall, SelfService, Registrar, Calendar, Library,
-Classroom, CampusCard, Electricity, Learn, and News reads carry source and
-freshness metadata; bounded collections also report completeness.
-Pending tasks, the service directory, completed items, drafts, copies, phase
-workflows, and phase details are bridged; phase-detail references stay opaque
-and Client-bound. Registrar exposes the full semester schedule, grades, and
-exams. Calendar exposes Learn term dates and verified published calendar
-images. INFO catalog/list/search/detail/favorites/subscription reads are now
-bridged through opaque Client-bound references. Learn courses, announcements,
-assignments, assignment details, files, categories, discussions, and explicit
-file saving are now bridged through the same Client. Library locations, hours,
-seats and sockets; classroom buildings and weekly availability; campus-card
-account and bounded transactions; and electricity remainder and payment
-history now have Flutter facades on the same Client. Local network observation
-is bridged, while Portal connection execution and OS Wi-Fi/EAP configuration
-remain unsupported. Only the opt-in Identity snapshot described above is
-available for Auth restoration; it is not a complete release-ready two-account
-solution. The THUdo App has resolved the current package but still uses its
-legacy runtime for production requests. The App migration is not complete
-until all service calls use one Client lifecycle.
-
-The standalone Rust SDK `thukit` is at `rust/crates/thukit`. Its
-unreleased working-tree API includes service-hall pending tasks, catalogue,
-four task views, and Client-bound phase details; SelfService
-account/device/usage reads with explicit `DeviceRef`-selected disconnection;
-Registrar schedule/grade/exam reports; Learn term dates and published school
-calendar images; Learn course/announcement/assignment/file/discussion reads
-and explicitly selected file saving; and INFO news
-catalog/list/search/detail/favorites/subscription reads selected with opaque
-references; an account-bound, cache-aware daily Overview; and Library,
-Classroom, CampusCard, and Electricity reads. See
-the Rustdoc reference for the current Rust surface and the migration matrix
-for the distinction between package facades and the still-unmigrated THUdo
-application.
-
-The [Flutter API migration matrix](docs/flutter-api-migration-matrix.md) maps
-the App's old gateway methods to their new Rust ownership and bridge status.
-
-## Rust API reference
-
-The [`thukit` Rustdoc API reference](https://canxin121.github.io/ThuKit/thukit/) is built from the public SDK crate and published with GitHub Pages. The [Rust workspace guide](rust/README.md) covers the current FFI compatibility package and documentation workflow.
-
-## 后端验收
-
-ThuKit 仅保留真实账号的只读请求验收：账号与密码直接通过环境变量提供，仅在触发二次验证或图片验证码时在终端交互输入，通过同一个 Rust Runtime 和 transport 读取校园服务。详细说明见 [`docs/backend-check.md`](docs/backend-check.md)。
+本地预览文档：
 
 ```bash
-export THUKIT_USERNAME="你的学号"
-export THUKIT_PASSWORD="你的密码"
-# 如网络自助账号密码与统一认证不同，可额外设置：
-# export THUKIT_USEREG_USERNAME="..."
-# export THUKIT_USEREG_PASSWORD="..."
-
-# 运行全量只读验收（包含网络自助）
-./backend-check.command
-
-# 或定向运行指定用例
-./backend-check.command --case physical_exam_result
+cargo doc --manifest-path rust/Cargo.toml -p thukit --no-deps --open
 ```
 
-## Repository layout
+## 仓库结构
 
-- `rust/crates/thukit/`: Flutter-independent Rust SDK crate.
-- `rust/`: Flutter FFI compatibility package and terminal read-only verifier.
-- `android/`, `ios/`, `linux/`, `macos/`, `windows/`: Flutter FFI plugin platform glue.
-- `cargokit/`: Rust build integration used by the Flutter plugin.
+- `rust/crates/thukit/` — 面向外部调用者的公开 Rust SDK
+- `rust/crates/thukit-engine/` — 核心协议适配、会话与缓存引擎
+- `rust/crates/thukit-app-bridge/` — `flutter_rust_bridge` FFI 桥接层
+- `android/`、`ios/`、`macos/`、`windows/`、`linux/` — Flutter 五端插件胶水代码
 
-The crate declares Rust 1.85 as its minimum supported version. The Flutter bridge runtime and generated code use `flutter_rust_bridge` 2.13.0.
+## 相关项目与许可
+
+- 前端应用：[THUdo](https://github.com/canxin121/thudo)
+- 开源许可：采用 [MIT](LICENSE-MIT) 或 [Apache-2.0](LICENSE-APACHE) 双许可协议

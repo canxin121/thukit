@@ -107,7 +107,12 @@ pub enum CredentialStoragePolicy {
     /// Do not persist Auth passwords.
     MemoryOnly,
     /// Store explicitly remembered credentials in this private directory.
-    JsonDirectory { root: PathBuf, namespace: String },
+    JsonDirectory {
+        /// Application-selected private root directory for credential files.
+        root: PathBuf,
+        /// Stable host namespace isolating credential files from other apps.
+        namespace: String,
+    },
 }
 
 impl std::fmt::Debug for CredentialStoragePolicy {
@@ -394,46 +399,69 @@ impl Client {
         }
     }
 
+    /// Borrows New Tsinghua Hall / Arts Education Center events and schedule
+    /// (`www.hall.tsinghua.edu.cn`).
     pub fn hall(&mut self) -> thukit_engine::client_extra::HallClient<'_> {
         self.inner.hall()
     }
 
+    /// Borrows Student Career Development Center talks, fairs, and job posts
+    /// (`career.cic.tsinghua.edu.cn`).
     pub fn career(&mut self) -> thukit_engine::client_extra::CareerClient<'_> {
         self.inner.career()
     }
 
+    /// Borrows real-time Tsinghua Library occupancy and seat availability
+    /// snapshots.
     pub fn library_traffic(&mut self) -> thukit_engine::client_extra::LibraryTrafficClient<'_> {
         self.inner.library_traffic()
     }
 
+    /// Borrows Shuimu Discover Library search and My Library account views
+    /// (`discover.lib.tsinghua.edu.cn`).
     pub fn discover_lib(&mut self) -> thukit_engine::client_extra::DiscoverLibClient<'_> {
         self.inner.discover_lib()
     }
 
+    /// Borrows Tsinghua Cloud (Seafile Pro) library browsing and file operations
+    /// (`cloud.tsinghua.edu.cn`).
     pub fn cloud(&mut self) -> thukit_engine::client_extra::CloudClient<'_> {
         self.inner.cloud()
     }
 
+    /// Borrows Rain Classroom / Hetang Yuketang read-only course and lesson views
+    /// (`pro.yuketang.cn`).
     pub fn yuketang(&mut self) -> thukit_engine::client_extra::YuketangClient<'_> {
         self.inner.yuketang()
     }
 
+    /// Borrows Tsinghua Student Mail (Coremail XT5) folder and message operations
+    /// (`mails.tsinghua.edu.cn`).
     pub fn mail(&mut self) -> thukit_engine::client_extra::MailClient<'_> {
         self.inner.mail()
     }
 
+    /// Borrows Web Learning write operations (such as homework submission and
+    /// discussion replies).
     pub fn learn_write(&mut self) -> thukit_engine::client_extra::LearnWriteClient<'_> {
         self.inner.learn_write()
     }
 
-    pub fn library_room_write(&mut self) -> thukit_engine::client_extra::LibraryRoomWriteClient<'_> {
+    /// Borrows CAB study-room (`cab.lib.tsinghua.edu.cn`) reservation and
+    /// cancellation write operations.
+    pub fn library_room_write(
+        &mut self,
+    ) -> thukit_engine::client_extra::LibraryRoomWriteClient<'_> {
         self.inner.library_room_write()
     }
 
+    /// Borrows extended sports-venue booking and order helpers.
     pub fn sports_venue(&mut self) -> thukit_engine::client_extra::SportsVenueClient<'_> {
         self.inner.sports_venue()
     }
 
+    /// Reads the full graduate degree training plan for the authenticated
+    /// Identity account.
     pub async fn graduate_full_plan(
         &mut self,
     ) -> Result<thukit_engine::program_read::FullProgram, Error> {
@@ -827,7 +855,7 @@ impl ElectricityClient<'_> {
     /// The reset is dispatched **exactly once** and is never retried.  An answer
     /// that does not carry affirmative acceptance — which is this route's ordinary
     /// outcome, because the service's own client discards the reply — is reported
-    /// as [`ErrorCode::OutcomeUnconfirmed`] and must not be resolved by calling
+    /// as [`crate::error::ErrorCode::OutcomeUnconfirmed`] and must not be resolved by calling
     /// this again: the change may already be in effect.  Sign in with the new
     /// password to find out what happened.
     pub async fn reset_home_password(&mut self, new_password: &str) -> Result<(), Error> {
