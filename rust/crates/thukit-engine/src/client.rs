@@ -1555,6 +1555,134 @@ impl SportsClient<'_> {
             .map_err(|_| sports_failure(self.runtime))?;
         Ok(())
     }
+
+    /// Updates the account's registered sports-venue contact phone number.
+    ///
+    /// The phone number must be a valid mainland China mobile number. Because
+    /// the legacy sports backend discards the response body on this route, a
+    /// non-login response is reported as [`ErrorCode::OutcomeUnconfirmed`] and
+    /// is never automatically replayed.
+    pub async fn update_phone(&mut self, phone: &str) -> Result<(), Error> {
+        self.runtime.clear_sports_failure_code();
+        self.runtime
+            .update_sports_phone(phone.to_owned())
+            .await
+            .map_err(|_| sports_failure(self.runtime))?;
+        Ok(())
+    }
+
+    /// Reads sports-venue v2 (`/venue/site`) period availability
+    /// (`/api/reserve/current/period`).
+    #[allow(clippy::too_many_arguments)]
+    pub async fn read_venue_period_availability(
+        &mut self,
+        scene_uuid: &str,
+        site_uuid: &str,
+        site_type: &str,
+        start_date: &str,
+        end_date: &str,
+        start_time: &str,
+        end_time: &str,
+    ) -> Result<Vec<crate::sports_read::VenuePeriodSlot>, Error> {
+        self.runtime.ensure_sports_venue_ready().await?;
+        let adapter = self
+            .runtime
+            .sports_adapter()
+            .ok_or_else(|| Error::new(Service::Sports, ErrorCode::SessionRequired))?;
+        adapter
+            .read_venue_period_availability(
+                scene_uuid, site_uuid, site_type, start_date, end_date, start_time, end_time,
+            )
+            .await
+            .map_err(crate::client_extra::map_sports_read_error)
+    }
+
+    /// Reads sports-venue v2 personal credit-score records
+    /// (`/api/user/getUserCredit`).
+    pub async fn read_venue_user_credit(
+        &mut self,
+        page_num: u32,
+        page_size: u32,
+    ) -> Result<Vec<crate::sports_read::VenueCreditRecord>, Error> {
+        self.runtime.ensure_sports_venue_ready().await?;
+        let adapter = self
+            .runtime
+            .sports_adapter()
+            .ok_or_else(|| Error::new(Service::Sports, ErrorCode::SessionRequired))?;
+        adapter
+            .read_venue_user_credit(page_num, page_size)
+            .await
+            .map_err(crate::client_extra::map_sports_read_error)
+    }
+
+    /// Reads sports-venue v2 historical reservation records
+    /// (`/api/reserve/historyRecord`).
+    pub async fn read_venue_history_records(
+        &mut self,
+        year: &str,
+        start_date: &str,
+        end_date: &str,
+        page_num: u32,
+        page_size: u32,
+    ) -> Result<Vec<crate::sports_read::VenueHistoryRecord>, Error> {
+        self.runtime.ensure_sports_venue_ready().await?;
+        let adapter = self
+            .runtime
+            .sports_adapter()
+            .ok_or_else(|| Error::new(Service::Sports, ErrorCode::SessionRequired))?;
+        adapter
+            .read_venue_history_records(year, start_date, end_date, page_num, page_size)
+            .await
+            .map_err(crate::client_extra::map_sports_read_error)
+    }
+
+    /// Submits a one-shot sports-venue v2 reservation
+    /// (`POST /api/reserve/addReserve`).
+    pub async fn venue_add_reserve(
+        &mut self,
+        req: &crate::sports_write::VenueAddReserveRequest,
+    ) -> Result<crate::sports_write::VenueAddReserveReceipt, Error> {
+        self.runtime.ensure_sports_venue_ready().await?;
+        let adapter = self
+            .runtime
+            .sports_adapter()
+            .ok_or_else(|| Error::new(Service::Sports, ErrorCode::SessionRequired))?;
+        let token = adapter
+            .venue_token()
+            .map(str::to_owned)
+            .ok_or_else(|| Error::new(Service::Sports, ErrorCode::SessionRequired))?;
+        let write_adapter = adapter
+            .write_adapter()
+            .map_err(crate::client_extra::map_sports_write_error)?;
+        write_adapter
+            .venue_add_reserve(&token, req)
+            .await
+            .map_err(crate::client_extra::map_sports_write_error)
+    }
+
+    /// Cancels a sports-venue v2 reservation
+    /// (`POST /api/reserve/cancelReserve`).
+    pub async fn venue_cancel_reserve(
+        &mut self,
+        resv_uuid: &str,
+    ) -> Result<crate::sports_write::VenueCancelReserveReceipt, Error> {
+        self.runtime.ensure_sports_venue_ready().await?;
+        let adapter = self
+            .runtime
+            .sports_adapter()
+            .ok_or_else(|| Error::new(Service::Sports, ErrorCode::SessionRequired))?;
+        let token = adapter
+            .venue_token()
+            .map(str::to_owned)
+            .ok_or_else(|| Error::new(Service::Sports, ErrorCode::SessionRequired))?;
+        let write_adapter = adapter
+            .write_adapter()
+            .map_err(crate::client_extra::map_sports_write_error)?;
+        write_adapter
+            .venue_cancel_reserve(&token, resv_uuid)
+            .await
+            .map_err(crate::client_extra::map_sports_write_error)
+    }
 }
 
 /// Read-only course-reserve textbook catalogue.
@@ -1739,6 +1867,39 @@ impl LibraryRoomClient<'_> {
                 .collect(),
             metadata,
         ))
+    }
+
+    /// Submits a one-shot CAB study-room reservation (`POST /ic-web/reserve`).
+    pub async fn book_room(
+        &mut self,
+        request: &crate::library_room_write::LibraryRoomBookRequest,
+    ) -> Result<crate::library_room_write::LibraryRoomBookReceipt, Error> {
+        let adapter = self
+            .runtime
+            .ensure_library_room_write_ready()
+            .await
+            .map_err(crate::client_extra::map_library_room_write_error)?;
+        adapter
+            .book_room(request)
+            .await
+            .map_err(crate::client_extra::map_library_room_write_error)
+    }
+
+    /// Cancels an existing CAB study-room reservation
+    /// (`POST /ic-web/reserve/delete`).
+    pub async fn cancel_room_reservation(
+        &mut self,
+        request: &crate::library_room_write::LibraryRoomCancelRequest,
+    ) -> Result<crate::library_room_write::LibraryRoomCancelReceipt, Error> {
+        let adapter = self
+            .runtime
+            .ensure_library_room_write_ready()
+            .await
+            .map_err(crate::client_extra::map_library_room_write_error)?;
+        adapter
+            .cancel_room_reservation(request)
+            .await
+            .map_err(crate::client_extra::map_library_room_write_error)
     }
 }
 
@@ -4817,6 +4978,103 @@ impl LearnClient<'_> {
         }
         parse_required_time(&dto.generated_at)?;
         Ok(SavedCourseFile::new(dto.bytes_written))
+    }
+
+    async fn resolve_write_context(
+        &mut self,
+    ) -> Result<
+        (
+            crate::learn_write::LearnWriteAdapter,
+            crate::session::BoundCsrfToken,
+        ),
+        Error,
+    > {
+        if let Some(ctx) = self.runtime.learn_write_context() {
+            return Ok(ctx);
+        }
+        self.runtime
+            .establish_service_session("learn".to_owned())
+            .await
+            .map_err(|_| Error::new(Service::Learn, ErrorCode::SessionRequired))?;
+        self.runtime
+            .learn_write_context()
+            .ok_or_else(|| Error::new(Service::Learn, ErrorCode::SessionRequired))
+    }
+
+    /// Marks a Web Learning course announcement as read.
+    pub async fn mark_announcement_read(
+        &mut self,
+        course_id: &str,
+        announcement_id: &str,
+    ) -> Result<crate::learn_write::LearnAnnouncementReadReceipt, Error> {
+        let (adapter, csrf) = self.resolve_write_context().await?;
+        adapter
+            .mark_announcement_read(&csrf, course_id, announcement_id)
+            .await
+            .map_err(crate::client_extra::map_learn_write_error)
+    }
+
+    /// Favorites or unfavorites a Web Learning course announcement.
+    pub async fn set_announcement_favorite(
+        &mut self,
+        announcement_id: &str,
+        favorited: bool,
+    ) -> Result<bool, Error> {
+        let (adapter, csrf) = self.resolve_write_context().await?;
+        adapter
+            .set_announcement_favorite(&csrf, announcement_id, favorited)
+            .await
+            .map_err(crate::client_extra::map_learn_write_error)
+    }
+
+    /// Creates a new discussion topic in a Web Learning course.
+    pub async fn create_discussion_post(
+        &mut self,
+        post: &crate::learn_write::LearnCreateDiscussionRequest,
+    ) -> Result<crate::learn_write::LearnWriteReceipt, Error> {
+        let (adapter, csrf) = self.resolve_write_context().await?;
+        adapter
+            .create_discussion_post(&csrf, post)
+            .await
+            .map_err(crate::client_extra::map_learn_write_error)
+    }
+
+    /// Replies to an existing Web Learning course discussion topic.
+    pub async fn reply_discussion(
+        &mut self,
+        reply: &crate::learn_write::LearnReplyDiscussionRequest,
+    ) -> Result<crate::learn_write::LearnWriteReceipt, Error> {
+        let (adapter, csrf) = self.resolve_write_context().await?;
+        adapter
+            .reply_discussion(&csrf, reply)
+            .await
+            .map_err(crate::client_extra::map_learn_write_error)
+    }
+
+    /// Submits a student homework assignment (text and/or file attachment) to
+    /// Web Learning (`learn.tsinghua.edu.cn`).
+    ///
+    /// **Note:** Homework submission is a one-shot, non-idempotent write against
+    /// the course assignment endpoint and is never retried automatically.
+    pub async fn submit_homework(
+        &mut self,
+        submission: &crate::learn_write::LearnHomeworkSubmission,
+    ) -> Result<crate::learn_write::LearnWriteReceipt, Error> {
+        let (adapter, csrf) = self.resolve_write_context().await?;
+        adapter
+            .submit_homework(&csrf, submission)
+            .await
+            .map_err(crate::client_extra::map_learn_write_error)
+    }
+
+    /// Exports structured Web Learning events to an RFC 5545 `.ics` calendar string.
+    pub fn build_learn_ics_calendar(
+        &self,
+        calendar_name: impl Into<String>,
+        events: Vec<crate::api::extra_services::LearnIcsEventInputDto>,
+    ) -> Result<String, Error> {
+        crate::api::extra_services::build_learn_ics_calendar(calendar_name.into(), events)
+            .map_err(|_| Error::new(Service::Learn, ErrorCode::InvalidInput))
     }
 }
 

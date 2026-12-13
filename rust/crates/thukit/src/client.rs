@@ -469,6 +469,18 @@ impl Client {
         self.inner.sports_venue()
     }
 
+    /// Borrows the campus shuttle timetable and surrounding public transit client.
+    pub fn campus_bus(&mut self) -> thukit_engine::client_extra::CampusBusClient<'_> {
+        self.inner.campus_bus()
+    }
+
+    /// Borrows the course selection and catalog reader client (`zhjwxk` / `yjsy`).
+    pub fn course_selection(
+        &mut self,
+    ) -> thukit_engine::client_extra::CourseSelectionClient<'_> {
+        self.inner.course_selection()
+    }
+
     /// Reads the full graduate degree training plan for the authenticated
     /// Identity account.
     pub async fn graduate_full_plan(
@@ -1108,6 +1120,79 @@ impl SportsClient<'_> {
     pub async fn unsubscribe(&mut self, selector: &str) -> Result<(), Error> {
         self.inner.unsubscribe(selector).await
     }
+
+    /// Updates the account's registered sports-venue contact phone number.
+    ///
+    /// The phone number must be a valid mainland China mobile number. Because
+    /// the legacy sports backend discards the response body on this route, a
+    /// non-login response is reported as `outcome_unconfirmed` and is never
+    /// automatically replayed.
+    pub async fn update_phone(&mut self, phone: &str) -> Result<(), Error> {
+        self.inner.update_phone(phone).await
+    }
+
+    /// Reads sports-venue v2 (`/venue/site`) period availability
+    /// (`/api/reserve/current/period`).
+    #[allow(clippy::too_many_arguments)]
+    pub async fn read_venue_period_availability(
+        &mut self,
+        scene_uuid: &str,
+        site_uuid: &str,
+        site_type: &str,
+        start_date: &str,
+        end_date: &str,
+        start_time: &str,
+        end_time: &str,
+    ) -> Result<Vec<thukit_engine::sports_read::VenuePeriodSlot>, Error> {
+        self.inner
+            .read_venue_period_availability(
+                scene_uuid, site_uuid, site_type, start_date, end_date, start_time, end_time,
+            )
+            .await
+    }
+
+    /// Reads sports-venue v2 personal credit-score records
+    /// (`/api/user/getUserCredit`).
+    pub async fn read_venue_user_credit(
+        &mut self,
+        page_num: u32,
+        page_size: u32,
+    ) -> Result<Vec<thukit_engine::sports_read::VenueCreditRecord>, Error> {
+        self.inner.read_venue_user_credit(page_num, page_size).await
+    }
+
+    /// Reads sports-venue v2 historical reservation records
+    /// (`/api/reserve/historyRecord`).
+    pub async fn read_venue_history_records(
+        &mut self,
+        year: &str,
+        start_date: &str,
+        end_date: &str,
+        page_num: u32,
+        page_size: u32,
+    ) -> Result<Vec<thukit_engine::sports_read::VenueHistoryRecord>, Error> {
+        self.inner
+            .read_venue_history_records(year, start_date, end_date, page_num, page_size)
+            .await
+    }
+
+    /// Submits a one-shot sports-venue v2 reservation
+    /// (`POST /api/reserve/addReserve`).
+    pub async fn venue_add_reserve(
+        &mut self,
+        req: &thukit_engine::sports_write::VenueAddReserveRequest,
+    ) -> Result<thukit_engine::sports_write::VenueAddReserveReceipt, Error> {
+        self.inner.venue_add_reserve(req).await
+    }
+
+    /// Cancels a sports-venue v2 reservation
+    /// (`POST /api/reserve/cancelReserve`).
+    pub async fn venue_cancel_reserve(
+        &mut self,
+        resv_uuid: &str,
+    ) -> Result<thukit_engine::sports_write::VenueCancelReserveReceipt, Error> {
+        self.inner.venue_cancel_reserve(resv_uuid).await
+    }
 }
 
 /// Read-only course-reserve textbook catalogue.
@@ -1188,6 +1273,23 @@ impl LibraryRoomClient<'_> {
         end: &str,
     ) -> Result<ReadResult<Vec<LibraryRoomRecord>>, Error> {
         self.inner.records(begin, end).await
+    }
+
+    /// Submits a one-shot CAB study-room reservation (`POST /ic-web/reserve`).
+    pub async fn book_room(
+        &mut self,
+        request: &thukit_engine::library_room_write::LibraryRoomBookRequest,
+    ) -> Result<thukit_engine::library_room_write::LibraryRoomBookReceipt, Error> {
+        self.inner.book_room(request).await
+    }
+
+    /// Cancels an existing CAB study-room reservation
+    /// (`POST /ic-web/reserve/delete`).
+    pub async fn cancel_room_reservation(
+        &mut self,
+        request: &thukit_engine::library_room_write::LibraryRoomCancelRequest,
+    ) -> Result<thukit_engine::library_room_write::LibraryRoomCancelReceipt, Error> {
+        self.inner.cancel_room_reservation(request).await
     }
 }
 
@@ -1438,6 +1540,65 @@ impl LearnClient<'_> {
         destination: impl AsRef<std::path::Path>,
     ) -> Result<SavedCourseFile, Error> {
         self.inner.save_file(reference, destination).await
+    }
+
+    /// Marks a Web Learning course announcement as read.
+    pub async fn mark_announcement_read(
+        &mut self,
+        course_id: &str,
+        announcement_id: &str,
+    ) -> Result<thukit_engine::learn_write::LearnAnnouncementReadReceipt, Error> {
+        self.inner
+            .mark_announcement_read(course_id, announcement_id)
+            .await
+    }
+
+    /// Favorites or unfavorites a Web Learning course announcement.
+    pub async fn set_announcement_favorite(
+        &mut self,
+        announcement_id: &str,
+        favorited: bool,
+    ) -> Result<bool, Error> {
+        self.inner
+            .set_announcement_favorite(announcement_id, favorited)
+            .await
+    }
+
+    /// Creates a new discussion topic in a Web Learning course.
+    pub async fn create_discussion_post(
+        &mut self,
+        post: &thukit_engine::learn_write::LearnCreateDiscussionRequest,
+    ) -> Result<thukit_engine::learn_write::LearnWriteReceipt, Error> {
+        self.inner.create_discussion_post(post).await
+    }
+
+    /// Replies to an existing Web Learning course discussion topic.
+    pub async fn reply_discussion(
+        &mut self,
+        reply: &thukit_engine::learn_write::LearnReplyDiscussionRequest,
+    ) -> Result<thukit_engine::learn_write::LearnWriteReceipt, Error> {
+        self.inner.reply_discussion(reply).await
+    }
+
+    /// Submits a student homework assignment (text and/or file attachment) to
+    /// Web Learning (`learn.tsinghua.edu.cn`).
+    ///
+    /// **Note:** Homework submission is a one-shot, non-idempotent write against
+    /// the course assignment endpoint and is never retried automatically.
+    pub async fn submit_homework(
+        &mut self,
+        submission: &thukit_engine::learn_write::LearnHomeworkSubmission,
+    ) -> Result<thukit_engine::learn_write::LearnWriteReceipt, Error> {
+        self.inner.submit_homework(submission).await
+    }
+
+    /// Exports structured Web Learning events to an RFC 5545 `.ics` calendar string.
+    pub fn build_learn_ics_calendar(
+        &self,
+        calendar_name: impl Into<String>,
+        events: Vec<thukit_engine::api::extra_services::LearnIcsEventInputDto>,
+    ) -> Result<String, Error> {
+        self.inner.build_learn_ics_calendar(calendar_name, events)
     }
 }
 

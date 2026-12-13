@@ -15,21 +15,41 @@
 //!   - `program_adapter(&self) -> Option<&ProgramAdapter>`
 //! - `sports_read.rs`: add `pub fn venue_token(&self) -> Option<&str>` on `SportsAdapter`
 
+use std::path::Path;
+
 use reqwest::{StatusCode, Url};
 
 use crate::{
     api::runtime::CampusRuntime,
+    campus_bus_read::{
+        CampusBusAdapter, CampusBusError, CampusBusSnapshot, OFFICIAL_CAMPUS_BUS_URL,
+        OFFICIAL_SURROUNDING_TRANSIT_URL, ShuttleRoute, builtin_campus_bus_snapshot,
+    },
     career_read::{CareerAdapter, CareerAdapterError, CareerJob, CareerJobQuery, CareerTalk},
     client::Client,
     cloud_read::{
         CLOUD_BASE_URL, CloudAdapter, CloudAdapterError, CloudAuth, CloudDirEntry, CloudLibrary,
-        CloudSearchPage, CloudServerInfo, CloudShareLink,
+        CloudSearchPage, CloudServerInfo, CloudShareLink, CloudSharePermissions,
+    },
+    cloud_sync::{
+        CloudSyncDiffReport, CloudSyncTransferReport, inspect_cloud_sync_diff, pull_cloud_sync,
+        push_cloud_sync,
+    },
+    cloud_write::{
+        CloudUploadResult, CloudWriteAdapter, CloudWriteError,
+        CloudWriteReceipt,
+    },
+    course_selection_read::{
+        CourseCatalogEntry, CourseCatalogQuery, CourseSelectionAdapter,
+        CourseSelectionAdapterConfig, CourseSelectionError, CourseSelectionStage,
+        SelectedCourseRecord,
     },
     discover_lib_read::{
         DISCOVER_LIB_BASE_URL, DiscoverLibAdapter, DiscoverLibError, DiscoverScope,
         DiscoverSearchOptions, DiscoverSearchPage, LibraryAccountCounters, LibraryFineRecord,
         LibraryHoldRecord, LibraryLoanPage, LibraryRenewResult,
     },
+    AcademicStage,
     error::{Error, ErrorCode, Service},
     hall_read::{
         HallAdapter, HallAdapterError, HallChannel, HallEventDetail, HallEventPage,
@@ -50,6 +70,10 @@ use crate::{
     mail_read::{
         MailAdapter, MailAdapterError, MailFolder, MailMessageDetail, MailMessageListPage,
         MailUserProfile,
+    },
+    mail_write::{
+        MailComposeRequest, MailComposeResult, MailMutationResult, MailWriteAdapter,
+        MailWriteError,
     },
     program_read::{FullProgram, ProgramAdapterError},
     sports_read::{
@@ -118,6 +142,7 @@ impl Client {
             service_cache: &self.service_cache,
             cache_scope,
             auth: CloudAuth::SessionCookie,
+            csrf_token: None,
         }
     }
 
@@ -176,6 +201,25 @@ impl Client {
             service_cache: &self.service_cache,
             cache_scope,
             venue_token_override: None,
+        }
+    }
+
+    /// Borrows the campus shuttle timetable and surrounding transit client.
+    pub fn campus_bus(&mut self) -> CampusBusClient<'_> {
+        CampusBusClient {
+            runtime: &mut self.runtime,
+        }
+    }
+
+    /// Borrows the course selection and catalog reader client (`zhjwxk` / `yjsy`).
+    pub fn course_selection(&mut self) -> CourseSelectionClient<'_> {
+        let default_stage = match self.runtime.resolved_academic_stage() {
+            Some(AcademicStage::Graduate) => CourseSelectionStage::Graduate,
+            _ => CourseSelectionStage::Undergraduate,
+        };
+        CourseSelectionClient {
+            runtime: &mut self.runtime,
+            stage: default_stage,
         }
     }
 
@@ -484,6 +528,14 @@ impl DiscoverLibClient<'_> {
         Ok(())
     }
 
+    /// Cancels a single hold request by `request_id`.
+    pub async fn cancel_hold(&mut self, request_id: &str) -> Result<(), Error> {
+        self.adapter()?
+            .cancel_hold(request_id)
+            .await
+            .map_err(map_discover_lib_error)
+    }
+
     /// Lists fines and fees on the authenticated library account.
     pub async fn fines(&mut self) -> Result<Vec<LibraryFineRecord>, Error> {
         self.adapter()?
@@ -503,6 +555,7 @@ pub struct CloudClient<'client> {
     pub(crate) service_cache: &'client crate::service_cache::ServiceCache,
     pub(crate) cache_scope: crate::service_cache::CacheScope,
     auth: CloudAuth,
+    csrf_token: Option<String>,
 }
 
 impl CloudClient<'_> {
@@ -591,6 +644,33 @@ impl CloudClient<'_> {
             .map_err(map_cloud_error)
     }
 
+    /// Configures a CSRF token (`X-CSRFToken`) for session-cookie Seafile write calls.
+    pub fn with_csrf_token(mut self, csrf_token: impl Into<String>) -> Self {
+        let token = csrf_token.into();
+        self.csrf_token = if token.trim().is_empty() {
+            None
+        } else {
+            Some(token)
+        };
+        self
+    }
+
+    fn write_adapter(&self) -> Result<CloudWriteAdapter, Error> {
+        let adapter = CloudWriteAdapter::with_transport(
+            self.runtime.shared_transport(),
+            CLOUD_BASE_URL,
+            self.auth.clone(),
+        )
+        .map_err(map_cloud_write_error)?;
+        if let Some(csrf) = &self.csrf_token {
+            adapter
+                .with_csrf_token(csrf.clone())
+                .map_err(map_cloud_write_error)
+        } else {
+            Ok(adapter)
+        }
+    }
+
     /// Lists share links, optionally filtered by `repo_id` and `path`.
     pub async fn share_links(
         &mut self,
@@ -601,6 +681,156 @@ impl CloudClient<'_> {
             .list_share_links(repo_id, path)
             .await
             .map_err(map_cloud_error)
+    }
+
+    /// Creates a new directory at `path` inside library `repo_id`.
+    pub async fn create_dir(
+        &mut self,
+        repo_id: &str,
+        path: &str,
+    ) -> Result<CloudWriteReceipt, Error> {
+        self.write_adapter()?
+            .create_dir(repo_id, path)
+            .await
+            .map_err(map_cloud_write_error)
+    }
+
+    /// Deletes a directory at `path` inside library `repo_id`.
+    pub async fn delete_dir(
+        &mut self,
+        repo_id: &str,
+        path: &str,
+    ) -> Result<CloudWriteReceipt, Error> {
+        self.write_adapter()?
+            .delete_dir(repo_id, path)
+            .await
+            .map_err(map_cloud_write_error)
+    }
+
+    /// Deletes a file at `path` inside library `repo_id`.
+    pub async fn delete_file(
+        &mut self,
+        repo_id: &str,
+        path: &str,
+    ) -> Result<CloudWriteReceipt, Error> {
+        self.write_adapter()?
+            .delete_file(repo_id, path)
+            .await
+            .map_err(map_cloud_write_error)
+    }
+
+    /// Renames a file or directory at `path` inside library `repo_id`.
+    pub async fn rename_entry(
+        &mut self,
+        repo_id: &str,
+        path: &str,
+        new_name: &str,
+        is_dir: bool,
+    ) -> Result<CloudWriteReceipt, Error> {
+        self.write_adapter()?
+            .rename_entry(repo_id, path, new_name, is_dir)
+            .await
+            .map_err(map_cloud_write_error)
+    }
+
+    /// Obtains a temporary Seafile upload link for `parent_dir` in `repo_id`.
+    pub async fn get_upload_link(
+        &mut self,
+        repo_id: &str,
+        parent_dir: &str,
+    ) -> Result<String, Error> {
+        self.write_adapter()?
+            .get_upload_link(repo_id, parent_dir)
+            .await
+            .map_err(map_cloud_write_error)
+    }
+
+    /// Uploads raw file bytes to an upload URL obtained from [`Self::get_upload_link`].
+    pub async fn upload_file_bytes(
+        &mut self,
+        upload_link: &str,
+        parent_dir: &str,
+        filename: &str,
+        bytes: &[u8],
+        replace: bool,
+    ) -> Result<CloudUploadResult, Error> {
+        self.write_adapter()?
+            .upload_file_bytes(upload_link, parent_dir, filename, bytes, replace)
+            .await
+            .map_err(map_cloud_write_error)
+    }
+
+    /// Creates a share link for a file or directory in `repo_id`.
+    pub async fn create_share_link(
+        &mut self,
+        repo_id: &str,
+        path: &str,
+        password: Option<&str>,
+        expire_days: Option<u32>,
+        permissions: Option<&CloudSharePermissions>,
+    ) -> Result<CloudShareLink, Error> {
+        self.write_adapter()?
+            .create_share_link(repo_id, path, password, expire_days, permissions)
+            .await
+            .map_err(map_cloud_write_error)
+    }
+
+    /// Deletes an existing share link by `token`.
+    pub async fn delete_share_link(&mut self, token: &str) -> Result<CloudWriteReceipt, Error> {
+        self.write_adapter()?
+            .delete_share_link(token)
+            .await
+            .map_err(map_cloud_write_error)
+    }
+
+    /// Compares local files in `local_sync_dir` against the remote Cloud sync repository.
+    pub async fn inspect_sync_diff(
+        &mut self,
+        local_sync_dir: impl AsRef<Path>,
+        repo_id_override: Option<&str>,
+    ) -> Result<CloudSyncDiffReport, Error> {
+        let read_adapter = self.adapter()?;
+        inspect_cloud_sync_diff(&read_adapter, local_sync_dir.as_ref(), repo_id_override)
+            .await
+            .map_err(|_| Error::new(Service::ServiceHall, ErrorCode::InvalidResponse))
+    }
+
+    /// Pushes selected (or all modified) local files from `local_sync_dir` to Cloud sync.
+    pub async fn push_sync(
+        &mut self,
+        local_sync_dir: impl AsRef<Path>,
+        repo_id_override: Option<&str>,
+        relative_paths: &[String],
+    ) -> Result<CloudSyncTransferReport, Error> {
+        let read_adapter = self.adapter()?;
+        let write_adapter = self.write_adapter()?;
+        push_cloud_sync(
+            &read_adapter,
+            &write_adapter,
+            local_sync_dir.as_ref(),
+            repo_id_override,
+            relative_paths,
+        )
+        .await
+        .map_err(|_| Error::new(Service::ServiceHall, ErrorCode::InvalidResponse))
+    }
+
+    /// Pulls selected (or all remote-newer) files from Cloud sync into `local_sync_dir`.
+    pub async fn pull_sync(
+        &mut self,
+        local_sync_dir: impl AsRef<Path>,
+        repo_id_override: Option<&str>,
+        relative_paths: &[String],
+    ) -> Result<CloudSyncTransferReport, Error> {
+        let read_adapter = self.adapter()?;
+        pull_cloud_sync(
+            &read_adapter,
+            local_sync_dir.as_ref(),
+            repo_id_override,
+            relative_paths,
+        )
+        .await
+        .map_err(|_| Error::new(Service::ServiceHall, ErrorCode::InvalidResponse))
     }
 }
 
@@ -668,6 +898,25 @@ impl YuketangClient<'_> {
     ) -> Result<YuketangPresentationDetail, Error> {
         self.adapter()?
             .presentation_detail(presentation_id)
+            .await
+            .map_err(map_yuketang_error)
+    }
+
+    /// Fetches basic user info via `/v2/api/web/userinfo/basic`.
+    pub async fn basic_user_info(&mut self) -> Result<YuketangUserInfo, Error> {
+        self.adapter()?
+            .basic_user_info()
+            .await
+            .map_err(map_yuketang_error)
+    }
+
+    /// Fetches v2 lesson presentation slides by presentation ID.
+    pub async fn lesson_presentation(
+        &mut self,
+        presentation_id: u64,
+    ) -> Result<YuketangPresentationDetail, Error> {
+        self.adapter()?
+            .lesson_presentation_detail(presentation_id)
             .await
             .map_err(map_yuketang_error)
     }
@@ -743,9 +992,87 @@ impl MailClient<'_> {
             .map_err(map_mail_error)
     }
 
+    fn write_adapter(&self) -> Result<MailWriteAdapter, Error> {
+        let sid = self
+            .sid
+            .as_deref()
+            .ok_or_else(|| Error::new(Service::ServiceHall, ErrorCode::SessionRequired))?;
+        MailWriteAdapter::new(self.runtime.shared_transport(), sid).map_err(map_mail_write_error)
+    }
+
     /// Fetches user mailbox attributes (`user:getAttrs`).
     pub async fn user_attrs(&mut self) -> Result<MailUserProfile, Error> {
         self.adapter()?.user_profile().await.map_err(map_mail_error)
+    }
+
+    /// Composes and sends a new email message (`mbox:compose` with `deliver`).
+    pub async fn compose_and_send(
+        &mut self,
+        req: &MailComposeRequest,
+    ) -> Result<MailComposeResult, Error> {
+        self.write_adapter()?
+            .compose_and_send(req)
+            .await
+            .map_err(map_mail_write_error)
+    }
+
+    /// Saves a composed email as a draft (`mbox:compose` with `save`).
+    pub async fn save_draft(
+        &mut self,
+        req: &MailComposeRequest,
+    ) -> Result<MailComposeResult, Error> {
+        self.write_adapter()?
+            .save_draft(req)
+            .await
+            .map_err(map_mail_write_error)
+    }
+
+    /// Marks one or more messages as read or unread.
+    pub async fn mark_read(
+        &mut self,
+        mids: &[String],
+        read: bool,
+    ) -> Result<MailMutationResult, Error> {
+        self.write_adapter()?
+            .mark_read(mids, read)
+            .await
+            .map_err(map_mail_write_error)
+    }
+
+    /// Marks one or more messages as flagged (starred) or unflagged.
+    pub async fn mark_flagged(
+        &mut self,
+        mids: &[String],
+        flagged: bool,
+    ) -> Result<MailMutationResult, Error> {
+        self.write_adapter()?
+            .mark_flagged(mids, flagged)
+            .await
+            .map_err(map_mail_write_error)
+    }
+
+    /// Moves one or more messages to `target_fid`.
+    pub async fn move_messages(
+        &mut self,
+        mids: &[String],
+        target_fid: i64,
+    ) -> Result<MailMutationResult, Error> {
+        self.write_adapter()?
+            .move_messages(mids, target_fid)
+            .await
+            .map_err(map_mail_write_error)
+    }
+
+    /// Deletes one or more messages (moving to Trash or permanently deleting).
+    pub async fn delete_messages(
+        &mut self,
+        mids: &[String],
+        permanent: bool,
+    ) -> Result<MailMutationResult, Error> {
+        self.write_adapter()?
+            .delete_messages(mids, permanent)
+            .await
+            .map_err(map_mail_write_error)
     }
 }
 
@@ -823,6 +1150,19 @@ impl LearnWriteClient<'_> {
         let (adapter, csrf) = self.resolve_context().await?;
         adapter
             .mark_announcement_read(&csrf, course_id, announcement_id)
+            .await
+            .map_err(map_learn_write_error)
+    }
+
+    /// Favorites or unfavorites a course announcement.
+    pub async fn set_announcement_favorite(
+        &mut self,
+        announcement_id: &str,
+        favorited: bool,
+    ) -> Result<bool, Error> {
+        let (adapter, csrf) = self.resolve_context().await?;
+        adapter
+            .set_announcement_favorite(&csrf, announcement_id, favorited)
             .await
             .map_err(map_learn_write_error)
     }
@@ -1059,6 +1399,120 @@ impl SportsVenueClient<'_> {
 }
 
 // ---------------------------------------------------------------------------
+// CampusBusClient
+// ---------------------------------------------------------------------------
+
+/// Client for campus shuttle timetables and surrounding public transit.
+pub struct CampusBusClient<'client> {
+    runtime: &'client mut CampusRuntime,
+}
+
+impl CampusBusClient<'_> {
+    fn adapter(&self) -> Result<CampusBusAdapter, Error> {
+        CampusBusAdapter::with_transport(
+            OFFICIAL_CAMPUS_BUS_URL,
+            OFFICIAL_SURROUNDING_TRANSIT_URL,
+            self.runtime.shared_transport(),
+        )
+        .map_err(map_campus_bus_error)
+    }
+
+    /// Fetches live campus shuttle and surrounding transit info from official pages.
+    pub async fn live_info(&mut self) -> Result<CampusBusSnapshot, Error> {
+        self.adapter()?
+            .fetch_live_info()
+            .await
+            .map_err(map_campus_bus_error)
+    }
+
+    /// Fetches live campus shuttle info, falling back to the built-in snapshot if
+    /// the network request fails.
+    pub async fn live_or_fallback(&mut self) -> CampusBusSnapshot {
+        match self.adapter() {
+            Ok(adapter) => adapter.fetch_live_or_fallback().await,
+            Err(_) => builtin_campus_bus_snapshot(),
+        }
+    }
+
+    /// Fetches and parses a custom shuttle timetable from `url`.
+    pub async fn custom_timetable(&mut self, url: &str) -> Result<Vec<ShuttleRoute>, Error> {
+        self.adapter()?
+            .fetch_custom_timetable(url)
+            .await
+            .map_err(map_campus_bus_error)
+    }
+
+    /// Returns the built-in offline campus shuttle timetable snapshot.
+    pub fn builtin_snapshot(&self) -> CampusBusSnapshot {
+        builtin_campus_bus_snapshot()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// CourseSelectionClient
+// ---------------------------------------------------------------------------
+
+/// Read-only client for Tsinghua course selection (`zhjwxk` / `yjsy`).
+pub struct CourseSelectionClient<'client> {
+    runtime: &'client mut CampusRuntime,
+    stage: CourseSelectionStage,
+}
+
+impl CourseSelectionClient<'_> {
+    /// Overrides the academic stage (undergraduate vs. graduate) for subsequent queries.
+    pub fn with_stage(mut self, stage: CourseSelectionStage) -> Self {
+        self.stage = stage;
+        self
+    }
+
+    fn adapter(&self) -> Result<CourseSelectionAdapter, Error> {
+        let config = match self.stage {
+            CourseSelectionStage::Undergraduate => {
+                CourseSelectionAdapterConfig::undergraduate_default()
+            }
+            CourseSelectionStage::Graduate => CourseSelectionAdapterConfig::graduate_default(),
+        }
+        .map_err(map_course_selection_error)?;
+        CourseSelectionAdapter::with_transport(
+            config.base_url().clone(),
+            config.stage(),
+            self.runtime.shared_transport(),
+        )
+        .map_err(map_course_selection_error)
+    }
+
+    /// Reads the student's selected courses for `term` (e.g. `"2025-2026-2"`).
+    pub async fn selected_courses(
+        &mut self,
+        term: &str,
+    ) -> Result<Vec<SelectedCourseRecord>, Error> {
+        self.adapter()?
+            .read_selected_courses(term)
+            .await
+            .map_err(map_course_selection_error)
+    }
+
+    /// Reads the undergraduate course-selection wish list for `term`.
+    pub async fn wish_list(&mut self, term: &str) -> Result<Vec<SelectedCourseRecord>, Error> {
+        self.adapter()?
+            .read_wish_list(term)
+            .await
+            .map_err(map_course_selection_error)
+    }
+
+    /// Searches the course catalog using structured `query` filters.
+    pub async fn search_catalog(
+        &mut self,
+        query: &CourseCatalogQuery,
+    ) -> Result<Vec<CourseCatalogEntry>, Error> {
+        self.adapter()?
+            .search_course_catalog(query)
+            .await
+            .map_err(map_course_selection_error)
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Error mapping helpers
 // ---------------------------------------------------------------------------
 
@@ -1159,7 +1613,7 @@ fn map_mail_error(error: MailAdapterError) -> Error {
     Error::new(Service::ServiceHall, code)
 }
 
-fn map_learn_write_error(error: LearnWriteError) -> Error {
+pub(crate) fn map_learn_write_error(error: LearnWriteError) -> Error {
     let code = match error {
         LearnWriteError::SessionExpired => ErrorCode::SessionExpired,
         LearnWriteError::UnsupportedRole => ErrorCode::Unsupported,
@@ -1176,7 +1630,7 @@ fn map_learn_write_error(error: LearnWriteError) -> Error {
     Error::new(Service::Learn, code)
 }
 
-fn map_library_room_write_error(error: LibraryRoomWriteError) -> Error {
+pub(crate) fn map_library_room_write_error(error: LibraryRoomWriteError) -> Error {
     let code = match error {
         LibraryRoomWriteError::InvalidBaseUrl => ErrorCode::Internal,
         LibraryRoomWriteError::InvalidInput { .. } => ErrorCode::InvalidInput,
@@ -1193,7 +1647,7 @@ fn map_library_room_write_error(error: LibraryRoomWriteError) -> Error {
     Error::new(Service::LibraryRoom, code)
 }
 
-fn map_sports_read_error(error: SportsAdapterError) -> Error {
+pub(crate) fn map_sports_read_error(error: SportsAdapterError) -> Error {
     let code = if error.is_session_expired() {
         ErrorCode::SessionExpired
     } else {
@@ -1214,7 +1668,7 @@ fn map_sports_read_error(error: SportsAdapterError) -> Error {
     Error::new(Service::Sports, code)
 }
 
-fn map_sports_write_error(error: SportsWriteAdapterError) -> Error {
+pub(crate) fn map_sports_write_error(error: SportsWriteAdapterError) -> Error {
     let code = match error {
         SportsWriteAdapterError::InvalidBaseUrl => ErrorCode::Internal,
         SportsWriteAdapterError::WriteOperation => ErrorCode::InvalidInput,
@@ -1250,4 +1704,61 @@ fn map_program_error(error: ProgramAdapterError) -> Error {
         }
     };
     Error::new(Service::Program, code)
+}
+
+fn map_cloud_write_error(error: CloudWriteError) -> Error {
+    let code = match error {
+        CloudWriteError::InvalidBaseUrl(_) => ErrorCode::Internal,
+        CloudWriteError::InvalidInput(_) => ErrorCode::InvalidInput,
+        CloudWriteError::Transport(_) => ErrorCode::NetworkUnavailable,
+        CloudWriteError::Unauthorized => ErrorCode::SessionExpired,
+        CloudWriteError::NotFound { .. } => ErrorCode::NotAvailable,
+        CloudWriteError::HttpStatus { status, .. } => map_http_status_code(status),
+        CloudWriteError::Parse(_) | CloudWriteError::ResponseTooLarge => {
+            ErrorCode::InvalidResponse
+        }
+    };
+    Error::new(Service::ServiceHall, code)
+}
+
+fn map_mail_write_error(error: MailWriteError) -> Error {
+    let code = match error {
+        MailWriteError::InvalidBaseUrl(_) => ErrorCode::Internal,
+        MailWriteError::MissingSessionId => ErrorCode::SessionRequired,
+        MailWriteError::InvalidInput(_) => ErrorCode::InvalidInput,
+        MailWriteError::SessionExpired => ErrorCode::SessionExpired,
+        MailWriteError::UnexpectedOrigin => ErrorCode::RedirectRefused,
+        MailWriteError::Transport(_) => ErrorCode::NetworkUnavailable,
+        MailWriteError::HttpStatus { status } => map_http_status_code(status),
+        MailWriteError::ApiError { .. }
+        | MailWriteError::Parse(_)
+        | MailWriteError::UnexpectedResponse => ErrorCode::InvalidResponse,
+    };
+    Error::new(Service::ServiceHall, code)
+}
+
+fn map_campus_bus_error(error: CampusBusError) -> Error {
+    let code = match error {
+        CampusBusError::InvalidUrl => ErrorCode::InvalidInput,
+        CampusBusError::Transport(_) => ErrorCode::NetworkUnavailable,
+        CampusBusError::HttpStatus { status } => map_http_status_code(status),
+        CampusBusError::ResponseTooLarge | CampusBusError::Parse(_) => ErrorCode::InvalidResponse,
+    };
+    Error::new(Service::ServiceHall, code)
+}
+
+fn map_course_selection_error(error: CourseSelectionError) -> Error {
+    let code = match error {
+        CourseSelectionError::InvalidBaseUrl => ErrorCode::Internal,
+        CourseSelectionError::InvalidQuery(_) => ErrorCode::InvalidInput,
+        CourseSelectionError::UnsupportedGraduateWishList => ErrorCode::Unsupported,
+        CourseSelectionError::Transport(_) => ErrorCode::NetworkUnavailable,
+        CourseSelectionError::HttpStatus { status } => map_http_status_code(status),
+        CourseSelectionError::UnexpectedOrigin => ErrorCode::RedirectRefused,
+        CourseSelectionError::SessionExpired => ErrorCode::SessionExpired,
+        CourseSelectionError::ResponseTooLarge | CourseSelectionError::Parse(_) => {
+            ErrorCode::InvalidResponse
+        }
+    };
+    Error::new(Service::Registrar, code)
 }

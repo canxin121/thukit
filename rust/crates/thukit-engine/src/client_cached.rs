@@ -806,6 +806,21 @@ impl LearnWriteClient<'_> {
         self.invalidate_learn_cache();
         Ok(receipt)
     }
+
+    /// Favorites or unfavorites an announcement via
+    /// [`LearnWriteClient::set_announcement_favorite`] and invalidates the
+    /// account's Learn read cache on success.
+    pub async fn set_announcement_favorite_and_invalidate(
+        &mut self,
+        announcement_id: &str,
+        favorited: bool,
+    ) -> Result<bool, Error> {
+        let state = self
+            .set_announcement_favorite(announcement_id, favorited)
+            .await?;
+        self.invalidate_learn_cache();
+        Ok(state)
+    }
 }
 
 // ---------------------------------------------------------------------------

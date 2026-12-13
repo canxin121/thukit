@@ -254,6 +254,46 @@ pub(super) async fn cancel_reservation(
     Ok(status)
 }
 
+/// Updates the account's registered sports-venue contact phone number.
+///
+/// The number is validated as a mainland China mobile number before any
+/// request is built, and the write is dispatched at most once on the
+/// established venue session. Because the legacy sports backend discards the
+/// response body on this route, a non-login answer is reported as unconfirmed
+/// (`sports_write_unconfirmed`) rather than invented as a success or refusal.
+pub(super) async fn update_phone(
+    runtime: &mut CampusRuntime,
+    phone: String,
+) -> Result<CampusRuntimeStatusDto, String> {
+    runtime.allow_live_operation()?;
+    let user = ensure_sports_write_session(runtime).await?;
+    let Ok(validated_phone) = SportsPhone::new(&phone) else {
+        return Err(runtime.record_business_failure(
+            "sports",
+            "sports_update_phone",
+            "sports_write_request",
+        ));
+    };
+    let normalized = validated_phone.expose().to_owned();
+    let adapter = write_adapter(runtime)?;
+    let Ok(plan) = adapter
+        .profile()
+        .update_phone_request(validated_phone, &user.username)
+    else {
+        return Err(runtime.record_business_failure(
+            "sports",
+            "sports_update_phone",
+            "sports_write_request",
+        ));
+    };
+    debug_assert_eq!(plan.operation(), SportsWriteOperation::UpdatePhone);
+    let outcome = adapter.update_phone(&plan).await;
+    let status = finish_sports_write(runtime, "sports_update_phone", outcome)?;
+    runtime.sports_confirmed_phone = Some(normalized);
+    runtime.persist_identity_resume_state_after_live_read("sports");
+    Ok(status)
+}
+
 /// The single-payment ceiling, re-exported so the FFI documentation and the
 /// module's own bound cannot drift apart.
 pub(super) const fn max_single_payment_cost() -> u32 {
