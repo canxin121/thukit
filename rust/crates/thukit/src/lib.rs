@@ -400,11 +400,16 @@ pub mod learn {
 
     pub use crate::client::LearnClient;
     pub use chrono::{DateTime, Utc};
+    pub use thukit_engine::api::extra_services::LearnIcsEventInputDto;
     pub use thukit_engine::learn_api::{
         Course, CourseAnnouncement, CourseAnnouncements, CourseCatalog, CourseDiscussion,
         CourseDiscussions, CourseFile, CourseFileCategories, CourseFileCategory, CourseFileRef,
         CourseFiles, CourseRef, Homework, HomeworkAttachment, HomeworkAttachmentKind,
         HomeworkDetail, HomeworkList, HomeworkRef, HomeworkState, SavedCourseFile,
+    };
+    pub use thukit_engine::learn_write::{
+        LearnAnnouncementReadReceipt, LearnCreateDiscussionRequest, LearnHomeworkSubmission,
+        LearnReplyDiscussionRequest, LearnWriteReceipt,
     };
 }
 
@@ -613,9 +618,13 @@ pub mod sports {
     pub use crate::client::SportsClient;
     pub use thukit_engine::sports_read::{
         PAID_METHOD, SPORTS_MAPPING_TOKEN, SPORTS_WEBVPN_TARGET, SportsLimits,
-        SportsReservationRecord, SportsResource, SportsResources,
+        SportsReservationRecord, SportsResource, SportsResources, VenueCreditRecord,
+        VenueHistoryRecord, VenuePeriodSlot,
     };
-    pub use thukit_engine::sports_write::{SportsCaptcha, SportsWriteOutcome};
+    pub use thukit_engine::sports_write::{
+        SportsCaptcha, SportsWriteOutcome, VenueAddReserveReceipt, VenueAddReserveRequest,
+        VenueCancelReserveReceipt,
+    };
 }
 
 /// The course-reserve textbook catalogue, reached through the INFO WebVPN
@@ -642,6 +651,10 @@ pub mod library_room {
         LIBRARY_ROOM_CATALOG_PATH, LIBRARY_ROOM_MAX_WINDOW_DAYS, LIBRARY_ROOM_RECORDS_PATH,
         LIBRARY_ROOM_USER_INFO_PATH, LibraryRoom, LibraryRoomCatalog, LibraryRoomKind,
         LibraryRoomMember, LibraryRoomRecord,
+    };
+    pub use thukit_engine::library_room_write::{
+        LibraryRoomBookReceipt, LibraryRoomBookRequest, LibraryRoomCancelReceipt,
+        LibraryRoomCancelRequest,
     };
 }
 
@@ -691,6 +704,7 @@ pub mod discover_lib {
 pub mod cloud {
     pub use thukit_engine::client_extra::CloudClient;
     pub use thukit_engine::cloud_read::*;
+    pub use thukit_engine::cloud_sync::*;
     pub use thukit_engine::cloud_write::*;
 }
 
@@ -719,6 +733,7 @@ pub mod mail {
 /// Access write operations through [`Client::learn_write()`] and `.ics` export
 /// helpers directly from this module.
 pub mod learn_extra {
+    pub use thukit_engine::api::extra_services::LearnIcsEventInputDto;
     pub use thukit_engine::client_extra::LearnWriteClient;
     pub use thukit_engine::learn_ics::*;
     pub use thukit_engine::learn_write::*;
@@ -735,11 +750,13 @@ pub mod library_room_write {
 
 /// Course selection and catalog reader (`zhjwxk` / `yjsy`).
 pub mod course_selection {
+    pub use thukit_engine::client_extra::CourseSelectionClient;
     pub use thukit_engine::course_selection_read::*;
 }
 
 /// Campus shuttle timetable and surrounding transit reader.
 pub mod campus_bus {
+    pub use thukit_engine::client_extra::CampusBusClient;
     pub use thukit_engine::campus_bus_read::*;
 }
 

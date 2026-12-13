@@ -10390,6 +10390,17 @@ impl CampusRuntime {
         .await
     }
 
+    /// Updates the account's registered sports-venue contact phone number.
+    pub async fn update_sports_phone(
+        &mut self,
+        phone: String,
+    ) -> Result<CampusRuntimeStatusDto, String> {
+        crate::telemetry::observe("sports", "update_sports_phone", async {
+            sports_write_runtime::update_phone(self, phone).await
+        })
+        .await
+    }
+
     pub async fn load_info_news(
         &mut self,
         page: u32,
@@ -25285,6 +25296,50 @@ impl CampusRuntime {
 
     pub(crate) fn program_adapter(&self) -> Option<&crate::program_read::ProgramAdapter> {
         self.program_adapter.as_ref()
+    }
+
+    pub(crate) async fn ensure_library_room_write_ready(
+        &mut self,
+    ) -> Result<
+        crate::library_room_write::LibraryRoomWriteAdapter,
+        crate::library_room_write::LibraryRoomWriteError,
+    > {
+        if let Ok(adapter) = self.library_room_write_adapter() {
+            return Ok(adapter);
+        }
+        let user = self
+            .ensure_identity_user_for_live_read()
+            .await
+            .map_err(|_| crate::library_room_write::LibraryRoomWriteError::SessionExpired)?;
+        self.ensure_library_room_reader_session(&user)
+            .await
+            .map_err(|_| crate::library_room_write::LibraryRoomWriteError::SessionExpired)?;
+        self.library_room_write_adapter()
+    }
+
+    pub(crate) async fn ensure_sports_venue_ready(&mut self) -> Result<(), crate::error::Error> {
+        if self
+            .sports_adapter
+            .as_ref()
+            .is_some_and(|adapter| adapter.has_venue_token())
+        {
+            return Ok(());
+        }
+        let user = self
+            .ensure_identity_user_for_live_read()
+            .await
+            .map_err(|_| {
+                crate::error::Error::new(
+                    crate::error::Service::Sports,
+                    crate::error::ErrorCode::SessionRequired,
+                )
+            })?;
+        self.ensure_sports_venue_session(&user).await.map_err(|_| {
+            crate::error::Error::new(
+                crate::error::Service::Sports,
+                crate::error::ErrorCode::SessionRequired,
+            )
+        })
     }
 }
 
