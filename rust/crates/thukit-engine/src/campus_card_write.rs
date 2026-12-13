@@ -89,6 +89,13 @@ pub const CARD_BANK_TOPUP_PATH: &str = "/business/moblieRecharge";
 /// rather than merely forgotten, and it answers no request of its own.
 pub const CARD_QR_TOPUP_PATH: &str = "/wx/rechard/qrcode";
 
+/// Canonical WebView-only entry URL for campus card QR-code top-up.
+///
+/// The QR top-up route produces a single-use payment URL bearer token and is
+/// never executed directly by this engine; callers open this entry URL in a
+/// campus WebView instead.
+pub const CARD_QR_TOPUP_WEBVIEW_URL: &str = "https://card.tsinghua.edu.cn/wx/rechard/qrcode";
+
 /// The longest password this module will put into a card body.
 pub const MAX_CARD_SECRET_CHARS: usize = 64;
 
@@ -576,6 +583,35 @@ impl CampusCardWriteProfile {
             CampusCardWriteBody::BankTopUp { amount_cents },
         ))
     }
+
+    /// Returns the canonical WebView-only entry URL for QR-code top-up.
+    ///
+    /// This helper never executes a payment request or mints a bearer token.
+    pub const fn qr_topup_webview_url(&self) -> &'static str {
+        CARD_QR_TOPUP_WEBVIEW_URL
+    }
+
+    /// Resolves [`CARD_QR_TOPUP_PATH`] under a validated base URL (for example,
+    /// `https://card.tsinghua.edu.cn/` or a WebVPN mapping root) for WebView
+    /// handoff, returning `None` if `base_url` carries credentials, query
+    /// parameters, fragments, or a non-HTTP(S) scheme.
+    pub fn qr_topup_webview_url_for_base(&self, base_url: &reqwest::Url) -> Option<reqwest::Url> {
+        if !matches!(base_url.scheme(), "http" | "https")
+            || base_url.host_str().is_none()
+            || !base_url.username().is_empty()
+            || base_url.password().is_some()
+            || base_url.query().is_some()
+            || base_url.fragment().is_some()
+        {
+            return None;
+        }
+        let mut url = base_url.clone();
+        let base_path = url.path().trim_end_matches('/');
+        url.set_path(&format!("{base_path}{CARD_QR_TOPUP_PATH}"));
+        url.set_query(None);
+        url.set_fragment(None);
+        Some(url)
+    }
 }
 
 /// The service's own answer to a card state change.
@@ -657,4 +693,49 @@ fn has_failure_marker(object: &Map<String, Value>) -> bool {
                 || text.starts_with("fail")
                 || text.starts_with("失败")
         })
+}
+
+#[cfg(test)]
+mod qr_topup_webview_tests {
+    use super::*;
+
+    #[test]
+    fn qr_topup_webview_url_is_canonical_and_passes_webview_validation() {
+        let profile = CampusCardWriteProfile::new();
+        let url = profile.qr_topup_webview_url();
+        assert_eq!(url, CARD_QR_TOPUP_WEBVIEW_URL);
+        assert!(url.ends_with(CARD_QR_TOPUP_PATH));
+        let validated = crate::webview_session::validate_webview_target_url(url)
+            .expect("canonical QR top-up URL must pass WebView validation");
+        assert_eq!(validated.as_str(), CARD_QR_TOPUP_WEBVIEW_URL);
+    }
+
+    #[test]
+    fn qr_topup_webview_url_for_base_validates_and_joins_path() {
+        let profile = CampusCardWriteProfile::new();
+        let direct = reqwest::Url::parse("https://card.tsinghua.edu.cn/").unwrap();
+        assert_eq!(
+            profile.qr_topup_webview_url_for_base(&direct).unwrap().as_str(),
+            "https://card.tsinghua.edu.cn/wx/rechard/qrcode"
+        );
+
+        let webvpn = reqwest::Url::parse(
+            "https://webvpn.tsinghua.edu.cn/https/77726476706e69737468656265737421f3f6538f69247b59700f81b9991b2631/",
+        )
+        .unwrap();
+        assert_eq!(
+            profile.qr_topup_webview_url_for_base(&webvpn).unwrap().as_str(),
+            "https://webvpn.tsinghua.edu.cn/https/77726476706e69737468656265737421f3f6538f69247b59700f81b9991b2631/wx/rechard/qrcode"
+        );
+
+        assert!(profile
+            .qr_topup_webview_url_for_base(&reqwest::Url::parse("https://card.tsinghua.edu.cn/?x=1").unwrap())
+            .is_none());
+        assert!(profile
+            .qr_topup_webview_url_for_base(&reqwest::Url::parse("https://u:p@card.tsinghua.edu.cn/").unwrap())
+            .is_none());
+        assert!(profile
+            .qr_topup_webview_url_for_base(&reqwest::Url::parse("javascript:alert(1)").unwrap())
+            .is_none());
+    }
 }

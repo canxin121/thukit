@@ -849,3 +849,262 @@ pub const STANDARD_SERVICE_DEFINITIONS: &[ServiceDefinition] = &[
         visible_by_default: true,
     },
 ];
+
+
+/// High-risk or payment-bearing campus flows that are intentionally kept
+/// WebView-only (never executed as direct writes or bearer-token payment APIs
+/// in the Rust engine).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CampusWebViewFlow {
+    ElectricityRecharge,
+    CampusCardQrTopUp,
+    SportsOnlinePayment,
+    HospitalRegistration,
+    HospitalReimbursement,
+    LogisticsRepair,
+    LogisticsDining,
+    LogisticsHotelBooking,
+    TuitionAndDormPayment,
+    AccountPasswordChange,
+}
+
+/// Complete ordered list of canonical WebView-only campus flows.
+pub const ALL_CAMPUS_WEBVIEW_FLOWS: &[CampusWebViewFlow] = &[
+    CampusWebViewFlow::ElectricityRecharge,
+    CampusWebViewFlow::CampusCardQrTopUp,
+    CampusWebViewFlow::SportsOnlinePayment,
+    CampusWebViewFlow::HospitalRegistration,
+    CampusWebViewFlow::HospitalReimbursement,
+    CampusWebViewFlow::LogisticsRepair,
+    CampusWebViewFlow::LogisticsDining,
+    CampusWebViewFlow::LogisticsHotelBooking,
+    CampusWebViewFlow::TuitionAndDormPayment,
+    CampusWebViewFlow::AccountPasswordChange,
+];
+
+impl CampusWebViewFlow {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::ElectricityRecharge => "electricity_recharge",
+            Self::CampusCardQrTopUp => "campus_card_qr_topup",
+            Self::SportsOnlinePayment => "sports_online_payment",
+            Self::HospitalRegistration => "hospital_registration",
+            Self::HospitalReimbursement => "hospital_reimbursement",
+            Self::LogisticsRepair => "logistics_93001_repair",
+            Self::LogisticsDining => "logistics_93001_dining",
+            Self::LogisticsHotelBooking => "logistics_93001_hotel_booking",
+            Self::TuitionAndDormPayment => "tuition_and_dorm_payment",
+            Self::AccountPasswordChange => "account_password_change",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        ALL_CAMPUS_WEBVIEW_FLOWS
+            .iter()
+            .copied()
+            .find(|flow| flow.as_str() == key)
+    }
+
+    pub const fn entry(self) -> &'static CampusWebViewEntry {
+        canonical_webview_entry(self)
+    }
+
+    pub const fn url(self) -> &'static str {
+        self.entry().url
+    }
+}
+
+/// Canonical WebView-only entry metadata for a high-risk campus flow.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CampusWebViewEntry {
+    pub flow: CampusWebViewFlow,
+    pub key: &'static str,
+    pub display_name: &'static str,
+    pub display_name_key: &'static str,
+    pub category: ServiceCategory,
+    pub url: &'static str,
+}
+
+/// Canonical WebView-only entry URLs for all high-risk campus flows.
+pub const CANONICAL_WEBVIEW_ENTRIES: &[CampusWebViewEntry] = &[
+    CampusWebViewEntry {
+        flow: CampusWebViewFlow::ElectricityRecharge,
+        key: CampusWebViewFlow::ElectricityRecharge.as_str(),
+        display_name: "宿舍电费充值",
+        display_name_key: "webview.electricity.recharge",
+        category: ServiceCategory::Campus,
+        url: crate::dorm_electricity_read::ELECTRICITY_RECHARGE_WEBVIEW_URL,
+    },
+    CampusWebViewEntry {
+        flow: CampusWebViewFlow::CampusCardQrTopUp,
+        key: CampusWebViewFlow::CampusCardQrTopUp.as_str(),
+        display_name: "校园卡扫码充值",
+        display_name_key: "webview.campus_card.qr_topup",
+        category: ServiceCategory::CampusCard,
+        url: crate::campus_card_write::CARD_QR_TOPUP_WEBVIEW_URL,
+    },
+    CampusWebViewEntry {
+        flow: CampusWebViewFlow::SportsOnlinePayment,
+        key: CampusWebViewFlow::SportsOnlinePayment.as_str(),
+        display_name: "体育场馆在线支付",
+        display_name_key: "webview.sports.online_payment",
+        category: ServiceCategory::Campus,
+        url: "https://50.tsinghua.edu.cn/",
+    },
+    CampusWebViewEntry {
+        flow: CampusWebViewFlow::HospitalRegistration,
+        key: CampusWebViewFlow::HospitalRegistration.as_str(),
+        display_name: "校医院挂号",
+        display_name_key: "webview.hospital.registration",
+        category: ServiceCategory::Campus,
+        url: "https://hospital.tsinghua.edu.cn/",
+    },
+    CampusWebViewEntry {
+        flow: CampusWebViewFlow::HospitalReimbursement,
+        key: CampusWebViewFlow::HospitalReimbursement.as_str(),
+        display_name: "校医院公费医疗报销",
+        display_name_key: "webview.hospital.reimbursement",
+        category: ServiceCategory::Campus,
+        url: "https://hospital.tsinghua.edu.cn/",
+    },
+    CampusWebViewEntry {
+        flow: CampusWebViewFlow::LogisticsRepair,
+        key: CampusWebViewFlow::LogisticsRepair.as_str(),
+        display_name: "后勤93001报修",
+        display_name_key: "webview.logistics_93001.repair",
+        category: ServiceCategory::Campus,
+        url: "https://93001.tsinghua.edu.cn/",
+    },
+    CampusWebViewEntry {
+        flow: CampusWebViewFlow::LogisticsDining,
+        key: CampusWebViewFlow::LogisticsDining.as_str(),
+        display_name: "后勤93001餐饮服务",
+        display_name_key: "webview.logistics_93001.dining",
+        category: ServiceCategory::Campus,
+        url: "https://93001.tsinghua.edu.cn/",
+    },
+    CampusWebViewEntry {
+        flow: CampusWebViewFlow::LogisticsHotelBooking,
+        key: CampusWebViewFlow::LogisticsHotelBooking.as_str(),
+        display_name: "后勤93001接待住宿预订",
+        display_name_key: "webview.logistics_93001.hotel_booking",
+        category: ServiceCategory::Campus,
+        url: "https://93001.tsinghua.edu.cn/",
+    },
+    CampusWebViewEntry {
+        flow: CampusWebViewFlow::TuitionAndDormPayment,
+        key: CampusWebViewFlow::TuitionAndDormPayment.as_str(),
+        display_name: "学费与住宿费缴纳",
+        display_name_key: "webview.finance.tuition_and_dorm_payment",
+        category: ServiceCategory::Campus,
+        url: "https://xfzsf.tsinghua.edu.cn/",
+    },
+    CampusWebViewEntry {
+        flow: CampusWebViewFlow::AccountPasswordChange,
+        key: CampusWebViewFlow::AccountPasswordChange.as_str(),
+        display_name: "统一身份认证密码修改",
+        display_name_key: "webview.identity.password_change",
+        category: ServiceCategory::Identity,
+        url: "https://id.tsinghua.edu.cn/",
+    },
+];
+
+/// Returns all canonical WebView-only entries for high-risk campus flows.
+pub const fn canonical_webview_entries() -> &'static [CampusWebViewEntry] {
+    CANONICAL_WEBVIEW_ENTRIES
+}
+
+/// Returns the canonical WebView-only entry for a specific high-risk flow.
+pub const fn canonical_webview_entry(flow: CampusWebViewFlow) -> &'static CampusWebViewEntry {
+    match flow {
+        CampusWebViewFlow::ElectricityRecharge => &CANONICAL_WEBVIEW_ENTRIES[0],
+        CampusWebViewFlow::CampusCardQrTopUp => &CANONICAL_WEBVIEW_ENTRIES[1],
+        CampusWebViewFlow::SportsOnlinePayment => &CANONICAL_WEBVIEW_ENTRIES[2],
+        CampusWebViewFlow::HospitalRegistration => &CANONICAL_WEBVIEW_ENTRIES[3],
+        CampusWebViewFlow::HospitalReimbursement => &CANONICAL_WEBVIEW_ENTRIES[4],
+        CampusWebViewFlow::LogisticsRepair => &CANONICAL_WEBVIEW_ENTRIES[5],
+        CampusWebViewFlow::LogisticsDining => &CANONICAL_WEBVIEW_ENTRIES[6],
+        CampusWebViewFlow::LogisticsHotelBooking => &CANONICAL_WEBVIEW_ENTRIES[7],
+        CampusWebViewFlow::TuitionAndDormPayment => &CANONICAL_WEBVIEW_ENTRIES[8],
+        CampusWebViewFlow::AccountPasswordChange => &CANONICAL_WEBVIEW_ENTRIES[9],
+    }
+}
+
+/// Returns the canonical WebView-only URL for a specific high-risk flow.
+pub const fn canonical_webview_url(flow: CampusWebViewFlow) -> &'static str {
+    canonical_webview_entry(flow).url
+}
+
+/// Looks up a canonical WebView-only entry by its stable string key.
+pub fn canonical_webview_entry_by_key(key: &str) -> Option<&'static CampusWebViewEntry> {
+    CampusWebViewFlow::from_key(key).map(canonical_webview_entry)
+}
+
+#[cfg(test)]
+mod webview_catalog_tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn every_high_risk_flow_has_a_unique_canonical_entry_and_valid_tsinghua_https_url() {
+        assert_eq!(ALL_CAMPUS_WEBVIEW_FLOWS.len(), CANONICAL_WEBVIEW_ENTRIES.len());
+        let mut keys = HashSet::new();
+        for &flow in ALL_CAMPUS_WEBVIEW_FLOWS {
+            let entry = canonical_webview_entry(flow);
+            assert_eq!(entry.flow, flow);
+            assert_eq!(entry.key, flow.as_str());
+            assert!(keys.insert(entry.key), "duplicate key {}", entry.key);
+            assert_eq!(CampusWebViewFlow::from_key(entry.key), Some(flow));
+            assert_eq!(canonical_webview_entry_by_key(entry.key), Some(entry));
+            assert_eq!(canonical_webview_url(flow), entry.url);
+            let validated = crate::webview_session::validate_webview_target_url(entry.url)
+                .expect("canonical WebView URL must pass Tsinghua HTTPS validation");
+            assert_eq!(validated.scheme(), "https");
+        }
+    }
+
+    #[test]
+    fn canonical_urls_match_expected_high_risk_campus_hosts() {
+        assert_eq!(
+            canonical_webview_url(CampusWebViewFlow::ElectricityRecharge),
+            "https://myhome.tsinghua.edu.cn/netweb_user/recharge_ele.aspx"
+        );
+        assert_eq!(
+            canonical_webview_url(CampusWebViewFlow::CampusCardQrTopUp),
+            "https://card.tsinghua.edu.cn/wx/rechard/qrcode"
+        );
+        assert_eq!(
+            canonical_webview_url(CampusWebViewFlow::SportsOnlinePayment),
+            "https://50.tsinghua.edu.cn/"
+        );
+        assert_eq!(
+            canonical_webview_url(CampusWebViewFlow::HospitalRegistration),
+            "https://hospital.tsinghua.edu.cn/"
+        );
+        assert_eq!(
+            canonical_webview_url(CampusWebViewFlow::HospitalReimbursement),
+            "https://hospital.tsinghua.edu.cn/"
+        );
+        assert_eq!(
+            canonical_webview_url(CampusWebViewFlow::LogisticsRepair),
+            "https://93001.tsinghua.edu.cn/"
+        );
+        assert_eq!(
+            canonical_webview_url(CampusWebViewFlow::LogisticsDining),
+            "https://93001.tsinghua.edu.cn/"
+        );
+        assert_eq!(
+            canonical_webview_url(CampusWebViewFlow::LogisticsHotelBooking),
+            "https://93001.tsinghua.edu.cn/"
+        );
+        assert_eq!(
+            canonical_webview_url(CampusWebViewFlow::TuitionAndDormPayment),
+            "https://xfzsf.tsinghua.edu.cn/"
+        );
+        assert_eq!(
+            canonical_webview_url(CampusWebViewFlow::AccountPasswordChange),
+            "https://id.tsinghua.edu.cn/"
+        );
+        assert!(canonical_webview_entry_by_key("unknown_flow").is_none());
+    }
+}

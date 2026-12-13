@@ -9,6 +9,11 @@ use std::fmt;
 
 use crate::error::{Error, ErrorCode, Service};
 
+/// Returns the canonical WebView-only URL for dormitory electricity recharge.
+pub const fn electricity_recharge_webview_url() -> &'static str {
+    crate::dorm_electricity_read::ELECTRICITY_RECHARGE_WEBVIEW_URL
+}
+
 /// The current dorm-electricity remainder.
 #[derive(Clone, PartialEq)]
 pub struct ElectricityRemainder {

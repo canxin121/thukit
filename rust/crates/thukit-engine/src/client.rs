@@ -3514,6 +3514,52 @@ impl RegistrarClient<'_> {
             .collect::<Result<Vec<_>, _>>()?;
         Ok(ReadResult::new(ExamReport::new(stage, exams), metadata))
     }
+
+    /// Reads undergraduate per-course examination records for a specific
+    /// course code, course sequence, and term (`YYYY-YYYY-P`).
+    pub async fn fetch_exam_course(
+        &mut self,
+        course_code: &str,
+        course_sequence: &str,
+        term: &str,
+    ) -> Result<ReadResult<ExamReport>, Error> {
+        let parsed_term = crate::registrar_client::RegistrarExamTerm::parse(term.trim())
+            .map_err(|_| Error::new(Service::Registrar, ErrorCode::InvalidInput))?;
+        crate::registrar_client::RegistrarExamCourseQuery::new(
+            course_code.trim(),
+            course_sequence.trim(),
+            parsed_term,
+            "thukitExamCallback",
+        )
+        .map_err(|_| Error::new(Service::Registrar, ErrorCode::InvalidInput))?;
+
+        let dto = self
+            .runtime
+            .fetch_exam_course(
+                course_code.trim().to_owned(),
+                course_sequence.trim().to_owned(),
+                term.trim().to_owned(),
+            )
+            .await
+            .map_err(|_| registrar_failure(self.runtime))?;
+        let metadata = registrar_optional_metadata(
+            dto.generated_at.as_deref(),
+            dto.source.as_deref(),
+            dto.status.as_deref(),
+            dto.error.is_some(),
+            self.cache_source,
+        )?;
+        let stage = academic_stage(&dto.stage)?;
+        if usize::try_from(dto.exam_count).ok() != Some(dto.exams.len()) {
+            return Err(invalid_registrar_response());
+        }
+        let exams = dto
+            .exams
+            .into_iter()
+            .map(map_exam)
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(ReadResult::new(ExamReport::new(stage, exams), metadata))
+    }
 }
 
 /// School calendar reads through the same runtime and transport as Auth.
