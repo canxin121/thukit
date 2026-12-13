@@ -2028,6 +2028,35 @@ pub struct CloudFileDownloadLinkResultDto {
     pub error: Option<String>,
 }
 
+/// Result of downloading a Tsinghua Cloud Drive file directly to local disk.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CloudFileDownloadResultDto {
+    pub repo_id: String,
+    pub path: String,
+    pub file_name: String,
+    pub output_path: String,
+    pub bytes_written: u64,
+    pub generated_at: String,
+    pub source: String,
+    pub status: String,
+    pub error: Option<String>,
+}
+
+/// Result of uploading a local file to a Tsinghua Cloud Drive library directory.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CloudFileUploadResultDto {
+    pub repo_id: String,
+    pub parent_dir: String,
+    pub file_name: String,
+    pub file_id: Option<String>,
+    pub bytes_uploaded: u64,
+    pub replaced: bool,
+    pub generated_at: String,
+    pub source: String,
+    pub status: String,
+    pub error: Option<String>,
+}
+
 /// Permissions attached to a Tsinghua Cloud Drive share link.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CloudSharePermissionsDto {
@@ -3466,8 +3495,8 @@ enum CurrentRecoveryPortalProof {
     CookieRevalidated,
 }
 
-const SEMESTER_SCHEDULE_CACHE_SCHEMA_VERSION: u32 = 4;
-const SEMESTER_SCHEDULE_CACHE_SERVICE: &str = "registrar-semester-schedule-v4";
+const SEMESTER_SCHEDULE_CACHE_SCHEMA_VERSION: u32 = 1;
+const SEMESTER_SCHEDULE_CACHE_SERVICE: &str = "registrar-semester-schedule-v1";
 const SEMESTER_SCHEDULE_CACHE_INDEX_SCHEMA_VERSION: u32 = 1;
 const SEMESTER_SCHEDULE_CACHE_INDEX_SERVICE: &str = "registrar-semester-schedule-index-v1";
 // Reference clients keep the complete course/calendar payload as durable local
@@ -3479,13 +3508,11 @@ const SEMESTER_SCHEDULE_CACHE_INDEX_SERVICE: &str = "registrar-semester-schedule
 const SEMESTER_SCHEDULE_CACHE_MAX_AGE: Duration = Duration::from_secs(6 * 60 * 60);
 const SEMESTER_SCHEDULE_CACHE_MAX_STALE_AGE: Duration = Duration::from_secs(365 * 24 * 60 * 60);
 
-// Runtime overview caches use an account-bound envelope instead of the legacy
-// generic CampusOverview payload.  The version bump intentionally invalidates
-// old files that do not carry owner and academic-stage evidence.
-// Version 4 retains all open assignments and their course labels. Older
-// five-item previews cannot prove that a future calendar week has no deadlines.
-const CAMPUS_OVERVIEW_CACHE_SCHEMA_VERSION: u32 = 4;
-const CAMPUS_OVERVIEW_CACHE_SERVICE: &str = "overview-v3";
+// Runtime overview caches use an account-bound envelope that carries owner and
+// academic-stage evidence, and retains all open assignments and their course
+// labels so future calendar weeks can prove when they have no deadlines.
+const CAMPUS_OVERVIEW_CACHE_SCHEMA_VERSION: u32 = 1;
+const CAMPUS_OVERVIEW_CACHE_SERVICE: &str = "overview-v1";
 const CAMPUS_OVERVIEW_CACHE_MAX_AGE: Duration = Duration::from_secs(15 * 60);
 // The overview is keyed by a wall-clock day and contains time-sensitive
 // courses/todos.  It is useful during a short outage, but an old "today"
@@ -3523,9 +3550,9 @@ const REGISTRAR_EXAMS_CACHE_MAX_STALE_AGE: Duration = Duration::from_secs(7 * 24
 // six hours.  Announcements, assignments, grades and other time-sensitive
 // reads intentionally remain live-only; only this slow-changing metadata is
 // eligible for the durable fallback.
-const LEARN_CACHE_SCHEMA_VERSION: u32 = 2;
-const LEARN_SEMESTER_CACHE_SERVICE: &str = "learn-current-semester-v2";
-const LEARN_COURSE_LIST_CACHE_SERVICE: &str = "learn-course-list-v2";
+const LEARN_CACHE_SCHEMA_VERSION: u32 = 1;
+const LEARN_SEMESTER_CACHE_SERVICE: &str = "learn-current-semester-v1";
+const LEARN_COURSE_LIST_CACHE_SERVICE: &str = "learn-course-list-v1";
 const LEARN_CACHE_MAX_AGE: Duration = Duration::from_secs(6 * 60 * 60);
 // The course list is scoped to a concrete semester, so it remains useful
 // during a longer outage than announcements.  It must still have a finite
@@ -22885,7 +22912,7 @@ fn academic_cache_path(
         AcademicStage::Undergraduate => "undergraduate",
         AcademicStage::Graduate => "graduate",
     };
-    let context = serde_json::to_string(&("academic-v2", username.trim(), semester, stage))
+    let context = serde_json::to_string(&("academic-v1", username.trim(), semester, stage))
         .expect("cache scope contains only strings");
     account_cache_path(base, &context)
 }
@@ -22902,7 +22929,7 @@ fn overview_cache_path_for_account_stage(
     stage: AcademicStage,
 ) -> PathBuf {
     let context = serde_json::to_string(&(
-        "academic-overview-v2",
+        "academic-overview-v1",
         username.trim(),
         academic_stage_name(stage),
     ))
@@ -22946,7 +22973,7 @@ fn academic_schedule_cache_path_for_account_stage(
         AcademicStage::Undergraduate => "undergraduate",
         AcademicStage::Graduate => "graduate",
     };
-    let context = serde_json::to_string(&("academic-schedule-v2", username.trim(), stage))
+    let context = serde_json::to_string(&("academic-schedule-v1", username.trim(), stage))
         .expect("cache scope contains only strings");
     account_cache_path(base, &context)
 }
@@ -25892,6 +25919,15 @@ impl CampusRuntime {
         .map_err(|e| format!("清华云盘适配器初始化失败: {e}"))
     }
 
+    fn build_cloud_write_adapter(&self) -> Result<crate::cloud_write::CloudWriteAdapter, String> {
+        crate::cloud_write::CloudWriteAdapter::with_transport(
+            self.identity.transport().clone(),
+            crate::cloud_read::CLOUD_BASE_URL,
+            crate::cloud_read::CloudAuth::SessionCookie,
+        )
+        .map_err(|e| format!("清华云盘写入适配器初始化失败: {e}"))
+    }
+
     async fn try_bootstrap_cloud_sso_session(&self) {
         let login_url = format!(
             "{}{}",
@@ -27171,6 +27207,300 @@ impl CampusRuntime {
         .await
     }
 
+    /// Downloads a file from Tsinghua Cloud Drive directly to `output_path` on local disk.
+    pub async fn download_cloud_file(
+        &mut self,
+        repo_id: String,
+        path: String,
+        output_path: String,
+    ) -> Result<CloudFileDownloadResultDto, String> {
+        crate::telemetry::observe("cloud", "download_cloud_file", async {
+            const CLOUD_MAX_DOWNLOAD_BYTES: usize = 512 * 1024 * 1024;
+            self.allow_live_operation()?;
+
+            let cleaned_repo = repo_id.trim().to_owned();
+            if cleaned_repo.is_empty() || cleaned_repo.chars().any(char::is_control) {
+                return self.fail("清华云盘资料库 ID 无效");
+            }
+            let cleaned_path = path.trim().to_owned();
+            if cleaned_path.is_empty()
+                || cleaned_path == "/"
+                || cleaned_path.chars().any(char::is_control)
+            {
+                return self.fail("清华云盘文件路径无效");
+            }
+            let normalized_path = if cleaned_path.starts_with('/') {
+                cleaned_path
+            } else {
+                format!("/{cleaned_path}")
+            };
+
+            let destination = crate::learn_file_download::checked_destination(&output_path)
+                .map_err(|error| match error {
+                    crate::learn_file_download::LearnFileDownloadError::Exists => {
+                        self.record_error("目标文件已存在，请另选保存位置")
+                    }
+                    crate::learn_file_download::LearnFileDownloadError::Storage => {
+                        self.record_error("所选保存位置无法写入，请重新选择")
+                    }
+                    _ => self.record_error("云盘文件保存路径无效，请重新选择"),
+                })?;
+            if destination.symlink_metadata().is_ok() {
+                return self.fail("目标文件已存在，请另选保存位置");
+            }
+
+            let user = self.ensure_identity_user_for_live_read().await?;
+            let adapter = self
+                .build_cloud_read_adapter()
+                .map_err(|e| self.record_error(e))?;
+
+            let mut link_result = adapter
+                .file_download_link(&cleaned_repo, &normalized_path, false)
+                .await;
+            if matches!(&link_result, Err(e) if e.is_unauthorized()) {
+                self.try_bootstrap_cloud_sso_session().await;
+                link_result = adapter
+                    .file_download_link(&cleaned_repo, &normalized_path, false)
+                    .await;
+            }
+
+            let download_url = link_result.map_err(|e| {
+                if e.is_unauthorized() {
+                    self.record_error("清华云盘会话未建立或已过期，请先登录清华云盘")
+                } else {
+                    self.record_error(format!("获取清华云盘文件下载链接失败: {e}"))
+                }
+            })?;
+
+            let parsed_url = validate_cloud_download_url(&download_url)
+                .map_err(|e| self.record_error(e))?;
+
+            let request = self
+                .identity
+                .transport()
+                .client()
+                .get(parsed_url)
+                .build()
+                .map_err(|e| self.record_error(format!("构造云盘下载请求失败: {e}")))?;
+            let response = self
+                .identity
+                .transport()
+                .execute_once(self.identity.transport().client(), request)
+                .await
+                .map_err(|e| self.record_error(format!("下载清华云盘文件失败: {e}")))?;
+
+            let status = response.status();
+            if matches!(
+                status,
+                reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN
+            ) {
+                return self.fail("清华云盘下载鉴权已失效，请重新尝试");
+            }
+            if !status.is_success() {
+                return Err(self.record_error(format!(
+                    "下载清华云盘文件失败（HTTP {}）",
+                    status.as_u16()
+                )));
+            }
+            if response
+                .content_length()
+                .is_some_and(|size| size > CLOUD_MAX_DOWNLOAD_BYTES as u64)
+            {
+                return self.fail("云盘文件超过单次直下上限（512 MiB），请使用网页端下载");
+            }
+
+            let parent = destination
+                .parent()
+                .ok_or_else(|| self.record_error("云盘文件保存路径缺少父目录"))?;
+            let temp_path = parent.join(format!(".thudo-cloud-{}.part", Uuid::new_v4()));
+
+            let mut options = std::fs::OpenOptions::new();
+            options.write(true).create_new(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                options.mode(0o600);
+            }
+            let mut temp_file = match options.open(&temp_path) {
+                Ok(file) => file,
+                Err(error) => {
+                    return Err(self.record_error(format!("创建本地临时文件失败: {error}")));
+                }
+            };
+
+            let stream_result = crate::telemetry::timing::stream_bounded_to_writer(
+                response,
+                &mut temp_file,
+                CLOUD_MAX_DOWNLOAD_BYTES,
+            )
+            .await;
+
+            let bytes_written = match stream_result {
+                Ok(receipt) => receipt.bytes_written as u64,
+                Err(error) => {
+                    drop(temp_file);
+                    let _ = std::fs::remove_file(&temp_path);
+                    let msg = match error {
+                        crate::telemetry::timing::BoundedStreamError::TooLarge => {
+                            "云盘文件超过单次直下上限（512 MiB），请使用网页端下载".to_owned()
+                        }
+                        crate::telemetry::timing::BoundedStreamError::Io(io_err) => {
+                            format!("写入本地文件失败: {io_err}")
+                        }
+                        crate::telemetry::timing::BoundedStreamError::Request(req_err) => {
+                            format!("下载云盘文件流中断: {req_err}")
+                        }
+                    };
+                    return Err(self.record_error(msg));
+                }
+            };
+
+            if let Err(error) = temp_file.sync_all() {
+                drop(temp_file);
+                let _ = std::fs::remove_file(&temp_path);
+                return Err(self.record_error(format!("刷盘保存云盘文件失败: {error}")));
+            }
+            drop(temp_file);
+
+            if let Err(error) = std::fs::hard_link(&temp_path, &destination) {
+                let _ = std::fs::remove_file(&temp_path);
+                if error.kind() == std::io::ErrorKind::AlreadyExists {
+                    return self.fail("目标文件已存在，请另选保存位置");
+                }
+                return Err(self.record_error(format!("保存云盘文件失败: {error}")));
+            }
+            let _ = std::fs::remove_file(&temp_path);
+
+            let file_name = destination
+                .file_name()
+                .and_then(|name| name.to_str())
+                .filter(|name| !name.is_empty())
+                .or_else(|| normalized_path.rsplit('/').find(|s| !s.is_empty()))
+                .unwrap_or("cloud-file")
+                .to_owned();
+
+            self.last_error = None;
+            self.persist_resume_state_after_live_read(&user, "cloud_download_file");
+            Ok(CloudFileDownloadResultDto {
+                repo_id: cleaned_repo,
+                path: normalized_path,
+                file_name,
+                output_path,
+                bytes_written,
+                generated_at: Utc::now().to_rfc3339(),
+                source: "live".to_owned(),
+                status: "ready".to_owned(),
+                error: None,
+            })
+        })
+        .await
+    }
+
+    /// Uploads a local file to a Tsinghua Cloud Drive library directory (`cloud.tsinghua.edu.cn`).
+    pub async fn upload_cloud_file(
+        &mut self,
+        repo_id: String,
+        parent_dir: String,
+        local_path: String,
+        file_name: Option<String>,
+        replace: bool,
+    ) -> Result<CloudFileUploadResultDto, String> {
+        crate::telemetry::observe("cloud", "upload_cloud_file", async {
+            const CLOUD_MAX_UPLOAD_BYTES: u64 = 256 * 1024 * 1024;
+            self.allow_live_operation()?;
+
+            let cleaned_repo = crate::cloud_write::validate_repo_id(repo_id.trim())
+                .map_err(|e| self.record_error(format!("清华云盘资料库 ID 无效: {e}")))?
+                .to_owned();
+            let raw_parent = parent_dir.trim();
+            let normalized_parent = crate::cloud_write::validate_dir_or_root_path(
+                if raw_parent.is_empty() { "/" } else { raw_parent },
+            )
+            .map_err(|e| self.record_error(format!("清华云盘目标目录无效: {e}")))?;
+
+            let trimmed_local = local_path.trim();
+            if trimmed_local.is_empty() || trimmed_local.chars().any(char::is_control) {
+                return self.fail("待上传的本地文件路径无效");
+            }
+            let local_file = std::path::PathBuf::from(trimmed_local);
+            let metadata = std::fs::metadata(&local_file)
+                .map_err(|e| self.record_error(format!("无法读取待上传文件: {e}")))?;
+            if !metadata.is_file() {
+                return self.fail("只能上传常规文件，不支持直接上传文件夹");
+            }
+            if metadata.len() > CLOUD_MAX_UPLOAD_BYTES {
+                return self.fail("文件超过单次上传上限（256 MiB），请使用网页端上传");
+            }
+
+            let effective_name = resolve_cloud_upload_filename(&local_file, file_name.as_deref())
+                .map_err(|e| self.record_error(e))?;
+
+            let bytes = std::fs::read(&local_file)
+                .map_err(|e| self.record_error(format!("读取本地文件内容失败: {e}")))?;
+            if bytes.len() as u64 > CLOUD_MAX_UPLOAD_BYTES {
+                return self.fail("文件超过单次上传上限（256 MiB），请使用网页端上传");
+            }
+
+            let user = self.ensure_identity_user_for_live_read().await?;
+            let adapter = self
+                .build_cloud_write_adapter()
+                .map_err(|e| self.record_error(e))?;
+
+            let mut upload_link_res = adapter
+                .get_upload_link(&cleaned_repo, &normalized_parent)
+                .await;
+            if matches!(
+                &upload_link_res,
+                Err(crate::cloud_write::CloudWriteError::Unauthorized)
+            ) {
+                self.try_bootstrap_cloud_sso_session().await;
+                upload_link_res = adapter
+                    .get_upload_link(&cleaned_repo, &normalized_parent)
+                    .await;
+            }
+            let upload_link = upload_link_res.map_err(|e| {
+                if matches!(e, crate::cloud_write::CloudWriteError::Unauthorized) {
+                    self.record_error("清华云盘会话未建立或已过期，请先登录清华云盘")
+                } else {
+                    self.record_error(format!("获取清华云盘上传链接失败: {e}"))
+                }
+            })?;
+
+            let uploaded = adapter
+                .upload_file_bytes(
+                    &upload_link,
+                    &normalized_parent,
+                    &effective_name,
+                    &bytes,
+                    replace,
+                )
+                .await
+                .map_err(|e| {
+                    if matches!(e, crate::cloud_write::CloudWriteError::Unauthorized) {
+                        self.record_error("清华云盘上传鉴权失败，请重新登录清华云盘")
+                    } else {
+                        self.record_error(format!("上传文件到清华云盘失败: {e}"))
+                    }
+                })?;
+
+            self.last_error = None;
+            self.persist_resume_state_after_live_read(&user, "cloud_upload_file");
+            Ok(CloudFileUploadResultDto {
+                repo_id: cleaned_repo,
+                parent_dir: normalized_parent,
+                file_name: uploaded.name,
+                file_id: uploaded.id,
+                bytes_uploaded: uploaded.size,
+                replaced: replace,
+                generated_at: Utc::now().to_rfc3339(),
+                source: "live".to_owned(),
+                status: "ready".to_owned(),
+                error: None,
+            })
+        })
+        .await
+    }
+
     /// Lists share links on Tsinghua Cloud Drive (`cloud.tsinghua.edu.cn`, read-only).
     pub async fn load_cloud_share_links(
         &mut self,
@@ -27842,5 +28172,83 @@ mod persistent_storage_boundary_tests {
             public_error("应用私有数据目录不可用".to_owned()),
             "应用私有数据目录不可用"
         );
+    }
+}
+
+fn validate_cloud_download_url(raw: &str) -> Result<reqwest::Url, String> {
+    let parsed = reqwest::Url::parse(raw.trim())
+        .map_err(|e| format!("清华云盘下载链接格式无效: {e}"))?;
+    if parsed.scheme() != "https" {
+        return Err("清华云盘下载链接必须使用 HTTPS".to_owned());
+    }
+    let expected_host = reqwest::Url::parse(crate::cloud_read::CLOUD_BASE_URL)
+        .ok()
+        .and_then(|u| u.host_str().map(str::to_owned));
+    let actual_host = parsed.host_str().map(str::to_ascii_lowercase);
+    if actual_host.as_deref() != expected_host.as_deref() {
+        return Err("清华云盘下载链接域名异常，已拒绝下载".to_owned());
+    }
+    Ok(parsed)
+}
+
+fn resolve_cloud_upload_filename(
+    local_path: &std::path::Path,
+    override_name: Option<&str>,
+) -> Result<String, String> {
+    let candidate = override_name
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .or_else(|| {
+            local_path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+        })
+        .ok_or_else(|| "无法从本地路径解析上传文件名".to_owned())?;
+    crate::cloud_write::validate_entry_name(&candidate)
+        .map(str::to_owned)
+        .map_err(|e| format!("上传文件名无效: {e}"))
+}
+
+
+#[cfg(test)]
+mod cloud_transfer_tests {
+    use super::{resolve_cloud_upload_filename, validate_cloud_download_url};
+    use std::path::Path;
+
+    #[test]
+    fn validate_cloud_download_url_accepts_https_tsinghua_cloud() {
+        let url = validate_cloud_download_url(
+            "https://cloud.tsinghua.edu.cn/seafhttp/files/abc-123/notes.pdf",
+        )
+        .expect("valid cloud download url");
+        assert_eq!(url.host_str(), Some("cloud.tsinghua.edu.cn"));
+    }
+
+    #[test]
+    fn validate_cloud_download_url_rejects_non_https_or_foreign_host() {
+        assert!(
+            validate_cloud_download_url("http://cloud.tsinghua.edu.cn/seafhttp/files/a/b.pdf")
+                .is_err()
+        );
+        assert!(
+            validate_cloud_download_url("https://evil.example.com/seafhttp/files/a/b.pdf").is_err()
+        );
+    }
+
+    #[test]
+    fn resolve_cloud_upload_filename_uses_override_or_basename() {
+        assert_eq!(
+            resolve_cloud_upload_filename(Path::new("/tmp/report.pdf"), None).unwrap(),
+            "report.pdf"
+        );
+        assert_eq!(
+            resolve_cloud_upload_filename(Path::new("/tmp/report.pdf"), Some("final.pdf")).unwrap(),
+            "final.pdf"
+        );
+        assert!(resolve_cloud_upload_filename(Path::new("/tmp/report.pdf"), Some("../bad")).is_err());
     }
 }
