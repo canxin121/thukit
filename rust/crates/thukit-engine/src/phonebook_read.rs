@@ -1,0 +1,529 @@
+//! Read-only Tsinghua 93001 Campus Phonebook (校内电话查号) adapter.
+//!
+//! Targets the unauthenticated JSON REST service at
+//! `http://kf.93001.tsinghua.edu.cn:9000`:
+//! - `GET /ivrapi/WeChatOneCompanyName` — top-level units (`company_type`:
+//!   `"1"` = 部门, `"2"` = 院系, `"4"` = 生活服务).
+//! - `GET /ivrapi/WeChatTwoCompanyName?oneCompanyName=<encoded>` — sub-units
+//!   under a given top-level unit.
+//! - `GET /ivrapi/WeChatList?companyAlias=<q>` or
+//!   `?oneCompanyName=<>&twoCompanyName=<>` (with optional `campusCard` for
+//!   internal numbers) — directory entries with phone numbers, locations,
+//!   addresses, and handling matters.
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use thiserror::Error;
+
+use crate::transport::{CampusHttpTransport, TransportError};
+
+/// Default origin for the Tsinghua 93001 campus phonebook JSON API.
+pub const DEFAULT_PHONEBOOK_BASE_URL: &str = "http://kf.93001.tsinghua.edu.cn:9000";
+
+/// Endpoint listing top-level campus units.
+pub const PHONEBOOK_ONE_COMPANY_PATH: &str = "/ivrapi/WeChatOneCompanyName";
+
+/// Endpoint listing sub-units for a top-level unit.
+pub const PHONEBOOK_TWO_COMPANY_PATH: &str = "/ivrapi/WeChatTwoCompanyName";
+
+/// Endpoint querying phonebook entries by alias or unit hierarchy.
+pub const PHONEBOOK_LIST_PATH: &str = "/ivrapi/WeChatList";
+
+/// Top-level unit category returned by `/ivrapi/WeChatOneCompanyName`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PhonebookCompanyType {
+    /// Administrative department (`"1"` = 部门).
+    Department,
+    /// Academic school or faculty (`"2"` = 院系).
+    SchoolOrFaculty,
+    /// Campus life service (`"4"` = 生活服务).
+    LifeService,
+    /// Any other uncategorized type code returned by upstream.
+    Other(String),
+}
+
+impl PhonebookCompanyType {
+    /// Parses an upstream `company_type` code (`"1"`, `"2"`, `"4"`, etc.).
+    pub fn from_code(code: &str) -> Self {
+        match code.trim() {
+            "1" => Self::Department,
+            "2" => Self::SchoolOrFaculty,
+            "4" => Self::LifeService,
+            other => Self::Other(other.to_owned()),
+        }
+    }
+
+    /// Returns the raw upstream `company_type` code.
+    pub fn code(&self) -> &str {
+        match self {
+            Self::Department => "1",
+            Self::SchoolOrFaculty => "2",
+            Self::LifeService => "4",
+            Self::Other(code) => code.as_str(),
+        }
+    }
+
+    /// Returns a human-readable Chinese category label.
+    pub fn label(&self) -> &str {
+        match self {
+            Self::Department => "部门",
+            Self::SchoolOrFaculty => "院系",
+            Self::LifeService => "生活服务",
+            Self::Other(_) => "其他",
+        }
+    }
+}
+
+/// Top-level campus unit entry returned by `/ivrapi/WeChatOneCompanyName`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PhonebookTopUnit {
+    pub name: String,
+    pub company_type: PhonebookCompanyType,
+    pub company_type_code: String,
+}
+
+/// Sub-unit entry returned by `/ivrapi/WeChatTwoCompanyName`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PhonebookSubUnit {
+    pub name: String,
+    pub parent_unit: Option<String>,
+}
+
+/// Directory contact entry returned by `/ivrapi/WeChatList`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PhonebookEntry {
+    pub one_company_name: Option<String>,
+    pub two_company_name: Option<String>,
+    pub company_alias: Option<String>,
+    pub phone1: Option<String>,
+    pub phone2: Option<String>,
+    pub location: Option<String>,
+    pub address: Option<String>,
+    pub handling_matters: Option<String>,
+    pub company_type: Option<PhonebookCompanyType>,
+}
+
+/// Errors produced by [`PhonebookAdapter`] and its JSON parsers.
+#[derive(Debug, Error)]
+pub enum PhonebookAdapterError {
+    #[error("invalid phonebook query parameter: {0}")]
+    InvalidInput(&'static str),
+    #[error(transparent)]
+    Transport(#[from] TransportError),
+    #[error("failed to decode phonebook JSON response: {0}")]
+    Json(#[from] serde_json::Error),
+    #[error("phonebook API returned error status {code}: {message}")]
+    ApiError { code: String, message: String },
+    #[error("failed to parse phonebook response: {0}")]
+    Parse(String),
+}
+
+/// Read-only adapter for Tsinghua 93001 campus phonebook lookup.
+#[derive(Clone)]
+pub struct PhonebookAdapter {
+    transport: CampusHttpTransport,
+    base_url: String,
+}
+
+impl PhonebookAdapter {
+    /// Creates an adapter targeting `http://kf.93001.tsinghua.edu.cn:9000`.
+    pub fn new(transport: CampusHttpTransport) -> Self {
+        Self::with_base_url(transport, DEFAULT_PHONEBOOK_BASE_URL)
+    }
+
+    /// Creates an adapter targeting a custom base URL (useful for testing).
+    pub fn with_base_url(transport: CampusHttpTransport, base_url: impl Into<String>) -> Self {
+        Self {
+            transport,
+            base_url: base_url.into().trim_end_matches('/').to_owned(),
+        }
+    }
+
+    /// Lists all top-level campus units (`GET /ivrapi/WeChatOneCompanyName`).
+    pub async fn list_top_units(&self) -> Result<Vec<PhonebookTopUnit>, PhonebookAdapterError> {
+        let endpoint = format!("{}{}", self.base_url, PHONEBOOK_ONE_COMPANY_PATH);
+        let body = self.transport.get_text(&endpoint).await?;
+        parse_phonebook_top_units_json(&body)
+    }
+
+    /// Lists sub-units belonging to `one_company_name`
+    /// (`GET /ivrapi/WeChatTwoCompanyName?oneCompanyName=<encoded>`).
+    pub async fn list_sub_units(
+        &self,
+        one_company_name: &str,
+    ) -> Result<Vec<PhonebookSubUnit>, PhonebookAdapterError> {
+        let unit = one_company_name.trim();
+        if unit.is_empty() {
+            return Err(PhonebookAdapterError::InvalidInput(
+                "one_company_name must not be empty",
+            ));
+        }
+        let endpoint = format!("{}{}", self.base_url, PHONEBOOK_TWO_COMPANY_PATH);
+        let query = [("oneCompanyName", unit)];
+        let body = self.transport.get_text_with_query(&endpoint, &query).await?;
+        parse_phonebook_sub_units_json(&body, Some(unit))
+    }
+
+    /// Searches phonebook entries by keyword alias
+    /// (`GET /ivrapi/WeChatList?companyAlias=<q>` with optional `campusCard`).
+    pub async fn search_by_alias(
+        &self,
+        query: &str,
+        campus_card: Option<&str>,
+    ) -> Result<Vec<PhonebookEntry>, PhonebookAdapterError> {
+        let keyword = query.trim();
+        if keyword.is_empty() {
+            return Err(PhonebookAdapterError::InvalidInput(
+                "company alias query must not be empty",
+            ));
+        }
+        let endpoint = format!("{}{}", self.base_url, PHONEBOOK_LIST_PATH);
+        let mut params: Vec<(&str, &str)> = vec![("companyAlias", keyword)];
+        if let Some(card) = campus_card.map(str::trim).filter(|c| !c.is_empty()) {
+            params.push(("campusCard", card));
+        }
+        let body = self
+            .transport
+            .get_text_with_query(&endpoint, &params)
+            .await?;
+        parse_phonebook_entries_json(&body)
+    }
+
+    /// Lists phonebook entries for a top-level unit and optional sub-unit
+    /// (`GET /ivrapi/WeChatList?oneCompanyName=<>&twoCompanyName=<>` with
+    /// optional `campusCard`).
+    pub async fn list_by_unit(
+        &self,
+        one_company_name: &str,
+        two_company_name: Option<&str>,
+        campus_card: Option<&str>,
+    ) -> Result<Vec<PhonebookEntry>, PhonebookAdapterError> {
+        let one = one_company_name.trim();
+        if one.is_empty() {
+            return Err(PhonebookAdapterError::InvalidInput(
+                "one_company_name must not be empty",
+            ));
+        }
+        let endpoint = format!("{}{}", self.base_url, PHONEBOOK_LIST_PATH);
+        let mut params: Vec<(&str, &str)> = vec![("oneCompanyName", one)];
+        if let Some(two) = two_company_name.map(str::trim).filter(|s| !s.is_empty()) {
+            params.push(("twoCompanyName", two));
+        }
+        if let Some(card) = campus_card.map(str::trim).filter(|c| !c.is_empty()) {
+            params.push(("campusCard", card));
+        }
+        let body = self
+            .transport
+            .get_text_with_query(&endpoint, &params)
+            .await?;
+        parse_phonebook_entries_json(&body)
+    }
+}
+
+fn value_as_clean_string(value: &Value) -> Option<String> {
+    match value {
+        Value::String(s) => {
+            let trimmed = s.trim();
+            if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("null") {
+                None
+            } else {
+                Some(trimmed.to_owned())
+            }
+        }
+        Value::Number(n) => Some(n.to_string()),
+        _ => None,
+    }
+}
+
+fn pick_string(obj: &serde_json::Map<String, Value>, keys: &[&str]) -> Option<String> {
+    for key in keys {
+        if let Some(v) = obj.get(*key).and_then(value_as_clean_string) {
+            return Some(v);
+        }
+    }
+    None
+}
+
+fn extract_array<'a>(root: &'a Value) -> Result<&'a [Value], PhonebookAdapterError> {
+    if let Some(arr) = root.as_array() {
+        return Ok(arr.as_slice());
+    }
+    let Some(obj) = root.as_object() else {
+        return Err(PhonebookAdapterError::Parse(
+            "expected JSON array or envelope object".to_owned(),
+        ));
+    };
+
+    if let Some(code_val) = obj.get("code").or_else(|| obj.get("status"))
+        && let Some(code_str) = value_as_clean_string(code_val)
+        && !matches!(code_str.as_str(), "0" | "200" | "1" | "success" | "ok")
+    {
+        let msg = pick_string(obj, &["msg", "message", "error"]).unwrap_or_default();
+        return Err(PhonebookAdapterError::ApiError {
+            code: code_str,
+            message: msg,
+        });
+    }
+
+    for key in ["data", "list", "rows", "result", "records"] {
+        if let Some(val) = obj.get(key) {
+            if let Some(arr) = val.as_array() {
+                return Ok(arr.as_slice());
+            }
+            if let Some(nested) = val.as_object() {
+                for inner in ["list", "rows", "records", "data"] {
+                    if let Some(arr) = nested.get(inner).and_then(Value::as_array) {
+                        return Ok(arr.as_slice());
+                    }
+                }
+            }
+        }
+    }
+
+    Err(PhonebookAdapterError::Parse(
+        "could not locate list array in phonebook response".to_owned(),
+    ))
+}
+
+/// Parses the JSON payload returned by `/ivrapi/WeChatOneCompanyName`.
+pub fn parse_phonebook_top_units_json(
+    body: &str,
+) -> Result<Vec<PhonebookTopUnit>, PhonebookAdapterError> {
+    let root: Value = serde_json::from_str(body)?;
+    let items = extract_array(&root)?;
+    let mut out = Vec::with_capacity(items.len());
+    for item in items {
+        let Some(obj) = item.as_object() else {
+            continue;
+        };
+        let Some(name) = pick_string(
+            obj,
+            &[
+                "oneCompanyName",
+                "one_company_name",
+                "companyName",
+                "company_name",
+                "name",
+            ],
+        ) else {
+            continue;
+        };
+        let code = pick_string(obj, &["company_type", "companyType", "type"])
+            .unwrap_or_else(|| "".to_owned());
+        let company_type = PhonebookCompanyType::from_code(&code);
+        out.push(PhonebookTopUnit {
+            name,
+            company_type,
+            company_type_code: code,
+        });
+    }
+    Ok(out)
+}
+
+/// Parses the JSON payload returned by `/ivrapi/WeChatTwoCompanyName`.
+pub fn parse_phonebook_sub_units_json(
+    body: &str,
+    parent_unit: Option<&str>,
+) -> Result<Vec<PhonebookSubUnit>, PhonebookAdapterError> {
+    let root: Value = serde_json::from_str(body)?;
+    let items = extract_array(&root)?;
+    let mut out = Vec::with_capacity(items.len());
+    for item in items {
+        if let Some(raw_name) = value_as_clean_string(item) {
+            out.push(PhonebookSubUnit {
+                name: raw_name,
+                parent_unit: parent_unit.map(|s| s.trim().to_owned()),
+            });
+            continue;
+        }
+        let Some(obj) = item.as_object() else {
+            continue;
+        };
+        let Some(name) = pick_string(
+            obj,
+            &[
+                "twoCompanyName",
+                "two_company_name",
+                "companyName",
+                "company_name",
+                "name",
+            ],
+        ) else {
+            continue;
+        };
+        let parent = pick_string(obj, &["oneCompanyName", "one_company_name"])
+            .or_else(|| parent_unit.map(|s| s.trim().to_owned()));
+        out.push(PhonebookSubUnit {
+            name,
+            parent_unit: parent,
+        });
+    }
+    Ok(out)
+}
+
+/// Parses the JSON payload returned by `/ivrapi/WeChatList`.
+pub fn parse_phonebook_entries_json(
+    body: &str,
+) -> Result<Vec<PhonebookEntry>, PhonebookAdapterError> {
+    let root: Value = serde_json::from_str(body)?;
+    let items = extract_array(&root)?;
+    let mut out = Vec::with_capacity(items.len());
+    for item in items {
+        let Some(obj) = item.as_object() else {
+            continue;
+        };
+        let one_company_name = pick_string(obj, &["oneCompanyName", "one_company_name"]);
+        let two_company_name = pick_string(obj, &["twoCompanyName", "two_company_name"]);
+        let company_alias = pick_string(obj, &["companyAlias", "company_alias", "alias"]);
+        let phone1 = pick_string(obj, &["phone1", "phone_1", "tel1", "phone"]);
+        let phone2 = pick_string(obj, &["phone2", "phone_2", "tel2"]);
+        let location = pick_string(obj, &["location", "officeLocation", "office_location"]);
+        let address = pick_string(obj, &["address", "officeAddress", "office_address"]);
+        let handling_matters = pick_string(
+            obj,
+            &["handling_matters", "handlingMatters", "matters", "remark"],
+        );
+        let company_type = pick_string(obj, &["company_type", "companyType", "type"])
+            .map(|c| PhonebookCompanyType::from_code(&c));
+
+        if one_company_name.is_none()
+            && two_company_name.is_none()
+            && company_alias.is_none()
+            && phone1.is_none()
+            && phone2.is_none()
+        {
+            continue;
+        }
+
+        out.push(PhonebookEntry {
+            one_company_name,
+            two_company_name,
+            company_alias,
+            phone1,
+            phone2,
+            location,
+            address,
+            handling_matters,
+            company_type,
+        });
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_top_units_with_company_types() {
+        let fixture = r#"{
+            "code": 200,
+            "data": [
+                {"oneCompanyName": "教务处", "company_type": "1"},
+                {"oneCompanyName": "计算机科学与技术系", "company_type": "2"},
+                {"oneCompanyName": "饮食服务中心", "company_type": "4"},
+                {"one_company_name": "校史馆", "companyType": "9"}
+            ]
+        }"#;
+        let units = parse_phonebook_top_units_json(fixture).expect("should parse top units");
+        assert_eq!(units.len(), 4);
+        assert_eq!(units[0].name, "教务处");
+        assert_eq!(units[0].company_type, PhonebookCompanyType::Department);
+        assert_eq!(units[0].company_type.label(), "部门");
+        assert_eq!(units[1].company_type, PhonebookCompanyType::SchoolOrFaculty);
+        assert_eq!(units[1].company_type.label(), "院系");
+        assert_eq!(units[2].company_type, PhonebookCompanyType::LifeService);
+        assert_eq!(units[2].company_type.label(), "生活服务");
+        assert_eq!(
+            units[3].company_type,
+            PhonebookCompanyType::Other("9".to_owned())
+        );
+    }
+
+    #[test]
+    fn parses_sub_units_from_array_and_strings() {
+        let obj_fixture = r#"[
+            {"twoCompanyName": "注册中心", "oneCompanyName": "教务处"},
+            {"two_company_name": "学籍管理办公室"}
+        ]"#;
+        let sub_units = parse_phonebook_sub_units_json(obj_fixture, Some("教务处"))
+            .expect("should parse object sub-units");
+        assert_eq!(sub_units.len(), 2);
+        assert_eq!(sub_units[0].name, "注册中心");
+        assert_eq!(sub_units[0].parent_unit.as_deref(), Some("教务处"));
+        assert_eq!(sub_units[1].name, "学籍管理办公室");
+        assert_eq!(sub_units[1].parent_unit.as_deref(), Some("教务处"));
+
+        let str_fixture = r#"{"code": 0, "data": ["总值班室", "网络报修"]}"#;
+        let str_sub_units = parse_phonebook_sub_units_json(str_fixture, Some("信息化技术中心"))
+            .expect("should parse string sub-units");
+        assert_eq!(str_sub_units.len(), 2);
+        assert_eq!(str_sub_units[0].name, "总值班室");
+        assert_eq!(
+            str_sub_units[1].parent_unit.as_deref(),
+            Some("信息化技术中心")
+        );
+    }
+
+    #[test]
+    fn parses_phonebook_entries_full_fields() {
+        let fixture = r#"{
+            "code": 200,
+            "data": [
+                {
+                    "oneCompanyName": "教务处",
+                    "twoCompanyName": "注册中心",
+                    "companyAlias": "本科生注册",
+                    "phone1": "62782028",
+                    "phone2": "62782029",
+                    "location": "李兆基科技大楼B座",
+                    "address": "B105",
+                    "handling_matters": "学生证补办、成绩单打印、在学证明",
+                    "company_type": "1"
+                },
+                {
+                    "one_company_name": "校医院",
+                    "two_company_name": "急诊科",
+                    "phone1": 62782185,
+                    "phone2": "",
+                    "location": "清华大学医院一层",
+                    "address": "校医院南门东侧",
+                    "handlingMatters": "24小时急诊",
+                    "companyType": 4
+                }
+            ]
+        }"#;
+        let entries = parse_phonebook_entries_json(fixture).expect("should parse entries");
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].one_company_name.as_deref(), Some("教务处"));
+        assert_eq!(entries[0].two_company_name.as_deref(), Some("注册中心"));
+        assert_eq!(entries[0].company_alias.as_deref(), Some("本科生注册"));
+        assert_eq!(entries[0].phone1.as_deref(), Some("62782028"));
+        assert_eq!(entries[0].phone2.as_deref(), Some("62782029"));
+        assert_eq!(entries[0].location.as_deref(), Some("李兆基科技大楼B座"));
+        assert_eq!(entries[0].address.as_deref(), Some("B105"));
+        assert_eq!(
+            entries[0].handling_matters.as_deref(),
+            Some("学生证补办、成绩单打印、在学证明")
+        );
+        assert_eq!(
+            entries[0].company_type,
+            Some(PhonebookCompanyType::Department)
+        );
+
+        assert_eq!(entries[1].phone1.as_deref(), Some("62782185"));
+        assert_eq!(entries[1].phone2, None);
+        assert_eq!(
+            entries[1].company_type,
+            Some(PhonebookCompanyType::LifeService)
+        );
+    }
+
+    #[test]
+    fn rejects_upstream_error_code() {
+        let fixture = r#"{"code": 500, "msg": "internal server error"}"#;
+        let err = parse_phonebook_entries_json(fixture).expect_err("should fail on code 500");
+        assert!(matches!(err, PhonebookAdapterError::ApiError { .. }));
+    }
+}

@@ -210,6 +210,9 @@ mod news_write_runtime;
 #[path = "runtime_info_portal.rs"]
 mod info_portal_runtime;
 
+#[path = "runtime_public_campus.rs"]
+mod public_campus_runtime;
+
 #[path = "runtime_library_write.rs"]
 mod library_write_runtime;
 
