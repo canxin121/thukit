@@ -105,6 +105,7 @@ pub mod usereg_adapter;
 pub mod usereg_client;
 pub mod washer_read;
 pub mod water_read;
+pub mod webview_session;
 pub mod webvpn_identity;
 
 mod campus_html;
@@ -428,4 +429,8 @@ pub use usereg_client::{
 };
 pub use webvpn_identity::{
     WebVpnIdentityBootstrap, WebVpnIdentityBootstrapper, WebVpnIdentityConfig, WebVpnIdentityError,
+};
+pub use webview_session::{
+    WebViewCookieDto, WebViewSessionHandoffDto, build_webview_session_handoff,
+    extract_webview_cookies, validate_webview_target_url,
 };

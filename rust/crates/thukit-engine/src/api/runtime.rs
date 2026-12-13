@@ -89,7 +89,7 @@ use crate::{
         LibraryRoomAdapter, LibraryRoomBusinessProof, LibraryRoomCatalog, LibraryRoomRecord,
     },
     physical_exam_read::{PhysicalExamAdapter, PhysicalExamBusinessProof, PhysicalExamReport},
-    program_read::{ProgramAdapter, ProgramBusinessProof, ProgramCompletion},
+    program_read::{FullProgram, ProgramAdapter, ProgramBusinessProof, ProgramCompletion},
     protocol::{
         AcademicStage, CourseRole, SecondFactorMethod, ServiceId, ServiceSessionState, UserIdentity,
     },
@@ -1381,6 +1381,785 @@ pub struct ProgramCompletionResultDto {
     pub error: Option<String>,
 }
 
+pub use crate::webview_session::{WebViewCookieDto, WebViewSessionHandoffDto};
+
+/// Live-only graduate full curriculum plan result.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FullProgramResultDto {
+    pub plan: FullProgram,
+    pub generated_at: String,
+    pub source: String,
+    pub status: String,
+    pub error: Option<String>,
+}
+
+/// One selected course row from the course-selection system.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SelectedCourseRecordDto {
+    pub stage: String,
+    pub course_code: String,
+    pub course_sequence: String,
+    pub course_name: String,
+    pub credits: Option<f32>,
+    pub instructor: Option<String>,
+    pub schedule_text: Option<String>,
+    pub location: Option<String>,
+    pub department: Option<String>,
+    pub course_category: Option<String>,
+    pub priority_tier: Option<String>,
+    pub status: String,
+    pub remark: Option<String>,
+}
+
+/// Result of reading the student's selected courses for a term.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CourseSelectionSelectedResultDto {
+    pub term: String,
+    pub stage: String,
+    pub courses: Vec<SelectedCourseRecordDto>,
+    pub generated_at: String,
+    pub source: String,
+    pub status: String,
+    pub error: Option<String>,
+}
+
+/// One course offering returned by the course catalog search.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CourseCatalogEntryDto {
+    pub stage: String,
+    pub course_code: String,
+    pub course_sequence: String,
+    pub course_name: String,
+    pub credits: Option<f32>,
+    pub department: Option<String>,
+    pub instructor: Option<String>,
+    pub capacity: Option<u32>,
+    pub enrolled_count: Option<u32>,
+    pub remaining_seats: Option<i32>,
+    pub schedule_text: Option<String>,
+    pub course_category: Option<String>,
+    pub remark: Option<String>,
+}
+
+/// Result of searching the Tsinghua course catalog.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CourseCatalogSearchResultDto {
+    pub term: String,
+    pub stage: String,
+    pub query: String,
+    pub entries: Vec<CourseCatalogEntryDto>,
+    pub generated_at: String,
+    pub source: String,
+    pub status: String,
+    pub error: Option<String>,
+}
+
+/// One active loan record from My Library (`discover.lib.tsinghua.edu.cn`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiscoverLibLoanRecordDto {
+    pub loan_id: String,
+    pub title: String,
+    pub author: Option<String>,
+    pub loan_date: Option<String>,
+    pub due_date: Option<String>,
+    pub due_hour: Option<String>,
+    pub return_time: Option<String>,
+    pub location: Option<String>,
+    pub call_number: Option<String>,
+    pub renewable: bool,
+    pub renewed: Option<bool>,
+    pub loan_status: Option<String>,
+    pub barcode: Option<String>,
+    pub mms_id: Option<String>,
+}
+
+/// Result of loading current active loans from My Library.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiscoverLibLoansResultDto {
+    pub loans: Vec<DiscoverLibLoanRecordDto>,
+    pub has_more: bool,
+    pub offset: u32,
+    pub bulk: u32,
+    pub generated_at: String,
+    pub source: String,
+    pub status: String,
+    pub error: Option<String>,
+}
+
+/// Outcome for one loan inside a My Library renewal batch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiscoverLibRenewItemDto {
+    pub loan_id: String,
+    pub renewed: bool,
+    pub loan_status: Option<String>,
+    pub new_due_date: Option<String>,
+}
+
+/// Result of renewing selected My Library loans.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiscoverLibRenewResultDto {
+    pub items: Vec<DiscoverLibRenewItemDto>,
+    pub renewed_count: usize,
+    pub failed_count: usize,
+    pub generated_at: String,
+    pub source: String,
+    pub status: String,
+    pub error: Option<String>,
+}
+
+/// Result of booking a CAB library study room.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LibraryRoomBookResultDto {
+    pub uuid: Option<String>,
+    pub resv_id: Option<u64>,
+    pub generated_at: String,
+    pub source: String,
+    pub status: String,
+    pub error: Option<String>,
+}
+
+/// Result of cancelling a CAB library study room reservation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LibraryRoomCancelResultDto {
+    pub uuid: String,
+    pub generated_at: String,
+    pub source: String,
+    pub status: String,
+    pub error: Option<String>,
+}
+
+/// Result of marking a Learn announcement as read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LearnAnnouncementReadResultDto {
+    pub course_id: String,
+    pub announcement_id: String,
+    pub read: bool,
+    pub generated_at: String,
+    pub source: String,
+    pub status: String,
+    pub error: Option<String>,
+}
+
+/// Result of a low-risk Learn discussion post or reply write.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LearnWriteResultDto {
+    pub object_id: Option<String>,
+    pub generated_at: String,
+    pub source: String,
+    pub status: String,
+    pub error: Option<String>,
+}
+
+/// One accessible Seafile library (repository) in Tsinghua Cloud Drive.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CloudLibraryDto {
+    pub id: String,
+    pub name: String,
+    pub owner: String,
+    pub owner_name: Option<String>,
+    pub size: u64,
+    pub mtime: i64,
+    pub permission: String,
+    pub encrypted: bool,
+    pub repo_type: String,
+}
+
+/// Result of listing Tsinghua Cloud Drive libraries (read-only).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CloudLibrariesResultDto {
+    pub libraries: Vec<CloudLibraryDto>,
+    pub generated_at: String,
+    pub source: String,
+    pub status: String,
+    pub error: Option<String>,
+}
+
+/// One file or directory entry inside a Tsinghua Cloud Drive library.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CloudDirEntryDto {
+    pub id: String,
+    pub name: String,
+    pub entry_type: String,
+    pub size: Option<u64>,
+    pub mtime: i64,
+    pub permission: Option<String>,
+    pub modifier_name: Option<String>,
+    pub parent_dir: Option<String>,
+}
+
+/// Result of listing a directory in a Tsinghua Cloud Drive library (read-only).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CloudDirEntriesResultDto {
+    pub repo_id: String,
+    pub path: String,
+    pub entries: Vec<CloudDirEntryDto>,
+    pub generated_at: String,
+    pub source: String,
+    pub status: String,
+    pub error: Option<String>,
+}
+
+/// One mailbox folder in Tsinghua Student Mail (Coremail XT5).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MailFolderDto {
+    pub id: i32,
+    pub name: String,
+    pub parent_id: Option<i32>,
+    pub message_count: u64,
+    pub unread_count: u64,
+    pub size_bytes: u64,
+}
+
+/// Result of listing Tsinghua Student Mail folders (read-only).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MailFoldersResultDto {
+    pub folders: Vec<MailFolderDto>,
+    pub generated_at: String,
+    pub source: String,
+    pub status: String,
+    pub error: Option<String>,
+}
+
+/// Summary metadata for one message in Tsinghua Student Mail.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MailMessageSummaryDto {
+    pub id: String,
+    pub folder_id: i32,
+    pub subject: String,
+    pub from: String,
+    pub to: Vec<String>,
+    pub received_at: Option<String>,
+    pub sent_at: Option<String>,
+    pub size_bytes: u64,
+    pub unread: bool,
+    pub flagged: bool,
+    pub has_attachments: bool,
+    pub snippet: Option<String>,
+}
+
+/// Result of listing messages in a Tsinghua Student Mail folder (read-only).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MailMessagesResultDto {
+    pub folder_id: i32,
+    pub total: u64,
+    pub limit: u32,
+    pub messages: Vec<MailMessageSummaryDto>,
+    pub generated_at: String,
+    pub source: String,
+    pub status: String,
+    pub error: Option<String>,
+}
+
+/// Attachment metadata inside a Tsinghua Student Mail message detail.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MailAttachmentDto {
+    pub part_id: String,
+    pub filename: String,
+    pub content_type: Option<String>,
+    pub size_bytes: u64,
+    pub inline: bool,
+}
+
+/// Full read-only message payload from Tsinghua Student Mail.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MailMessageDetailDto {
+    pub id: String,
+    pub folder_id: Option<i32>,
+    pub subject: String,
+    pub from: String,
+    pub to: Vec<String>,
+    pub cc: Vec<String>,
+    pub received_at: Option<String>,
+    pub sent_at: Option<String>,
+    pub text_body: Option<String>,
+    pub html_body: Option<String>,
+    pub attachments: Vec<MailAttachmentDto>,
+}
+
+/// Result of reading a single Tsinghua Student Mail message (read-only).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MailDetailResultDto {
+    pub message: MailMessageDetailDto,
+    pub generated_at: String,
+    pub source: String,
+    pub status: String,
+    pub error: Option<String>,
+}
+
+/// One recruitment or internship job posting from Tsinghua Career Center.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CareerJobDto {
+    pub id: String,
+    pub title: String,
+    pub employer: Option<String>,
+    pub publish_date: String,
+    pub scope: Option<String>,
+    pub detail_url: String,
+}
+
+/// Result of loading a page of Tsinghua Career Center job postings (read-only).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CareerJobsResultDto {
+    pub page: u32,
+    pub jobs: Vec<CareerJobDto>,
+    pub generated_at: String,
+    pub source: String,
+    pub status: String,
+    pub error: Option<String>,
+}
+
+/// Detailed metadata and body text for a New Tsinghua Xuetang / Hall event.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HallEventDetailDto {
+    pub id: String,
+    pub title: String,
+    pub show_time: String,
+    pub venue: String,
+    pub ticket_price: Option<String>,
+    pub sale_time: Option<String>,
+    pub ticket_status: String,
+    pub warm_notice: Option<String>,
+    pub poster_url: Option<String>,
+    pub detail_url: String,
+    pub description: String,
+}
+
+/// Result of loading a New Tsinghua Xuetang / Hall event detail page (read-only).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HallEventDetailResultDto {
+    pub detail: HallEventDetailDto,
+    pub generated_at: String,
+    pub source: String,
+    pub status: String,
+    pub error: Option<String>,
+}
+
+/// One student-enrolled course / classroom from Hetang Yuketang (`pro.yuketang.cn`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct YuketangCourseDto {
+    pub classroom_id: u64,
+    pub course_id: u64,
+    pub classroom_name: String,
+    pub course_name: String,
+    pub teacher_name: Option<String>,
+    pub term: Option<String>,
+    pub cover_url: Option<String>,
+    pub university_id: Option<u64>,
+}
+
+/// Result of listing student-enrolled courses on Hetang Yuketang (read-only).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct YuketangCoursesResultDto {
+    pub courses: Vec<YuketangCourseDto>,
+    pub generated_at: String,
+    pub source: String,
+    pub status: String,
+    pub error: Option<String>,
+}
+
+/// One classroom learning activity from Hetang Yuketang.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct YuketangActivityDto {
+    pub id: u64,
+    pub classroom_id: u64,
+    pub courseware_id: Option<String>,
+    pub kind: String,
+    pub raw_type: i64,
+    pub title: String,
+    pub created_at: Option<String>,
+    pub deadline: Option<String>,
+    pub status: Option<String>,
+    pub problem_count: Option<u32>,
+}
+
+/// Result of listing one page of classroom learning activities on Hetang Yuketang (read-only).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct YuketangActivitiesResultDto {
+    pub classroom_id: u64,
+    pub page: u32,
+    pub offset: u32,
+    pub total: u64,
+    pub has_more: bool,
+    pub activities: Vec<YuketangActivityDto>,
+    pub generated_at: String,
+    pub source: String,
+    pub status: String,
+    pub error: Option<String>,
+}
+
+/// Recorded lesson replay metadata from Hetang Yuketang.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct YuketangReplayInfoDto {
+    pub lesson_id: u64,
+    pub title: String,
+    pub duration_seconds: Option<u64>,
+    pub video_url: Option<String>,
+    pub created_at: Option<String>,
+}
+
+/// Result of loading recorded lesson replay metadata from Hetang Yuketang (read-only).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct YuketangReplayInfoResultDto {
+    pub replay: YuketangReplayInfoDto,
+    pub generated_at: String,
+    pub source: String,
+    pub status: String,
+    pub error: Option<String>,
+}
+
+/// One slide inside a Hetang Yuketang presentation or card deck.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct YuketangSlideDto {
+    pub index: u32,
+    pub cover_url: Option<String>,
+    pub thumbnail_url: Option<String>,
+    pub has_problem: bool,
+}
+
+/// Presentation metadata and slides from Hetang Yuketang.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct YuketangPresentationDetailDto {
+    pub presentation_id: u64,
+    pub title: String,
+    pub slides: Vec<YuketangSlideDto>,
+}
+
+/// Result of loading presentation slides from Hetang Yuketang (read-only).
+/// User profile returned by Hetang Yuketang (`pro.yuketang.cn`, read-only).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct YuketangUserInfoDto {
+    pub user_id: u64,
+    pub name: String,
+    pub school_number: Option<String>,
+    pub school_name: Option<String>,
+    pub avatar_url: Option<String>,
+    pub email: Option<String>,
+}
+
+/// Result of loading the authenticated user's profile from Hetang Yuketang (read-only).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct YuketangUserInfoResultDto {
+    pub user: YuketangUserInfoDto,
+    pub generated_at: String,
+    pub source: String,
+    pub status: String,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct YuketangPresentationDetailResultDto {
+    pub presentation: YuketangPresentationDetailDto,
+    pub generated_at: String,
+    pub source: String,
+    pub status: String,
+    pub error: Option<String>,
+}
+
+/// Card / slide deck detail from Hetang Yuketang.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct YuketangCardDetailDto {
+    pub card_id: u64,
+    pub classroom_id: u64,
+    pub title: String,
+    pub slide_count: u32,
+    pub slides: Vec<YuketangSlideDto>,
+}
+
+/// Result of loading card / slide deck details from Hetang Yuketang (read-only).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct YuketangCardDetailResultDto {
+    pub card: YuketangCardDetailDto,
+    pub generated_at: String,
+    pub source: String,
+    pub status: String,
+    pub error: Option<String>,
+}
+
+/// One physical holding location attached to a Shuimu Discover catalog record.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiscoverHoldingDto {
+    pub library_code: String,
+    pub main_location: String,
+    pub sub_location: String,
+    pub sub_location_code: String,
+    pub call_number: String,
+    pub availability_status: String,
+}
+
+/// One book, journal, or electronic resource hit from Shuimu Discover catalog search.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiscoverBookHitDto {
+    pub record_id: String,
+    pub title: String,
+    pub creators: Vec<String>,
+    pub contributors: Vec<String>,
+    pub publisher: Option<String>,
+    pub creation_date: Option<String>,
+    pub resource_type: Option<String>,
+    pub edition: Option<String>,
+    pub language: Option<String>,
+    pub isbns: Vec<String>,
+    pub issns: Vec<String>,
+    pub availability: Vec<String>,
+    pub call_number: Option<String>,
+    pub location: Option<String>,
+    pub holdings: Vec<DiscoverHoldingDto>,
+}
+
+/// Result of searching the Shuimu Discover library catalog (read-only).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiscoverCatalogSearchResultDto {
+    pub query: String,
+    pub scope: String,
+    pub offset: u32,
+    pub page_size: u32,
+    pub total: u64,
+    pub first: Option<u64>,
+    pub last: Option<u64>,
+    pub hits: Vec<DiscoverBookHitDto>,
+    pub generated_at: String,
+    pub source: String,
+    pub status: String,
+    pub error: Option<String>,
+}
+
+/// Result of loading My Library account counters (loans, requests, fines).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiscoverAccountCountersResultDto {
+    pub loans: u64,
+    pub requests: u64,
+    pub fines: u64,
+    pub generated_at: String,
+    pub source: String,
+    pub status: String,
+    pub error: Option<String>,
+}
+
+/// One hold / reservation request from My Library (`discover.lib.tsinghua.edu.cn`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiscoverHoldRecordDto {
+    pub request_id: String,
+    pub title: String,
+    pub author: Option<String>,
+    pub request_date: Option<String>,
+    pub hold_status: Option<String>,
+    pub pickup_location: Option<String>,
+    pub institution_name: Option<String>,
+}
+
+/// Result of loading active hold / reservation requests from My Library.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiscoverHoldsResultDto {
+    pub holds: Vec<DiscoverHoldRecordDto>,
+    pub generated_at: String,
+    pub source: String,
+    pub status: String,
+    pub error: Option<String>,
+}
+
+/// Result of cancelling a My Library hold / reservation request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiscoverCancelHoldResultDto {
+    pub request_id: String,
+    pub cancelled: bool,
+    pub generated_at: String,
+    pub source: String,
+    pub status: String,
+    pub error: Option<String>,
+}
+
+/// One unpaid fine / fee record from My Library (`discover.lib.tsinghua.edu.cn`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiscoverFineRecordDto {
+    pub fine_id: String,
+    pub title: Option<String>,
+    pub description: Option<String>,
+    pub fine_date: Option<String>,
+    pub fine_status: Option<String>,
+    pub amount: String,
+    pub institution_name: Option<String>,
+}
+
+/// Result of loading unpaid fines / fees from My Library.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiscoverFinesResultDto {
+    pub fines: Vec<DiscoverFineRecordDto>,
+    pub generated_at: String,
+    pub source: String,
+    pub status: String,
+    pub error: Option<String>,
+}
+
+/// One file search hit from Tsinghua Cloud Drive (`cloud.tsinghua.edu.cn`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CloudSearchHitDto {
+    pub repo_id: String,
+    pub repo_name: Option<String>,
+    pub fullpath: String,
+    pub name: String,
+    pub is_dir: bool,
+    pub size: Option<u64>,
+    pub mtime: Option<i64>,
+    pub content_highlight: Option<String>,
+}
+
+/// Result of searching files across Tsinghua Cloud Drive libraries (read-only).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CloudSearchFilesResultDto {
+    pub query: String,
+    pub total: u64,
+    pub has_more: bool,
+    pub results: Vec<CloudSearchHitDto>,
+    pub generated_at: String,
+    pub source: String,
+    pub status: String,
+    pub error: Option<String>,
+}
+
+/// Result of resolving a temporary direct download URL for a Tsinghua Cloud Drive file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CloudFileDownloadLinkResultDto {
+    pub repo_id: String,
+    pub path: String,
+    pub download_url: String,
+    pub generated_at: String,
+    pub source: String,
+    pub status: String,
+    pub error: Option<String>,
+}
+
+/// Permissions attached to a Tsinghua Cloud Drive share link.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CloudSharePermissionsDto {
+    pub can_edit: bool,
+    pub can_download: bool,
+    pub can_upload: bool,
+}
+
+/// One share link from Tsinghua Cloud Drive (`cloud.tsinghua.edu.cn`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CloudShareLinkDto {
+    pub token: String,
+    pub link: String,
+    pub repo_id: String,
+    pub repo_name: Option<String>,
+    pub path: String,
+    pub obj_name: Option<String>,
+    pub is_dir: bool,
+    pub is_expired: bool,
+    pub expire_date: Option<String>,
+    pub ctime: Option<String>,
+    pub view_cnt: u64,
+    pub username: Option<String>,
+    pub permissions: CloudSharePermissionsDto,
+}
+
+/// Result of listing share links on Tsinghua Cloud Drive (read-only).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CloudShareLinksResultDto {
+    pub links: Vec<CloudShareLinkDto>,
+    pub generated_at: String,
+    pub source: String,
+    pub status: String,
+    pub error: Option<String>,
+}
+
+/// Result of loading Tsinghua Student Mail account profile attributes (read-only).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MailUserProfileResultDto {
+    pub email: Option<String>,
+    pub display_name: Option<String>,
+    pub generated_at: String,
+    pub source: String,
+    pub status: String,
+    pub error: Option<String>,
+}
+
+/// Result of a safe Tsinghua Student Mail flag mutation (read/unread or flagged/unflagged).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MailMutationResultDto {
+    pub operation: String,
+    pub affected_ids: Vec<String>,
+    pub generated_at: String,
+    pub source: String,
+    pub status: String,
+    pub error: Option<String>,
+}
+
+/// One personal credit-score record from the new sports venue system.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SportsVenueCreditRecordDto {
+    pub scene_name: String,
+    pub occur_date: String,
+    pub score: i64,
+    pub kind_type: String,
+    pub active: bool,
+    pub memo: String,
+}
+
+/// Result of loading personal credit-score records from the sports venue system (read-only).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SportsVenueCreditResultDto {
+    pub page_num: u32,
+    pub page_size: u32,
+    pub records: Vec<SportsVenueCreditRecordDto>,
+    pub generated_at: String,
+    pub source: String,
+    pub status: String,
+    pub error: Option<String>,
+}
+
+/// One historical reservation record from the new sports venue system.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SportsVenueHistoryRecordDto {
+    pub resv_uuid: String,
+    pub scene_name: String,
+    pub site_names: Vec<String>,
+    pub title: String,
+    pub resv_time: String,
+    pub status: String,
+}
+
+/// Result of loading historical reservation records from the sports venue system (read-only).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SportsVenueHistoryResultDto {
+    pub year: String,
+    pub page_num: u32,
+    pub page_size: u32,
+    pub records: Vec<SportsVenueHistoryRecordDto>,
+    pub generated_at: String,
+    pub source: String,
+    pub status: String,
+    pub error: Option<String>,
+}
+
+/// One open time range inside a sports venue period availability slot.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SportsVenueTimeRangeDto {
+    pub start_time: String,
+    pub end_time: String,
+}
+
+/// One date availability entry from the sports venue period query.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SportsVenuePeriodSlotDto {
+    pub current_date: String,
+    pub available: bool,
+    pub open_ranges: Vec<SportsVenueTimeRangeDto>,
+}
+
+/// Result of loading period availability from the sports venue system (read-only).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SportsVenuePeriodAvailabilityResultDto {
+    pub scene_uuid: String,
+    pub site_uuid: String,
+    pub slots: Vec<SportsVenuePeriodSlotDto>,
+    pub generated_at: String,
+    pub source: String,
+    pub status: String,
+    pub error: Option<String>,
+}
+
 /// Source-aware teaching-evaluation questionnaire list.
 ///
 /// The list is read live on every request: it is only rendered while the
@@ -1531,6 +2310,17 @@ pub struct InvoiceDocumentResultDto {
     pub source: String,
     pub status: String,
     pub error: Option<String>,
+}
+
+/// Result of saving a verified e-invoice PDF document to a local path.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InvoiceDocumentDownloadResultDto {
+    pub file_name: String,
+    pub save_path: String,
+    pub bytes_written: u64,
+    pub generated_at: String,
+    pub source: String,
+    pub status: String,
 }
 
 /// One course-reserve book search result row with transparent display fields
@@ -1907,6 +2697,19 @@ pub struct LearnFileCategoryListDto {
 pub struct LearnFileDownloadDto {
     pub course_id: String,
     pub file_id: String,
+    pub bytes_written: u64,
+    pub generated_at: String,
+    pub source: String,
+    pub status: String,
+}
+
+/// Result of saving a verified Learn announcement attachment to a local path.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LearnAttachmentDownloadResultDto {
+    pub course_id: String,
+    pub announcement_id: String,
+    pub file_name: String,
+    pub save_path: String,
     pub bytes_written: u64,
     pub generated_at: String,
     pub source: String,
@@ -5101,6 +5904,64 @@ impl CampusRuntime {
         result
     }
 
+    /// Sets the active semester (`"auto"` or a concrete semester such as `"2025-2026-2"`),
+    /// synchronizes `semester_config`, clears semester-bound in-memory snapshots on change,
+    /// and refreshes the fast-cache context.
+    pub async fn set_semester(&mut self, semester: String) -> Result<String, String> {
+        let trimmed = semester.trim();
+        if trimmed.is_empty() {
+            return self.fail("学期标识不能为空");
+        }
+        let normalized = if trimmed.eq_ignore_ascii_case(AUTO_SEMESTER) {
+            AUTO_SEMESTER.to_owned()
+        } else {
+            if !cache_semester_is_safe(trimmed) {
+                return self.fail("学期格式无效");
+            }
+            trimmed.to_owned()
+        };
+        if self.semester_config != normalized || self.semester != normalized {
+            self.semester_config = normalized.clone();
+            self.semester = normalized.clone();
+            self.semester_first_day = None;
+            self.semester_last_day = None;
+            self.semester_schedule_snapshot = None;
+            self.learn_course_ids.clear();
+            self.learn_course_records = None;
+            self.learn_homework.clear();
+            self.learn_announcements.clear();
+        }
+        self.sync_fast_cache_context();
+        self.last_error = None;
+        Ok(self.semester.clone())
+    }
+
+    /// Sets the active academic stage (`Undergraduate` or `Graduate`), marks it as an
+    /// explicit selection, clears stage-bound in-memory snapshots on change, and refreshes
+    /// the fast-cache context.
+    pub async fn set_academic_stage(
+        &mut self,
+        stage: AcademicStage,
+    ) -> Result<AcademicStage, String> {
+        if self.stage != stage || self.stage_preference != stage {
+            self.stage = stage;
+            self.stage_preference = stage;
+            self.semester_first_day = None;
+            self.semester_last_day = None;
+            self.semester_schedule_snapshot = None;
+            self.learn_course_ids.clear();
+            self.learn_course_records = None;
+            self.learn_homework.clear();
+            self.learn_announcements.clear();
+            self.grades_source = None;
+        }
+        self.stage_selection_explicit = true;
+        self.stage_detected = true;
+        self.sync_fast_cache_context();
+        self.last_error = None;
+        Ok(self.stage)
+    }
+
     async fn login_with_credentials(
         &mut self,
         username: String,
@@ -8223,6 +9084,74 @@ impl CampusRuntime {
         .await
     }
 
+    /// Resolves and downloads a Learn announcement's attachment by `(course_id, announcement_id)`
+    /// to `save_path`, returning the saved path, filename, and byte count.
+    pub async fn download_learn_announcement_attachment_by_id(
+        &mut self,
+        course_id: String,
+        announcement_id: String,
+        save_path: String,
+    ) -> Result<LearnAttachmentDownloadResultDto, String> {
+        crate::telemetry::observe(
+            "learn",
+            "download_learn_announcement_attachment_by_id",
+            async {
+                let (user, detail) = learn_announcements_runtime::execute_detail(
+                    self,
+                    &course_id,
+                    &announcement_id,
+                    None,
+                    None,
+                )
+                .await?;
+                let Some(attachment) = detail.attachment else {
+                    return self.fail("该公告不包含可下载附件");
+                };
+                let course_trimmed = course_id.trim().to_owned();
+                let ann_trimmed = announcement_id.trim().to_owned();
+                let transport = self.identity.transport().clone();
+                let selector = self.learn_announcements.register_attachment(
+                    &user,
+                    &transport,
+                    course_trimmed,
+                    ann_trimmed,
+                    attachment,
+                );
+                let stored = match self
+                    .learn_announcements
+                    .get_attachment(&user, &transport, &selector)
+                {
+                    Ok(item) => item,
+                    Err(error) => {
+                        return Err(learn_announcements_runtime::map_selector_error(
+                            self,
+                            error,
+                            "attachment",
+                        ));
+                    }
+                };
+                let bytes_written = learn_announcements_runtime::execute_attachment_download(
+                    self,
+                    &stored,
+                    &save_path,
+                )
+                .await?;
+                self.last_error = None;
+                Ok(LearnAttachmentDownloadResultDto {
+                    course_id: stored.course_id,
+                    announcement_id: stored.announcement_id,
+                    file_name: stored.suggested_filename,
+                    save_path,
+                    bytes_written,
+                    generated_at: Utc::now().to_rfc3339(),
+                    source: "live".to_owned(),
+                    status: "ready".to_owned(),
+                })
+            },
+        )
+        .await
+    }
+
     /// Updates a student's favorite state for one Learn announcement and keeps
     /// the local announcement list cache consistent.
     pub async fn set_learn_announcement_favorite(
@@ -9247,6 +10176,7 @@ impl CampusRuntime {
     /// (`card_write_refused`), unreadable (`card_write_unconfirmed`) and session
     /// gone (`card_write_session_expired`) — so the SDK layer can map a refusal
     /// and an unknown effect onto different public error codes.
+    #[cfg_attr(feature = "ffi-bridge", frb(ignore))]
     pub async fn apply_campus_card_write(
         &mut self,
         request: CampusCardWriteRequest,
@@ -9268,6 +10198,7 @@ impl CampusRuntime {
     /// re-authenticated and re-sent: a password change whose answer was lost may
     /// already be in effect, so the caller is told the outcome is unconfirmed
     /// (`dorm_write_unconfirmed`) rather than having the change replayed.
+    #[cfg_attr(feature = "ffi-bridge", frb(ignore))]
     pub async fn apply_dorm_password_reset(
         &mut self,
         password: DormPassword,
@@ -17242,6 +18173,7 @@ impl CampusRuntime {
     /// reported as unconfirmed and is never replayed.  A submission for a row
     /// already dispatched from this session is refused until a fresh list read
     /// replaces the generation.
+    #[cfg_attr(feature = "ffi-bridge", frb(ignore))]
     pub async fn submit_assessment_form(
         &mut self,
         answers: &AssessmentAnswers,
@@ -17609,6 +18541,80 @@ impl CampusRuntime {
                     Err(self.record_business_failure("invoice", "invoice_document", reason))
                 }
             }
+        })
+        .await
+    }
+
+    /// Downloads one verified e-invoice PDF addressed by `reference` (from
+    /// [`Self::load_invoice_list_result`]) and writes it safely to `save_path`.
+    pub async fn download_invoice_document(
+        &mut self,
+        reference: &crate::invoice_read::InvoiceRef,
+        save_path: String,
+    ) -> Result<InvoiceDocumentDownloadResultDto, String> {
+        crate::telemetry::observe("invoice", "download_invoice_document", async {
+            let destination = crate::learn_file_download::checked_destination(&save_path)
+                .map_err(|error| match error {
+                    crate::learn_file_download::LearnFileDownloadError::Exists => {
+                        self.record_error("目标文件已存在，请另选保存位置")
+                    }
+                    crate::learn_file_download::LearnFileDownloadError::Storage => {
+                        self.record_error("所选保存位置无法写入，请重新选择")
+                    }
+                    _ => self.record_error("电子发票保存路径无效，请重新选择"),
+                })?;
+            if destination.symlink_metadata().is_ok() {
+                return self.fail("目标文件已存在，请另选保存位置");
+            }
+
+            let doc = self.load_invoice_document_result(reference).await?;
+            let parent = destination
+                .parent()
+                .ok_or_else(|| self.record_error("电子发票保存路径缺少父目录"))?;
+            let temp_path = parent.join(format!(".thudo-invoice-{}.part", Uuid::new_v4()));
+
+            let write_result = (|| -> std::io::Result<u64> {
+                use std::io::Write;
+                let mut options = std::fs::OpenOptions::new();
+                options.write(true).create_new(true);
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::OpenOptionsExt;
+                    options.mode(0o600);
+                }
+                let mut file = options.open(&temp_path)?;
+                file.write_all(&doc.bytes)?;
+                file.flush()?;
+                drop(file);
+                std::fs::hard_link(&temp_path, &destination)?;
+                let _ = std::fs::remove_file(&temp_path);
+                Ok(doc.bytes.len() as u64)
+            })();
+
+            let bytes_written = match write_result {
+                Ok(n) => n,
+                Err(error) => {
+                    let _ = std::fs::remove_file(&temp_path);
+                    return Err(self.record_error(format!("保存电子发票文件失败: {error}")));
+                }
+            };
+
+            let file_name = destination
+                .file_name()
+                .and_then(|name| name.to_str())
+                .filter(|name| !name.is_empty())
+                .unwrap_or("invoice.pdf")
+                .to_owned();
+
+            self.last_error = None;
+            Ok(InvoiceDocumentDownloadResultDto {
+                file_name,
+                save_path,
+                bytes_written,
+                generated_at: doc.generated_at,
+                source: doc.source,
+                status: doc.status,
+            })
         })
         .await
     }
@@ -24194,6 +25200,2607 @@ impl CampusRuntime {
 
     pub(crate) fn program_adapter(&self) -> Option<&crate::program_read::ProgramAdapter> {
         self.program_adapter.as_ref()
+    }
+}
+
+impl CampusRuntime {
+    /// Prepares a domain-allowlisted WebView session handoff containing only
+    /// non-expired cookies scoped to `id.tsinghua.edu.cn`, `webvpn.tsinghua.edu.cn`,
+    /// and the validated `https://*.tsinghua.edu.cn` target host (plus its parent
+    /// `.tsinghua.edu.cn` domain).
+    pub async fn prepare_webview_session(
+        &mut self,
+        target_url: String,
+    ) -> Result<WebViewSessionHandoffDto, String> {
+        crate::telemetry::observe("webview", "prepare_webview_session", async {
+            let authenticated = self.service_session_is_proven(ServiceId::Identity);
+            crate::webview_session::build_webview_session_handoff(
+                self.identity.transport().cookie_jar(),
+                &target_url,
+                authenticated,
+            )
+            .map_err(|err| self.record_error(err))
+        })
+        .await
+    }
+
+    fn resolve_course_selection_term(&self, term: Option<String>) -> Result<String, String> {
+        if let Some(raw) = term {
+            let trimmed = raw.trim();
+            if !trimmed.is_empty() {
+                if trimmed.chars().any(char::is_control) {
+                    return Err(String::from("学期参数无效"));
+                }
+                return Ok(trimmed.to_owned());
+            }
+        }
+        if self.semester != AUTO_SEMESTER && !self.semester.trim().is_empty() {
+            return Ok(self.semester.trim().to_owned());
+        }
+        let configured = self.semester_config.trim();
+        if !configured.is_empty() && configured != AUTO_SEMESTER {
+            return Ok(configured.to_owned());
+        }
+        Err(String::from("缺少有效学期编号，请指定学期（例如 2025-2026-2）"))
+    }
+
+    fn build_course_selection_adapter(
+        &self,
+    ) -> Result<(crate::course_selection_read::CourseSelectionAdapter, &'static str), String> {
+        let (config, stage_label) = if self.stage == AcademicStage::Graduate {
+            (
+                crate::course_selection_read::CourseSelectionAdapterConfig::graduate_default()
+                    .map_err(|e| format!("选课适配器初始化失败: {e}"))?,
+                "graduate",
+            )
+        } else {
+            (
+                crate::course_selection_read::CourseSelectionAdapterConfig::undergraduate_default()
+                    .map_err(|e| format!("选课适配器初始化失败: {e}"))?,
+                "undergraduate",
+            )
+        };
+        let adapter = crate::course_selection_read::CourseSelectionAdapter::with_transport(
+            config.base_url().clone(),
+            config.stage(),
+            self.identity.transport().clone(),
+        )
+        .map_err(|e| format!("选课适配器初始化失败: {e}"))?;
+        Ok((adapter, stage_label))
+    }
+
+    /// Reads the student's selected courses from the course-selection system (read-only).
+    pub async fn load_course_selection_selected(
+        &mut self,
+        term: Option<String>,
+    ) -> Result<CourseSelectionSelectedResultDto, String> {
+        crate::telemetry::observe("course_selection", "load_course_selection_selected", async {
+            self.allow_live_operation()?;
+            let user = self.ensure_identity_user_for_live_read().await?;
+            self.apply_reference_academic_stage(&user);
+            let resolved_term = self
+                .resolve_course_selection_term(term)
+                .map_err(|e| self.record_error(e))?;
+            let (adapter, stage_label) = self
+                .build_course_selection_adapter()
+                .map_err(|e| self.record_error(e))?;
+
+            let records = adapter
+                .read_selected_courses(&resolved_term)
+                .await
+                .map_err(|e| self.record_error(format!("读取已选课程失败: {e}")))?;
+
+            let courses = records
+                .into_iter()
+                .map(|r| SelectedCourseRecordDto {
+                    stage: match r.stage {
+                        crate::course_selection_read::CourseSelectionStage::Undergraduate => {
+                            "undergraduate".to_owned()
+                        }
+                        crate::course_selection_read::CourseSelectionStage::Graduate => {
+                            "graduate".to_owned()
+                        }
+                    },
+                    course_code: r.course_code,
+                    course_sequence: r.course_sequence,
+                    course_name: r.course_name,
+                    credits: r.credits,
+                    instructor: r.instructor,
+                    schedule_text: r.schedule_text,
+                    location: r.location,
+                    department: r.department,
+                    course_category: r.course_category,
+                    priority_tier: r.priority_tier,
+                    status: match r.status {
+                        crate::course_selection_read::CourseSelectionStatus::Selected => {
+                            "selected".to_owned()
+                        }
+                        crate::course_selection_read::CourseSelectionStatus::PendingLottery => {
+                            "pending_lottery".to_owned()
+                        }
+                        crate::course_selection_read::CourseSelectionStatus::Waitlisted => {
+                            "waitlisted".to_owned()
+                        }
+                        crate::course_selection_read::CourseSelectionStatus::Dropped => {
+                            "dropped".to_owned()
+                        }
+                        crate::course_selection_read::CourseSelectionStatus::Unknown(raw) => raw,
+                    },
+                    remark: r.remark,
+                })
+                .collect();
+
+            self.last_error = None;
+            self.persist_resume_state_after_live_read(&user, "course_selection");
+            Ok(CourseSelectionSelectedResultDto {
+                term: resolved_term,
+                stage: stage_label.to_owned(),
+                courses,
+                generated_at: Utc::now().to_rfc3339(),
+                source: "live".to_owned(),
+                status: "ready".to_owned(),
+                error: None,
+            })
+        })
+        .await
+    }
+
+    /// Searches the Tsinghua course catalog by course name or course code (read-only).
+    pub async fn search_course_catalog(
+        &mut self,
+        query: String,
+        term: Option<String>,
+    ) -> Result<CourseCatalogSearchResultDto, String> {
+        crate::telemetry::observe("course_selection", "search_course_catalog", async {
+            self.allow_live_operation()?;
+            let trimmed_query = query.trim().to_owned();
+            if trimmed_query.is_empty()
+                || trimmed_query.len() > 256
+                || trimmed_query.chars().any(char::is_control)
+            {
+                return self.fail("课程检索关键词无效");
+            }
+            let user = self.ensure_identity_user_for_live_read().await?;
+            self.apply_reference_academic_stage(&user);
+            let resolved_term = self
+                .resolve_course_selection_term(term)
+                .map_err(|e| self.record_error(e))?;
+            let (adapter, stage_label) = self
+                .build_course_selection_adapter()
+                .map_err(|e| self.record_error(e))?;
+
+            let mut catalog_query =
+                crate::course_selection_read::CourseCatalogQuery::new(resolved_term.clone());
+            if trimmed_query.len() >= 6 && trimmed_query.chars().all(|c| c.is_ascii_digit()) {
+                catalog_query = catalog_query.with_course_code(trimmed_query.clone());
+            } else {
+                catalog_query = catalog_query.with_course_name(trimmed_query.clone());
+            }
+
+            let rows = adapter
+                .search_course_catalog(&catalog_query)
+                .await
+                .map_err(|e| self.record_error(format!("课程目录检索失败: {e}")))?;
+
+            let entries = rows
+                .into_iter()
+                .map(|r| CourseCatalogEntryDto {
+                    stage: match r.stage {
+                        crate::course_selection_read::CourseSelectionStage::Undergraduate => {
+                            "undergraduate".to_owned()
+                        }
+                        crate::course_selection_read::CourseSelectionStage::Graduate => {
+                            "graduate".to_owned()
+                        }
+                    },
+                    course_code: r.course_code,
+                    course_sequence: r.course_sequence,
+                    course_name: r.course_name,
+                    credits: r.credits,
+                    department: r.department,
+                    instructor: r.instructor,
+                    capacity: r.capacity,
+                    enrolled_count: r.enrolled_count,
+                    remaining_seats: r.remaining_seats,
+                    schedule_text: r.schedule_text,
+                    course_category: r.course_category,
+                    remark: r.remark,
+                })
+                .collect();
+
+            self.last_error = None;
+            self.persist_resume_state_after_live_read(&user, "course_selection");
+            Ok(CourseCatalogSearchResultDto {
+                term: resolved_term,
+                stage: stage_label.to_owned(),
+                query: trimmed_query,
+                entries,
+                generated_at: Utc::now().to_rfc3339(),
+                source: "live".to_owned(),
+                status: "ready".to_owned(),
+                error: None,
+            })
+        })
+        .await
+    }
+
+    fn build_authenticated_discover_lib_adapter(
+        &self,
+    ) -> Result<crate::discover_lib_read::DiscoverLibAdapter, String> {
+        let adapter = crate::discover_lib_read::DiscoverLibAdapter::with_transport(
+            self.identity.transport().clone(),
+            crate::discover_lib_read::DISCOVER_LIB_BASE_URL,
+        )
+        .map_err(|e| format!("水木搜索适配器初始化失败: {e}"))?;
+
+        let discover_url =
+            Url::parse(crate::discover_lib_read::DISCOVER_LIB_BASE_URL).expect("static discover url");
+        let jwt_from_cookie = self
+            .identity
+            .transport()
+            .cookie_jar()
+            .with_cookie_store(|store| {
+                store
+                    .iter_unexpired()
+                    .filter(|c| c.domain.matches(&discover_url))
+                    .find(|c| {
+                        let name = c.name();
+                        name.eq_ignore_ascii_case("primoExploreJwt")
+                            || name.eq_ignore_ascii_case("primo_jwt")
+                            || name.eq_ignore_ascii_case("jwt")
+                    })
+                    .map(|c| c.value().to_owned())
+            })
+            .ok()
+            .flatten();
+
+        if let Some(token) = jwt_from_cookie {
+            if !token.trim().is_empty() {
+                adapter.set_jwt(token);
+            }
+        }
+        Ok(adapter)
+    }
+
+    /// Loads the user's current active loans from My Library (`discover.lib.tsinghua.edu.cn`).
+    pub async fn load_discover_lib_my_loans(
+        &mut self,
+    ) -> Result<DiscoverLibLoansResultDto, String> {
+        crate::telemetry::observe("discover_lib", "load_discover_lib_my_loans", async {
+            self.allow_live_operation()?;
+            let user = self.ensure_identity_user_for_live_read().await?;
+            let adapter = self
+                .build_authenticated_discover_lib_adapter()
+                .map_err(|e| self.record_error(e))?;
+
+            let page = adapter.current_loans(1, 50).await.map_err(|e| {
+                if e.is_session_expired() {
+                    self.record_error("我的图书馆认证令牌未建立或已过期，请重新登录水木搜索")
+                } else {
+                    self.record_error(format!("读取当前借阅失败: {e}"))
+                }
+            })?;
+
+            let loans = page
+                .loans
+                .into_iter()
+                .map(|r| DiscoverLibLoanRecordDto {
+                    loan_id: r.loan_id,
+                    title: r.title,
+                    author: r.author,
+                    loan_date: r.loan_date,
+                    due_date: r.due_date,
+                    due_hour: r.due_hour,
+                    return_time: r.return_time,
+                    location: r.location,
+                    call_number: r.call_number,
+                    renewable: r.renewable,
+                    renewed: r.renewed,
+                    loan_status: r.loan_status,
+                    barcode: r.barcode,
+                    mms_id: r.mms_id,
+                })
+                .collect();
+
+            self.last_error = None;
+            self.persist_resume_state_after_live_read(&user, "discover_lib_loans");
+            Ok(DiscoverLibLoansResultDto {
+                loans,
+                has_more: page.has_more,
+                offset: page.offset,
+                bulk: page.bulk,
+                generated_at: Utc::now().to_rfc3339(),
+                source: "live".to_owned(),
+                status: "ready".to_owned(),
+                error: None,
+            })
+        })
+        .await
+    }
+
+    /// Renews the specified loan IDs in My Library (`discover.lib.tsinghua.edu.cn`).
+    pub async fn renew_discover_lib_loans(
+        &mut self,
+        loan_ids: Vec<String>,
+    ) -> Result<DiscoverLibRenewResultDto, String> {
+        crate::telemetry::observe("discover_lib", "renew_discover_lib_loans", async {
+            self.allow_live_operation()?;
+            let cleaned: Vec<String> = loan_ids
+                .into_iter()
+                .map(|id| id.trim().to_owned())
+                .filter(|id| !id.is_empty() && !id.chars().any(char::is_control))
+                .collect();
+            if cleaned.is_empty() {
+                return self.fail("请至少选择一个需要续借的图书借阅 ID");
+            }
+
+            let user = self.ensure_identity_user_for_live_read().await?;
+            let adapter = self
+                .build_authenticated_discover_lib_adapter()
+                .map_err(|e| self.record_error(e))?;
+
+            let result = adapter.renew_selected_loans(&cleaned).await.map_err(|e| {
+                if e.is_session_expired() {
+                    self.record_error("我的图书馆认证令牌未建立或已过期，请重新登录水木搜索")
+                } else {
+                    self.record_error(format!("图书续借失败: {e}"))
+                }
+            })?;
+
+            let items = result
+                .items
+                .into_iter()
+                .map(|it| DiscoverLibRenewItemDto {
+                    loan_id: it.loan_id,
+                    renewed: it.renewed,
+                    loan_status: it.loan_status,
+                    new_due_date: it.new_due_date,
+                })
+                .collect();
+
+            self.last_error = None;
+            self.persist_resume_state_after_live_read(&user, "discover_lib_renew");
+            Ok(DiscoverLibRenewResultDto {
+                items,
+                renewed_count: result.renewed_count,
+                failed_count: result.failed_count,
+                generated_at: Utc::now().to_rfc3339(),
+                source: "live".to_owned(),
+                status: "ready".to_owned(),
+                error: None,
+            })
+        })
+        .await
+    }
+
+    /// Reserves a CAB library study room (safe reversible booking).
+    #[allow(clippy::too_many_arguments)]
+    pub async fn reserve_library_room(
+        &mut self,
+        device_id: u64,
+        applicant_acc_no: u64,
+        begin_time: String,
+        end_time: String,
+        topic: String,
+        memo: Option<String>,
+        member_acc_nos: Vec<u64>,
+    ) -> Result<LibraryRoomBookResultDto, String> {
+        crate::telemetry::observe("library_room", "reserve_library_room", async {
+            self.allow_live_operation()?;
+            let user = self.ensure_identity_user_for_live_read().await?;
+            self.ensure_library_room_reader_session(&user).await?;
+
+            let mut request = crate::library_room_write::LibraryRoomBookRequest::new(
+                device_id,
+                applicant_acc_no,
+                begin_time,
+                end_time,
+                topic,
+            );
+            request.memo = memo.filter(|m| !m.trim().is_empty());
+            if !member_acc_nos.is_empty() {
+                request.member_kind = if member_acc_nos.len() > 1 { 2 } else { 1 };
+                request.member_acc_nos = member_acc_nos;
+            }
+
+            let adapter = self
+                .library_room_write_adapter()
+                .map_err(|e| self.record_error(format!("研读间预约服务未就绪: {e}")))?;
+
+            let receipt = adapter.book_room(&request).await.map_err(|e| {
+                if e.is_session_expired() {
+                    self.invalidate_library_room_session();
+                }
+                self.record_error(format!("研读间预约失败: {e}"))
+            })?;
+
+            self.last_error = None;
+            self.persist_resume_state_after_live_read(&user, "library_room_book");
+            Ok(LibraryRoomBookResultDto {
+                uuid: receipt.uuid,
+                resv_id: receipt.resv_id,
+                generated_at: Utc::now().to_rfc3339(),
+                source: "live".to_owned(),
+                status: "ready".to_owned(),
+                error: None,
+            })
+        })
+        .await
+    }
+
+    /// Cancels an existing CAB library study room reservation.
+    pub async fn cancel_library_room_reservation(
+        &mut self,
+        uuid: String,
+        resv_id: Option<u64>,
+    ) -> Result<LibraryRoomCancelResultDto, String> {
+        crate::telemetry::observe("library_room", "cancel_library_room_reservation", async {
+            self.allow_live_operation()?;
+            let trimmed_uuid = uuid.trim().to_owned();
+            if trimmed_uuid.is_empty() || trimmed_uuid.chars().any(char::is_control) {
+                return self.fail("研读间预约 UUID 无效");
+            }
+            let user = self.ensure_identity_user_for_live_read().await?;
+            self.ensure_library_room_reader_session(&user).await?;
+
+            let mut request =
+                crate::library_room_write::LibraryRoomCancelRequest::new(trimmed_uuid);
+            if let Some(id) = resv_id {
+                request = request.with_resv_id(id);
+            }
+
+            let adapter = self
+                .library_room_write_adapter()
+                .map_err(|e| self.record_error(format!("研读间取消服务未就绪: {e}")))?;
+
+            let receipt = adapter
+                .cancel_room_reservation(&request)
+                .await
+                .map_err(|e| {
+                    if e.is_session_expired() {
+                        self.invalidate_library_room_session();
+                    }
+                    self.record_error(format!("取消研读间预约失败: {e}"))
+                })?;
+
+            self.last_error = None;
+            self.persist_resume_state_after_live_read(&user, "library_room_cancel");
+            Ok(LibraryRoomCancelResultDto {
+                uuid: receipt.uuid,
+                generated_at: Utc::now().to_rfc3339(),
+                source: "live".to_owned(),
+                status: "ready".to_owned(),
+                error: None,
+            })
+        })
+        .await
+    }
+
+    async fn resolve_learn_write_context_for_runtime(
+        &mut self,
+    ) -> Result<
+        (
+            UserIdentity,
+            crate::learn_write::LearnWriteAdapter,
+            crate::session::BoundCsrfToken,
+        ),
+        String,
+    > {
+        self.allow_live_operation()?;
+        let (user, _source) = learn_homework_runtime::prove_source(self).await?;
+        let (adapter, csrf) = self
+            .learn_write_context()
+            .ok_or_else(|| self.record_error("网络学堂会话或 CSRF 令牌未建立，请重新登录"))?;
+        Ok((user, adapter, csrf))
+    }
+
+    /// Marks a Learn course announcement as read and updates the local announcement cache.
+    pub async fn mark_learn_announcement_read(
+        &mut self,
+        course_id: String,
+        announcement_id: String,
+    ) -> Result<LearnAnnouncementReadResultDto, String> {
+        crate::telemetry::observe("learn", "mark_learn_announcement_read", async {
+            let course_id = course_id.trim().to_owned();
+            let announcement_id = announcement_id.trim().to_owned();
+            if course_id.is_empty()
+                || course_id.len() > 256
+                || course_id.chars().any(char::is_control)
+                || announcement_id.is_empty()
+                || announcement_id.len() > 256
+                || announcement_id.chars().any(char::is_control)
+            {
+                return self.fail("网络学堂课程或公告 ID 无效");
+            }
+
+            let (user, adapter, csrf) = self.resolve_learn_write_context_for_runtime().await?;
+            let receipt = adapter
+                .mark_announcement_read(&csrf, &course_id, &announcement_id)
+                .await
+                .map_err(|e| {
+                    if matches!(e, crate::learn_write::LearnWriteError::SessionExpired) {
+                        self.invalidate_learn_session();
+                    }
+                    self.record_error(format!("标记公告已读失败: {e}"))
+                })?;
+
+            self.update_cached_learn_announcement_flags(
+                &user.username,
+                &receipt.course_id,
+                &receipt.announcement_id,
+                Some(true),
+                None,
+            );
+            self.last_error = None;
+            self.persist_resume_state_after_live_read(&user, "learn");
+            Ok(LearnAnnouncementReadResultDto {
+                course_id: receipt.course_id,
+                announcement_id: receipt.announcement_id,
+                read: true,
+                generated_at: Utc::now().to_rfc3339(),
+                source: "live".to_owned(),
+                status: "ready".to_owned(),
+                error: None,
+            })
+        })
+        .await
+    }
+
+    /// Creates a new course discussion post on Learn2018.
+    pub async fn create_learn_discussion_post(
+        &mut self,
+        course_id: String,
+        title: String,
+        content: String,
+        board_id: Option<String>,
+    ) -> Result<LearnWriteResultDto, String> {
+        crate::telemetry::observe("learn", "create_learn_discussion_post", async {
+            let (user, adapter, csrf) = self.resolve_learn_write_context_for_runtime().await?;
+            let req = crate::learn_write::LearnCreateDiscussionRequest {
+                course_id: course_id.trim().to_owned(),
+                board_id: board_id
+                    .map(|b| b.trim().to_owned())
+                    .filter(|b| !b.is_empty()),
+                title,
+                content,
+            };
+            let receipt = adapter
+                .create_discussion_post(&csrf, &req)
+                .await
+                .map_err(|e| {
+                    if matches!(e, crate::learn_write::LearnWriteError::SessionExpired) {
+                        self.invalidate_learn_session();
+                    }
+                    self.record_error(format!("发布课程讨论失败: {e}"))
+                })?;
+
+            self.last_error = None;
+            self.persist_resume_state_after_live_read(&user, "learn");
+            Ok(LearnWriteResultDto {
+                object_id: receipt.object_id,
+                generated_at: Utc::now().to_rfc3339(),
+                source: "live".to_owned(),
+                status: "ready".to_owned(),
+                error: None,
+            })
+        })
+        .await
+    }
+
+    /// Replies to an existing course discussion topic on Learn2018.
+    pub async fn reply_learn_discussion(
+        &mut self,
+        course_id: String,
+        topic_id: String,
+        content: String,
+        parent_reply_id: Option<String>,
+    ) -> Result<LearnWriteResultDto, String> {
+        crate::telemetry::observe("learn", "reply_learn_discussion", async {
+            let (user, adapter, csrf) = self.resolve_learn_write_context_for_runtime().await?;
+            let req = crate::learn_write::LearnReplyDiscussionRequest {
+                course_id: course_id.trim().to_owned(),
+                topic_id: topic_id.trim().to_owned(),
+                parent_reply_id: parent_reply_id
+                    .map(|p| p.trim().to_owned())
+                    .filter(|p| !p.is_empty()),
+                content,
+            };
+            let receipt = adapter.reply_discussion(&csrf, &req).await.map_err(|e| {
+                if matches!(e, crate::learn_write::LearnWriteError::SessionExpired) {
+                    self.invalidate_learn_session();
+                }
+                self.record_error(format!("回复课程讨论失败: {e}"))
+            })?;
+
+            self.last_error = None;
+            self.persist_resume_state_after_live_read(&user, "learn");
+            Ok(LearnWriteResultDto {
+                object_id: receipt.object_id,
+                generated_at: Utc::now().to_rfc3339(),
+                source: "live".to_owned(),
+                status: "ready".to_owned(),
+                error: None,
+            })
+        })
+        .await
+    }
+
+    /// Reads the graduate full curriculum plan live from the degree-program service.
+    pub async fn load_graduate_full_plan(&mut self) -> Result<FullProgramResultDto, String> {
+        crate::telemetry::observe("program", "load_graduate_full_plan", async {
+            self.allow_live_operation()?;
+            let user = self.ensure_identity_user_for_live_read().await?;
+            self.apply_reference_academic_stage(&user);
+            let roam_target = crate::program_read::GRADUATE_PROGRAM_WEBVPN_TARGET;
+            self.ensure_program_reader_session(&user).await?;
+
+            let mut result = {
+                let Some(adapter) = self.program_adapter.as_ref() else {
+                    return self.fail("培养方案服务会话未建立");
+                };
+                adapter.read_graduate_full_plan_with_proof().await
+            };
+            if result.is_err() {
+                let first_read_expired =
+                    matches!(&result, Err(error) if error.is_session_expired());
+                if let Err(reason) = self.roam_default_after_read_failure(roam_target).await {
+                    if first_read_expired {
+                        self.invalidate_program_session();
+                    }
+                    return Err(self.record_business_failure("program", "program_roam", reason));
+                }
+                let Some(adapter) = self.program_adapter.as_ref() else {
+                    return self.fail("培养方案服务会话未建立");
+                };
+                result = adapter.read_graduate_full_plan_with_proof().await;
+            }
+            if matches!(&result, Err(error) if error.is_session_expired()) {
+                self.invalidate_program_session();
+            }
+            match result {
+                Ok(read) => {
+                    self.program_proof = Some(read.proof);
+                    if !self.program_service_is_proven() {
+                        return self.fail("培养方案服务会话证明未确认，请重新建立服务会话");
+                    }
+                    self.last_error = None;
+                    self.persist_resume_state_after_live_read(&user, "graduate_full_plan");
+                    Ok(FullProgramResultDto {
+                        plan: read.value,
+                        generated_at: Utc::now().to_rfc3339(),
+                        source: "live".to_owned(),
+                        status: "ready".to_owned(),
+                        error: None,
+                    })
+                }
+                Err(error) => Err(self.record_business_failure(
+                    "program",
+                    "program_read",
+                    error.diagnostic_code(),
+                )),
+            }
+        })
+        .await
+    }
+
+    fn build_cloud_read_adapter(&self) -> Result<crate::cloud_read::CloudAdapter, String> {
+        crate::cloud_read::CloudAdapter::with_transport(
+            self.identity.transport().clone(),
+            crate::cloud_read::CLOUD_BASE_URL,
+            crate::cloud_read::CloudAuth::SessionCookie,
+        )
+        .map_err(|e| format!("清华云盘适配器初始化失败: {e}"))
+    }
+
+    async fn try_bootstrap_cloud_sso_session(&self) {
+        let login_url = format!(
+            "{}{}",
+            crate::cloud_read::CLOUD_BASE_URL,
+            crate::cloud_read::CLOUD_SSO_LOGIN_PATH
+        );
+        let _ = self.identity.transport().get_text(&login_url).await;
+    }
+
+    /// Lists accessible libraries in Tsinghua Cloud Drive (`cloud.tsinghua.edu.cn`, read-only).
+    pub async fn load_cloud_libraries(&mut self) -> Result<CloudLibrariesResultDto, String> {
+        crate::telemetry::observe("cloud", "load_cloud_libraries", async {
+            self.allow_live_operation()?;
+            let user = self.ensure_identity_user_for_live_read().await?;
+            let adapter = self
+                .build_cloud_read_adapter()
+                .map_err(|e| self.record_error(e))?;
+
+            let mut result = adapter.list_libraries().await;
+            if matches!(&result, Err(e) if e.is_unauthorized()) {
+                self.try_bootstrap_cloud_sso_session().await;
+                result = adapter.list_libraries().await;
+            }
+
+            let libraries = result
+                .map_err(|e| {
+                    if e.is_unauthorized() {
+                        self.record_error("清华云盘会话未建立或已过期，请先登录清华云盘")
+                    } else {
+                        self.record_error(format!("读取清华云盘资料库失败: {e}"))
+                    }
+                })?
+                .into_iter()
+                .map(|lib| CloudLibraryDto {
+                    id: lib.id,
+                    name: lib.name,
+                    owner: lib.owner,
+                    owner_name: lib.owner_name,
+                    size: lib.size,
+                    mtime: lib.mtime,
+                    permission: lib.permission,
+                    encrypted: lib.encrypted,
+                    repo_type: lib.repo_type,
+                })
+                .collect();
+
+            self.last_error = None;
+            self.persist_resume_state_after_live_read(&user, "cloud_libraries");
+            Ok(CloudLibrariesResultDto {
+                libraries,
+                generated_at: Utc::now().to_rfc3339(),
+                source: "live".to_owned(),
+                status: "ready".to_owned(),
+                error: None,
+            })
+        })
+        .await
+    }
+
+    /// Lists entries in a Tsinghua Cloud Drive library directory (`cloud.tsinghua.edu.cn`, read-only).
+    pub async fn list_cloud_dir(
+        &mut self,
+        repo_id: String,
+        path: String,
+    ) -> Result<CloudDirEntriesResultDto, String> {
+        crate::telemetry::observe("cloud", "list_cloud_dir", async {
+            self.allow_live_operation()?;
+            let cleaned_repo = repo_id.trim().to_owned();
+            if cleaned_repo.is_empty() || cleaned_repo.chars().any(char::is_control) {
+                return self.fail("清华云盘资料库 ID 无效");
+            }
+            let normalized_path = {
+                let trimmed = path.trim();
+                if trimmed.is_empty() {
+                    "/".to_owned()
+                } else if trimmed.starts_with('/') {
+                    trimmed.to_owned()
+                } else {
+                    format!("/{trimmed}")
+                }
+            };
+
+            let user = self.ensure_identity_user_for_live_read().await?;
+            let adapter = self
+                .build_cloud_read_adapter()
+                .map_err(|e| self.record_error(e))?;
+
+            let mut result = adapter
+                .list_directory(&cleaned_repo, &normalized_path)
+                .await;
+            if matches!(&result, Err(e) if e.is_unauthorized()) {
+                self.try_bootstrap_cloud_sso_session().await;
+                result = adapter
+                    .list_directory(&cleaned_repo, &normalized_path)
+                    .await;
+            }
+
+            let entries = result
+                .map_err(|e| {
+                    if e.is_unauthorized() {
+                        self.record_error("清华云盘会话未建立或已过期，请先登录清华云盘")
+                    } else {
+                        self.record_error(format!("读取清华云盘目录失败: {e}"))
+                    }
+                })?
+                .into_iter()
+                .map(|entry| CloudDirEntryDto {
+                    id: entry.id,
+                    name: entry.name,
+                    entry_type: entry.entry_type,
+                    size: entry.size,
+                    mtime: entry.mtime,
+                    permission: entry.permission,
+                    modifier_name: entry.modifier_name,
+                    parent_dir: entry.parent_dir,
+                })
+                .collect();
+
+            self.last_error = None;
+            self.persist_resume_state_after_live_read(&user, "cloud_dir");
+            Ok(CloudDirEntriesResultDto {
+                repo_id: cleaned_repo,
+                path: normalized_path,
+                entries,
+                generated_at: Utc::now().to_rfc3339(),
+                source: "live".to_owned(),
+                status: "ready".to_owned(),
+                error: None,
+            })
+        })
+        .await
+    }
+
+    fn build_mail_read_adapter(&self) -> Result<crate::mail_read::MailAdapter, String> {
+        let mail_url = Url::parse(crate::mail_read::MAIL_BASE_URL).expect("static mail url");
+        let sid_from_cookie = self
+            .identity
+            .transport()
+            .cookie_jar()
+            .with_cookie_store(|store| {
+                store
+                    .iter_unexpired()
+                    .filter(|c| c.domain.matches(&mail_url))
+                    .find(|c| {
+                        let name = c.name();
+                        name.eq_ignore_ascii_case("Coremail.sid")
+                            || name.eq_ignore_ascii_case("sid")
+                    })
+                    .map(|c| c.value().trim().to_owned())
+                    .filter(|v| !v.is_empty())
+            })
+            .ok()
+            .flatten();
+
+        let Some(sid) = sid_from_cookie else {
+            return Err("清华邮箱会话（sid）未建立或已过期，请先登录清华邮箱".to_owned());
+        };
+
+        crate::mail_read::MailAdapter::new(self.identity.transport().clone(), sid)
+            .map_err(|e| format!("清华邮箱适配器初始化失败: {e}"))
+    }
+
+    /// Lists mailbox folders in Tsinghua Student Mail (`mails.tsinghua.edu.cn`, read-only).
+    pub async fn load_mail_folders(&mut self) -> Result<MailFoldersResultDto, String> {
+        crate::telemetry::observe("mail", "load_mail_folders", async {
+            self.allow_live_operation()?;
+            let user = self.ensure_identity_user_for_live_read().await?;
+            let adapter = self
+                .build_mail_read_adapter()
+                .map_err(|e| self.record_error(e))?;
+
+            let folders = adapter
+                .list_folders()
+                .await
+                .map_err(|e| match e {
+                    crate::mail_read::MailAdapterError::SessionExpired
+                    | crate::mail_read::MailAdapterError::MissingSessionId => {
+                        self.record_error("清华邮箱会话已过期，请重新登录清华邮箱")
+                    }
+                    other => self.record_error(format!("读取清华邮箱文件夹失败: {other}")),
+                })?
+                .into_iter()
+                .map(|folder| MailFolderDto {
+                    id: i32::try_from(folder.id).unwrap_or_default(),
+                    name: folder.name,
+                    parent_id: folder.parent_id.and_then(|p| i32::try_from(p).ok()),
+                    message_count: folder.message_count,
+                    unread_count: folder.unread_count,
+                    size_bytes: folder.size_bytes,
+                })
+                .collect();
+
+            self.last_error = None;
+            self.persist_resume_state_after_live_read(&user, "mail_folders");
+            Ok(MailFoldersResultDto {
+                folders,
+                generated_at: Utc::now().to_rfc3339(),
+                source: "live".to_owned(),
+                status: "ready".to_owned(),
+                error: None,
+            })
+        })
+        .await
+    }
+
+    /// Lists message summaries in a Tsinghua Student Mail folder (`mails.tsinghua.edu.cn`, read-only).
+    pub async fn load_mail_messages(
+        &mut self,
+        fid: i32,
+        limit: u32,
+    ) -> Result<MailMessagesResultDto, String> {
+        crate::telemetry::observe("mail", "load_mail_messages", async {
+            self.allow_live_operation()?;
+            let user = self.ensure_identity_user_for_live_read().await?;
+            let adapter = self
+                .build_mail_read_adapter()
+                .map_err(|e| self.record_error(e))?;
+
+            let effective_limit = if limit == 0 { 20 } else { limit.clamp(1, 200) };
+            let page = adapter
+                .list_messages(i64::from(fid), 0, effective_limit)
+                .await
+                .map_err(|e| match e {
+                    crate::mail_read::MailAdapterError::SessionExpired
+                    | crate::mail_read::MailAdapterError::MissingSessionId => {
+                        self.record_error("清华邮箱会话已过期，请重新登录清华邮箱")
+                    }
+                    other => self.record_error(format!("读取清华邮箱邮件列表失败: {other}")),
+                })?;
+
+            let messages = page
+                .messages
+                .into_iter()
+                .map(|msg| MailMessageSummaryDto {
+                    id: msg.id,
+                    folder_id: i32::try_from(msg.folder_id).unwrap_or(fid),
+                    subject: msg.subject,
+                    from: msg.from,
+                    to: msg.to,
+                    received_at: msg.received_at.map(|dt| dt.to_rfc3339()),
+                    sent_at: msg.sent_at.map(|dt| dt.to_rfc3339()),
+                    size_bytes: msg.size_bytes,
+                    unread: msg.unread,
+                    flagged: msg.flagged,
+                    has_attachments: msg.has_attachments,
+                    snippet: msg.snippet,
+                })
+                .collect();
+
+            self.last_error = None;
+            self.persist_resume_state_after_live_read(&user, "mail_messages");
+            Ok(MailMessagesResultDto {
+                folder_id: i32::try_from(page.folder_id).unwrap_or(fid),
+                total: page.total,
+                limit: page.limit,
+                messages,
+                generated_at: Utc::now().to_rfc3339(),
+                source: "live".to_owned(),
+                status: "ready".to_owned(),
+                error: None,
+            })
+        })
+        .await
+    }
+
+    /// Reads a single Tsinghua Student Mail message without mutating read state (`mark_read = false`).
+    pub async fn load_mail_detail(&mut self, mid: String) -> Result<MailDetailResultDto, String> {
+        crate::telemetry::observe("mail", "load_mail_detail", async {
+            self.allow_live_operation()?;
+            let cleaned_mid = mid.trim().to_owned();
+            if cleaned_mid.is_empty() || cleaned_mid.chars().any(char::is_control) {
+                return self.fail("邮件 ID 不能为空");
+            }
+
+            let user = self.ensure_identity_user_for_live_read().await?;
+            let adapter = self
+                .build_mail_read_adapter()
+                .map_err(|e| self.record_error(e))?;
+
+            let detail = adapter
+                .read_message(&cleaned_mid, false)
+                .await
+                .map_err(|e| match e {
+                    crate::mail_read::MailAdapterError::SessionExpired
+                    | crate::mail_read::MailAdapterError::MissingSessionId => {
+                        self.record_error("清华邮箱会话已过期，请重新登录清华邮箱")
+                    }
+                    other => self.record_error(format!("读取清华邮箱邮件详情失败: {other}")),
+                })?;
+
+            let attachments = detail
+                .attachments
+                .into_iter()
+                .map(|att| MailAttachmentDto {
+                    part_id: att.part_id,
+                    filename: att.filename,
+                    content_type: att.content_type,
+                    size_bytes: att.size_bytes,
+                    inline: att.inline,
+                })
+                .collect();
+
+            self.last_error = None;
+            self.persist_resume_state_after_live_read(&user, "mail_detail");
+            Ok(MailDetailResultDto {
+                message: MailMessageDetailDto {
+                    id: detail.id,
+                    folder_id: detail.folder_id.and_then(|f| i32::try_from(f).ok()),
+                    subject: detail.subject,
+                    from: detail.from,
+                    to: detail.to,
+                    cc: detail.cc,
+                    received_at: detail.received_at.map(|dt| dt.to_rfc3339()),
+                    sent_at: detail.sent_at.map(|dt| dt.to_rfc3339()),
+                    text_body: detail.text_body,
+                    html_body: detail.html_body,
+                    attachments,
+                },
+                generated_at: Utc::now().to_rfc3339(),
+                source: "live".to_owned(),
+                status: "ready".to_owned(),
+                error: None,
+            })
+        })
+        .await
+    }
+
+    /// Loads one 1-indexed page of recruitment/internship postings from Tsinghua Career Center (read-only).
+    pub async fn load_career_jobs(&mut self, page: u32) -> Result<CareerJobsResultDto, String> {
+        crate::telemetry::observe("career", "load_career_jobs", async {
+            self.allow_live_operation()?;
+            let effective_page = page.max(1);
+            let adapter = crate::career_read::CareerAdapter::new(self.identity.transport().clone());
+
+            let jobs = adapter
+                .list_jobs(effective_page)
+                .await
+                .map_err(|e| self.record_error(format!("读取清华就业招聘信息失败: {e}")))?
+                .into_iter()
+                .map(|job| CareerJobDto {
+                    id: job.id,
+                    title: job.title,
+                    employer: job.employer,
+                    publish_date: job.publish_date,
+                    scope: job.scope,
+                    detail_url: job.detail_url,
+                })
+                .collect();
+
+            self.last_error = None;
+            Ok(CareerJobsResultDto {
+                page: effective_page,
+                jobs,
+                generated_at: Utc::now().to_rfc3339(),
+                source: "live".to_owned(),
+                status: "ready".to_owned(),
+                error: None,
+            })
+        })
+        .await
+    }
+
+    /// Loads detailed event information from New Tsinghua Xuetang / Hall (`hall.tsinghua.edu.cn`, read-only).
+    pub async fn load_hall_event_detail(
+        &mut self,
+        event_id: String,
+    ) -> Result<HallEventDetailResultDto, String> {
+        crate::telemetry::observe("hall", "load_hall_event_detail", async {
+            self.allow_live_operation()?;
+            let parsed_id = event_id
+                .trim()
+                .parse::<u64>()
+                .map_err(|_| self.record_error("新清华学堂活动 ID 格式无效"))?;
+            if parsed_id == 0 {
+                return self.fail("新清华学堂活动 ID 不能为 0");
+            }
+
+            let adapter = crate::hall_read::HallAdapter::new(self.identity.transport().clone());
+            let detail = adapter
+                .get_event_detail(parsed_id)
+                .await
+                .map_err(|e| self.record_error(format!("读取新清华学堂活动详情失败: {e}")))?;
+
+            self.last_error = None;
+            Ok(HallEventDetailResultDto {
+                detail: HallEventDetailDto {
+                    id: detail.id.to_string(),
+                    title: detail.title,
+                    show_time: detail.show_time,
+                    venue: detail.venue,
+                    ticket_price: detail.ticket_price,
+                    sale_time: detail.sale_time,
+                    ticket_status: detail.status,
+                    warm_notice: detail.warm_notice,
+                    poster_url: detail.poster_url,
+                    detail_url: detail.detail_url,
+                    description: detail.description,
+                },
+                generated_at: Utc::now().to_rfc3339(),
+                source: "live".to_owned(),
+                status: "ready".to_owned(),
+                error: None,
+            })
+        })
+        .await
+    }
+
+    fn build_yuketang_read_adapter(&self) -> Result<crate::yuketang_read::YuketangAdapter, String> {
+        crate::yuketang_read::YuketangAdapter::new(self.identity.transport().clone())
+            .map_err(|e| format!("荷塘雨课堂适配器初始化失败: {e}"))
+    }
+
+    /// Lists student-enrolled courses on Hetang Yuketang (`pro.yuketang.cn`, read-only).
+    pub async fn load_yuketang_courses(&mut self) -> Result<YuketangCoursesResultDto, String> {
+        crate::telemetry::observe("yuketang", "load_yuketang_courses", async {
+            self.allow_live_operation()?;
+            let user = self.ensure_identity_user_for_live_read().await?;
+            let adapter = self
+                .build_yuketang_read_adapter()
+                .map_err(|e| self.record_error(e))?;
+
+            let courses = adapter
+                .list_courses()
+                .await
+                .map_err(|e| match e {
+                    crate::yuketang_read::YuketangAdapterError::SessionExpired => {
+                        self.record_error("荷塘雨课堂会话未建立或已过期，请先登录雨课堂")
+                    }
+                    other => self.record_error(format!("读取雨课堂课程列表失败: {other}")),
+                })?
+                .into_iter()
+                .map(|c| YuketangCourseDto {
+                    classroom_id: c.classroom_id,
+                    course_id: c.course_id,
+                    classroom_name: c.classroom_name,
+                    course_name: c.course_name,
+                    teacher_name: c.teacher_name,
+                    term: c.term,
+                    cover_url: c.cover_url,
+                    university_id: c.university_id,
+                })
+                .collect();
+
+            self.last_error = None;
+            self.persist_resume_state_after_live_read(&user, "yuketang_courses");
+            Ok(YuketangCoursesResultDto {
+                courses,
+                generated_at: Utc::now().to_rfc3339(),
+                source: "live".to_owned(),
+                status: "ready".to_owned(),
+                error: None,
+            })
+        })
+        .await
+    }
+
+    /// Lists classroom learning activities on Hetang Yuketang (`pro.yuketang.cn`, read-only).
+    pub async fn load_yuketang_activities(
+        &mut self,
+        classroom_id: u64,
+        page: u32,
+        offset: u32,
+    ) -> Result<YuketangActivitiesResultDto, String> {
+        crate::telemetry::observe("yuketang", "load_yuketang_activities", async {
+            self.allow_live_operation()?;
+            if classroom_id == 0 {
+                return self.fail("雨课堂班级 ID 不能为 0");
+            }
+            let user = self.ensure_identity_user_for_live_read().await?;
+            let adapter = self
+                .build_yuketang_read_adapter()
+                .map_err(|e| self.record_error(e))?;
+
+            let page_data = adapter
+                .list_activities(classroom_id, page, offset)
+                .await
+                .map_err(|e| match e {
+                    crate::yuketang_read::YuketangAdapterError::SessionExpired => {
+                        self.record_error("荷塘雨课堂会话未建立或已过期，请先登录雨课堂")
+                    }
+                    other => self.record_error(format!("读取雨课堂学习动态失败: {other}")),
+                })?;
+
+            let activities = page_data
+                .activities
+                .into_iter()
+                .map(|a| YuketangActivityDto {
+                    id: a.id,
+                    classroom_id: a.classroom_id,
+                    courseware_id: a.courseware_id,
+                    kind: match a.kind {
+                        crate::yuketang_read::YuketangActivityKind::Homework => {
+                            "homework".to_owned()
+                        }
+                        crate::yuketang_read::YuketangActivityKind::Quiz => "quiz".to_owned(),
+                        crate::yuketang_read::YuketangActivityKind::Presentation => {
+                            "presentation".to_owned()
+                        }
+                        crate::yuketang_read::YuketangActivityKind::Replay => "replay".to_owned(),
+                        crate::yuketang_read::YuketangActivityKind::Announcement => {
+                            "announcement".to_owned()
+                        }
+                        crate::yuketang_read::YuketangActivityKind::Other => "other".to_owned(),
+                    },
+                    raw_type: a.raw_type,
+                    title: a.title,
+                    created_at: a.created_at.map(|dt| dt.to_rfc3339()),
+                    deadline: a.deadline.map(|dt| dt.to_rfc3339()),
+                    status: a.status,
+                    problem_count: a.problem_count,
+                })
+                .collect();
+
+            self.last_error = None;
+            self.persist_resume_state_after_live_read(&user, "yuketang_activities");
+            Ok(YuketangActivitiesResultDto {
+                classroom_id: page_data.classroom_id,
+                page: page_data.page,
+                offset: page_data.offset,
+                total: page_data.total,
+                has_more: page_data.has_more,
+                activities,
+                generated_at: Utc::now().to_rfc3339(),
+                source: "live".to_owned(),
+                status: "ready".to_owned(),
+                error: None,
+            })
+        })
+        .await
+    }
+
+    /// Loads recorded lesson replay metadata from Hetang Yuketang (`pro.yuketang.cn`, read-only).
+    pub async fn load_yuketang_replay_info(
+        &mut self,
+        lesson_id: u64,
+    ) -> Result<YuketangReplayInfoResultDto, String> {
+        crate::telemetry::observe("yuketang", "load_yuketang_replay_info", async {
+            self.allow_live_operation()?;
+            if lesson_id == 0 {
+                return self.fail("雨课堂课程回放 ID 不能为 0");
+            }
+            let user = self.ensure_identity_user_for_live_read().await?;
+            let adapter = self
+                .build_yuketang_read_adapter()
+                .map_err(|e| self.record_error(e))?;
+
+            let info = adapter.replay_info(lesson_id).await.map_err(|e| match e {
+                crate::yuketang_read::YuketangAdapterError::SessionExpired => {
+                    self.record_error("荷塘雨课堂会话未建立或已过期，请先登录雨课堂")
+                }
+                other => self.record_error(format!("读取雨课堂回放信息失败: {other}")),
+            })?;
+
+            self.last_error = None;
+            self.persist_resume_state_after_live_read(&user, "yuketang_replay_info");
+            Ok(YuketangReplayInfoResultDto {
+                replay: YuketangReplayInfoDto {
+                    lesson_id: info.lesson_id,
+                    title: info.title,
+                    duration_seconds: info.duration_seconds,
+                    video_url: info.video_url,
+                    created_at: info.created_at.map(|dt| dt.to_rfc3339()),
+                },
+                generated_at: Utc::now().to_rfc3339(),
+                source: "live".to_owned(),
+                status: "ready".to_owned(),
+                error: None,
+            })
+        })
+        .await
+    }
+
+    /// Loads presentation slides from Hetang Yuketang (`pro.yuketang.cn`, read-only).
+    pub async fn load_yuketang_presentation_detail(
+        &mut self,
+        presentation_id: u64,
+    ) -> Result<YuketangPresentationDetailResultDto, String> {
+        crate::telemetry::observe("yuketang", "load_yuketang_presentation_detail", async {
+            self.allow_live_operation()?;
+            if presentation_id == 0 {
+                return self.fail("雨课堂课件 ID 不能为 0");
+            }
+            let user = self.ensure_identity_user_for_live_read().await?;
+            let adapter = self
+                .build_yuketang_read_adapter()
+                .map_err(|e| self.record_error(e))?;
+
+            let detail = adapter
+                .presentation_detail(presentation_id)
+                .await
+                .map_err(|e| match e {
+                    crate::yuketang_read::YuketangAdapterError::SessionExpired => {
+                        self.record_error("荷塘雨课堂会话未建立或已过期，请先登录雨课堂")
+                    }
+                    other => self.record_error(format!("读取雨课堂课件详情失败: {other}")),
+                })?;
+
+            let slides = detail
+                .slides
+                .into_iter()
+                .map(|s| YuketangSlideDto {
+                    index: s.index,
+                    cover_url: s.cover_url,
+                    thumbnail_url: s.thumbnail_url,
+                    has_problem: s.has_problem,
+                })
+                .collect();
+
+            self.last_error = None;
+            self.persist_resume_state_after_live_read(&user, "yuketang_presentation_detail");
+            Ok(YuketangPresentationDetailResultDto {
+                presentation: YuketangPresentationDetailDto {
+                    presentation_id: detail.presentation_id,
+                    title: detail.title,
+                    slides,
+                },
+                generated_at: Utc::now().to_rfc3339(),
+                source: "live".to_owned(),
+                status: "ready".to_owned(),
+                error: None,
+            })
+        })
+        .await
+    }
+
+    /// Loads the authenticated user's profile from Hetang Yuketang (`pro.yuketang.cn`, read-only).
+    /// Tries `GET /v2/api/web/userinfo` first and falls back to `GET /api/v3/user/basic-info`
+    /// on non-auth parse failures.
+    pub async fn load_yuketang_user_info(&mut self) -> Result<YuketangUserInfoResultDto, String> {
+        crate::telemetry::observe("yuketang", "load_yuketang_user_info", async {
+            self.allow_live_operation()?;
+            let user = self.ensure_identity_user_for_live_read().await?;
+            let adapter = self
+                .build_yuketang_read_adapter()
+                .map_err(|e| self.record_error(e))?;
+
+            let info = match adapter.user_info().await {
+                Ok(info) => info,
+                Err(crate::yuketang_read::YuketangAdapterError::SessionExpired) => {
+                    return Err(self.record_error("荷塘雨课堂会话未建立或已过期，请先登录雨课堂"));
+                }
+                Err(_) => adapter.basic_user_info().await.map_err(|e| match e {
+                    crate::yuketang_read::YuketangAdapterError::SessionExpired => {
+                        self.record_error("荷塘雨课堂会话未建立或已过期，请先登录雨课堂")
+                    }
+                    other => self.record_error(format!("读取雨课堂用户信息失败: {other}")),
+                })?,
+            };
+
+            self.last_error = None;
+            self.persist_resume_state_after_live_read(&user, "yuketang_user_info");
+            Ok(YuketangUserInfoResultDto {
+                user: YuketangUserInfoDto {
+                    user_id: info.user_id,
+                    name: info.name,
+                    school_number: info.school_number,
+                    school_name: info.school_name,
+                    avatar_url: info.avatar_url,
+                    email: info.email,
+                },
+                generated_at: Utc::now().to_rfc3339(),
+                source: "live".to_owned(),
+                status: "ready".to_owned(),
+                error: None,
+            })
+        })
+        .await
+    }
+
+    /// Loads v2 lesson-audience presentation slides from Hetang Yuketang
+    /// (`GET /v2/api/web/lessonaudience/presentation/{presentation_id}`, read-only).
+    pub async fn load_yuketang_lesson_presentation_detail(
+        &mut self,
+        lesson_id: u64,
+        presentation_id: u64,
+    ) -> Result<YuketangPresentationDetailResultDto, String> {
+        crate::telemetry::observe(
+            "yuketang",
+            "load_yuketang_lesson_presentation_detail",
+            async {
+                self.allow_live_operation()?;
+                let _ = lesson_id;
+                if presentation_id == 0 {
+                    return self.fail("雨课堂课件 ID 不能为 0");
+                }
+                let user = self.ensure_identity_user_for_live_read().await?;
+                let adapter = self
+                    .build_yuketang_read_adapter()
+                    .map_err(|e| self.record_error(e))?;
+
+                let detail = adapter
+                    .lesson_presentation_detail(presentation_id)
+                    .await
+                    .map_err(|e| match e {
+                        crate::yuketang_read::YuketangAdapterError::SessionExpired => {
+                            self.record_error("荷塘雨课堂会话未建立或已过期，请先登录雨课堂")
+                        }
+                        other => self.record_error(format!("读取雨课堂课堂课件详情失败: {other}")),
+                    })?;
+
+                let slides = detail
+                    .slides
+                    .into_iter()
+                    .map(|s| YuketangSlideDto {
+                        index: s.index,
+                        cover_url: s.cover_url,
+                        thumbnail_url: s.thumbnail_url,
+                        has_problem: s.has_problem,
+                    })
+                    .collect();
+
+                self.last_error = None;
+                self.persist_resume_state_after_live_read(
+                    &user,
+                    "yuketang_lesson_presentation_detail",
+                );
+                Ok(YuketangPresentationDetailResultDto {
+                    presentation: YuketangPresentationDetailDto {
+                        presentation_id: detail.presentation_id,
+                        title: detail.title,
+                        slides,
+                    },
+                    generated_at: Utc::now().to_rfc3339(),
+                    source: "live".to_owned(),
+                    status: "ready".to_owned(),
+                    error: None,
+                })
+            },
+        )
+        .await
+    }
+
+    /// Loads card / slide deck details from Hetang Yuketang (`pro.yuketang.cn`, read-only).
+    pub async fn load_yuketang_card_detail(
+        &mut self,
+        classroom_id: u64,
+        card_id: u64,
+    ) -> Result<YuketangCardDetailResultDto, String> {
+        crate::telemetry::observe("yuketang", "load_yuketang_card_detail", async {
+            self.allow_live_operation()?;
+            if classroom_id == 0 || card_id == 0 {
+                return self.fail("雨课堂班级 ID 或卡片 ID 不能为 0");
+            }
+            let user = self.ensure_identity_user_for_live_read().await?;
+            let adapter = self
+                .build_yuketang_read_adapter()
+                .map_err(|e| self.record_error(e))?;
+
+            let detail = adapter
+                .card_detail(classroom_id, card_id)
+                .await
+                .map_err(|e| match e {
+                    crate::yuketang_read::YuketangAdapterError::SessionExpired => {
+                        self.record_error("荷塘雨课堂会话未建立或已过期，请先登录雨课堂")
+                    }
+                    other => self.record_error(format!("读取雨课堂卡片详情失败: {other}")),
+                })?;
+
+            let slides = detail
+                .slides
+                .into_iter()
+                .map(|s| YuketangSlideDto {
+                    index: s.index,
+                    cover_url: s.cover_url,
+                    thumbnail_url: s.thumbnail_url,
+                    has_problem: s.has_problem,
+                })
+                .collect();
+
+            self.last_error = None;
+            self.persist_resume_state_after_live_read(&user, "yuketang_card_detail");
+            Ok(YuketangCardDetailResultDto {
+                card: YuketangCardDetailDto {
+                    card_id: detail.card_id,
+                    classroom_id: detail.classroom_id,
+                    title: detail.title,
+                    slide_count: detail.slide_count,
+                    slides,
+                },
+                generated_at: Utc::now().to_rfc3339(),
+                source: "live".to_owned(),
+                status: "ready".to_owned(),
+                error: None,
+            })
+        })
+        .await
+    }
+
+    /// Searches the Shuimu Discover library catalog (`discover.lib.tsinghua.edu.cn`, read-only).
+    pub async fn search_discover_catalog(
+        &mut self,
+        keyword: String,
+        scope: Option<String>,
+        sort: Option<String>,
+        offset: u32,
+        page_size: u32,
+    ) -> Result<DiscoverCatalogSearchResultDto, String> {
+        crate::telemetry::observe("discover_lib", "search_discover_catalog", async {
+            self.allow_live_operation()?;
+            let trimmed_keyword = keyword.trim().to_owned();
+            if trimmed_keyword.is_empty()
+                || trimmed_keyword.len() > 256
+                || trimmed_keyword.chars().any(char::is_control)
+            {
+                return self.fail("馆藏检索关键词无效");
+            }
+            let effective_scope = scope
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty() && !s.chars().any(char::is_control))
+                .unwrap_or(crate::discover_lib_read::DEFAULT_SEARCH_SCOPE)
+                .to_owned();
+            let effective_sort = sort
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty() && !s.chars().any(char::is_control))
+                .unwrap_or("rank")
+                .to_owned();
+            let effective_page_size = if page_size == 0 {
+                10
+            } else {
+                page_size.clamp(1, 50)
+            };
+
+            let adapter = self
+                .build_authenticated_discover_lib_adapter()
+                .map_err(|e| self.record_error(e))?;
+
+            let options = crate::discover_lib_read::DiscoverSearchOptions {
+                scope: effective_scope,
+                sort: effective_sort,
+                q_include: String::new(),
+                offset,
+                page_size: effective_page_size,
+            };
+
+            let page = adapter
+                .search_catalog(&trimmed_keyword, &options)
+                .await
+                .map_err(|e| self.record_error(format!("水木搜索馆藏检索失败: {e}")))?;
+
+            let hits = page
+                .hits
+                .into_iter()
+                .map(|h| DiscoverBookHitDto {
+                    record_id: h.record_id,
+                    title: h.title,
+                    creators: h.creators,
+                    contributors: h.contributors,
+                    publisher: h.publisher,
+                    creation_date: h.creation_date,
+                    resource_type: h.resource_type,
+                    edition: h.edition,
+                    language: h.language,
+                    isbns: h.isbns,
+                    issns: h.issns,
+                    availability: h.availability,
+                    call_number: h.call_number,
+                    location: h.location,
+                    holdings: h
+                        .holdings
+                        .into_iter()
+                        .map(|holding| DiscoverHoldingDto {
+                            library_code: holding.library_code,
+                            main_location: holding.main_location,
+                            sub_location: holding.sub_location,
+                            sub_location_code: holding.sub_location_code,
+                            call_number: holding.call_number,
+                            availability_status: holding.availability_status,
+                        })
+                        .collect(),
+                })
+                .collect();
+
+            self.last_error = None;
+            Ok(DiscoverCatalogSearchResultDto {
+                query: page.query,
+                scope: page.scope,
+                offset: page.offset,
+                page_size: page.page_size,
+                total: page.total,
+                first: page.first,
+                last: page.last,
+                hits,
+                generated_at: Utc::now().to_rfc3339(),
+                source: "live".to_owned(),
+                status: "ready".to_owned(),
+                error: None,
+            })
+        })
+        .await
+    }
+
+    /// Loads My Library account counters (loans, requests, fines) from `discover.lib.tsinghua.edu.cn`.
+    pub async fn load_discover_account_counters(
+        &mut self,
+    ) -> Result<DiscoverAccountCountersResultDto, String> {
+        crate::telemetry::observe("discover_lib", "load_discover_account_counters", async {
+            self.allow_live_operation()?;
+            let user = self.ensure_identity_user_for_live_read().await?;
+            let adapter = self
+                .build_authenticated_discover_lib_adapter()
+                .map_err(|e| self.record_error(e))?;
+
+            let counters = adapter.account_counters("zh_CN").await.map_err(|e| {
+                if e.is_session_expired() {
+                    self.record_error("我的图书馆认证令牌未建立或已过期，请重新登录水木搜索")
+                } else {
+                    self.record_error(format!("读取我的图书馆账户概览失败: {e}"))
+                }
+            })?;
+
+            self.last_error = None;
+            self.persist_resume_state_after_live_read(&user, "discover_lib_counters");
+            Ok(DiscoverAccountCountersResultDto {
+                loans: counters.loans,
+                requests: counters.requests,
+                fines: counters.fines,
+                generated_at: Utc::now().to_rfc3339(),
+                source: "live".to_owned(),
+                status: "ready".to_owned(),
+                error: None,
+            })
+        })
+        .await
+    }
+
+    /// Loads historical loan records from My Library (`discover.lib.tsinghua.edu.cn`).
+    pub async fn load_discover_loan_history(
+        &mut self,
+        offset: u32,
+        bulk: u32,
+    ) -> Result<DiscoverLibLoansResultDto, String> {
+        crate::telemetry::observe("discover_lib", "load_discover_loan_history", async {
+            self.allow_live_operation()?;
+            let user = self.ensure_identity_user_for_live_read().await?;
+            let adapter = self
+                .build_authenticated_discover_lib_adapter()
+                .map_err(|e| self.record_error(e))?;
+
+            let effective_offset = offset.max(1);
+            let effective_bulk = if bulk == 0 { 50 } else { bulk.clamp(1, 100) };
+
+            let page = adapter
+                .loan_history(effective_offset, effective_bulk)
+                .await
+                .map_err(|e| {
+                    if e.is_session_expired() {
+                        self.record_error("我的图书馆认证令牌未建立或已过期，请重新登录水木搜索")
+                    } else {
+                        self.record_error(format!("读取历史借阅记录失败: {e}"))
+                    }
+                })?;
+
+            let loans = page
+                .loans
+                .into_iter()
+                .map(|r| DiscoverLibLoanRecordDto {
+                    loan_id: r.loan_id,
+                    title: r.title,
+                    author: r.author,
+                    loan_date: r.loan_date,
+                    due_date: r.due_date,
+                    due_hour: r.due_hour,
+                    return_time: r.return_time,
+                    location: r.location,
+                    call_number: r.call_number,
+                    renewable: r.renewable,
+                    renewed: r.renewed,
+                    loan_status: r.loan_status,
+                    barcode: r.barcode,
+                    mms_id: r.mms_id,
+                })
+                .collect();
+
+            self.last_error = None;
+            self.persist_resume_state_after_live_read(&user, "discover_lib_loan_history");
+            Ok(DiscoverLibLoansResultDto {
+                loans,
+                has_more: page.has_more,
+                offset: page.offset,
+                bulk: page.bulk,
+                generated_at: Utc::now().to_rfc3339(),
+                source: "live".to_owned(),
+                status: "ready".to_owned(),
+                error: None,
+            })
+        })
+        .await
+    }
+
+    /// Loads active hold / reservation requests from My Library (`discover.lib.tsinghua.edu.cn`).
+    pub async fn load_discover_holds(&mut self) -> Result<DiscoverHoldsResultDto, String> {
+        crate::telemetry::observe("discover_lib", "load_discover_holds", async {
+            self.allow_live_operation()?;
+            let user = self.ensure_identity_user_for_live_read().await?;
+            let adapter = self
+                .build_authenticated_discover_lib_adapter()
+                .map_err(|e| self.record_error(e))?;
+
+            let holds = adapter
+                .holds()
+                .await
+                .map_err(|e| {
+                    if e.is_session_expired() {
+                        self.record_error("我的图书馆认证令牌未建立或已过期，请重新登录水木搜索")
+                    } else {
+                        self.record_error(format!("读取图书预约请求失败: {e}"))
+                    }
+                })?
+                .into_iter()
+                .map(|h| DiscoverHoldRecordDto {
+                    request_id: h.request_id,
+                    title: h.title,
+                    author: h.author,
+                    request_date: h.request_date,
+                    hold_status: h.hold_status,
+                    pickup_location: h.pickup_location,
+                    institution_name: h.institution_name,
+                })
+                .collect();
+
+            self.last_error = None;
+            self.persist_resume_state_after_live_read(&user, "discover_lib_holds");
+            Ok(DiscoverHoldsResultDto {
+                holds,
+                generated_at: Utc::now().to_rfc3339(),
+                source: "live".to_owned(),
+                status: "ready".to_owned(),
+                error: None,
+            })
+        })
+        .await
+    }
+
+    /// Cancels an active hold / reservation request in My Library (`discover.lib.tsinghua.edu.cn`).
+    pub async fn cancel_discover_hold(
+        &mut self,
+        request_id: String,
+    ) -> Result<DiscoverCancelHoldResultDto, String> {
+        crate::telemetry::observe("discover_lib", "cancel_discover_hold", async {
+            self.allow_live_operation()?;
+            let cleaned = request_id.trim().to_owned();
+            if cleaned.is_empty() || cleaned.chars().any(char::is_control) {
+                return self.fail("图书预约请求 ID 无效");
+            }
+
+            let user = self.ensure_identity_user_for_live_read().await?;
+            let adapter = self
+                .build_authenticated_discover_lib_adapter()
+                .map_err(|e| self.record_error(e))?;
+
+            adapter.cancel_hold(&cleaned).await.map_err(|e| {
+                if e.is_session_expired() {
+                    self.record_error("我的图书馆认证令牌未建立或已过期，请重新登录水木搜索")
+                } else {
+                    self.record_error(format!("取消图书预约失败: {e}"))
+                }
+            })?;
+
+            self.last_error = None;
+            self.persist_resume_state_after_live_read(&user, "discover_lib_cancel_hold");
+            Ok(DiscoverCancelHoldResultDto {
+                request_id: cleaned,
+                cancelled: true,
+                generated_at: Utc::now().to_rfc3339(),
+                source: "live".to_owned(),
+                status: "ready".to_owned(),
+                error: None,
+            })
+        })
+        .await
+    }
+
+    /// Loads unpaid fines / fees from My Library (`discover.lib.tsinghua.edu.cn`).
+    pub async fn load_discover_fines(&mut self) -> Result<DiscoverFinesResultDto, String> {
+        crate::telemetry::observe("discover_lib", "load_discover_fines", async {
+            self.allow_live_operation()?;
+            let user = self.ensure_identity_user_for_live_read().await?;
+            let adapter = self
+                .build_authenticated_discover_lib_adapter()
+                .map_err(|e| self.record_error(e))?;
+
+            let fines = adapter
+                .fines()
+                .await
+                .map_err(|e| {
+                    if e.is_session_expired() {
+                        self.record_error("我的图书馆认证令牌未建立或已过期，请重新登录水木搜索")
+                    } else {
+                        self.record_error(format!("读取图书馆欠费记录失败: {e}"))
+                    }
+                })?
+                .into_iter()
+                .map(|f| DiscoverFineRecordDto {
+                    fine_id: f.fine_id,
+                    title: f.title,
+                    description: f.description,
+                    fine_date: f.fine_date,
+                    fine_status: f.fine_status,
+                    amount: f.amount,
+                    institution_name: f.institution_name,
+                })
+                .collect();
+
+            self.last_error = None;
+            self.persist_resume_state_after_live_read(&user, "discover_lib_fines");
+            Ok(DiscoverFinesResultDto {
+                fines,
+                generated_at: Utc::now().to_rfc3339(),
+                source: "live".to_owned(),
+                status: "ready".to_owned(),
+                error: None,
+            })
+        })
+        .await
+    }
+
+    /// Searches files across Tsinghua Cloud Drive libraries (`cloud.tsinghua.edu.cn`, read-only).
+    pub async fn search_cloud_files(
+        &mut self,
+        query: String,
+        repo_id: Option<String>,
+        page: Option<u32>,
+        per_page: Option<u32>,
+    ) -> Result<CloudSearchFilesResultDto, String> {
+        crate::telemetry::observe("cloud", "search_cloud_files", async {
+            self.allow_live_operation()?;
+            let cleaned_query = query.trim().to_owned();
+            if cleaned_query.is_empty()
+                || cleaned_query.len() > 256
+                || cleaned_query.chars().any(char::is_control)
+            {
+                return self.fail("清华云盘文件搜索关键词无效");
+            }
+            let cleaned_repo = match repo_id {
+                Some(id) => {
+                    let trimmed = id.trim().to_owned();
+                    if trimmed.is_empty() {
+                        None
+                    } else if trimmed.chars().any(char::is_control) {
+                        return self.fail("清华云盘资料库 ID 无效");
+                    } else {
+                        Some(trimmed)
+                    }
+                }
+                None => None,
+            };
+            let effective_page = page.map(|p| p.max(1));
+            let effective_per_page = per_page.map(|pp| if pp == 0 { 25 } else { pp.clamp(1, 100) });
+
+            let user = self.ensure_identity_user_for_live_read().await?;
+            let adapter = self
+                .build_cloud_read_adapter()
+                .map_err(|e| self.record_error(e))?;
+
+            let mut result = adapter
+                .search_files(
+                    &cleaned_query,
+                    cleaned_repo.as_deref(),
+                    effective_page,
+                    effective_per_page,
+                )
+                .await;
+            if matches!(&result, Err(e) if e.is_unauthorized()) {
+                self.try_bootstrap_cloud_sso_session().await;
+                result = adapter
+                    .search_files(
+                        &cleaned_query,
+                        cleaned_repo.as_deref(),
+                        effective_page,
+                        effective_per_page,
+                    )
+                    .await;
+            }
+
+            let search_page = result.map_err(|e| {
+                if e.is_unauthorized() {
+                    self.record_error("清华云盘会话未建立或已过期，请先登录清华云盘")
+                } else {
+                    self.record_error(format!("搜索清华云盘文件失败: {e}"))
+                }
+            })?;
+
+            let results = search_page
+                .results
+                .into_iter()
+                .map(|hit| CloudSearchHitDto {
+                    repo_id: hit.repo_id,
+                    repo_name: hit.repo_name,
+                    fullpath: hit.fullpath,
+                    name: hit.name,
+                    is_dir: hit.is_dir,
+                    size: hit.size,
+                    mtime: hit.mtime,
+                    content_highlight: hit.content_highlight,
+                })
+                .collect();
+
+            self.last_error = None;
+            self.persist_resume_state_after_live_read(&user, "cloud_search");
+            Ok(CloudSearchFilesResultDto {
+                query: search_page.query,
+                total: search_page.total,
+                has_more: search_page.has_more,
+                results,
+                generated_at: Utc::now().to_rfc3339(),
+                source: "live".to_owned(),
+                status: "ready".to_owned(),
+                error: None,
+            })
+        })
+        .await
+    }
+
+    /// Resolves a temporary direct download URL for a file on Tsinghua Cloud Drive (read-only).
+    pub async fn get_cloud_file_download_link(
+        &mut self,
+        repo_id: String,
+        path: String,
+        reuse: bool,
+    ) -> Result<CloudFileDownloadLinkResultDto, String> {
+        crate::telemetry::observe("cloud", "get_cloud_file_download_link", async {
+            self.allow_live_operation()?;
+            let cleaned_repo = repo_id.trim().to_owned();
+            if cleaned_repo.is_empty() || cleaned_repo.chars().any(char::is_control) {
+                return self.fail("清华云盘资料库 ID 无效");
+            }
+            let cleaned_path = path.trim().to_owned();
+            if cleaned_path.is_empty()
+                || cleaned_path == "/"
+                || cleaned_path.chars().any(char::is_control)
+            {
+                return self.fail("清华云盘文件路径无效");
+            }
+            let normalized_path = if cleaned_path.starts_with('/') {
+                cleaned_path
+            } else {
+                format!("/{cleaned_path}")
+            };
+
+            let user = self.ensure_identity_user_for_live_read().await?;
+            let adapter = self
+                .build_cloud_read_adapter()
+                .map_err(|e| self.record_error(e))?;
+
+            let mut result = adapter
+                .file_download_link(&cleaned_repo, &normalized_path, reuse)
+                .await;
+            if matches!(&result, Err(e) if e.is_unauthorized()) {
+                self.try_bootstrap_cloud_sso_session().await;
+                result = adapter
+                    .file_download_link(&cleaned_repo, &normalized_path, reuse)
+                    .await;
+            }
+
+            let download_url = result.map_err(|e| {
+                if e.is_unauthorized() {
+                    self.record_error("清华云盘会话未建立或已过期，请先登录清华云盘")
+                } else {
+                    self.record_error(format!("获取清华云盘文件下载链接失败: {e}"))
+                }
+            })?;
+
+            self.last_error = None;
+            self.persist_resume_state_after_live_read(&user, "cloud_download_link");
+            Ok(CloudFileDownloadLinkResultDto {
+                repo_id: cleaned_repo,
+                path: normalized_path,
+                download_url,
+                generated_at: Utc::now().to_rfc3339(),
+                source: "live".to_owned(),
+                status: "ready".to_owned(),
+                error: None,
+            })
+        })
+        .await
+    }
+
+    /// Lists share links on Tsinghua Cloud Drive (`cloud.tsinghua.edu.cn`, read-only).
+    pub async fn load_cloud_share_links(
+        &mut self,
+        repo_id: Option<String>,
+        path: Option<String>,
+    ) -> Result<CloudShareLinksResultDto, String> {
+        crate::telemetry::observe("cloud", "load_cloud_share_links", async {
+            self.allow_live_operation()?;
+            let cleaned_repo = match repo_id {
+                Some(id) => {
+                    let trimmed = id.trim().to_owned();
+                    if trimmed.is_empty() {
+                        None
+                    } else if trimmed.chars().any(char::is_control) {
+                        return self.fail("清华云盘资料库 ID 无效");
+                    } else {
+                        Some(trimmed)
+                    }
+                }
+                None => None,
+            };
+            let cleaned_path = match path {
+                Some(p) => {
+                    let trimmed = p.trim().to_owned();
+                    if trimmed.is_empty() {
+                        None
+                    } else if trimmed.chars().any(char::is_control) {
+                        return self.fail("清华云盘路径无效");
+                    } else {
+                        Some(trimmed)
+                    }
+                }
+                None => None,
+            };
+
+            let user = self.ensure_identity_user_for_live_read().await?;
+            let adapter = self
+                .build_cloud_read_adapter()
+                .map_err(|e| self.record_error(e))?;
+
+            let mut result = adapter
+                .list_share_links(cleaned_repo.as_deref(), cleaned_path.as_deref())
+                .await;
+            if matches!(&result, Err(e) if e.is_unauthorized()) {
+                self.try_bootstrap_cloud_sso_session().await;
+                result = adapter
+                    .list_share_links(cleaned_repo.as_deref(), cleaned_path.as_deref())
+                    .await;
+            }
+
+            let links = result
+                .map_err(|e| {
+                    if e.is_unauthorized() {
+                        self.record_error("清华云盘会话未建立或已过期，请先登录清华云盘")
+                    } else {
+                        self.record_error(format!("读取清华云盘分享链接失败: {e}"))
+                    }
+                })?
+                .into_iter()
+                .map(|link| CloudShareLinkDto {
+                    token: link.token,
+                    link: link.link,
+                    repo_id: link.repo_id,
+                    repo_name: link.repo_name,
+                    path: link.path,
+                    obj_name: link.obj_name,
+                    is_dir: link.is_dir,
+                    is_expired: link.is_expired,
+                    expire_date: link.expire_date,
+                    ctime: link.ctime,
+                    view_cnt: link.view_cnt,
+                    username: link.username,
+                    permissions: CloudSharePermissionsDto {
+                        can_edit: link.permissions.can_edit,
+                        can_download: link.permissions.can_download,
+                        can_upload: link.permissions.can_upload,
+                    },
+                })
+                .collect();
+
+            self.last_error = None;
+            self.persist_resume_state_after_live_read(&user, "cloud_share_links");
+            Ok(CloudShareLinksResultDto {
+                links,
+                generated_at: Utc::now().to_rfc3339(),
+                source: "live".to_owned(),
+                status: "ready".to_owned(),
+                error: None,
+            })
+        })
+        .await
+    }
+
+    fn build_mail_write_adapter(&self) -> Result<crate::mail_write::MailWriteAdapter, String> {
+        let read_adapter = self.build_mail_read_adapter()?;
+        crate::mail_write::MailWriteAdapter::new(
+            self.identity.transport().clone(),
+            read_adapter.sid().to_owned(),
+        )
+        .map_err(|e| format!("清华邮箱写操作适配器初始化失败: {e}"))
+    }
+
+    /// Loads account profile attributes from Tsinghua Student Mail (`mails.tsinghua.edu.cn`, read-only).
+    pub async fn load_mail_user_profile(&mut self) -> Result<MailUserProfileResultDto, String> {
+        crate::telemetry::observe("mail", "load_mail_user_profile", async {
+            self.allow_live_operation()?;
+            let user = self.ensure_identity_user_for_live_read().await?;
+            let adapter = self
+                .build_mail_read_adapter()
+                .map_err(|e| self.record_error(e))?;
+
+            let profile = adapter.user_profile().await.map_err(|e| match e {
+                crate::mail_read::MailAdapterError::SessionExpired
+                | crate::mail_read::MailAdapterError::MissingSessionId => {
+                    self.record_error("清华邮箱会话已过期，请重新登录清华邮箱")
+                }
+                other => self.record_error(format!("读取清华邮箱用户资料失败: {other}")),
+            })?;
+
+            self.last_error = None;
+            self.persist_resume_state_after_live_read(&user, "mail_user_profile");
+            Ok(MailUserProfileResultDto {
+                email: profile.email,
+                display_name: profile.display_name,
+                generated_at: Utc::now().to_rfc3339(),
+                source: "live".to_owned(),
+                status: "ready".to_owned(),
+                error: None,
+            })
+        })
+        .await
+    }
+
+    /// Marks one or more Tsinghua Student Mail messages as read or unread (safe flag update).
+    pub async fn mark_mail_read(
+        &mut self,
+        mids: Vec<String>,
+        read: bool,
+    ) -> Result<MailMutationResultDto, String> {
+        crate::telemetry::observe("mail", "mark_mail_read", async {
+            self.allow_live_operation()?;
+            let cleaned: Vec<String> = mids
+                .into_iter()
+                .map(|m| m.trim().to_owned())
+                .filter(|m| !m.is_empty() && !m.chars().any(char::is_control))
+                .collect();
+            if cleaned.is_empty() {
+                return self.fail("请至少提供一个有效的邮件 ID");
+            }
+
+            let user = self.ensure_identity_user_for_live_read().await?;
+            let adapter = self
+                .build_mail_write_adapter()
+                .map_err(|e| self.record_error(e))?;
+
+            let result = adapter.mark_read(&cleaned, read).await.map_err(|e| match e {
+                crate::mail_write::MailWriteError::SessionExpired
+                | crate::mail_write::MailWriteError::MissingSessionId => {
+                    self.record_error("清华邮箱会话已过期，请重新登录清华邮箱")
+                }
+                other => self.record_error(format!("更新邮件已读状态失败: {other}")),
+            })?;
+
+            self.last_error = None;
+            self.persist_resume_state_after_live_read(&user, "mail_mark_read");
+            Ok(MailMutationResultDto {
+                operation: result.operation,
+                affected_ids: result.affected_ids,
+                generated_at: Utc::now().to_rfc3339(),
+                source: "live".to_owned(),
+                status: "ready".to_owned(),
+                error: None,
+            })
+        })
+        .await
+    }
+
+    /// Marks one or more Tsinghua Student Mail messages as flagged/starred or unflagged (safe flag update).
+    pub async fn mark_mail_flagged(
+        &mut self,
+        mids: Vec<String>,
+        flagged: bool,
+    ) -> Result<MailMutationResultDto, String> {
+        crate::telemetry::observe("mail", "mark_mail_flagged", async {
+            self.allow_live_operation()?;
+            let cleaned: Vec<String> = mids
+                .into_iter()
+                .map(|m| m.trim().to_owned())
+                .filter(|m| !m.is_empty() && !m.chars().any(char::is_control))
+                .collect();
+            if cleaned.is_empty() {
+                return self.fail("请至少提供一个有效的邮件 ID");
+            }
+
+            let user = self.ensure_identity_user_for_live_read().await?;
+            let adapter = self
+                .build_mail_write_adapter()
+                .map_err(|e| self.record_error(e))?;
+
+            let result = adapter
+                .mark_flagged(&cleaned, flagged)
+                .await
+                .map_err(|e| match e {
+                    crate::mail_write::MailWriteError::SessionExpired
+                    | crate::mail_write::MailWriteError::MissingSessionId => {
+                        self.record_error("清华邮箱会话已过期，请重新登录清华邮箱")
+                    }
+                    other => self.record_error(format!("更新邮件星标状态失败: {other}")),
+                })?;
+
+            self.last_error = None;
+            self.persist_resume_state_after_live_read(&user, "mail_mark_flagged");
+            Ok(MailMutationResultDto {
+                operation: result.operation,
+                affected_ids: result.affected_ids,
+                generated_at: Utc::now().to_rfc3339(),
+                source: "live".to_owned(),
+                status: "ready".to_owned(),
+                error: None,
+            })
+        })
+        .await
+    }
+
+    async fn ensure_sports_venue_session(&mut self, user: &UserIdentity) -> Result<(), String> {
+        self.ensure_sports_reader_session(user).await?;
+        let needs_token = self
+            .sports_adapter
+            .as_ref()
+            .is_some_and(|adapter| !adapter.has_venue_token());
+        if needs_token {
+            let token = {
+                let Some(adapter) = self.sports_adapter.as_ref() else {
+                    return self.fail("体育场馆服务会话未建立");
+                };
+                self.establish_sports_venue_token(adapter).await
+            };
+            if let Ok(token) = token {
+                if let Some(adapter) = self.sports_adapter.as_mut() {
+                    adapter.set_venue_token(token);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Loads personal credit-score records from the new sports venue system (read-only).
+    pub async fn load_sports_venue_credit(
+        &mut self,
+        page_num: u32,
+        page_size: u32,
+    ) -> Result<SportsVenueCreditResultDto, String> {
+        crate::telemetry::observe("sports", "load_sports_venue_credit", async {
+            self.allow_live_operation()?;
+            let user = self.ensure_identity_user_for_live_read().await?;
+            self.ensure_sports_venue_session(&user).await?;
+
+            let effective_page = page_num.max(1);
+            let effective_size = if page_size == 0 {
+                20
+            } else {
+                page_size.clamp(1, 100)
+            };
+
+            let result = {
+                let Some(adapter) = self.sports_adapter.as_ref() else {
+                    return self.fail("体育场馆服务会话未建立");
+                };
+                adapter
+                    .read_venue_user_credit(effective_page, effective_size)
+                    .await
+            };
+
+            let records = result
+                .map_err(|e| {
+                    if e.is_session_expired() {
+                        self.record_error("体育场馆新系统会话未建立或已过期，请重新登录")
+                    } else {
+                        self.record_error(format!("读取体育场馆信用记录失败: {e}"))
+                    }
+                })?
+                .into_iter()
+                .map(|r| SportsVenueCreditRecordDto {
+                    scene_name: r.scene_name,
+                    occur_date: r.occur_date,
+                    score: r.score,
+                    kind_type: r.kind_type,
+                    active: r.active,
+                    memo: r.memo,
+                })
+                .collect();
+
+            self.last_error = None;
+            self.persist_resume_state_after_live_read(&user, "sports_venue_credit");
+            Ok(SportsVenueCreditResultDto {
+                page_num: effective_page,
+                page_size: effective_size,
+                records,
+                generated_at: Utc::now().to_rfc3339(),
+                source: "live".to_owned(),
+                status: "ready".to_owned(),
+                error: None,
+            })
+        })
+        .await
+    }
+
+    /// Loads historical reservation records from the new sports venue system (read-only).
+    pub async fn load_sports_venue_history(
+        &mut self,
+        year: String,
+        start_date: String,
+        end_date: String,
+        page_num: u32,
+        page_size: u32,
+    ) -> Result<SportsVenueHistoryResultDto, String> {
+        crate::telemetry::observe("sports", "load_sports_venue_history", async {
+            self.allow_live_operation()?;
+            let cleaned_year = year.trim().to_owned();
+            let cleaned_start = start_date.trim().to_owned();
+            let cleaned_end = end_date.trim().to_owned();
+            if cleaned_year.chars().any(char::is_control)
+                || cleaned_start.chars().any(char::is_control)
+                || cleaned_end.chars().any(char::is_control)
+            {
+                return self.fail("体育场馆历史记录查询参数无效");
+            }
+
+            let user = self.ensure_identity_user_for_live_read().await?;
+            self.ensure_sports_venue_session(&user).await?;
+
+            let effective_page = page_num.max(1);
+            let effective_size = if page_size == 0 {
+                20
+            } else {
+                page_size.clamp(1, 100)
+            };
+
+            let result = {
+                let Some(adapter) = self.sports_adapter.as_ref() else {
+                    return self.fail("体育场馆服务会话未建立");
+                };
+                adapter
+                    .read_venue_history_records(
+                        &cleaned_year,
+                        &cleaned_start,
+                        &cleaned_end,
+                        effective_page,
+                        effective_size,
+                    )
+                    .await
+            };
+
+            let records = result
+                .map_err(|e| {
+                    if e.is_session_expired() {
+                        self.record_error("体育场馆新系统会话未建立或已过期，请重新登录")
+                    } else {
+                        self.record_error(format!("读取体育场馆历史预约记录失败: {e}"))
+                    }
+                })?
+                .into_iter()
+                .map(|r| SportsVenueHistoryRecordDto {
+                    resv_uuid: r.resv_uuid,
+                    scene_name: r.scene_name,
+                    site_names: r.site_names,
+                    title: r.title,
+                    resv_time: r.resv_time,
+                    status: r.status,
+                })
+                .collect();
+
+            self.last_error = None;
+            self.persist_resume_state_after_live_read(&user, "sports_venue_history");
+            Ok(SportsVenueHistoryResultDto {
+                year: cleaned_year,
+                page_num: effective_page,
+                page_size: effective_size,
+                records,
+                generated_at: Utc::now().to_rfc3339(),
+                source: "live".to_owned(),
+                status: "ready".to_owned(),
+                error: None,
+            })
+        })
+        .await
+    }
+
+    /// Loads period availability slots from the new sports venue system (read-only).
+    #[allow(clippy::too_many_arguments)]
+    pub async fn load_sports_venue_period_availability(
+        &mut self,
+        scene_uuid: String,
+        site_uuid: String,
+        site_type: String,
+        start_date: String,
+        end_date: String,
+        start_time: String,
+        end_time: String,
+    ) -> Result<SportsVenuePeriodAvailabilityResultDto, String> {
+        crate::telemetry::observe("sports", "load_sports_venue_period_availability", async {
+            self.allow_live_operation()?;
+            let cleaned_scene = scene_uuid.trim().to_owned();
+            let cleaned_site = site_uuid.trim().to_owned();
+            let cleaned_site_type = site_type.trim().to_owned();
+            let cleaned_start_date = start_date.trim().to_owned();
+            let cleaned_end_date = end_date.trim().to_owned();
+            let cleaned_start_time = start_time.trim().to_owned();
+            let cleaned_end_time = end_time.trim().to_owned();
+            if cleaned_scene.is_empty()
+                || cleaned_site.is_empty()
+                || [
+                    &cleaned_scene,
+                    &cleaned_site,
+                    &cleaned_site_type,
+                    &cleaned_start_date,
+                    &cleaned_end_date,
+                    &cleaned_start_time,
+                    &cleaned_end_time,
+                ]
+                .into_iter()
+                .any(|s| s.chars().any(char::is_control))
+            {
+                return self.fail("体育场馆时段可用性查询参数无效");
+            }
+
+            let user = self.ensure_identity_user_for_live_read().await?;
+            self.ensure_sports_venue_session(&user).await?;
+
+            let result = {
+                let Some(adapter) = self.sports_adapter.as_ref() else {
+                    return self.fail("体育场馆服务会话未建立");
+                };
+                adapter
+                    .read_venue_period_availability(
+                        &cleaned_scene,
+                        &cleaned_site,
+                        &cleaned_site_type,
+                        &cleaned_start_date,
+                        &cleaned_end_date,
+                        &cleaned_start_time,
+                        &cleaned_end_time,
+                    )
+                    .await
+            };
+
+            let slots = result
+                .map_err(|e| {
+                    if e.is_session_expired() {
+                        self.record_error("体育场馆新系统会话未建立或已过期，请重新登录")
+                    } else {
+                        self.record_error(format!("读取体育场馆时段可用性失败: {e}"))
+                    }
+                })?
+                .into_iter()
+                .map(|slot| SportsVenuePeriodSlotDto {
+                    current_date: slot.current_date,
+                    available: slot.available,
+                    open_ranges: slot
+                        .open_ranges
+                        .into_iter()
+                        .map(|(start_time, end_time)| SportsVenueTimeRangeDto {
+                            start_time,
+                            end_time,
+                        })
+                        .collect(),
+                })
+                .collect();
+
+            self.last_error = None;
+            self.persist_resume_state_after_live_read(&user, "sports_venue_period_availability");
+            Ok(SportsVenuePeriodAvailabilityResultDto {
+                scene_uuid: cleaned_scene,
+                site_uuid: cleaned_site,
+                slots,
+                generated_at: Utc::now().to_rfc3339(),
+                source: "live".to_owned(),
+                status: "ready".to_owned(),
+                error: None,
+            })
+        })
+        .await
+    }
+
+    /// Reads the undergraduate course-selection wish / priority list (`zySearch`, read-only).
+    pub async fn load_course_selection_wish_list(
+        &mut self,
+        term: Option<String>,
+    ) -> Result<CourseSelectionSelectedResultDto, String> {
+        crate::telemetry::observe("course_selection", "load_course_selection_wish_list", async {
+            self.allow_live_operation()?;
+            let user = self.ensure_identity_user_for_live_read().await?;
+            self.apply_reference_academic_stage(&user);
+            let resolved_term = self
+                .resolve_course_selection_term(term)
+                .map_err(|e| self.record_error(e))?;
+            let (adapter, stage_label) = self
+                .build_course_selection_adapter()
+                .map_err(|e| self.record_error(e))?;
+
+            let records = adapter
+                .read_wish_list(&resolved_term)
+                .await
+                .map_err(|e| match e {
+                    crate::course_selection_read::CourseSelectionError::UnsupportedGraduateWishList => {
+                        self.record_error("研究生选课系统不支持志愿列表查询")
+                    }
+                    other => self.record_error(format!("读取选课志愿列表失败: {other}")),
+                })?;
+
+            let courses = records
+                .into_iter()
+                .map(|r| SelectedCourseRecordDto {
+                    stage: match r.stage {
+                        crate::course_selection_read::CourseSelectionStage::Undergraduate => {
+                            "undergraduate".to_owned()
+                        }
+                        crate::course_selection_read::CourseSelectionStage::Graduate => {
+                            "graduate".to_owned()
+                        }
+                    },
+                    course_code: r.course_code,
+                    course_sequence: r.course_sequence,
+                    course_name: r.course_name,
+                    credits: r.credits,
+                    instructor: r.instructor,
+                    schedule_text: r.schedule_text,
+                    location: r.location,
+                    department: r.department,
+                    course_category: r.course_category,
+                    priority_tier: r.priority_tier,
+                    status: match r.status {
+                        crate::course_selection_read::CourseSelectionStatus::Selected => {
+                            "selected".to_owned()
+                        }
+                        crate::course_selection_read::CourseSelectionStatus::PendingLottery => {
+                            "pending_lottery".to_owned()
+                        }
+                        crate::course_selection_read::CourseSelectionStatus::Waitlisted => {
+                            "waitlisted".to_owned()
+                        }
+                        crate::course_selection_read::CourseSelectionStatus::Dropped => {
+                            "dropped".to_owned()
+                        }
+                        crate::course_selection_read::CourseSelectionStatus::Unknown(raw) => raw,
+                    },
+                    remark: r.remark,
+                })
+                .collect();
+
+            self.last_error = None;
+            self.persist_resume_state_after_live_read(&user, "course_selection_wish_list");
+            Ok(CourseSelectionSelectedResultDto {
+                term: resolved_term,
+                stage: stage_label.to_owned(),
+                courses,
+                generated_at: Utc::now().to_rfc3339(),
+                source: "live".to_owned(),
+                status: "ready".to_owned(),
+                error: None,
+            })
+        })
+        .await
+    }
+
+    /// Searches recruitment and internship postings from Tsinghua Career Center (read-only).
+    pub async fn search_career_jobs(
+        &mut self,
+        keyword: Option<String>,
+        employer: Option<String>,
+        location: Option<String>,
+        job_type: Option<String>,
+        degree: Option<String>,
+        page: u32,
+    ) -> Result<CareerJobsResultDto, String> {
+        crate::telemetry::observe("career", "search_career_jobs", async {
+            self.allow_live_operation()?;
+            let clean_opt = |opt: Option<String>| -> Result<Option<String>, String> {
+                match opt {
+                    Some(v) => {
+                        let trimmed = v.trim().to_owned();
+                        if trimmed.is_empty() {
+                            Ok(None)
+                        } else if trimmed.len() > 256 || trimmed.chars().any(char::is_control) {
+                            Err("就业招聘检索条件无效".to_owned())
+                        } else {
+                            Ok(Some(trimmed))
+                        }
+                    }
+                    None => Ok(None),
+                }
+            };
+
+            let effective_page = page.max(1);
+            let query = crate::career_read::CareerJobQuery {
+                keyword: clean_opt(keyword).map_err(|e| self.record_error(e))?,
+                employer: clean_opt(employer).map_err(|e| self.record_error(e))?,
+                location: clean_opt(location).map_err(|e| self.record_error(e))?,
+                job_type: clean_opt(job_type).map_err(|e| self.record_error(e))?,
+                degree: clean_opt(degree).map_err(|e| self.record_error(e))?,
+                page: effective_page,
+            };
+
+            let adapter = crate::career_read::CareerAdapter::new(self.identity.transport().clone());
+            let jobs = adapter
+                .search_jobs(&query)
+                .await
+                .map_err(|e| self.record_error(format!("搜索清华就业招聘信息失败: {e}")))?
+                .into_iter()
+                .map(|job| CareerJobDto {
+                    id: job.id,
+                    title: job.title,
+                    employer: job.employer,
+                    publish_date: job.publish_date,
+                    scope: job.scope,
+                    detail_url: job.detail_url,
+                })
+                .collect();
+
+            self.last_error = None;
+            Ok(CareerJobsResultDto {
+                page: effective_page,
+                jobs,
+                generated_at: Utc::now().to_rfc3339(),
+                source: "live".to_owned(),
+                status: "ready".to_owned(),
+                error: None,
+            })
+        })
+        .await
     }
 }
 

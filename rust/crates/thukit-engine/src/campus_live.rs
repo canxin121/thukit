@@ -933,7 +933,11 @@ pub fn map_calendar_records(
             schedule.push(ScheduleItem {
                 id: stable_uuid("registrar-event", &identity),
                 title: event.title.clone(),
-                kind: schedule_kind(event.category.as_deref(), event.course_code.is_some()),
+                kind: schedule_kind(
+                    event.category.as_deref(),
+                    &event.title,
+                    event.course_code.is_some(),
+                ),
                 starts_at,
                 ends_at: Some(ends_at),
                 all_day: false,
@@ -942,12 +946,7 @@ pub fn map_calendar_records(
                     .course_code
                     .as_deref()
                     .map(|code| stable_uuid("learn-course", code)),
-                description: event
-                    .instructor
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|value| !value.is_empty())
-                    .map(|value| format!("教师：{value}")),
+                description: build_registrar_event_description(event),
             });
         }
     }
@@ -958,9 +957,57 @@ pub fn map_calendar_records(
     Ok(schedule)
 }
 
-fn schedule_kind(category: Option<&str>, has_course_code: bool) -> ScheduleKind {
+fn build_registrar_event_description(event: &crate::registrar_client::RegistrarEvent) -> Option<String> {
+    let mut lines = Vec::new();
+    if let Some(instructor) = event
+        .instructor
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        lines.push(format!("教师：{instructor}"));
+    }
+    if let Some(seat) = event
+        .seat
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        lines.push(format!("座位号：{seat}"));
+    }
+    if let Some(note) = event
+        .note
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        let dup_title = note == event.title.trim();
+        let dup_location = event
+            .location
+            .as_deref()
+            .is_some_and(|loc| loc.trim() == note);
+        if !dup_title && !dup_location {
+            lines.push(note.to_owned());
+        }
+    }
+    if lines.is_empty() {
+        None
+    } else {
+        Some(lines.join("\n"))
+    }
+}
+
+fn schedule_kind(category: Option<&str>, title: &str, has_course_code: bool) -> ScheduleKind {
     let category = category.unwrap_or_default().to_ascii_lowercase();
-    if category.contains("exam") || category.contains("考试") {
+    let title_lower = title.to_ascii_lowercase();
+    let is_exam_title = title.contains("考试")
+        || title.contains("补考")
+        || title.contains("重修考")
+        || title.contains("随堂考")
+        || title.contains("期中测验")
+        || title.contains("期末测验")
+        || title_lower.contains("exam");
+    if category.contains("exam") || category.contains("考试") || is_exam_title {
         ScheduleKind::Exam
     } else if category.contains("deadline") || category.contains("作业") {
         ScheduleKind::Deadline
@@ -1150,5 +1197,40 @@ mod tests {
                 "Expired months ago",
             ]
         );
+    }
+
+    #[test]
+    fn schedule_kind_detects_exams_from_category_or_title_and_keeps_seat_note() {
+        use super::{build_registrar_event_description, schedule_kind};
+        use crate::domain::ScheduleKind;
+        use crate::registrar_client::RegistrarEvent;
+
+        assert_eq!(schedule_kind(Some("考试"), "工程硕士数学", true), ScheduleKind::Exam);
+        assert_eq!(schedule_kind(Some("课程"), "工程硕士数学期末考试", true), ScheduleKind::Exam);
+        assert_eq!(schedule_kind(None, "Algorithms Final Exam", true), ScheduleKind::Exam);
+        assert_eq!(schedule_kind(Some("课程"), "工程硕士数学", true), ScheduleKind::Course);
+
+        let event = RegistrarEvent {
+            id: Some("ev-1".to_owned()),
+            title: "工程硕士数学期末考试".to_owned(),
+            starts_at: NaiveDate::from_ymd_opt(2026, 12, 20)
+                .unwrap()
+                .and_hms_opt(8, 0, 0)
+                .unwrap(),
+            ends_at: NaiveDate::from_ymd_opt(2026, 12, 20)
+                .unwrap()
+                .and_hms_opt(10, 0, 0)
+                .unwrap(),
+            location: Some("六教6C300".to_owned()),
+            category: Some("考试".to_owned()),
+            course_code: Some("60420013".to_owned()),
+            instructor: Some("张老师".to_owned()),
+            seat: Some("A18".to_owned()),
+            note: Some("闭卷考试，请带学生证".to_owned()),
+        };
+        let desc = build_registrar_event_description(&event).expect("description should be built");
+        assert!(desc.contains("教师：张老师"));
+        assert!(desc.contains("座位号：A18"));
+        assert!(desc.contains("闭卷考试，请带学生证"));
     }
 }

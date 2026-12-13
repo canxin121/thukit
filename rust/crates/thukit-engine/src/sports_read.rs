@@ -1876,7 +1876,7 @@ pub(crate) fn append_venue_sign_query(url: &mut Url) {
     let raw = format!("appId={VENUE_APP_ID}&nonce={nonce}&timeStamp={ts}&key={key}");
     let mut hasher = Md5::new();
     hasher.update(raw.as_bytes());
-    let sign = format!("{:x}", hasher.finalize());
+    let sign: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
     url.query_pairs_mut()
         .append_pair("appId", VENUE_APP_ID)
         .append_pair("timeStamp", &ts)
