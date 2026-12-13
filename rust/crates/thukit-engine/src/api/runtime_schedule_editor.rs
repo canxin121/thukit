@@ -135,24 +135,51 @@ fn validate_stored_event(
     Ok(())
 }
 
+fn sanitize_path_segment(value: &str) -> String {
+    let cleaned: String = value
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if cleaned.is_empty() {
+        "default".to_owned()
+    } else {
+        cleaned
+    }
+}
+
 fn storage(
     runtime: &CampusRuntime,
     report: &CampusSemesterScheduleDto,
 ) -> Result<(JsonFileCache<LocalSchedule>, LocalSchedule), String> {
     let user = runtime.cache_user_for_read()?.ok_or("登录后编辑个人课表")?;
     let owner = cache_account_scope(&user.username);
-    let key = serde_json::to_string(&(
-        "personal-schedule-v1",
-        &owner,
-        &report.semester,
-        &report.stage,
-    ))
-    .map_err(|_| "课表存储无法初始化")?;
-    let cache = JsonFileCache::new(
-        account_cache_path(&runtime.cache_path, &key),
-        1,
-        "personal-schedule",
-    );
+    let cache_file_path = if let Some(sync_dir) = &runtime.sync_dir {
+        sync_dir
+            .join("campus")
+            .join("accounts")
+            .join(&owner)
+            .join(format!(
+                "schedule_edits_{}_{}.json",
+                sanitize_path_segment(&report.semester),
+                sanitize_path_segment(&report.stage),
+            ))
+    } else {
+        let key = serde_json::to_string(&(
+            "personal-schedule-v1",
+            &owner,
+            &report.semester,
+            &report.stage,
+        ))
+        .map_err(|_| "课表存储无法初始化")?;
+        account_cache_path(&runtime.cache_path, &key)
+    };
+    let cache = JsonFileCache::new(cache_file_path, 1, "personal-schedule");
     let state: LocalSchedule = cache
         .read_preserving_invalid()
         .map_err(|_| "本地课表读取失败，请检查存储后重试")?

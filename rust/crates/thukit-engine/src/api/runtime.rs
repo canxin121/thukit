@@ -2057,6 +2057,56 @@ pub struct CloudFileUploadResultDto {
     pub error: Option<String>,
 }
 
+/// Per-file diff status between the local sync directory and Tsinghua Cloud Drive.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CloudSyncFileDiffDto {
+    pub relative_path: String,
+    pub status: String,
+    pub local_size: Option<u64>,
+    pub remote_size: Option<u64>,
+    pub local_sha256: Option<String>,
+    pub remote_sha256: Option<String>,
+    pub local_mtime: Option<String>,
+    pub remote_mtime: Option<String>,
+    pub diff_lines: Vec<String>,
+}
+
+/// Result of inspecting diff between the local sync directory and Tsinghua Cloud Drive.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CloudSyncDiffResultDto {
+    pub repo_id: String,
+    pub repo_name: String,
+    pub remote_root: String,
+    pub files: Vec<CloudSyncFileDiffDto>,
+    pub generated_at: String,
+    pub source: String,
+    pub status: String,
+    pub error: Option<String>,
+}
+
+/// Per-file transfer result for a Tsinghua Cloud Drive push or pull operation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CloudSyncTransferItemDto {
+    pub relative_path: String,
+    pub direction: String,
+    pub bytes: u64,
+    pub ok: bool,
+    pub error: Option<String>,
+}
+
+/// Result of pushing or pulling files between the local sync directory and Tsinghua Cloud Drive.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CloudSyncTransferResultDto {
+    pub repo_id: String,
+    pub repo_name: String,
+    pub remote_root: String,
+    pub items: Vec<CloudSyncTransferItemDto>,
+    pub generated_at: String,
+    pub source: String,
+    pub status: String,
+    pub error: Option<String>,
+}
+
 /// Permissions attached to a Tsinghua Cloud Drive share link.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CloudSharePermissionsDto {
@@ -4094,6 +4144,7 @@ pub struct CampusRuntime {
     stage_selection_explicit: bool,
     stage_detected: bool,
     cache_path: PathBuf,
+    pub(crate) sync_dir: Option<PathBuf>,
     fingerprint: String,
     trusted_device_status: Option<String>,
     // This warning is intentionally coarse. It tells the user that the
@@ -5173,6 +5224,7 @@ impl CampusRuntime {
             stage_selection_explicit: false,
             stage_detected: !stage_auto_detection,
             cache_path,
+            sync_dir: None,
             fingerprint,
             trusted_device_status: None,
             credential_storage_warning: resume_storage_warning,
@@ -27585,6 +27637,290 @@ impl CampusRuntime {
             self.persist_resume_state_after_live_read(&user, "cloud_share_links");
             Ok(CloudShareLinksResultDto {
                 links,
+                generated_at: Utc::now().to_rfc3339(),
+                source: "live".to_owned(),
+                status: "ready".to_owned(),
+                error: None,
+            })
+        })
+        .await
+    }
+
+    /// Configures the local directory used for syncable user data and Tsinghua Cloud Drive sync.
+    pub fn configure_sync_dir(&mut self, sync_dir: String) -> Result<(), String> {
+        let trimmed = sync_dir.trim();
+        if trimmed.is_empty() {
+            self.sync_dir = None;
+        } else {
+            if trimmed.chars().any(char::is_control) {
+                return Err("云盘同步目录路径无效".to_owned());
+            }
+            self.sync_dir = Some(PathBuf::from(trimmed));
+        }
+        Ok(())
+    }
+
+    /// Inspects file-level diffs between the local sync directory and Tsinghua Cloud Drive.
+    pub async fn inspect_cloud_sync_diff(
+        &mut self,
+        sync_dir: String,
+        repo_id: Option<String>,
+    ) -> Result<CloudSyncDiffResultDto, String> {
+        crate::telemetry::observe("cloud", "inspect_cloud_sync_diff", async {
+            self.allow_live_operation()?;
+            let effective_sync_dir = {
+                let trimmed = sync_dir.trim();
+                if !trimmed.is_empty() {
+                    if trimmed.chars().any(char::is_control) {
+                        return self.fail("云盘同步目录路径无效");
+                    }
+                    PathBuf::from(trimmed)
+                } else {
+                    self.sync_dir
+                        .clone()
+                        .ok_or_else(|| self.record_error("未配置云盘同步目录"))?
+                }
+            };
+            let cleaned_repo = match repo_id {
+                Some(id) => {
+                    let trimmed = id.trim().to_owned();
+                    if trimmed.is_empty() {
+                        None
+                    } else if trimmed.chars().any(char::is_control) {
+                        return self.fail("清华云盘资料库 ID 无效");
+                    } else {
+                        Some(trimmed)
+                    }
+                }
+                None => None,
+            };
+
+            let user = self.ensure_identity_user_for_live_read().await?;
+            let read_adapter = self
+                .build_cloud_read_adapter()
+                .map_err(|e| self.record_error(e))?;
+
+            let mut result = crate::cloud_sync::inspect_cloud_sync_diff(
+                &read_adapter,
+                &effective_sync_dir,
+                cleaned_repo.as_deref(),
+            )
+            .await;
+            if matches!(&result, Err(msg) if msg.contains("会话未建立或已过期")) {
+                self.try_bootstrap_cloud_sso_session().await;
+                result = crate::cloud_sync::inspect_cloud_sync_diff(
+                    &read_adapter,
+                    &effective_sync_dir,
+                    cleaned_repo.as_deref(),
+                )
+                .await;
+            }
+
+            let report = result.map_err(|e| self.record_error(e))?;
+            let files = report
+                .files
+                .into_iter()
+                .map(|file| CloudSyncFileDiffDto {
+                    relative_path: file.relative_path,
+                    status: file.status.as_str().to_owned(),
+                    local_size: file.local_size,
+                    remote_size: file.remote_size,
+                    local_sha256: file.local_sha256,
+                    remote_sha256: file.remote_sha256,
+                    local_mtime: file.local_mtime,
+                    remote_mtime: file.remote_mtime,
+                    diff_lines: file.diff_lines,
+                })
+                .collect();
+
+            self.last_error = None;
+            self.persist_resume_state_after_live_read(&user, "cloud_sync_diff");
+            Ok(CloudSyncDiffResultDto {
+                repo_id: report.repo_id,
+                repo_name: report.repo_name,
+                remote_root: report.remote_root,
+                files,
+                generated_at: Utc::now().to_rfc3339(),
+                source: "live".to_owned(),
+                status: "ready".to_owned(),
+                error: None,
+            })
+        })
+        .await
+    }
+
+    /// Pushes selected local sync files to Tsinghua Cloud Drive.
+    pub async fn push_cloud_sync(
+        &mut self,
+        sync_dir: String,
+        repo_id: Option<String>,
+        relative_paths: Vec<String>,
+    ) -> Result<CloudSyncTransferResultDto, String> {
+        crate::telemetry::observe("cloud", "push_cloud_sync", async {
+            self.allow_live_operation()?;
+            let effective_sync_dir = {
+                let trimmed = sync_dir.trim();
+                if !trimmed.is_empty() {
+                    if trimmed.chars().any(char::is_control) {
+                        return self.fail("云盘同步目录路径无效");
+                    }
+                    PathBuf::from(trimmed)
+                } else {
+                    self.sync_dir
+                        .clone()
+                        .ok_or_else(|| self.record_error("未配置云盘同步目录"))?
+                }
+            };
+            let cleaned_repo = match repo_id {
+                Some(id) => {
+                    let trimmed = id.trim().to_owned();
+                    if trimmed.is_empty() {
+                        None
+                    } else if trimmed.chars().any(char::is_control) {
+                        return self.fail("清华云盘资料库 ID 无效");
+                    } else {
+                        Some(trimmed)
+                    }
+                }
+                None => None,
+            };
+
+            let user = self.ensure_identity_user_for_live_read().await?;
+            let read_adapter = self
+                .build_cloud_read_adapter()
+                .map_err(|e| self.record_error(e))?;
+            let write_adapter = self
+                .build_cloud_write_adapter()
+                .map_err(|e| self.record_error(e))?;
+
+            let mut result = crate::cloud_sync::push_cloud_sync(
+                &read_adapter,
+                &write_adapter,
+                &effective_sync_dir,
+                cleaned_repo.as_deref(),
+                &relative_paths,
+            )
+            .await;
+            if matches!(&result, Err(msg) if msg.contains("会话未建立或已过期")) {
+                self.try_bootstrap_cloud_sso_session().await;
+                result = crate::cloud_sync::push_cloud_sync(
+                    &read_adapter,
+                    &write_adapter,
+                    &effective_sync_dir,
+                    cleaned_repo.as_deref(),
+                    &relative_paths,
+                )
+                .await;
+            }
+
+            let report = result.map_err(|e| self.record_error(e))?;
+            let items = report
+                .items
+                .into_iter()
+                .map(|item| CloudSyncTransferItemDto {
+                    relative_path: item.relative_path,
+                    direction: item.direction,
+                    bytes: item.bytes,
+                    ok: item.ok,
+                    error: item.error,
+                })
+                .collect();
+
+            self.last_error = None;
+            self.persist_resume_state_after_live_read(&user, "cloud_sync_push");
+            Ok(CloudSyncTransferResultDto {
+                repo_id: report.repo_id,
+                repo_name: report.repo_name,
+                remote_root: report.remote_root,
+                items,
+                generated_at: Utc::now().to_rfc3339(),
+                source: "live".to_owned(),
+                status: "ready".to_owned(),
+                error: None,
+            })
+        })
+        .await
+    }
+
+    /// Pulls selected remote sync files from Tsinghua Cloud Drive into the local sync directory.
+    pub async fn pull_cloud_sync(
+        &mut self,
+        sync_dir: String,
+        repo_id: Option<String>,
+        relative_paths: Vec<String>,
+    ) -> Result<CloudSyncTransferResultDto, String> {
+        crate::telemetry::observe("cloud", "pull_cloud_sync", async {
+            self.allow_live_operation()?;
+            let effective_sync_dir = {
+                let trimmed = sync_dir.trim();
+                if !trimmed.is_empty() {
+                    if trimmed.chars().any(char::is_control) {
+                        return self.fail("云盘同步目录路径无效");
+                    }
+                    PathBuf::from(trimmed)
+                } else {
+                    self.sync_dir
+                        .clone()
+                        .ok_or_else(|| self.record_error("未配置云盘同步目录"))?
+                }
+            };
+            let cleaned_repo = match repo_id {
+                Some(id) => {
+                    let trimmed = id.trim().to_owned();
+                    if trimmed.is_empty() {
+                        None
+                    } else if trimmed.chars().any(char::is_control) {
+                        return self.fail("清华云盘资料库 ID 无效");
+                    } else {
+                        Some(trimmed)
+                    }
+                }
+                None => None,
+            };
+
+            let user = self.ensure_identity_user_for_live_read().await?;
+            let read_adapter = self
+                .build_cloud_read_adapter()
+                .map_err(|e| self.record_error(e))?;
+
+            let mut result = crate::cloud_sync::pull_cloud_sync(
+                &read_adapter,
+                &effective_sync_dir,
+                cleaned_repo.as_deref(),
+                &relative_paths,
+            )
+            .await;
+            if matches!(&result, Err(msg) if msg.contains("会话未建立或已过期")) {
+                self.try_bootstrap_cloud_sso_session().await;
+                result = crate::cloud_sync::pull_cloud_sync(
+                    &read_adapter,
+                    &effective_sync_dir,
+                    cleaned_repo.as_deref(),
+                    &relative_paths,
+                )
+                .await;
+            }
+
+            let report = result.map_err(|e| self.record_error(e))?;
+            let items = report
+                .items
+                .into_iter()
+                .map(|item| CloudSyncTransferItemDto {
+                    relative_path: item.relative_path,
+                    direction: item.direction,
+                    bytes: item.bytes,
+                    ok: item.ok,
+                    error: item.error,
+                })
+                .collect();
+
+            self.last_error = None;
+            self.persist_resume_state_after_live_read(&user, "cloud_sync_pull");
+            Ok(CloudSyncTransferResultDto {
+                repo_id: report.repo_id,
+                repo_name: report.repo_name,
+                remote_root: report.remote_root,
+                items,
                 generated_at: Utc::now().to_rfc3339(),
                 source: "live".to_owned(),
                 status: "ready".to_owned(),

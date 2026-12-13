@@ -25,6 +25,7 @@ pub mod campus_card_write;
 pub mod campus_live;
 pub mod career_read;
 pub mod cloud_read;
+pub mod cloud_sync;
 pub mod discover_lib_read;
 pub mod hall_read;
 pub mod learn_write;
