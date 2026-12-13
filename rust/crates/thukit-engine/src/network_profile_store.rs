@@ -387,11 +387,11 @@ fn atomic_write(directory: &Path, target: &Path, bytes: &[u8]) -> Result<(), Err
             if target.exists() {
                 fs::rename(target, &backup).map_err(|_| storage_error())?;
             }
-            if let Err(error) = fs::rename(&temporary, target) {
+            if fs::rename(&temporary, target).is_err() {
                 if backup.exists() {
                     let _ = fs::rename(&backup, target);
                 }
-                return Err(error);
+                return Err(storage_error());
             }
             if backup.exists() {
                 fs::remove_file(&backup).map_err(|_| storage_error())?;
