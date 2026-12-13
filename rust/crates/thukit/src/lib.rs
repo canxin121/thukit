@@ -794,6 +794,16 @@ pub mod info_extras_read {
     pub use thukit_engine::info_extras_read::*;
 }
 
+/// INFO department sub-sites (`info_department`) read/write types and parsers.
+pub mod info_department {
+    pub use thukit_engine::info_department::*;
+}
+
+/// Campus extras (`campus_extras_read`) read-only types and parsers.
+pub mod campus_extras_read {
+    pub use thukit_engine::campus_extras_read::*;
+}
+
 /// INFO Portal 师生综合服务大厅 (`/b/service/yzs_sxb/*`), app description,
 /// search history, and filter tree types, URL helpers, and parsers.
 pub mod info_service_hall {
@@ -847,7 +857,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub mod webview {
     pub use thukit_engine::service_catalog::{
         ALL_CAMPUS_WEBVIEW_FLOWS, CANONICAL_WEBVIEW_ENTRIES, CampusWebViewEntry,
-        CampusWebViewFlow, canonical_webview_entries, canonical_webview_entry,
+        CampusWebViewFlow, canonical_webview_entries, canonical_webview_entry, high_risk_webview_flows,
         canonical_webview_entry_by_key, canonical_webview_url,
     };
 }

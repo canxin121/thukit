@@ -74,6 +74,8 @@ use reqwest::{
     StatusCode, Url,
     header::{CONTENT_TYPE, LOCATION},
 };
+use scraper::{Html, Selector};
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::campus_html::{self, PageClass, RawElement, ScanError};
@@ -89,6 +91,10 @@ pub(crate) const ASSESSMENT_MAPPING_TOKEN: &str =
 /// The questionnaire list endpoint behind the selector above.  It takes no
 /// query parameters.
 pub const ASSESSMENT_LIST_PATH: &str = "/jxpg/f/jxpg/wj/xs/pgkcList";
+
+/// The historical/completed course evaluations list endpoint behind the same
+/// evaluation host selector (`jxgl.cic.tsinghua.edu.cn/jxpg/f/jxpg/wj/xs/lspgkcList`).
+pub const ASSESSMENT_HISTORY_LIST_PATH: &str = "/jxpg/f/jxpg/wj/xs/lspgkcList";
 
 /// The service's explicit "the questionnaire window is closed" answer.
 pub const ASSESSMENT_NOT_OPEN_MARKER: &str = "对不起，现在不是填写问卷时间";
@@ -183,6 +189,7 @@ pub enum AssessmentMethod {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AssessmentOperation {
     ReadList,
+    ReadHistoryList,
     ReadForm,
     SubmitForm,
 }
@@ -236,6 +243,18 @@ impl AssessmentProfile {
             operation: AssessmentOperation::ReadList,
             method: AssessmentMethod::Get,
             path: ASSESSMENT_LIST_PATH,
+            query: "",
+            webvpn_target: ASSESSMENT_WEBVPN_TARGET,
+            session_prerequisite: AssessmentSessionPrerequisite::ExistingInfoWebVpnSession,
+        }
+    }
+
+    /// The plan that fetches the student's historical/completed course evaluations.
+    pub fn history_list_request(self) -> AssessmentRequestPlan {
+        AssessmentRequestPlan {
+            operation: AssessmentOperation::ReadHistoryList,
+            method: AssessmentMethod::Get,
+            path: ASSESSMENT_HISTORY_LIST_PATH,
             query: "",
             webvpn_target: ASSESSMENT_WEBVPN_TARGET,
             session_prerequisite: AssessmentSessionPrerequisite::ExistingInfoWebVpnSession,
@@ -352,6 +371,27 @@ impl AssessmentList {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AssessmentListRows {
     pub rows: Vec<AssessmentRow>,
+}
+
+/// One historical/completed course evaluation row from
+/// `jxgl.cic.tsinghua.edu.cn/jxpg/f/jxpg/wj/xs/lspgkcList`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HistoryEvaluationItem {
+    pub semester: Option<String>,
+    pub course_code: Option<String>,
+    pub course_sequence: Option<String>,
+    pub course_name: String,
+    pub teacher: Option<String>,
+    pub evaluation_type: Option<String>,
+    pub status: String,
+    pub evaluated_at: Option<String>,
+    pub score: Option<String>,
+}
+
+/// Completed/historical course evaluations parsed from `ASSESSMENT_HISTORY_LIST_PATH`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HistoryEvaluationList {
+    pub items: Vec<HistoryEvaluationItem>,
 }
 
 /// One submission field of a questionnaire, as the service rendered it.
@@ -1607,6 +1647,16 @@ impl AssessmentAdapter {
         self.read_list_with_proof().await.map(|read| read.value)
     }
 
+    /// Fetches the student's completed/historical course evaluations list from
+    /// `jxgl.cic.tsinghua.edu.cn/jxpg/f/jxpg/wj/xs/lspgkcList`.
+    pub async fn fetch_history_evaluations(
+        &self,
+    ) -> Result<HistoryEvaluationList, AssessmentAdapterError> {
+        let plan = self.profile.history_list_request();
+        let body = self.execute(&plan).await?;
+        parse_history_evaluations_html(&body).map_err(AssessmentAdapter::map_parse_error)
+    }
+
     pub async fn read_list_with_proof(&self) -> Result<AssessmentRead, AssessmentAdapterError> {
         let plan = self.profile.list_request();
         let body = self.execute(&plan).await?;
@@ -2721,5 +2771,323 @@ fn hex_value(value: u8) -> Option<u8> {
         b'a'..=b'f' => Some(value - b'a' + 10),
         b'A'..=b'F' => Some(value - b'A' + 10),
         _ => None,
+    }
+}
+
+
+/// Fetches the authenticated student's completed/historical course evaluations
+/// from `jxgl.cic.tsinghua.edu.cn/jxpg/f/jxpg/wj/xs/lspgkcList`.
+pub async fn fetch_history_evaluations(
+    transport: &CampusHttpTransport,
+    base_url: Url,
+) -> Result<HistoryEvaluationList, AssessmentAdapterError> {
+    let adapter = AssessmentAdapter::try_with_transport(base_url, transport.clone())?;
+    adapter.fetch_history_evaluations().await
+}
+
+/// Parses the historical/completed course evaluations HTML table from
+/// `ASSESSMENT_HISTORY_LIST_PATH` (`/jxpg/f/jxpg/wj/xs/lspgkcList`).
+pub fn parse_history_evaluations_html(
+    html: &str,
+) -> Result<HistoryEvaluationList, AssessmentParseError> {
+    if html.trim().is_empty() {
+        return Err(AssessmentParseError::EmptyBody);
+    }
+    match campus_html::classify_page(html) {
+        PageClass::Login => return Err(AssessmentParseError::LoginPage),
+        PageClass::Expired => return Err(AssessmentParseError::ExpiredPage),
+        PageClass::Unknown => {}
+    }
+    let lower = html.to_ascii_lowercase();
+    if lower.contains("id.tsinghua.edu.cn") || lower.contains("请重新登录") {
+        return Err(AssessmentParseError::LoginPage);
+    }
+
+    let document = Html::parse_document(html);
+    let table_sel = Selector::parse("table").expect("static selector");
+    let tr_sel = Selector::parse("tr").expect("static selector");
+    let cell_sel = Selector::parse("th, td").expect("static selector");
+
+    let mut items = Vec::new();
+    let mut found_table = false;
+
+    for table in document.select(&table_sel) {
+        if table.select(&table_sel).any(|nested| nested.id() != table.id()) {
+            continue;
+        }
+        let mut rows: Vec<Vec<String>> = Vec::new();
+        for tr in table.select(&tr_sel) {
+            let cells: Vec<String> = tr
+                .select(&cell_sel)
+                .map(|c| {
+                    c.text()
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                        .split_whitespace()
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                })
+                .collect();
+            if cells.iter().any(|s| !s.is_empty()) {
+                rows.push(cells);
+            }
+        }
+        if rows.is_empty() {
+            continue;
+        }
+
+        let mut header_match = None;
+        for (idx, row) in rows.iter().enumerate() {
+            let mut col_sem = None;
+            let mut col_code = None;
+            let mut col_seq = None;
+            let mut col_name = None;
+            let mut col_teacher = None;
+            let mut col_type = None;
+            let mut col_status = None;
+            let mut col_time = None;
+            let mut col_score = None;
+
+            for (c, cell) in row.iter().enumerate() {
+                let norm = cell.trim().to_ascii_lowercase();
+                if norm == "操作" || norm == "action" {
+                    continue;
+                }
+                if col_sem.is_none()
+                    && (norm.contains("学年学期")
+                        || norm.contains("学期")
+                        || norm.contains("semester"))
+                {
+                    col_sem = Some(c);
+                } else if col_code.is_none()
+                    && (norm.contains("课程号")
+                        || norm.contains("课程代码")
+                        || norm.contains("course code"))
+                {
+                    col_code = Some(c);
+                } else if col_seq.is_none() && norm.contains("课序号") {
+                    col_seq = Some(c);
+                } else if col_name.is_none()
+                    && (norm.contains("课程名")
+                        || norm.contains("课程名称")
+                        || norm == "课程"
+                        || norm.contains("course name"))
+                {
+                    col_name = Some(c);
+                } else if col_teacher.is_none()
+                    && (norm.contains("教师") || norm.contains("老师") || norm.contains("teacher"))
+                {
+                    col_teacher = Some(c);
+                } else if col_type.is_none()
+                    && (norm.contains("问卷")
+                        || norm.contains("评估类型")
+                        || norm.contains("类型")
+                        || norm.contains("批次"))
+                {
+                    col_type = Some(c);
+                } else if col_status.is_none()
+                    && (norm.contains("评估状态")
+                        || norm.contains("状态")
+                        || norm.contains("是否评估")
+                        || norm.contains("status"))
+                {
+                    col_status = Some(c);
+                } else if col_time.is_none()
+                    && (norm.contains("评估时间")
+                        || norm.contains("提交时间")
+                        || norm.contains("时间"))
+                {
+                    col_time = Some(c);
+                } else if col_score.is_none()
+                    && (norm.contains("总分") || norm.contains("评分") || norm.contains("得分"))
+                {
+                    col_score = Some(c);
+                }
+            }
+
+            if let Some(cn) = col_name {
+                header_match = Some((
+                    idx,
+                    col_sem,
+                    col_code,
+                    col_seq,
+                    cn,
+                    col_teacher,
+                    col_type,
+                    col_status,
+                    col_time,
+                    col_score,
+                ));
+                break;
+            }
+        }
+
+        let Some((
+            header_idx,
+            col_sem,
+            col_code,
+            col_seq,
+            col_name,
+            col_teacher,
+            col_type,
+            col_status,
+            col_time,
+            col_score,
+        )) = header_match
+        else {
+            continue;
+        };
+
+        found_table = true;
+        for row in rows.iter().skip(header_idx + 1) {
+            let joined = row.join(" ");
+            if is_history_empty_state(&joined) {
+                continue;
+            }
+            if row.len() <= col_name {
+                continue;
+            }
+            let course_name = row[col_name].trim();
+            if course_name.is_empty() {
+                continue;
+            }
+            let get_opt = |col: Option<usize>| -> Option<String> {
+                col.and_then(|c| row.get(c))
+                    .map(|s| s.trim())
+                    .filter(|s| !s.is_empty() && !matches!(*s, "-" | "--" | "—" | "－"))
+                    .map(str::to_owned)
+            };
+            items.push(HistoryEvaluationItem {
+                semester: get_opt(col_sem),
+                course_code: get_opt(col_code),
+                course_sequence: get_opt(col_seq),
+                course_name: course_name.to_owned(),
+                teacher: get_opt(col_teacher),
+                evaluation_type: get_opt(col_type),
+                status: get_opt(col_status).unwrap_or_else(|| "已评估".to_owned()),
+                evaluated_at: get_opt(col_time),
+                score: get_opt(col_score),
+            });
+        }
+    }
+
+    if !found_table {
+        let body_text = document
+            .root_element()
+            .text()
+            .collect::<Vec<_>>()
+            .join(" ");
+        if is_history_empty_state(&body_text) {
+            return Ok(HistoryEvaluationList { items });
+        }
+        return Err(AssessmentParseError::MissingTable);
+    }
+
+    Ok(HistoryEvaluationList { items })
+}
+
+fn is_history_empty_state(text: &str) -> bool {
+    let norm = text.trim();
+    norm.is_empty()
+        || norm.contains("暂无")
+        || norm.contains("没有找到")
+        || norm.contains("无记录")
+        || norm.contains("无数据")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn history_list_request_plan_targets_lspgkc_list() {
+        let plan = AssessmentProfile::standard().history_list_request();
+        assert_eq!(plan.operation, AssessmentOperation::ReadHistoryList);
+        assert_eq!(plan.method, AssessmentMethod::Get);
+        assert_eq!(plan.path, "/jxpg/f/jxpg/wj/xs/lspgkcList");
+        assert_eq!(plan.query_string(), "");
+    }
+
+    #[test]
+    fn parse_history_evaluations_html_extracts_completed_courses_and_empty_state() {
+        let html = r#"
+        <html><body>
+          <table class="table">
+            <thead>
+              <tr>
+                <th>学年学期</th>
+                <th>课程号</th>
+                <th>课序号</th>
+                <th>课程名称</th>
+                <th>任课教师</th>
+                <th>问卷名称</th>
+                <th>评估状态</th>
+                <th>提交时间</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>2025-2026-1</td>
+                <td>80240013</td>
+                <td>0</td>
+                <td>高等操作系统</td>
+                <td>陈教授</td>
+                <td>研究生理论课评估</td>
+                <td>已评估</td>
+                <td>2025-12-28 19:30</td>
+                <td><a href="javascript:void(0)">查看</a></td>
+              </tr>
+              <tr>
+                <td>2025-2026-1</td>
+                <td>70240013</td>
+                <td>1</td>
+                <td>高等算法分析</td>
+                <td>李教授</td>
+                <td>研究生理论课评估</td>
+                <td>已提交</td>
+                <td>2025-12-29 10:15</td>
+                <td><a href="javascript:void(0)">查看</a></td>
+              </tr>
+            </tbody>
+          </table>
+        </body></html>
+        "#;
+
+        let list = parse_history_evaluations_html(html).expect("history evaluations");
+        assert_eq!(list.items.len(), 2);
+        assert_eq!(list.items[0].semester.as_deref(), Some("2025-2026-1"));
+        assert_eq!(list.items[0].course_code.as_deref(), Some("80240013"));
+        assert_eq!(list.items[0].course_name, "高等操作系统");
+        assert_eq!(list.items[0].teacher.as_deref(), Some("陈教授"));
+        assert_eq!(list.items[0].status, "已评估");
+        assert_eq!(
+            list.items[0].evaluated_at.as_deref(),
+            Some("2025-12-28 19:30")
+        );
+
+        let json = serde_json::to_string(&list).expect("serialize");
+        let roundtrip: HistoryEvaluationList = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(roundtrip, list);
+
+        let empty_html = r#"<html><body><table><tr><th>课程名称</th><th>评估状态</th></tr><tr><td colspan="2">暂无历史评估记录</td></tr></table></body></html>"#;
+        let empty = parse_history_evaluations_html(empty_html).expect("empty history");
+        assert!(empty.items.is_empty());
+    }
+
+    #[test]
+    fn parse_history_evaluations_html_rejects_empty_login_and_missing_table() {
+        assert_eq!(
+            parse_history_evaluations_html("  "),
+            Err(AssessmentParseError::EmptyBody)
+        );
+        assert_eq!(
+            parse_history_evaluations_html("<html><body>请重新登录</body></html>"),
+            Err(AssessmentParseError::LoginPage)
+        );
+        assert_eq!(
+            parse_history_evaluations_html("<html><body><div>no table here</div></body></html>"),
+            Err(AssessmentParseError::MissingTable)
+        );
     }
 }

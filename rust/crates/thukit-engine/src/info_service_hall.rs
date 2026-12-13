@@ -14,6 +14,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use thiserror::Error;
 
+use crate::info_session::InfoSessionAdapter;
+use crate::session::SessionCoordinator;
+
 // ---------------------------------------------------------------------------
 // Endpoint path & URL constants
 // ---------------------------------------------------------------------------
@@ -32,6 +35,18 @@ pub const SERVICE_HALL_COMMON_LIST_PATH: &str = "/b/service/yzs_sxb/queryCommonS
 
 /// User's favorited service hall items.
 pub const SERVICE_HALL_FAVORITES_LIST_PATH: &str = "/b/service/yzs_sxb/queryFavoritesServiceList";
+
+/// Service hall search autocomplete tips endpoint (`GET/POST ?q={query}`).
+pub const SERVICE_HALL_SEARCH_TIP_PATH: &str = "/b/service/searchtip";
+
+/// Service hall responsible department list endpoint.
+pub const SERVICE_HALL_DEP_LIST_PATH: &str = "/b/service/yzs_sxb/queryServiceDepList";
+
+/// Service hall notices index endpoint (`GET ?lmid=LM_XJ_SSZHFWDTTZ`).
+pub const SERVICE_HALL_NOTICES_PATH: &str = "/b/info/xxfb_fg/xnzx/getindex";
+
+/// Column ID for 师生综合服务大厅 notices.
+pub const SERVICE_HALL_NOTICES_LMID: &str = "LM_XJ_SSZHFWDTTZ";
 
 /// Portal app description endpoint (`GET ?yyfwid={yyfwid}`).
 pub const PORTAL_APP_DESCRIPTION_PATH: &str = "/b/yyfw/vyyfwxx/info/portal_fg/teacher/getYyfwjs";
@@ -91,6 +106,9 @@ pub enum InfoServiceHallError {
         field: &'static str,
         detail: &'static str,
     },
+
+    #[error("INFO service hall session request failed: {message}")]
+    Session { message: String },
 }
 
 // ---------------------------------------------------------------------------
@@ -1107,6 +1125,252 @@ fn malformed(context: &'static str, detail: impl Into<String>) -> InfoServiceHal
 }
 
 // ---------------------------------------------------------------------------
+// Extended Service Hall endpoints: search tips, departments, hall notices
+// ---------------------------------------------------------------------------
+
+/// Autocomplete suggestion item returned by [`SERVICE_HALL_SEARCH_TIP_PATH`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InfoServiceSearchTip {
+    pub text: String,
+    pub id: Option<String>,
+    pub category: Option<String>,
+}
+
+/// Service department entry returned by [`SERVICE_HALL_DEP_LIST_PATH`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InfoServiceDepartment {
+    pub code: String,
+    pub name: String,
+    pub service_count: Option<u64>,
+}
+
+/// Notice item returned by [`SERVICE_HALL_NOTICES_PATH`] with
+/// [`SERVICE_HALL_NOTICES_LMID`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InfoServiceHallNotice {
+    pub id: String,
+    pub title: String,
+    pub published_at: Option<String>,
+    pub source: Option<String>,
+    pub url: Option<String>,
+    pub topped: bool,
+}
+
+/// Parses search autocomplete tips from [`SERVICE_HALL_SEARCH_TIP_PATH`].
+pub fn parse_service_search_tips(
+    body: &str,
+) -> Result<Vec<InfoServiceSearchTip>, InfoServiceHallError> {
+    const CTX: &str = "service_search_tips";
+    let payload = parse_info_json_payload(body, CTX)?;
+
+    let items: &[Value] = if let Some(arr) = payload.as_array() {
+        arr.as_slice()
+    } else if let Some(obj) = payload.as_object() {
+        first_array_field(
+            obj,
+            &["tips", "suggestions", "dataList", "list", "rows", "data", "items"],
+        )
+        .ok_or_else(|| malformed(CTX, "missing tips array"))?
+    } else {
+        return Err(malformed(CTX, "expected array or object for search tips"));
+    };
+
+    let mut out = Vec::with_capacity(items.len());
+    let mut seen = HashSet::new();
+    for entry in items {
+        match entry {
+            Value::String(raw) => {
+                let text = decode_basic_html_entities(raw.trim());
+                if !text.is_empty() && seen.insert(text.clone()) {
+                    out.push(InfoServiceSearchTip {
+                        text,
+                        id: None,
+                        category: None,
+                    });
+                }
+            }
+            Value::Object(obj) => {
+                let text = first_string_field(
+                    obj,
+                    &["title", "sxmc", "name", "mc", "keyword", "text", "label", "value"],
+                )
+                .map(|s| decode_basic_html_entities(&s))
+                .ok_or_else(|| malformed(CTX, "search tip object missing text"))?;
+                if seen.insert(text.clone()) {
+                    let id = first_string_field(obj, &["sxid", "id", "code", "yyfwid"]);
+                    let category = first_string_field(obj, &["ywlbmc", "category", "type", "lx"]);
+                    out.push(InfoServiceSearchTip { text, id, category });
+                }
+            }
+            _ => return Err(malformed(CTX, "search tip entry must be string or object")),
+        }
+    }
+    Ok(out)
+}
+
+/// Parses service departments from [`SERVICE_HALL_DEP_LIST_PATH`].
+pub fn parse_service_departments(
+    body: &str,
+) -> Result<Vec<InfoServiceDepartment>, InfoServiceHallError> {
+    const CTX: &str = "service_departments";
+    let payload = parse_info_json_payload(body, CTX)?;
+
+    let items: &[Value] = if let Some(arr) = payload.as_array() {
+        arr.as_slice()
+    } else if let Some(obj) = payload.as_object() {
+        first_array_field(
+            obj,
+            &["depList", "dwList", "bmList", "dataList", "list", "rows", "data"],
+        )
+        .ok_or_else(|| malformed(CTX, "missing department array"))?
+    } else {
+        return Err(malformed(CTX, "expected array or object for departments"));
+    };
+
+    let mut out = Vec::with_capacity(items.len());
+    for entry in items {
+        let obj = entry
+            .as_object()
+            .ok_or_else(|| malformed(CTX, "department entry must be an object"))?;
+        let code = first_string_field(obj, &["dwnm", "dwh", "bmDm", "bmdm", "code", "id", "dm"])
+            .ok_or_else(|| malformed(CTX, "department entry missing code"))?;
+        let name = first_string_field(obj, &["dwmc", "bmMc", "bmmc", "mc", "name", "label"])
+            .unwrap_or_else(|| code.clone());
+        let service_count = first_u64_field(obj, &["count", "sxCount", "fwCount", "num", "total"]);
+        out.push(InfoServiceDepartment {
+            code,
+            name,
+            service_count,
+        });
+    }
+    Ok(out)
+}
+
+/// Parses service hall notices from [`SERVICE_HALL_NOTICES_PATH`].
+pub fn parse_service_hall_notices(
+    body: &str,
+) -> Result<Vec<InfoServiceHallNotice>, InfoServiceHallError> {
+    const CTX: &str = "service_hall_notices";
+    let payload = parse_info_json_payload(body, CTX)?;
+
+    let items: &[Value] = if let Some(arr) = payload.as_array() {
+        arr.as_slice()
+    } else if let Some(obj) = payload.as_object() {
+        first_array_field(
+            obj,
+            &["dataList", "resultsList", "list", "rows", "notices", "data", "items"],
+        )
+        .ok_or_else(|| malformed(CTX, "missing notices array"))?
+    } else {
+        return Err(malformed(CTX, "expected array or object for hall notices"));
+    };
+
+    let mut out = Vec::with_capacity(items.len());
+    for entry in items {
+        let obj = entry
+            .as_object()
+            .ok_or_else(|| malformed(CTX, "notice entry must be an object"))?;
+        let id = first_string_field(obj, &["xxid", "id", "noticeId"])
+            .ok_or_else(|| malformed(CTX, "notice entry missing id"))?;
+        let title = first_string_field(obj, &["bt", "title", "mc", "name"])
+            .map(|s| decode_basic_html_entities(&s))
+            .ok_or_else(|| malformed(CTX, "notice entry missing title"))?;
+        let published_at = first_string_field(obj, &["fbsj", "fbDate", "date", "time", "cjsj"]);
+        let source = first_string_field(obj, &["fbdw", "fbdwmc", "lydw", "dwmc"]);
+        let url = first_string_field(obj, &["url", "xxlj", "link", "href"]);
+        let topped = match obj.get("sfzd").or_else(|| obj.get("zd")).or_else(|| obj.get("topped")) {
+            Some(Value::Bool(b)) => *b,
+            Some(Value::Number(n)) => n.as_i64().unwrap_or(0) != 0,
+            Some(Value::String(s)) => {
+                matches!(s.trim().to_ascii_lowercase().as_str(), "1" | "true" | "y" | "yes")
+            }
+            _ => false,
+        };
+        out.push(InfoServiceHallNotice {
+            id,
+            title,
+            published_at,
+            source,
+            url,
+            topped,
+        });
+    }
+    Ok(out)
+}
+
+/// Fetches service hall search autocomplete tips via `/b/service/searchtip`.
+pub async fn fetch_service_search_tips(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    query: &str,
+) -> Result<Vec<InfoServiceSearchTip>, InfoServiceHallError> {
+    let trimmed = query.trim();
+    if trimmed.is_empty() {
+        return Err(InfoServiceHallError::InvalidInput {
+            field: "query",
+            detail: "must not be empty",
+        });
+    }
+    if trimmed.chars().count() > MAX_KEYWORD_CHARS {
+        return Err(InfoServiceHallError::InvalidInput {
+            field: "query",
+            detail: "exceeds maximum length",
+        });
+    }
+    if trimmed.chars().any(char::is_control) {
+        return Err(InfoServiceHallError::InvalidInput {
+            field: "query",
+            detail: "contains control characters",
+        });
+    }
+    let body = session
+        .get_portal_page(
+            coordinator,
+            SERVICE_HALL_SEARCH_TIP_PATH,
+            &[("q", trimmed), ("keyword", trimmed)],
+        )
+        .await
+        .map_err(|err| InfoServiceHallError::Session {
+            message: err.to_string(),
+        })?;
+    parse_service_search_tips(&body)
+}
+
+/// Fetches service hall responsible departments via
+/// `/b/service/yzs_sxb/queryServiceDepList`.
+pub async fn fetch_service_departments(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+) -> Result<Vec<InfoServiceDepartment>, InfoServiceHallError> {
+    let body = session
+        .post_portal_form(coordinator, SERVICE_HALL_DEP_LIST_PATH, &[], &[])
+        .await
+        .map_err(|err| InfoServiceHallError::Session {
+            message: err.to_string(),
+        })?;
+    parse_service_departments(&body)
+}
+
+/// Fetches 师生综合服务大厅 notices via
+/// `/b/info/xxfb_fg/xnzx/getindex?lmid=LM_XJ_SSZHFWDTTZ`.
+pub async fn fetch_service_hall_notices(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+) -> Result<Vec<InfoServiceHallNotice>, InfoServiceHallError> {
+    let body = session
+        .get_portal_page(
+            coordinator,
+            SERVICE_HALL_NOTICES_PATH,
+            &[("lmid", SERVICE_HALL_NOTICES_LMID)],
+        )
+        .await
+        .map_err(|err| InfoServiceHallError::Session {
+            message: err.to_string(),
+        })?;
+    parse_service_hall_notices(&body)
+}
+
+// ---------------------------------------------------------------------------
 // Unit tests
 // ---------------------------------------------------------------------------
 
@@ -1386,5 +1650,61 @@ mod tests {
                 message: "参数错误".to_owned()
             })
         );
+    }
+
+    #[test]
+    fn parses_service_search_tips_strings_and_objects() {
+        let str_body = r#"{"result":"success","object":["成绩单打印","在读证明","成绩单打印"]}"#;
+        let tips = parse_service_search_tips(str_body).expect("string tips");
+        assert_eq!(tips.len(), 2);
+        assert_eq!(tips[0].text, "成绩单打印");
+
+        let obj_body = r#"{
+            "result":"success",
+            "object":[
+                {"sxid":"SX-10","sxmc":"出国成绩单办理","ywlbmc":"教务服务"}
+            ]
+        }"#;
+        let obj_tips = parse_service_search_tips(obj_body).expect("object tips");
+        assert_eq!(obj_tips.len(), 1);
+        assert_eq!(obj_tips[0].id.as_deref(), Some("SX-10"));
+        assert_eq!(obj_tips[0].category.as_deref(), Some("教务服务"));
+    }
+
+    #[test]
+    fn parses_service_departments_and_hall_notices() {
+        let dep_body = r#"{
+            "result":"success",
+            "object":[
+                {"dwnm":"100","dwmc":"教务处","sxCount":24},
+                {"dwnm":"200","dwmc":"信息化技术中心","sxCount":15}
+            ]
+        }"#;
+        let deps = parse_service_departments(dep_body).expect("departments");
+        assert_eq!(deps.len(), 2);
+        assert_eq!(deps[0].code, "100");
+        assert_eq!(deps[0].name, "教务处");
+        assert_eq!(deps[0].service_count, Some(24));
+
+        let notice_body = r#"{
+            "result":"success",
+            "object":{
+                "dataList":[
+                    {
+                        "xxid":"TZ-01",
+                        "bt":"关于服务大厅寒假开放时间的通知",
+                        "fbsj":"2026-01-10",
+                        "fbdw":"师生综合服务大厅",
+                        "xxlj":"/f/info/xxfb_fg/xnzx/template/detail?xxid=TZ-01",
+                        "sfzd":"1"
+                    }
+                ]
+            }
+        }"#;
+        let notices = parse_service_hall_notices(notice_body).expect("notices");
+        assert_eq!(notices.len(), 1);
+        assert_eq!(notices[0].id, "TZ-01");
+        assert!(notices[0].topped);
+        assert_eq!(notices[0].source.as_deref(), Some("师生综合服务大厅"));
     }
 }

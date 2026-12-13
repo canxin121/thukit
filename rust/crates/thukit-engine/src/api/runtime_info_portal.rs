@@ -1530,4 +1530,606 @@ impl CampusRuntime {
         parse_portal_filter_tree(&body)
             .map_err(|err| self.record_error(format!("info portal filter tree: {err}")))
     }
+
+    // -----------------------------------------------------------------------
+    // 7. Wave 1 Extended INFO Portal, Department, and ZHJW Extras
+    // -----------------------------------------------------------------------
+
+    async fn ensure_zhjw_base_url(&mut self) -> Result<Url, String> {
+        self.allow_live_operation()?;
+        let user = self.ensure_identity_user_for_live_read().await?;
+        self.ensure_info_reader_session(&user).await?;
+
+        if !self.service_session_is_proven(ServiceId::Registrar) {
+            if self.learn_source.is_some() {
+                self.establish_registrar_runtime(&user).await?;
+            } else {
+                let selector = registrar_auth::calendar_selector(self.stage);
+                if let Some(info) = self.info_adapter.as_ref() {
+                    let _ = info.additional_roaming(selector).await;
+                }
+            }
+        }
+
+        let mut base_url = self
+            .info_adapter
+            .as_ref()
+            .map(|info| info.config().webvpn_base_url.clone())
+            .ok_or_else(|| self.record_error("INFO 服务会话尚未建立"))?;
+        let mapping = Url::parse(REGISTRAR_WEBVPN_BASE_URL).expect("static zhjw mapping");
+        base_url.set_path(mapping.path());
+        base_url.set_query(None);
+        base_url.set_fragment(None);
+        Ok(base_url)
+    }
+
+    // --- info_news extended ---
+
+    pub async fn load_info_news_ai_translate(
+        &mut self,
+        xxid: &str,
+    ) -> Result<crate::info_news::NewsTranslation, String> {
+        self.ensure_info_portal_session().await?;
+        let Some(adapter) = self.info_adapter.as_ref() else {
+            return Err(self.record_error("INFO 服务会话尚未建立"));
+        };
+        crate::info_news::ai_translate_news(adapter, &self.coordinator, xxid)
+            .await
+            .map_err(|err| self.record_error(format!("info news ai translate: {err}")))
+    }
+
+    pub async fn load_info_news_departments(
+        &mut self,
+        lmid: &str,
+    ) -> Result<Vec<crate::info_news::NewsDepartmentOption>, String> {
+        self.ensure_info_portal_session().await?;
+        let Some(adapter) = self.info_adapter.as_ref() else {
+            return Err(self.record_error("INFO 服务会话尚未建立"));
+        };
+        crate::info_news::fetch_news_departments(adapter, &self.coordinator, lmid)
+            .await
+            .map_err(|err| self.record_error(format!("info news departments: {err}")))
+    }
+
+    pub async fn load_info_news_subcategories(
+        &mut self,
+        lmid: &str,
+    ) -> Result<Vec<crate::info_news::NewsSubcategoryOption>, String> {
+        self.ensure_info_portal_session().await?;
+        let Some(adapter) = self.info_adapter.as_ref() else {
+            return Err(self.record_error("INFO 服务会话尚未建立"));
+        };
+        crate::info_news::fetch_news_subcategories(adapter, &self.coordinator, lmid)
+            .await
+            .map_err(|err| self.record_error(format!("info news subcategories: {err}")))
+    }
+
+    pub async fn load_info_news_banner(
+        &mut self,
+        lmid: Option<&str>,
+    ) -> Result<Vec<crate::info_news::NewsBannerItem>, String> {
+        self.ensure_info_portal_session().await?;
+        let Some(adapter) = self.info_adapter.as_ref() else {
+            return Err(self.record_error("INFO 服务会话尚未建立"));
+        };
+        crate::info_news::fetch_news_banner(adapter, &self.coordinator, lmid)
+            .await
+            .map_err(|err| self.record_error(format!("info news banner: {err}")))
+    }
+
+    pub async fn load_info_recent_news(
+        &mut self,
+        o_type: &str,
+        page: u32,
+        page_size: u32,
+    ) -> Result<crate::info_news::NewsPage, String> {
+        self.ensure_info_portal_session().await?;
+        let Some(adapter) = self.info_adapter.as_ref() else {
+            return Err(self.record_error("INFO 服务会话尚未建立"));
+        };
+        crate::info_news::fetch_recent_news(adapter, &self.coordinator, o_type, page, page_size)
+            .await
+            .map_err(|err| self.record_error(format!("info recent news: {err}")))
+    }
+
+    pub async fn load_info_news_media(
+        &mut self,
+        xxids: &[&str],
+    ) -> Result<Vec<crate::info_news::NewsMediaItem>, String> {
+        self.ensure_info_portal_session().await?;
+        let Some(adapter) = self.info_adapter.as_ref() else {
+            return Err(self.record_error("INFO 服务会话尚未建立"));
+        };
+        crate::info_news::fetch_news_media(adapter, &self.coordinator, xxids)
+            .await
+            .map_err(|err| self.record_error(format!("info news media: {err}")))
+    }
+
+    // --- info_events extended ---
+
+    pub async fn load_info_event_week_calendar(
+        &mut self,
+        date_str: &str,
+    ) -> Result<Vec<crate::info_events::InfoEventWeekDay>, String> {
+        self.ensure_info_portal_session().await?;
+        let Some(adapter) = self.info_adapter.as_ref() else {
+            return Err(self.record_error("INFO 服务会话尚未建立"));
+        };
+        crate::info_events::fetch_week_calendar(adapter, &self.coordinator, date_str)
+            .await
+            .map_err(|err| self.record_error(format!("info event week calendar: {err}")))
+    }
+
+    pub async fn load_info_event_attachment_url(
+        &mut self,
+        wjid: &str,
+    ) -> Result<crate::info_events::InfoEventAttachmentUrl, String> {
+        self.ensure_info_portal_session().await?;
+        let Some(adapter) = self.info_adapter.as_ref() else {
+            return Err(self.record_error("INFO 服务会话尚未建立"));
+        };
+        crate::info_events::fetch_event_attachment_url(adapter, &self.coordinator, wjid)
+            .await
+            .map_err(|err| self.record_error(format!("info event attachment url: {err}")))
+    }
+
+    pub async fn load_info_event_media(
+        &mut self,
+        hdrc_ids: &[&str],
+    ) -> Result<Vec<crate::info_events::InfoEventMediaItem>, String> {
+        self.ensure_info_portal_session().await?;
+        let Some(adapter) = self.info_adapter.as_ref() else {
+            return Err(self.record_error("INFO 服务会话尚未建立"));
+        };
+        crate::info_events::fetch_event_media(adapter, &self.coordinator, hdrc_ids)
+            .await
+            .map_err(|err| self.record_error(format!("info event media: {err}")))
+    }
+
+    pub async fn load_info_favorite_events_by_day(
+        &mut self,
+        day: &str,
+    ) -> Result<Vec<crate::info_events::InfoEventItem>, String> {
+        self.ensure_info_portal_session().await?;
+        let Some(adapter) = self.info_adapter.as_ref() else {
+            return Err(self.record_error("INFO 服务会话尚未建立"));
+        };
+        crate::info_events::fetch_favorite_events_by_day(adapter, &self.coordinator, day)
+            .await
+            .map_err(|err| self.record_error(format!("info favorite events by day: {err}")))
+    }
+
+    pub async fn load_info_favorite_events_by_month(
+        &mut self,
+        month: &str,
+    ) -> Result<Vec<crate::info_events::InfoEventItem>, String> {
+        self.ensure_info_portal_session().await?;
+        let Some(adapter) = self.info_adapter.as_ref() else {
+            return Err(self.record_error("INFO 服务会话尚未建立"));
+        };
+        crate::info_events::fetch_favorite_events_by_month(adapter, &self.coordinator, month)
+            .await
+            .map_err(|err| self.record_error(format!("info favorite events by month: {err}")))
+    }
+
+    // --- info_portal_apps extended ---
+
+    pub async fn load_info_recommended_apps(
+        &mut self,
+    ) -> Result<Vec<crate::info_portal_apps::PortalAppEntry>, String> {
+        self.ensure_info_portal_session().await?;
+        let Some(adapter) = self.info_adapter.as_ref() else {
+            return Err(self.record_error("INFO 服务会话尚未建立"));
+        };
+        crate::info_portal_apps::fetch_recommended_apps(adapter, &self.coordinator)
+            .await
+            .map_err(|err| self.record_error(format!("info recommended apps: {err}")))
+    }
+
+    pub async fn load_info_hot_apps(
+        &mut self,
+    ) -> Result<Vec<crate::info_portal_apps::PortalAppEntry>, String> {
+        self.ensure_info_portal_session().await?;
+        let Some(adapter) = self.info_adapter.as_ref() else {
+            return Err(self.record_error("INFO 服务会话尚未建立"));
+        };
+        crate::info_portal_apps::fetch_hot_apps(adapter, &self.coordinator)
+            .await
+            .map_err(|err| self.record_error(format!("info hot apps: {err}")))
+    }
+
+    pub async fn load_info_dept_hot_apps(
+        &mut self,
+        dwnm: &str,
+    ) -> Result<Vec<crate::info_portal_apps::PortalAppEntry>, String> {
+        self.ensure_info_portal_session().await?;
+        let Some(adapter) = self.info_adapter.as_ref() else {
+            return Err(self.record_error("INFO 服务会话尚未建立"));
+        };
+        crate::info_portal_apps::fetch_dept_hot_apps(adapter, &self.coordinator, dwnm)
+            .await
+            .map_err(|err| self.record_error(format!("info dept hot apps: {err}")))
+    }
+
+    pub async fn load_info_self_liked_apps(&mut self) -> Result<Vec<String>, String> {
+        self.ensure_info_portal_session().await?;
+        let Some(adapter) = self.info_adapter.as_ref() else {
+            return Err(self.record_error("INFO 服务会话尚未建立"));
+        };
+        crate::info_portal_apps::fetch_self_liked_apps(adapter, &self.coordinator)
+            .await
+            .map_err(|err| self.record_error(format!("info self liked apps: {err}")))
+    }
+
+    pub async fn record_info_search_history(
+        &mut self,
+        keyword: &str,
+    ) -> Result<crate::info_portal_apps::PortalWriteResult, String> {
+        self.ensure_info_portal_session().await?;
+        let Some(adapter) = self.info_adapter.as_ref() else {
+            return Err(self.record_error("INFO 服务会话尚未建立"));
+        };
+        crate::info_portal_apps::record_search_history(adapter, &self.coordinator, keyword)
+            .await
+            .map_err(|err| self.record_error(format!("info record search history: {err}")))
+    }
+
+    // --- info_service_hall extended ---
+
+    pub async fn load_info_service_search_tips(
+        &mut self,
+        query: &str,
+    ) -> Result<Vec<crate::info_service_hall::InfoServiceSearchTip>, String> {
+        self.ensure_info_portal_session().await?;
+        let Some(adapter) = self.info_adapter.as_ref() else {
+            return Err(self.record_error("INFO 服务会话尚未建立"));
+        };
+        crate::info_service_hall::fetch_service_search_tips(adapter, &self.coordinator, query)
+            .await
+            .map_err(|err| self.record_error(format!("info service search tips: {err}")))
+    }
+
+    pub async fn load_info_service_departments(
+        &mut self,
+    ) -> Result<Vec<crate::info_service_hall::InfoServiceDepartment>, String> {
+        self.ensure_info_portal_session().await?;
+        let Some(adapter) = self.info_adapter.as_ref() else {
+            return Err(self.record_error("INFO 服务会话尚未建立"));
+        };
+        crate::info_service_hall::fetch_service_departments(adapter, &self.coordinator)
+            .await
+            .map_err(|err| self.record_error(format!("info service departments: {err}")))
+    }
+
+    pub async fn load_info_service_hall_notices(
+        &mut self,
+    ) -> Result<Vec<crate::info_service_hall::InfoServiceHallNotice>, String> {
+        self.ensure_info_portal_session().await?;
+        let Some(adapter) = self.info_adapter.as_ref() else {
+            return Err(self.record_error("INFO 服务会话尚未建立"));
+        };
+        crate::info_service_hall::fetch_service_hall_notices(adapter, &self.coordinator)
+            .await
+            .map_err(|err| self.record_error(format!("info service hall notices: {err}")))
+    }
+
+    // --- info_workbench extended ---
+
+    pub async fn set_info_profile_preference(
+        &mut self,
+        key: &str,
+        value: &str,
+    ) -> Result<(), String> {
+        self.ensure_info_portal_session().await?;
+        let Some(adapter) = self.info_adapter.as_ref() else {
+            return Err(self.record_error("INFO 服务会话尚未建立"));
+        };
+        crate::info_workbench::set_profile_preference(adapter, &self.coordinator, key, value)
+            .await
+            .map_err(|err| self.record_error(format!("info set profile preference: {err}")))
+    }
+
+    pub async fn set_info_portal_language(&mut self, lang: &str) -> Result<(), String> {
+        self.ensure_info_portal_session().await?;
+        let Some(adapter) = self.info_adapter.as_ref() else {
+            return Err(self.record_error("INFO 服务会话尚未建立"));
+        };
+        crate::info_workbench::set_portal_language(adapter, &self.coordinator, lang)
+            .await
+            .map_err(|err| self.record_error(format!("info set portal language: {err}")))
+    }
+
+    pub async fn load_info_common_services_list(
+        &mut self,
+    ) -> Result<Vec<crate::info_workbench::InfoWorkbenchApp>, String> {
+        self.ensure_info_portal_session().await?;
+        let Some(adapter) = self.info_adapter.as_ref() else {
+            return Err(self.record_error("INFO 服务会话尚未建立"));
+        };
+        crate::info_workbench::fetch_common_services_list(adapter, &self.coordinator)
+            .await
+            .map_err(|err| self.record_error(format!("info common services list: {err}")))
+    }
+
+    // --- info_department ---
+
+    pub async fn load_info_department_info(
+        &mut self,
+        code: &str,
+    ) -> Result<crate::info_department::DepartmentInfo, String> {
+        self.ensure_info_portal_session().await?;
+        let Some(adapter) = self.info_adapter.as_ref() else {
+            return Err(self.record_error("INFO 服务会话尚未建立"));
+        };
+        crate::info_department::fetch_department_info(adapter, &self.coordinator, code)
+            .await
+            .map_err(|err| self.record_error(format!("info department info: {err}")))
+    }
+
+    pub async fn load_info_department_rotations(
+        &mut self,
+        code: &str,
+    ) -> Result<Vec<crate::info_department::DepartmentRotationItem>, String> {
+        self.ensure_info_portal_session().await?;
+        let Some(adapter) = self.info_adapter.as_ref() else {
+            return Err(self.record_error("INFO 服务会话尚未建立"));
+        };
+        crate::info_department::fetch_department_rotations(adapter, &self.coordinator, code)
+            .await
+            .map_err(|err| self.record_error(format!("info department rotations: {err}")))
+    }
+
+    pub async fn load_info_department_columns(
+        &mut self,
+        dwh: &str,
+    ) -> Result<Vec<crate::info_department::DepartmentColumn>, String> {
+        self.ensure_info_portal_session().await?;
+        let Some(adapter) = self.info_adapter.as_ref() else {
+            return Err(self.record_error("INFO 服务会话尚未建立"));
+        };
+        crate::info_department::fetch_department_columns(adapter, &self.coordinator, dwh)
+            .await
+            .map_err(|err| self.record_error(format!("info department columns: {err}")))
+    }
+
+    pub async fn load_info_department_is_favorite(
+        &mut self,
+        code: &str,
+    ) -> Result<bool, String> {
+        self.ensure_info_portal_session().await?;
+        let Some(adapter) = self.info_adapter.as_ref() else {
+            return Err(self.record_error("INFO 服务会话尚未建立"));
+        };
+        crate::info_department::is_department_favorite(adapter, &self.coordinator, code)
+            .await
+            .map_err(|err| self.record_error(format!("info department is favorite: {err}")))
+    }
+
+    pub async fn add_info_department_favorite(
+        &mut self,
+        code: &str,
+    ) -> Result<crate::info_department::DepartmentWriteResult, String> {
+        self.ensure_info_portal_session().await?;
+        let Some(adapter) = self.info_adapter.as_ref() else {
+            return Err(self.record_error("INFO 服务会话尚未建立"));
+        };
+        crate::info_department::add_department_favorite(adapter, &self.coordinator, code)
+            .await
+            .map_err(|err| self.record_error(format!("info add department favorite: {err}")))
+    }
+
+    pub async fn remove_info_department_favorite(
+        &mut self,
+        code: &str,
+    ) -> Result<crate::info_department::DepartmentWriteResult, String> {
+        self.ensure_info_portal_session().await?;
+        let Some(adapter) = self.info_adapter.as_ref() else {
+            return Err(self.record_error("INFO 服务会话尚未建立"));
+        };
+        crate::info_department::remove_department_favorite(adapter, &self.coordinator, code)
+            .await
+            .map_err(|err| self.record_error(format!("info remove department favorite: {err}")))
+    }
+
+    // --- info_extras_read (ZHJW extended) ---
+
+    pub async fn load_all_completed_grades(
+        &mut self,
+    ) -> Result<crate::info_extras_read::CompletedGradesReport, String> {
+        let base_url = self.ensure_zhjw_base_url().await?;
+        let transport = self.identity.transport().clone();
+        crate::info_extras_read::fetch_all_completed_grades(&transport, &base_url)
+            .await
+            .map_err(|err| self.record_error(format!("all completed grades: {err}")))
+    }
+
+    pub async fn load_student_status_info(
+        &mut self,
+    ) -> Result<crate::info_extras_read::StudentStatusInfo, String> {
+        let base_url = self.ensure_zhjw_base_url().await?;
+        let transport = self.identity.transport().clone();
+        crate::info_extras_read::fetch_student_status_info(&transport, &base_url)
+            .await
+            .map_err(|err| self.record_error(format!("student status info: {err}")))
+    }
+
+    pub async fn load_student_photo_bytes(
+        &mut self,
+    ) -> Result<crate::info_extras_read::StudentPhotoBytes, String> {
+        let base_url = self.ensure_zhjw_base_url().await?;
+        let transport = self.identity.transport().clone();
+        crate::info_extras_read::fetch_student_photo_bytes(&transport, &base_url)
+            .await
+            .map_err(|err| self.record_error(format!("student photo bytes: {err}")))
+    }
+
+    pub async fn load_open_office_hours(
+        &mut self,
+    ) -> Result<crate::info_extras_read::OpenOfficeHoursPage, String> {
+        let base_url = self.ensure_zhjw_base_url().await?;
+        let transport = self.identity.transport().clone();
+        crate::info_extras_read::fetch_open_office_hours(&transport, &base_url)
+            .await
+            .map_err(|err| self.record_error(format!("open office hours: {err}")))
+    }
+
+    pub async fn load_cet_ticket_info(
+        &mut self,
+    ) -> Result<crate::info_extras_read::CetTicketInfo, String> {
+        let base_url = self.ensure_zhjw_base_url().await?;
+        let transport = self.identity.transport().clone();
+        crate::info_extras_read::fetch_cet_ticket_info(&transport, &base_url)
+            .await
+            .map_err(|err| self.record_error(format!("cet ticket info: {err}")))
+    }
+
+    pub async fn load_major_training_plan(
+        &mut self,
+    ) -> Result<crate::info_extras_read::MajorTrainingPlan, String> {
+        let base_url = self.ensure_zhjw_base_url().await?;
+        let transport = self.identity.transport().clone();
+        crate::info_extras_read::fetch_major_training_plan(&transport, &base_url)
+            .await
+            .map_err(|err| self.record_error(format!("major training plan: {err}")))
+    }
+
+    pub async fn load_thesis_review_status(
+        &mut self,
+    ) -> Result<crate::info_extras_read::ThesisReviewStatus, String> {
+        let base_url = self.ensure_zhjw_base_url().await?;
+        let transport = self.identity.transport().clone();
+        crate::info_extras_read::fetch_thesis_review_status(&transport, &base_url)
+            .await
+            .map_err(|err| self.record_error(format!("thesis review status: {err}")))
+    }
+
+    pub async fn load_thesis_defense_info(
+        &mut self,
+    ) -> Result<crate::info_extras_read::ThesisDefenseInfo, String> {
+        let base_url = self.ensure_zhjw_base_url().await?;
+        let transport = self.identity.transport().clone();
+        crate::info_extras_read::fetch_thesis_defense_info(&transport, &base_url)
+            .await
+            .map_err(|err| self.record_error(format!("thesis defense info: {err}")))
+    }
+
+    pub async fn load_graduation_pre_apply_status(
+        &mut self,
+    ) -> Result<crate::info_extras_read::GraduationPreApplyStatus, String> {
+        let base_url = self.ensure_zhjw_base_url().await?;
+        let transport = self.identity.transport().clone();
+        crate::info_extras_read::fetch_graduation_pre_apply_status(&transport, &base_url)
+            .await
+            .map_err(|err| self.record_error(format!("graduation pre apply status: {err}")))
+    }
+
+    pub async fn load_graduation_clearance_status(
+        &mut self,
+    ) -> Result<crate::info_extras_read::GraduationClearanceStatus, String> {
+        let base_url = self.ensure_zhjw_base_url().await?;
+        let transport = self.identity.transport().clone();
+        crate::info_extras_read::fetch_graduation_clearance_status(&transport, &base_url)
+            .await
+            .map_err(|err| self.record_error(format!("graduation clearance status: {err}")))
+    }
+
+    // --- classroom_read / assessment_read / bank_read extended ---
+
+    pub async fn load_my_classroom_applications(
+        &mut self,
+    ) -> Result<crate::classroom_read::ClassroomApplicationList, String> {
+        self.allow_live_operation()?;
+        let user = self.ensure_identity_user_for_live_read().await?;
+        self.ensure_classroom_reader_session(&user).await?;
+        let Some(adapter) = self.classroom_adapter.as_ref() else {
+            return Err(self.record_error("教室借用服务会话尚未建立"));
+        };
+        adapter
+            .fetch_my_classroom_applications()
+            .await
+            .map_err(|err| self.record_error(format!("my classroom applications: {err}")))
+    }
+
+    pub async fn load_history_evaluations(
+        &mut self,
+    ) -> Result<crate::assessment_read::HistoryEvaluationList, String> {
+        self.allow_live_operation()?;
+        let user = self.ensure_identity_user_for_live_read().await?;
+        self.ensure_assessment_reader_session(&user).await?;
+        let Some(adapter) = self.assessment_adapter.as_ref() else {
+            return Err(self.record_error("教学评估服务会话尚未建立"));
+        };
+        adapter
+            .fetch_history_evaluations()
+            .await
+            .map_err(|err| self.record_error(format!("history evaluations: {err}")))
+    }
+
+    async fn ensure_finance_query_transport(&mut self) -> Result<crate::CampusHttpTransport, String> {
+        self.allow_live_operation()?;
+        let user = self.ensure_identity_user_for_live_read().await?;
+        let _ = self.ensure_info_reader_session(&user).await;
+        Ok(self.identity.transport().clone())
+    }
+
+    pub async fn load_tuition_payment_info(
+        &mut self,
+    ) -> Result<crate::bank_read::TuitionPaymentInfo, String> {
+        let transport = self.ensure_finance_query_transport().await?;
+        crate::bank_read::fetch_tuition_payment_info(&transport)
+            .await
+            .map_err(|err| self.record_error(format!("tuition payment info: {err}")))
+    }
+
+    pub async fn load_bank_account_info(
+        &mut self,
+    ) -> Result<crate::bank_read::BankAccountInfo, String> {
+        let transport = self.ensure_finance_query_transport().await?;
+        crate::bank_read::fetch_bank_account_info(&transport)
+            .await
+            .map_err(|err| self.record_error(format!("bank account info: {err}")))
+    }
+
+    pub async fn load_dorm_fee_info(&mut self) -> Result<crate::bank_read::DormFeeInfo, String> {
+        let transport = self.ensure_finance_query_transport().await?;
+        crate::bank_read::fetch_dorm_fee_info(&transport)
+            .await
+            .map_err(|err| self.record_error(format!("dorm fee info: {err}")))
+    }
+
+    pub async fn load_stipend_aid_query(
+        &mut self,
+    ) -> Result<crate::bank_read::StipendAidInfo, String> {
+        let transport = self.ensure_finance_query_transport().await?;
+        crate::bank_read::fetch_stipend_aid_query(&transport)
+            .await
+            .map_err(|err| self.record_error(format!("stipend aid query: {err}")))
+    }
+
+    pub async fn load_graduate_income_summary(
+        &mut self,
+    ) -> Result<crate::bank_read::GraduateIncomeSummary, String> {
+        let transport = self.ensure_finance_query_transport().await?;
+        crate::bank_read::fetch_graduate_income_summary(&transport)
+            .await
+            .map_err(|err| self.record_error(format!("graduate income summary: {err}")))
+    }
+
+    pub async fn load_medical_insurance_info(
+        &mut self,
+    ) -> Result<crate::bank_read::MedicalInsuranceInfo, String> {
+        let transport = self.ensure_finance_query_transport().await?;
+        crate::bank_read::fetch_medical_insurance_info(&transport)
+            .await
+            .map_err(|err| self.record_error(format!("medical insurance info: {err}")))
+    }
+
+    pub async fn load_finance_comprehensive_summary(
+        &mut self,
+    ) -> Result<crate::bank_read::FinanceComprehensiveSummary, String> {
+        let transport = self.ensure_finance_query_transport().await?;
+        crate::bank_read::fetch_finance_comprehensive_summary(&transport)
+            .await
+            .map_err(|err| self.record_error(format!("finance comprehensive summary: {err}")))
+    }
 }

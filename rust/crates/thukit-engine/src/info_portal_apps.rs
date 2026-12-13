@@ -15,6 +15,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use thiserror::Error;
 
+use crate::info_session::InfoSessionAdapter;
+use crate::session::SessionCoordinator;
+
 // ---------------------------------------------------------------------------
 // Endpoint path constants
 // ---------------------------------------------------------------------------
@@ -40,6 +43,26 @@ pub const PORTAL_APP_SEARCH_PATH: &str = "/b/yyfw/vyyfwxx/info/portal_fg/teacher
 /// Current user's favorited/focused apps endpoint.
 pub const PORTAL_APP_SELF_FAVORITES_PATH: &str =
     "/b/yyfw/vyyfwxx/info/portal_fg/teacher/querySelfFocuseAppList";
+
+/// Personalized recommended apps endpoint.
+pub const PORTAL_APP_RECOMMEND_ME_PATH: &str =
+    "/b/yyfw/vyyfwxx/info/portal_fg/teacher/recommendMeApp";
+
+/// Campus-wide hot/popular apps endpoint.
+pub const PORTAL_APP_HOT_LIST_PATH: &str =
+    "/b/yyfw/vyyfwxx/info/portal_fg/common/getHotAppList";
+
+/// Department-scoped hot/popular apps endpoint.
+pub const PORTAL_APP_DEPT_HOT_LIST_PATH: &str =
+    "/b/yyfw/vyyfwxx/info/portal_fg/common/getBmHotAppList";
+
+/// Current user's liked apps endpoint.
+pub const PORTAL_APP_SELF_LIKED_PATH: &str =
+    "/b/yyfw/vyyfwxx/info/portal_fg/teacher/querySelfLikeAppList";
+
+/// Record a user search keyword into portal search history.
+pub const PORTAL_SEARCH_HISTORY_ADD_PATH: &str =
+    "/b/usersearch_fg/user_search_records/add";
 
 /// Path prefix for adding an app favorite (`/{yyfw_id}`).
 pub const PORTAL_APP_ADD_FAVORITE_PREFIX: &str = "/b/info/gxfw_fg/common/addFavorite/YYFW";
@@ -128,6 +151,9 @@ pub enum InfoPortalAppsError {
         field: &'static str,
         detail: &'static str,
     },
+
+    #[error("INFO portal apps session request failed: {message}")]
+    Session { message: String },
 }
 
 // ---------------------------------------------------------------------------
@@ -2179,6 +2205,191 @@ fn map_phonebook_row_by_headers(headers: &[String], cells: &[String]) -> Departm
 // Unit tests
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// Extended Portal App endpoints: recommended, hot, dept hot, liked, history
+// ---------------------------------------------------------------------------
+
+/// Builds the form payload for [`PORTAL_APP_DEPT_HOT_LIST_PATH`].
+pub fn build_dept_hot_apps_form(
+    dwnm: &str,
+) -> Result<Vec<(String, String)>, InfoPortalAppsError> {
+    let cleaned = validate_identifier(dwnm, "dwnm")?;
+    Ok(vec![
+        ("dwnm".to_owned(), cleaned.clone()),
+        ("fzbm".to_owned(), cleaned),
+    ])
+}
+
+/// Builds the form payload for [`PORTAL_SEARCH_HISTORY_ADD_PATH`].
+pub fn build_record_search_history_form(
+    keyword: &str,
+) -> Result<Vec<(String, String)>, InfoPortalAppsError> {
+    let trimmed = keyword.trim();
+    if trimmed.is_empty() {
+        return Err(InfoPortalAppsError::InvalidInput {
+            field: "keyword",
+            detail: "must not be empty",
+        });
+    }
+    if trimmed.chars().count() > MAX_KEYWORD_CHARS {
+        return Err(InfoPortalAppsError::InvalidInput {
+            field: "keyword",
+            detail: "exceeds maximum length",
+        });
+    }
+    if trimmed.chars().any(char::is_control) {
+        return Err(InfoPortalAppsError::InvalidInput {
+            field: "keyword",
+            detail: "contains control characters",
+        });
+    }
+    Ok(vec![
+        ("keyword".to_owned(), trimmed.to_owned()),
+        ("searchContent".to_owned(), trimmed.to_owned()),
+    ])
+}
+
+/// Parses the authenticated user's liked app IDs from
+/// [`PORTAL_APP_SELF_LIKED_PATH`].
+pub fn parse_self_liked_app_ids(body: &str) -> Result<Vec<String>, InfoPortalAppsError> {
+    const CONTEXT: &str = "self_liked_app_ids";
+    let root = parse_info_json_payload(body, CONTEXT)?;
+    let arr = extract_array_from_value(
+        &root,
+        CONTEXT,
+        &[
+            "dataList",
+            "resultList",
+            "resultsList",
+            "appList",
+            "yyfwList",
+            "list",
+            "rows",
+            "data",
+        ],
+    )?;
+
+    let mut ids = Vec::with_capacity(arr.len());
+    let mut seen = HashSet::new();
+    for item in arr {
+        let id = match item {
+            Value::String(raw) => {
+                let cleaned = clean_text(raw);
+                if cleaned.is_empty() {
+                    return Err(malformed(CONTEXT, "empty liked app id"));
+                }
+                cleaned
+            }
+            Value::Number(num) => num.to_string(),
+            Value::Object(map) => {
+                required_string_field(map, &["yyfwid", "yyfwId", "appId", "id"], CONTEXT, "yyfwid")?
+            }
+            _ => {
+                return Err(malformed(
+                    CONTEXT,
+                    "liked app entry must be an ID string or app object",
+                ));
+            }
+        };
+        if seen.insert(id.clone()) {
+            ids.push(id);
+        }
+    }
+    Ok(ids)
+}
+
+/// Fetches personalized recommended apps via
+/// `/b/yyfw/vyyfwxx/info/portal_fg/teacher/recommendMeApp`.
+pub async fn fetch_recommended_apps(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+) -> Result<Vec<PortalAppEntry>, InfoPortalAppsError> {
+    let body = session
+        .post_portal_form(coordinator, PORTAL_APP_RECOMMEND_ME_PATH, &[], &[])
+        .await
+        .map_err(|err| InfoPortalAppsError::Session {
+            message: err.to_string(),
+        })?;
+    parse_portal_apps_list(&body)
+}
+
+/// Fetches campus-wide hot/popular apps via
+/// `/b/yyfw/vyyfwxx/info/portal_fg/common/getHotAppList`.
+pub async fn fetch_hot_apps(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+) -> Result<Vec<PortalAppEntry>, InfoPortalAppsError> {
+    let body = session
+        .post_portal_form(coordinator, PORTAL_APP_HOT_LIST_PATH, &[], &[])
+        .await
+        .map_err(|err| InfoPortalAppsError::Session {
+            message: err.to_string(),
+        })?;
+    parse_portal_apps_list(&body)
+}
+
+/// Fetches department-scoped hot/popular apps via
+/// `/b/yyfw/vyyfwxx/info/portal_fg/common/getBmHotAppList`.
+pub async fn fetch_dept_hot_apps(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    dwnm: &str,
+) -> Result<Vec<PortalAppEntry>, InfoPortalAppsError> {
+    let form_owned = build_dept_hot_apps_form(dwnm)?;
+    let form_refs: Vec<(&str, &str)> = form_owned
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    let body = session
+        .post_portal_form(coordinator, PORTAL_APP_DEPT_HOT_LIST_PATH, &form_refs, &[])
+        .await
+        .map_err(|err| InfoPortalAppsError::Session {
+            message: err.to_string(),
+        })?;
+    parse_portal_apps_list(&body)
+}
+
+/// Fetches the authenticated user's liked app IDs via
+/// `/b/yyfw/vyyfwxx/info/portal_fg/teacher/querySelfLikeAppList`.
+pub async fn fetch_self_liked_apps(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+) -> Result<Vec<String>, InfoPortalAppsError> {
+    let body = session
+        .post_portal_form(coordinator, PORTAL_APP_SELF_LIKED_PATH, &[], &[])
+        .await
+        .map_err(|err| InfoPortalAppsError::Session {
+            message: err.to_string(),
+        })?;
+    parse_self_liked_app_ids(&body)
+}
+
+/// Records a user search keyword into portal search history via
+/// `/b/usersearch_fg/user_search_records/add`.
+pub async fn record_search_history(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    keyword: &str,
+) -> Result<PortalWriteResult, InfoPortalAppsError> {
+    let form_owned = build_record_search_history_form(keyword)?;
+    let form_refs: Vec<(&str, &str)> = form_owned
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    let body = session
+        .post_portal_write(
+            coordinator,
+            PORTAL_SEARCH_HISTORY_ADD_PATH,
+            &form_refs,
+            &[],
+        )
+        .await
+        .map_err(|err| InfoPortalAppsError::Session {
+            message: err.to_string(),
+        })?;
+    parse_portal_write_result(&body)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2765,5 +2976,45 @@ mod tests {
             parse_unified_search_page("<html><body>id.tsinghua.edu.cn login</body></html>"),
             Err(InfoPortalAppsError::HtmlLoginPage)
         ));
+    }
+
+    #[test]
+    fn builds_dept_hot_and_search_history_forms() {
+        let dept_form = build_dept_hot_apps_form("0101").expect("dept form");
+        assert_eq!(dept_form[0], ("dwnm".to_owned(), "0101".to_owned()));
+        assert!(build_dept_hot_apps_form("").is_err());
+
+        let hist_form = build_record_search_history_form("成绩单").expect("history form");
+        assert_eq!(hist_form[0], ("keyword".to_owned(), "成绩单".to_owned()));
+        assert!(build_record_search_history_form("   ").is_err());
+    }
+
+    #[test]
+    fn parses_self_liked_app_ids_strings_and_objects() {
+        let body = r#"{
+            "result": "success",
+            "object": [
+                "APP-1",
+                {"yyfwid": "APP-2", "yyfwmc": "选课系统"},
+                "APP-1"
+            ]
+        }"#;
+        let ids = parse_self_liked_app_ids(body).expect("liked app ids");
+        assert_eq!(ids, vec!["APP-1".to_owned(), "APP-2".to_owned()]);
+    }
+
+    #[test]
+    fn parses_recommended_and_hot_apps_lists() {
+        let body = r#"{
+            "result": "success",
+            "object": [
+                {"yyfwid": "REC-1", "yyfwmc": "网络学堂", "fzbm": "信息化技术中心"},
+                {"yyfwid": "HOT-2", "yyfwmc": "教务选课", "fzbm": "教务处"}
+            ]
+        }"#;
+        let apps = parse_portal_apps_list(body).expect("hot apps");
+        assert_eq!(apps.len(), 2);
+        assert_eq!(apps[0].yyfw_id, "REC-1");
+        assert_eq!(apps[1].name, "教务选课");
     }
 }

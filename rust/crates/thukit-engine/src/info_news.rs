@@ -21,8 +21,12 @@ pub(crate) const GHXT_MAPPING_ID: &str =
 
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64_STANDARD};
 use reqwest::Url;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use thiserror::Error;
+
+use crate::info_session::InfoSessionAdapter;
+use crate::session::SessionCoordinator;
 
 const DEFAULT_LIST_PATH: &str = "/b/info/xxfb_fg/xnzx/template/more";
 const DEFAULT_SEARCH_PATH: &str = "/b/xnzx/search/info/xxfb_fg/teacher/getMobilePageList";
@@ -56,6 +60,29 @@ const DEFAULT_SEARCH_FORM_FIELD: &str = "esParamClass";
 const DEFAULT_DETAIL_ID_FIELD: &str = "xxid";
 const DEFAULT_DETAIL_PREVIEW_FIELD: &str = "preview";
 const DEFAULT_MAX_PAGE_SIZE: u32 = 100;
+
+/// AI translation endpoint for a single news item (`GET`/`POST ?xxid={xxid}`).
+pub const NEWS_AI_TRANSLATE_PATH: &str = "/b/info/common/translate/aiTranslate";
+
+/// Department filter options for a news column (`GET ?lmid={lmid}`).
+pub const NEWS_DEPARTMENTS_PATH: &str = "/b/info/xxfb_fg/xnzx/lm/getDwlistByLmid";
+
+/// Subcategory filter options for a news column (`GET ?lmid={lmid}`).
+pub const NEWS_SUBCATEGORIES_PATH: &str = "/b/info/xxfb_fg/xnzx/lm/getLmflListByLmid";
+
+/// Column banner/carousel items (`GET ?lmid={lmid}`).
+pub const NEWS_BANNER_PATH: &str = "/b/info/xxfb_fg/xnzx/getTBanner";
+
+/// Default column ID used when fetching news banners.
+pub const DEFAULT_NEWS_BANNER_LMID: &str = "LM_JS_SY_DH";
+
+/// Paginated recent news feed (`POST ?oType={o_type}`).
+pub const NEWS_RECENT_MORE_PATH: &str =
+    "/b/xnzx/search/info/xxfb_fg/teacher/getRecentlyInfo/more";
+
+/// Batch image/video media lookup for news items (`GET ?xnzxIds={csv}`).
+pub const NEWS_MEDIA_PATH: &str =
+    "/b/xnzx/search/info/xxfb_fg/common/getXnzxImageOrVideo";
 
 /// The observed HTTP methods for the read-only news operations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1269,6 +1296,12 @@ pub enum NewsParseError {
 
     #[error("news article file link did not contain a usable file id")]
     DetailLinkMissingFileId,
+
+    #[error("news input `{field}` is invalid: {reason}")]
+    InvalidInput { field: &'static str, reason: String },
+
+    #[error("news session request failed: {message}")]
+    Session { message: String },
 }
 
 /// Parses a list response with object.dataList.
@@ -2749,3 +2782,835 @@ pub use personal::{
     MAX_FAVORITE_PAGES, NewsFavoritePage, NewsSubscriptionRule, parse_news_favorite_page,
     parse_news_subscription_page, parse_news_subscriptions,
 };
+
+
+// ---------------------------------------------------------------------------
+// Extended INFO News endpoints: AI translate, filters, banner, recent, media
+// ---------------------------------------------------------------------------
+
+/// Translated title and content returned by [`NEWS_AI_TRANSLATE_PATH`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewsTranslation {
+    pub xxid: String,
+    pub title: String,
+    pub content_html: String,
+    pub content_text: String,
+    pub source_language: Option<String>,
+    pub target_language: Option<String>,
+}
+
+/// Publishing department filter option returned by [`NEWS_DEPARTMENTS_PATH`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewsDepartmentOption {
+    pub id: String,
+    pub name: String,
+    pub count: Option<u64>,
+}
+
+/// Subcategory filter option returned by [`NEWS_SUBCATEGORIES_PATH`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewsSubcategoryOption {
+    pub id: String,
+    pub name: String,
+    pub parent_id: Option<String>,
+}
+
+/// Banner/carousel entry returned by [`NEWS_BANNER_PATH`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewsBannerItem {
+    pub id: String,
+    pub title: String,
+    pub image_url: Option<String>,
+    pub link_url: Option<String>,
+    pub sort_order: Option<i64>,
+}
+
+/// Image or video media attachment returned by [`NEWS_MEDIA_PATH`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewsMediaItem {
+    pub xxid: String,
+    pub media_type: String,
+    pub url: String,
+    pub cover_url: Option<String>,
+    pub title: Option<String>,
+}
+
+fn validate_news_query_token(field: &'static str, raw: &str) -> Result<String, NewsParseError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(NewsParseError::InvalidInput {
+            field,
+            reason: "must not be empty".to_owned(),
+        });
+    }
+    if trimmed.len() > 128 {
+        return Err(NewsParseError::InvalidInput {
+            field,
+            reason: "exceeds maximum length of 128 characters".to_owned(),
+        });
+    }
+    if trimmed
+        .chars()
+        .any(|c| c.is_control() || matches!(c, '/' | '\\' | '?' | '#' | '&'))
+    {
+        return Err(NewsParseError::InvalidInput {
+            field,
+            reason: "contains forbidden characters".to_owned(),
+        });
+    }
+    Ok(trimmed.to_owned())
+}
+
+fn parse_news_json_envelope(body: &str, kind: &'static str) -> Result<Value, NewsParseError> {
+    if let Some(classification) = classify_html(body) {
+        return match classification {
+            NewsHtmlClassification::LoginPage => Err(NewsParseError::HtmlLoginPage),
+            NewsHtmlClassification::OtherHtml => Err(NewsParseError::HtmlPage),
+        };
+    }
+    let json_body = body.trim_start_matches('\u{feff}').trim();
+    if json_body.is_empty() {
+        return Err(NewsParseError::CatalogMalformedPayload { kind });
+    }
+    let root: Value = serde_json::from_str(json_body).map_err(|error| {
+        NewsParseError::MalformedJson {
+            message: error.to_string(),
+        }
+    })?;
+    if let Some(root_obj) = root.as_object() {
+        if let Err(err) = inspect_news_envelope(root_obj) {
+            return Err(match err {
+                NewsEnvelopeError::LoginRequired => NewsParseError::LoginRequired,
+                NewsEnvelopeError::BusinessFailure { message } => {
+                    NewsParseError::BusinessFailure { message }
+                }
+                NewsEnvelopeError::Malformed(_) => {
+                    NewsParseError::CatalogMalformedPayload { kind }
+                }
+            });
+        }
+    }
+    Ok(root)
+}
+
+fn news_opt_str(obj: &Map<String, Value>, keys: &[&str]) -> Option<String> {
+    for key in keys {
+        if let Some(val) = obj.get(*key) {
+            if let Some(text) = scalar_text(val) {
+                let cleaned = collapse_whitespace(&text);
+                if !cleaned.is_empty() {
+                    return Some(cleaned);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn news_opt_raw_str(obj: &Map<String, Value>, keys: &[&str]) -> Option<String> {
+    for key in keys {
+        if let Some(val) = obj.get(*key).and_then(Value::as_str) {
+            let trimmed = val.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_owned());
+            }
+        }
+    }
+    None
+}
+
+fn news_opt_u64(obj: &Map<String, Value>, keys: &[&str]) -> Option<u64> {
+    for key in keys {
+        if let Some(val) = obj.get(*key) {
+            if let Some(n) = val.as_u64() {
+                return Some(n);
+            }
+            if let Some(s) = val.as_str() {
+                if let Ok(n) = s.trim().parse::<u64>() {
+                    return Some(n);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn news_opt_i64(obj: &Map<String, Value>, keys: &[&str]) -> Option<i64> {
+    for key in keys {
+        if let Some(val) = obj.get(*key) {
+            if let Some(n) = val.as_i64() {
+                return Some(n);
+            }
+            if let Some(s) = val.as_str() {
+                if let Ok(n) = s.trim().parse::<i64>() {
+                    return Some(n);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn extract_news_array<'a>(root: &'a Value, keys: &[&str]) -> Option<&'a [Value]> {
+    if let Some(arr) = root.as_array() {
+        return Some(arr.as_slice());
+    }
+    let obj = root.as_object()?;
+    for key in ["object", "data", "result"] {
+        if let Some(inner) = obj.get(key) {
+            if let Some(arr) = inner.as_array() {
+                return Some(arr.as_slice());
+            }
+            if let Some(inner_obj) = inner.as_object() {
+                for k in keys {
+                    if let Some(arr) = inner_obj.get(*k).and_then(Value::as_array) {
+                        return Some(arr.as_slice());
+                    }
+                }
+            }
+        }
+    }
+    for k in keys {
+        if let Some(arr) = obj.get(*k).and_then(Value::as_array) {
+            return Some(arr.as_slice());
+        }
+    }
+    None
+}
+
+fn strip_html_for_translation(html: &str) -> String {
+    let mut output = String::with_capacity(html.len());
+    let mut index = 0;
+    while index < html.len() {
+        if html.as_bytes()[index] != b'<' {
+            if let Some(ch) = html[index..].chars().next() {
+                output.push(ch);
+                index += ch.len_utf8();
+                continue;
+            }
+            break;
+        }
+        let Some(relative_end) = html[index + 1..].find('>') else {
+            output.push_str(&html[index..]);
+            break;
+        };
+        let tag_inner = html[index + 1..index + 1 + relative_end].trim();
+        let tag_name = tag_inner
+            .trim_start_matches('/')
+            .split(|c: char| c.is_whitespace() || c == '/')
+            .next()
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if matches!(
+            tag_name.as_str(),
+            "p" | "div" | "br" | "li" | "tr" | "td" | "th" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "section" | "article" | "blockquote"
+        ) {
+            output.push(' ');
+        }
+        index = index + 1 + relative_end + 1;
+    }
+    collapse_whitespace(&output)
+}
+
+/// Parses an AI translation response from [`NEWS_AI_TRANSLATE_PATH`].
+pub fn parse_news_translation(
+    body: &str,
+    fallback_xxid: &str,
+) -> Result<NewsTranslation, NewsParseError> {
+    const KIND: &str = "ai_translate";
+    let root = parse_news_json_envelope(body, KIND)?;
+    let root_obj = root
+        .as_object()
+        .ok_or(NewsParseError::CatalogMalformedPayload { kind: KIND })?;
+
+    let container = root_obj
+        .get("object")
+        .or_else(|| root_obj.get("data"))
+        .and_then(Value::as_object)
+        .unwrap_or(root_obj);
+
+    let title = news_opt_str(
+        container,
+        &[
+            "bt",
+            "title",
+            "translateTitle",
+            "translatedTitle",
+            "ywbt",
+            "btEn",
+            "enTitle",
+        ],
+    )
+    .unwrap_or_default();
+
+    let raw_content = news_opt_raw_str(
+        container,
+        &[
+            "nr",
+            "content",
+            "translateContent",
+            "translatedContent",
+            "ywnr",
+            "nrEn",
+            "enContent",
+            "xxnr",
+        ],
+    )
+    .unwrap_or_default();
+
+    if title.is_empty() && raw_content.is_empty() {
+        return Err(NewsParseError::CatalogMalformedPayload { kind: KIND });
+    }
+
+    let content_html = decode_html_entities_only(&raw_content).unwrap_or(raw_content.clone());
+    let content_text = strip_html_for_translation(&content_html);
+
+    let xxid = news_opt_str(container, &["xxid", "id"])
+        .unwrap_or_else(|| fallback_xxid.trim().to_owned());
+
+    Ok(NewsTranslation {
+        xxid,
+        title,
+        content_html,
+        content_text,
+        source_language: news_opt_str(container, &["sourceLang", "srcLang", "from", "sourceLanguage"]),
+        target_language: news_opt_str(container, &["targetLang", "tgtLang", "to", "targetLanguage"]),
+    })
+}
+
+/// Parses department filter options from [`NEWS_DEPARTMENTS_PATH`].
+pub fn parse_news_departments(body: &str) -> Result<Vec<NewsDepartmentOption>, NewsParseError> {
+    const KIND: &str = "news_departments";
+    let root = parse_news_json_envelope(body, KIND)?;
+    let arr = extract_news_array(
+        &root,
+        &["dwList", "dataList", "list", "rows", "resultsList", "items"],
+    )
+    .ok_or(NewsParseError::CatalogMalformedPayload { kind: KIND })?;
+
+    let mut out = Vec::with_capacity(arr.len());
+    for entry in arr {
+        let obj = entry
+            .as_object()
+            .ok_or(NewsParseError::CatalogMalformedPayload { kind: KIND })?;
+        let id = news_opt_str(obj, &["dwnm", "fbdwnm", "dwh", "id", "code", "dm"])
+            .ok_or(NewsParseError::CatalogMalformedPayload { kind: KIND })?;
+        let name = news_opt_str(obj, &["dwmc", "fbdwmc", "mc", "name", "lydw", "label"])
+            .unwrap_or_else(|| id.clone());
+        let count = news_opt_u64(obj, &["count", "num", "total", "xxCount"]);
+        out.push(NewsDepartmentOption { id, name, count });
+    }
+    Ok(out)
+}
+
+/// Parses subcategory filter options from [`NEWS_SUBCATEGORIES_PATH`].
+pub fn parse_news_subcategories(body: &str) -> Result<Vec<NewsSubcategoryOption>, NewsParseError> {
+    const KIND: &str = "news_subcategories";
+    let root = parse_news_json_envelope(body, KIND)?;
+    let arr = extract_news_array(
+        &root,
+        &["lmflList", "flList", "dataList", "list", "rows", "resultsList"],
+    )
+    .ok_or(NewsParseError::CatalogMalformedPayload { kind: KIND })?;
+
+    let mut out = Vec::with_capacity(arr.len());
+    for entry in arr {
+        let obj = entry
+            .as_object()
+            .ok_or(NewsParseError::CatalogMalformedPayload { kind: KIND })?;
+        let id = news_opt_str(obj, &["flid", "lmflid", "id", "code", "lmid", "dm"])
+            .ok_or(NewsParseError::CatalogMalformedPayload { kind: KIND })?;
+        let name = news_opt_str(obj, &["flmc", "lmflmc", "lmmc", "mc", "name", "label"])
+            .unwrap_or_else(|| id.clone());
+        let parent_id = news_opt_str(obj, &["lmid", "flmid", "parentId", "pid"]);
+        out.push(NewsSubcategoryOption {
+            id,
+            name,
+            parent_id,
+        });
+    }
+    Ok(out)
+}
+
+/// Parses banner/carousel items from [`NEWS_BANNER_PATH`].
+pub fn parse_news_banner(body: &str) -> Result<Vec<NewsBannerItem>, NewsParseError> {
+    const KIND: &str = "news_banner";
+    let root = parse_news_json_envelope(body, KIND)?;
+    let arr = extract_news_array(
+        &root,
+        &["bannerList", "dataList", "list", "rows", "resultsList", "items"],
+    )
+    .ok_or(NewsParseError::CatalogMalformedPayload { kind: KIND })?;
+
+    let mut out = Vec::with_capacity(arr.len());
+    for (idx, entry) in arr.iter().enumerate() {
+        let obj = entry
+            .as_object()
+            .ok_or(NewsParseError::CatalogMalformedPayload { kind: KIND })?;
+        let id = news_opt_str(obj, &["id", "bannerId", "xxid", "tpid", "tpId"])
+            .unwrap_or_else(|| format!("banner-{idx}"));
+        let title = news_opt_str(obj, &["bt", "title", "mc", "name", "alt"]).unwrap_or_default();
+        let image_url = news_opt_str(
+            obj,
+            &["tplj", "imgUrl", "imageUrl", "picUrl", "tpdz", "imgPath", "wjid"],
+        );
+        let link_url = news_opt_str(
+            obj,
+            &["ljdz", "linkUrl", "href", "jumpUrl", "tzdz", "xxlj", "url"],
+        );
+        let sort_order = news_opt_i64(obj, &["px", "sort", "orderNum", "xh"]);
+        out.push(NewsBannerItem {
+            id,
+            title,
+            image_url,
+            link_url,
+            sort_order,
+        });
+    }
+    Ok(out)
+}
+
+/// Parses recent news items from [`NEWS_RECENT_MORE_PATH`].
+pub fn parse_recent_news(body: &str) -> Result<NewsPage, NewsParseError> {
+    const KIND: &str = "recent_news";
+    let root = parse_news_json_envelope(body, KIND)?;
+    let arr = extract_news_array(
+        &root,
+        &["resultsList", "dataList", "list", "rows", "items"],
+    )
+    .ok_or(NewsParseError::CatalogMalformedPayload { kind: KIND })?;
+
+    let mut items = Vec::with_capacity(arr.len());
+    for (index, entry) in arr.iter().enumerate() {
+        let normalized_entry;
+        let target = if let Some(obj) = entry.as_object() {
+            if !obj.contains_key("url")
+                || !obj.contains_key("time")
+                || !obj.contains_key("dwmc_show")
+                || !obj.contains_key("yxzd")
+                || !obj.contains_key("sfsc")
+            {
+                let mut map = obj.clone();
+                if !map.contains_key("url") {
+                    if let Some(v) = map.get("xxlj").or_else(|| map.get("linkUrl")).cloned() {
+                        map.insert("url".to_owned(), v);
+                    }
+                }
+                if !map.contains_key("time") {
+                    if let Some(v) = map.get("fbsj").or_else(|| map.get("publishTime")).cloned() {
+                        map.insert("time".to_owned(), v);
+                    }
+                }
+                if !map.contains_key("dwmc_show") {
+                    if let Some(v) = map.get("fbdw").or_else(|| map.get("dwmc")).or_else(|| map.get("source")).cloned() {
+                        map.insert("dwmc_show".to_owned(), v);
+                    }
+                }
+                if !map.contains_key("yxzd") {
+                    let v = map.get("sfzd").cloned().unwrap_or_else(|| Value::String("0".to_owned()));
+                    map.insert("yxzd".to_owned(), v);
+                }
+                if !map.contains_key("sfsc") {
+                    map.insert("sfsc".to_owned(), Value::Bool(false));
+                }
+                normalized_entry = Value::Object(map);
+                &normalized_entry
+            } else {
+                entry
+            }
+        } else {
+            entry
+        };
+        items.push(parse_news_item(target, index, NewsFeedKind::Search).map_err(malformed)?);
+    }
+    Ok(NewsPage {
+        feed: NewsFeedKind::Search,
+        items,
+    })
+}
+
+fn push_news_media_entry(
+    out: &mut Vec<NewsMediaItem>,
+    fallback_xxid: Option<&str>,
+    entry: &Value,
+) -> Result<(), NewsParseError> {
+    const KIND: &str = "news_media";
+    let obj = entry
+        .as_object()
+        .ok_or(NewsParseError::CatalogMalformedPayload { kind: KIND })?;
+    let xxid = news_opt_str(obj, &["xxid", "xnzxId", "xnzxid", "ywId", "id"])
+        .or_else(|| fallback_xxid.map(str::to_owned))
+        .unwrap_or_default();
+    let url = news_opt_str(
+        obj,
+        &["url", "wjlj", "tplj", "videoUrl", "imgUrl", "src", "path", "fileUrl"],
+    )
+    .ok_or(NewsParseError::CatalogMalformedPayload { kind: KIND })?;
+    let media_type = news_opt_str(obj, &["mediaType", "type", "wjlx", "lx"]).unwrap_or_else(|| {
+        let lower = url.to_ascii_lowercase();
+        if lower.ends_with(".mp4") || lower.ends_with(".m3u8") || lower.contains("video") {
+            "video".to_owned()
+        } else {
+            "image".to_owned()
+        }
+    });
+    let cover_url = news_opt_str(obj, &["coverUrl", "fmtp", "poster", "thumbUrl", "slt"]);
+    let title = news_opt_str(obj, &["bt", "title", "wjmc", "name"]);
+    out.push(NewsMediaItem {
+        xxid,
+        media_type,
+        url,
+        cover_url,
+        title,
+    });
+    Ok(())
+}
+
+/// Parses batch news image/video media metadata from [`NEWS_MEDIA_PATH`].
+pub fn parse_news_media(body: &str) -> Result<Vec<NewsMediaItem>, NewsParseError> {
+    const KIND: &str = "news_media";
+    let root = parse_news_json_envelope(body, KIND)?;
+    let mut out = Vec::new();
+
+    if let Some(arr) = extract_news_array(
+        &root,
+        &["mediaList", "dataList", "list", "rows", "resultsList", "files"],
+    ) {
+        for entry in arr {
+            push_news_media_entry(&mut out, None, entry)?;
+        }
+        return Ok(out);
+    }
+
+    // Also support map-shaped `object`: { "<xxid>": [ { ... } ] | { ... } }
+    let container = root
+        .as_object()
+        .and_then(|obj| obj.get("object").or_else(|| obj.get("data")))
+        .and_then(Value::as_object)
+        .ok_or(NewsParseError::CatalogMalformedPayload { kind: KIND })?;
+
+    for (key, value) in container {
+        match value {
+            Value::Array(items) => {
+                for entry in items {
+                    push_news_media_entry(&mut out, Some(key), entry)?;
+                }
+            }
+            Value::Object(_) => {
+                push_news_media_entry(&mut out, Some(key), value)?;
+            }
+            Value::String(url) if !url.trim().is_empty() => {
+                out.push(NewsMediaItem {
+                    xxid: key.clone(),
+                    media_type: "image".to_owned(),
+                    url: url.trim().to_owned(),
+                    cover_url: None,
+                    title: None,
+                });
+            }
+            Value::Null => {}
+            _ => return Err(NewsParseError::CatalogMalformedPayload { kind: KIND }),
+        }
+    }
+    Ok(out)
+}
+
+/// Translates a news article via `/b/info/common/translate/aiTranslate?xxid={xxid}`.
+pub async fn ai_translate_news(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    xxid: &str,
+) -> Result<NewsTranslation, NewsParseError> {
+    let xxid = validate_news_query_token("xxid", xxid)?;
+    let body = match session
+        .get_portal_page(coordinator, NEWS_AI_TRANSLATE_PATH, &[("xxid", xxid.as_str())])
+        .await
+    {
+        Ok(body) => body,
+        Err(_) => session
+            .post_portal_form(
+                coordinator,
+                NEWS_AI_TRANSLATE_PATH,
+                &[],
+                &[("xxid", xxid.as_str())],
+            )
+            .await
+            .map_err(|err| NewsParseError::Session {
+                message: err.to_string(),
+            })?,
+    };
+    parse_news_translation(&body, &xxid)
+}
+
+/// Fetches department filter options for a news column via
+/// `/b/info/xxfb_fg/xnzx/lm/getDwlistByLmid?lmid={lmid}`.
+pub async fn fetch_news_departments(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    lmid: &str,
+) -> Result<Vec<NewsDepartmentOption>, NewsParseError> {
+    let lmid = validate_news_query_token("lmid", lmid)?;
+    let body = session
+        .get_portal_page(coordinator, NEWS_DEPARTMENTS_PATH, &[("lmid", lmid.as_str())])
+        .await
+        .map_err(|err| NewsParseError::Session {
+            message: err.to_string(),
+        })?;
+    parse_news_departments(&body)
+}
+
+/// Fetches subcategory filter options for a news column via
+/// `/b/info/xxfb_fg/xnzx/lm/getLmflListByLmid?lmid={lmid}`.
+pub async fn fetch_news_subcategories(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    lmid: &str,
+) -> Result<Vec<NewsSubcategoryOption>, NewsParseError> {
+    let lmid = validate_news_query_token("lmid", lmid)?;
+    let body = session
+        .get_portal_page(
+            coordinator,
+            NEWS_SUBCATEGORIES_PATH,
+            &[("lmid", lmid.as_str())],
+        )
+        .await
+        .map_err(|err| NewsParseError::Session {
+            message: err.to_string(),
+        })?;
+    parse_news_subcategories(&body)
+}
+
+/// Fetches banner/carousel items for a news column via
+/// `/b/info/xxfb_fg/xnzx/getTBanner?lmid={lmid}` (defaults to `LM_JS_SY_DH`).
+pub async fn fetch_news_banner(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    lmid: Option<&str>,
+) -> Result<Vec<NewsBannerItem>, NewsParseError> {
+    let resolved_lmid = match lmid.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(raw) => validate_news_query_token("lmid", raw)?,
+        None => DEFAULT_NEWS_BANNER_LMID.to_owned(),
+    };
+    let body = session
+        .get_portal_page(
+            coordinator,
+            NEWS_BANNER_PATH,
+            &[("lmid", resolved_lmid.as_str())],
+        )
+        .await
+        .map_err(|err| NewsParseError::Session {
+            message: err.to_string(),
+        })?;
+    parse_news_banner(&body)
+}
+
+/// Fetches paginated recent news items via
+/// `/b/xnzx/search/info/xxfb_fg/teacher/getRecentlyInfo/more?oType={o_type}`.
+pub async fn fetch_recent_news(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    o_type: &str,
+    page: u32,
+    page_size: u32,
+) -> Result<NewsPage, NewsParseError> {
+    let o_type = validate_news_query_token("oType", o_type)?;
+    if page == 0 {
+        return Err(NewsParseError::InvalidInput {
+            field: "page",
+            reason: "page must be >= 1".to_owned(),
+        });
+    }
+    if page_size == 0 || page_size > DEFAULT_MAX_PAGE_SIZE {
+        return Err(NewsParseError::InvalidInput {
+            field: "page_size",
+            reason: format!("page_size must be between 1 and {DEFAULT_MAX_PAGE_SIZE}"),
+        });
+    }
+    let page_str = page.to_string();
+    let size_str = page_size.to_string();
+    let body = session
+        .post_portal_form(
+            coordinator,
+            NEWS_RECENT_MORE_PATH,
+            &[
+                (DEFAULT_LIST_PAGE_FIELD, page_str.as_str()),
+                (DEFAULT_LIST_PAGE_SIZE_FIELD, size_str.as_str()),
+            ],
+            &[(DEFAULT_LIST_OPERATION_FIELD, o_type.as_str())],
+        )
+        .await
+        .map_err(|err| NewsParseError::Session {
+            message: err.to_string(),
+        })?;
+    parse_recent_news(&body)
+}
+
+/// Fetches image/video media metadata for one or more news IDs via
+/// `/b/xnzx/search/info/xxfb_fg/common/getXnzxImageOrVideo?xnzxIds={csv}`.
+pub async fn fetch_news_media(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    xxids: &[&str],
+) -> Result<Vec<NewsMediaItem>, NewsParseError> {
+    if xxids.is_empty() {
+        return Err(NewsParseError::InvalidInput {
+            field: "xxids",
+            reason: "must provide at least one xxid".to_owned(),
+        });
+    }
+    let mut cleaned = Vec::with_capacity(xxids.len());
+    for raw in xxids {
+        cleaned.push(validate_news_query_token("xxid", raw)?);
+    }
+    let csv = cleaned.join(",");
+    let body = session
+        .get_portal_page(coordinator, NEWS_MEDIA_PATH, &[("xnzxIds", csv.as_str())])
+        .await
+        .map_err(|err| NewsParseError::Session {
+            message: err.to_string(),
+        })?;
+    parse_news_media(&body)
+}
+
+#[cfg(test)]
+mod extended_news_tests {
+    use super::*;
+
+    #[test]
+    fn parses_news_translation_payload() {
+        let body = r#"{
+            "result": "success",
+            "object": {
+                "xxid": "XX-1001",
+                "bt": "Notice on Spring Semester Registration",
+                "nr": "<p>Registration opens <strong>Monday</strong>.</p>",
+                "sourceLang": "zh",
+                "targetLang": "en"
+            }
+        }"#;
+        let parsed = parse_news_translation(body, "FALLBACK").expect("translation");
+        assert_eq!(parsed.xxid, "XX-1001");
+        assert_eq!(parsed.title, "Notice on Spring Semester Registration");
+        assert!(parsed.content_html.contains("<strong>Monday</strong>"));
+        assert_eq!(parsed.content_text, "Registration opens Monday.");
+        assert_eq!(parsed.source_language.as_deref(), Some("zh"));
+        assert_eq!(parsed.target_language.as_deref(), Some("en"));
+    }
+
+    #[test]
+    fn parses_news_departments_and_subcategories() {
+        let dept_body = r#"{
+            "result": "success",
+            "object": [
+                {"dwnm": "001", "dwmc": "教务处", "count": 42},
+                {"dwnm": "002", "dwmc": "研究生院"}
+            ]
+        }"#;
+        let depts = parse_news_departments(dept_body).expect("departments");
+        assert_eq!(depts.len(), 2);
+        assert_eq!(depts[0].id, "001");
+        assert_eq!(depts[0].name, "教务处");
+        assert_eq!(depts[0].count, Some(42));
+        assert_eq!(depts[1].count, None);
+
+        let sub_body = r#"{
+            "result": "success",
+            "object": [
+                {"flid": "FL01", "flmc": "本科教学", "lmid": "LM_BG"},
+                {"flid": "FL02", "flmc": "学籍管理", "lmid": "LM_BG"}
+            ]
+        }"#;
+        let subs = parse_news_subcategories(sub_body).expect("subcategories");
+        assert_eq!(subs.len(), 2);
+        assert_eq!(subs[0].id, "FL01");
+        assert_eq!(subs[0].name, "本科教学");
+        assert_eq!(subs[0].parent_id.as_deref(), Some("LM_BG"));
+    }
+
+    #[test]
+    fn parses_news_banner_items() {
+        let body = r#"{
+            "result": "success",
+            "object": [
+                {
+                    "id": "BN-1",
+                    "bt": "Campus Spring Festival",
+                    "tplj": "/upload/banner1.jpg",
+                    "ljdz": "/f/info/xxfb_fg/xnzx/template/detail?xxid=123",
+                    "px": 1
+                }
+            ]
+        }"#;
+        let banners = parse_news_banner(body).expect("banners");
+        assert_eq!(banners.len(), 1);
+        assert_eq!(banners[0].id, "BN-1");
+        assert_eq!(banners[0].title, "Campus Spring Festival");
+        assert_eq!(banners[0].image_url.as_deref(), Some("/upload/banner1.jpg"));
+        assert_eq!(banners[0].sort_order, Some(1));
+    }
+
+    #[test]
+    fn parses_recent_news_page() {
+        let body = r#"{
+            "result": "success",
+            "object": {
+                "resultsList": [
+                    {
+                        "xxid": "REC-01",
+                        "bt": "Recent Campus Update",
+                        "xxlj": "/f/info/xxfb_fg/xnzx/template/detail?xxid=REC-01",
+                        "fbsj": "2026-03-01",
+                        "fbdw": "校长办公室",
+                        "sfzd": "0",
+                        "lmid": "LM_BG",
+                        "sfsc": false
+                    }
+                ]
+            }
+        }"#;
+        let page = parse_recent_news(body).expect("recent news");
+        assert_eq!(page.items.len(), 1);
+        assert_eq!(page.items[0].id, "REC-01");
+        assert_eq!(page.items[0].title, "Recent Campus Update");
+    }
+
+    #[test]
+    fn parses_news_media_array_and_map_shapes() {
+        let array_body = r#"{
+            "result": "success",
+            "object": [
+                {"xxid": "XX-1", "mediaType": "image", "url": "/img/a.jpg", "title": "Photo A"},
+                {"xxid": "XX-2", "url": "/video/b.mp4", "coverUrl": "/img/b.jpg"}
+            ]
+        }"#;
+        let items = parse_news_media(array_body).expect("media array");
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].media_type, "image");
+        assert_eq!(items[1].media_type, "video");
+        assert_eq!(items[1].cover_url.as_deref(), Some("/img/b.jpg"));
+
+        let map_body = r#"{
+            "result": "success",
+            "object": {
+                "XX-9": [{"url": "/img/9.png"}]
+            }
+        }"#;
+        let mapped = parse_news_media(map_body).expect("media map");
+        assert_eq!(mapped.len(), 1);
+        assert_eq!(mapped[0].xxid, "XX-9");
+        assert_eq!(mapped[0].url, "/img/9.png");
+    }
+
+    #[test]
+    fn rejects_login_html_on_extended_news_parsers() {
+        let login_html = "<html><title>清华大学统一身份认证</title><form><input name='i_user'><input name='i_pass'></form></html>";
+        assert_eq!(
+            parse_news_departments(login_html).unwrap_err(),
+            NewsParseError::HtmlLoginPage
+        );
+        assert_eq!(
+            parse_news_translation(login_html, "1").unwrap_err(),
+            NewsParseError::HtmlLoginPage
+        );
+    }
+}

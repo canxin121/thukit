@@ -212,6 +212,13 @@ impl Client {
     }
 
     /// Borrows the course selection and catalog reader client (`zhjwxk` / `yjsy`).
+    /// Accesses read-only campus extras (off-campus e-resources, regulations, study rooms, archives).
+    pub fn campus_extras(&mut self) -> CampusExtrasClient<'_> {
+        CampusExtrasClient {
+            runtime: &mut self.runtime,
+        }
+    }
+
     pub fn course_selection(&mut self) -> CourseSelectionClient<'_> {
         let default_stage = match self.runtime.resolved_academic_stage() {
             Some(AcademicStage::Graduate) => CourseSelectionStage::Graduate,
@@ -342,6 +349,27 @@ impl CareerClient<'_> {
     pub async fn job_posts_page(&mut self, page: u32) -> Result<Vec<CareerJob>, Error> {
         self.adapter()
             .list_jobs(page)
+            .await
+            .map_err(map_career_error)
+    }
+
+    /// Fetches career job post category tabs (`fetch_job_post_tabs`).
+    pub async fn job_post_tabs(
+        &mut self,
+    ) -> Result<Vec<crate::career_read::CareerJobTabItem>, Error> {
+        self.adapter()
+            .fetch_job_post_tabs()
+            .await
+            .map_err(map_career_error)
+    }
+
+    /// Fetches a single career job post detail (`fetch_job_post_detail`).
+    pub async fn job_post_detail(
+        &mut self,
+        zpxxid: &str,
+    ) -> Result<crate::career_read::CareerJobDetail, Error> {
+        self.adapter()
+            .fetch_job_post_detail(zpxxid)
             .await
             .map_err(map_career_error)
     }
@@ -1761,4 +1789,68 @@ fn map_course_selection_error(error: CourseSelectionError) -> Error {
         }
     };
     Error::new(Service::Registrar, code)
+}
+
+// ---------------------------------------------------------------------------
+// CampusExtrasClient
+// ---------------------------------------------------------------------------
+
+fn map_campus_extras_error(error: crate::campus_extras_read::CampusExtrasError) -> Error {
+    let code = match error {
+        crate::campus_extras_read::CampusExtrasError::Transport(_) => ErrorCode::NetworkUnavailable,
+        crate::campus_extras_read::CampusExtrasError::Json(_)
+        | crate::campus_extras_read::CampusExtrasError::Parse(_) => ErrorCode::InvalidResponse,
+    };
+    Error::new(Service::ServiceHall, code)
+}
+
+/// Read-only campus extras client (off-campus e-resources, regulations, teaching building rooms, archive destination).
+pub struct CampusExtrasClient<'client> {
+    runtime: &'client mut CampusRuntime,
+}
+
+impl CampusExtrasClient<'_> {
+    fn adapter(&self) -> crate::campus_extras_read::CampusExtrasAdapter {
+        crate::campus_extras_read::CampusExtrasAdapter::new(self.runtime.shared_transport())
+    }
+
+    /// Fetches the off-campus library e-resources navigation overview.
+    pub async fn off_campus_eresources(
+        &mut self,
+    ) -> Result<crate::campus_extras_read::OffCampusEResourcesOverview, Error> {
+        self.adapter()
+            .fetch_off_campus_eresources()
+            .await
+            .map_err(map_campus_extras_error)
+    }
+
+    /// Fetches the campus regulations search index overview.
+    pub async fn regulations_index(
+        &mut self,
+    ) -> Result<crate::campus_extras_read::RegulationsIndex, Error> {
+        self.adapter()
+            .fetch_regulations_index()
+            .await
+            .map_err(map_campus_extras_error)
+    }
+
+    /// Fetches the teaching building study rooms overview.
+    pub async fn teaching_building_rooms_overview(
+        &mut self,
+    ) -> Result<crate::campus_extras_read::TeachingBuildingRoomsOverview, Error> {
+        self.adapter()
+            .fetch_teaching_building_rooms_overview()
+            .await
+            .map_err(map_campus_extras_error)
+    }
+
+    /// Fetches the graduate archive destination query overview.
+    pub async fn archive_destination_overview(
+        &mut self,
+    ) -> Result<crate::campus_extras_read::ArchiveDestinationOverview, Error> {
+        self.adapter()
+            .fetch_archive_destination_overview()
+            .await
+            .map_err(map_campus_extras_error)
+    }
 }

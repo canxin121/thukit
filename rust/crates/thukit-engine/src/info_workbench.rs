@@ -11,6 +11,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use thiserror::Error;
 
+use crate::info_session::InfoSessionAdapter;
+use crate::session::SessionCoordinator;
+
 // ---------------------------------------------------------------------------
 // Endpoint path constants
 // ---------------------------------------------------------------------------
@@ -32,6 +35,9 @@ pub const WORKBENCH_UPDATE_FAVORITE_SORT_PATH: &str = "/b/info/gxfw_fg/common/up
 pub const WORKBENCH_FAVORITE_DEPS_PATH: &str = "/b/info/gxfw_fg/common/queryFavoriteDepInfo";
 pub const WORKBENCH_LAST_LOGIN_PATH: &str = "/b/info/gxfw_fg/common/zjdlsj";
 pub const WORKBENCH_LOGIN_LOG_PATH: &str = "/f/info/gxfw_fg/common/loginLog";
+pub const WORKBENCH_SET_PROFILE_PREFIX: &str = "/b/info/gxfw_fg/common/setProfile";
+pub const WORKBENCH_LANGUAGE_UPDATE_PATH: &str = "/b/languageproperty/update";
+pub const WORKBENCH_COMMON_SERVICES_LIST_PATH: &str = "/b/info/gxfw_fg/common/cyfwList";
 
 /// Upper bound on accepted JSON/HTML workbench response payloads.
 pub const MAX_WORKBENCH_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
@@ -84,6 +90,9 @@ pub enum InfoWorkbenchError {
         context: &'static str,
         reason: String,
     },
+
+    #[error("workbench session request failed: {message}")]
+    Session { message: String },
 }
 
 // ---------------------------------------------------------------------------
@@ -1841,6 +1850,91 @@ fn is_empty_table_marker(text: &str) -> bool {
 }
 
 // ---------------------------------------------------------------------------
+// Extended Workbench endpoints: profile preferences, language, cyfwList
+// ---------------------------------------------------------------------------
+
+/// Builds `/b/info/gxfw_fg/common/setProfile/{key}/{value}` after validating
+/// both path segments (e.g. `p_sys_homepage`, `p_yyhdpage_tab`, `p_yyhdpage_sort`).
+pub fn set_profile_preference_path(
+    key: &str,
+    value: &str,
+) -> Result<String, InfoWorkbenchError> {
+    let key = validate_safe_identifier("key", key)?;
+    let value = validate_safe_identifier("value", value)?;
+    Ok(format!("{WORKBENCH_SET_PROFILE_PREFIX}/{key}/{value}"))
+}
+
+/// Validates and builds form parameters for [`WORKBENCH_LANGUAGE_UPDATE_PATH`].
+pub fn set_portal_language_params(
+    lang: &str,
+) -> Result<Vec<(String, String)>, InfoWorkbenchError> {
+    let lang = validate_safe_identifier("lang", lang)?;
+    Ok(vec![
+        ("language".to_owned(), lang.clone()),
+        ("lang".to_owned(), lang),
+    ])
+}
+
+/// Parses common/frequent services returned by [`WORKBENCH_COMMON_SERVICES_LIST_PATH`].
+pub fn parse_common_services_list(
+    body: &str,
+) -> Result<Vec<InfoWorkbenchApp>, InfoWorkbenchError> {
+    parse_workbench_apps(body)
+}
+
+/// Updates a user portal preference via
+/// `/b/info/gxfw_fg/common/setProfile/{key}/{value}`.
+pub async fn set_profile_preference(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    key: &str,
+    value: &str,
+) -> Result<(), InfoWorkbenchError> {
+    let path = set_profile_preference_path(key, value)?;
+    let body = session
+        .post_portal_write(coordinator, &path, &[], &[])
+        .await
+        .map_err(|err| InfoWorkbenchError::Session {
+            message: err.to_string(),
+        })?;
+    parse_write_result(&body)
+}
+
+/// Updates the portal UI language via `/b/languageproperty/update`.
+pub async fn set_portal_language(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    lang: &str,
+) -> Result<(), InfoWorkbenchError> {
+    let params = set_portal_language_params(lang)?;
+    let refs: Vec<(&str, &str)> = params
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    let body = session
+        .post_portal_write(coordinator, WORKBENCH_LANGUAGE_UPDATE_PATH, &refs, &[])
+        .await
+        .map_err(|err| InfoWorkbenchError::Session {
+            message: err.to_string(),
+        })?;
+    parse_write_result(&body)
+}
+
+/// Fetches the common services list via `/b/info/gxfw_fg/common/cyfwList`.
+pub async fn fetch_common_services_list(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+) -> Result<Vec<InfoWorkbenchApp>, InfoWorkbenchError> {
+    let body = session
+        .post_portal_form(coordinator, WORKBENCH_COMMON_SERVICES_LIST_PATH, &[], &[])
+        .await
+        .map_err(|err| InfoWorkbenchError::Session {
+            message: err.to_string(),
+        })?;
+    parse_common_services_list(&body)
+}
+
+// ---------------------------------------------------------------------------
 // Unit tests
 // ---------------------------------------------------------------------------
 
@@ -2447,5 +2541,42 @@ mod tests {
         let serialized = serde_json::to_string(&summary).unwrap();
         let deserialized: InfoWorkbenchSummary = serde_json::from_str(&serialized).unwrap();
         assert_eq!(deserialized, summary);
+    }
+
+    #[test]
+    fn builds_profile_preference_and_language_requests() {
+        assert_eq!(
+            set_profile_preference_path("p_sys_homepage", "1").unwrap(),
+            "/b/info/gxfw_fg/common/setProfile/p_sys_homepage/1"
+        );
+        assert_eq!(
+            set_profile_preference_path("p_yyhdpage_tab", "list").unwrap(),
+            "/b/info/gxfw_fg/common/setProfile/p_yyhdpage_tab/list"
+        );
+        assert!(set_profile_preference_path("bad/key", "1").is_err());
+        assert!(set_profile_preference_path("p_yyhdpage_sort", "").is_err());
+
+        let lang_params = set_portal_language_params("en_US").unwrap();
+        assert_eq!(lang_params[0], ("language".to_owned(), "en_US".to_owned()));
+        assert!(set_portal_language_params("").is_err());
+    }
+
+    #[test]
+    fn parses_common_services_list_payload() {
+        let body = r#"{
+            "result": "success",
+            "object": [
+                {
+                    "yyfwid": "CY-1",
+                    "yyfwmc": "校园卡服务",
+                    "fwdz": "/f/roam/CY-1",
+                    "fzbm": "信息化技术中心"
+                }
+            ]
+        }"#;
+        let services = parse_common_services_list(body).expect("common services");
+        assert_eq!(services.len(), 1);
+        assert_eq!(services[0].yyfw_id, "CY-1");
+        assert_eq!(services[0].name, "校园卡服务");
     }
 }

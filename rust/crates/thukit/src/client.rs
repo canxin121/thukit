@@ -485,6 +485,13 @@ impl Client {
     }
 
     /// Borrows the course selection and catalog reader client (`zhjwxk` / `yjsy`).
+    /// Accesses read-only campus extras (off-campus e-resources, regulations, study rooms, archives).
+    pub fn campus_extras(
+        &mut self,
+    ) -> thukit_engine::client_extra::CampusExtrasClient<'_> {
+        self.inner.campus_extras()
+    }
+
     pub fn course_selection(
         &mut self,
     ) -> thukit_engine::client_extra::CourseSelectionClient<'_> {
@@ -971,6 +978,13 @@ impl AssessmentClient<'_> {
     pub async fn submit(&mut self, answers: &EngineAssessmentAnswers) -> Result<(), Error> {
         self.inner.submit(answers).await
     }
+
+    /// Reads historical completed teaching evaluations (`历史评估查询`).
+    pub async fn history_evaluations(
+        &mut self,
+    ) -> Result<thukit_engine::assessment_read::HistoryEvaluationList, Error> {
+        self.inner.history_evaluations().await
+    }
 }
 
 /// Read-only e-invoice list and document reads.
@@ -1045,6 +1059,55 @@ impl BankClient<'_> {
         end: &str,
     ) -> Result<ReadResult<GraduateIncomePage>, Error> {
         self.inner.graduate_income(begin, end).await
+    }
+
+    /// Reads tuition payment information (`交费信息查询`).
+    pub async fn tuition_payment_info(
+        &mut self,
+    ) -> Result<thukit_engine::bank_read::TuitionPaymentInfo, Error> {
+        self.inner.tuition_payment_info().await
+    }
+
+    /// Reads bound bank account information (`银行账号查询`).
+    pub async fn bank_account_info(
+        &mut self,
+    ) -> Result<thukit_engine::bank_read::BankAccountInfo, Error> {
+        self.inner.bank_account_info().await
+    }
+
+    /// Reads dormitory fee records (`住宿费查询`).
+    pub async fn dorm_fee_info(
+        &mut self,
+    ) -> Result<thukit_engine::bank_read::DormFeeInfo, Error> {
+        self.inner.dorm_fee_info().await
+    }
+
+    /// Reads stipend and financial aid disbursement records (`奖助学金/酬金查询`).
+    pub async fn stipend_aid_query(
+        &mut self,
+    ) -> Result<thukit_engine::bank_read::StipendAidInfo, Error> {
+        self.inner.stipend_aid_query().await
+    }
+
+    /// Reads graduate income summary (`研究生收入汇总`).
+    pub async fn graduate_income_summary(
+        &mut self,
+    ) -> Result<thukit_engine::bank_read::GraduateIncomeSummary, Error> {
+        self.inner.graduate_income_summary().await
+    }
+
+    /// Reads medical insurance enrollment and reimbursement info (`医保信息查询`).
+    pub async fn medical_insurance_info(
+        &mut self,
+    ) -> Result<thukit_engine::bank_read::MedicalInsuranceInfo, Error> {
+        self.inner.medical_insurance_info().await
+    }
+
+    /// Reads comprehensive finance portal summary (`财务信息综合查询`).
+    pub async fn finance_comprehensive_summary(
+        &mut self,
+    ) -> Result<thukit_engine::bank_read::FinanceComprehensiveSummary, Error> {
+        self.inner.finance_comprehensive_summary().await
     }
 }
 
@@ -1505,6 +1568,13 @@ impl ClassroomsClient<'_> {
         week: ClassroomWeekSelection,
     ) -> Result<ReadResult<ClassroomAvailability>, Error> {
         self.inner.availability(building, week).await
+    }
+
+    /// Reads the authenticated user's classroom booking applications (`我的教室借用申请`).
+    pub async fn my_applications(
+        &mut self,
+    ) -> Result<thukit_engine::classroom_read::ClassroomApplicationList, Error> {
+        self.inner.my_applications().await
     }
 }
 
@@ -2314,6 +2384,261 @@ impl InfoPortalClient<'_> {
         &mut self,
     ) -> Result<crate::info_service_hall::InfoPortalFilterTree, Error> {
         self.inner.portal_filter_tree().await
+    }
+
+    // --- Wave 1 Extended INFO News ---
+
+    pub async fn ai_translate_news(
+        &mut self,
+        xxid: &str,
+    ) -> Result<thukit_engine::info_news::NewsTranslation, Error> {
+        self.inner.ai_translate_news(xxid).await
+    }
+
+    pub async fn news_departments(
+        &mut self,
+        lmid: &str,
+    ) -> Result<Vec<thukit_engine::info_news::NewsDepartmentOption>, Error> {
+        self.inner.news_departments(lmid).await
+    }
+
+    pub async fn news_subcategories(
+        &mut self,
+        lmid: &str,
+    ) -> Result<Vec<thukit_engine::info_news::NewsSubcategoryOption>, Error> {
+        self.inner.news_subcategories(lmid).await
+    }
+
+    pub async fn news_banner(
+        &mut self,
+        lmid: Option<&str>,
+    ) -> Result<Vec<thukit_engine::info_news::NewsBannerItem>, Error> {
+        self.inner.news_banner(lmid).await
+    }
+
+    pub async fn recent_news(
+        &mut self,
+        o_type: &str,
+        page: u32,
+        page_size: u32,
+    ) -> Result<thukit_engine::info_news::NewsPage, Error> {
+        self.inner.recent_news(o_type, page, page_size).await
+    }
+
+    pub async fn news_media(
+        &mut self,
+        xxids: &[&str],
+    ) -> Result<Vec<thukit_engine::info_news::NewsMediaItem>, Error> {
+        self.inner.news_media(xxids).await
+    }
+
+    // --- Wave 1 Extended INFO Events ---
+
+    pub async fn event_week_calendar(
+        &mut self,
+        date_str: &str,
+    ) -> Result<Vec<thukit_engine::info_events::InfoEventWeekDay>, Error> {
+        self.inner.event_week_calendar(date_str).await
+    }
+
+    pub async fn event_attachment_url(
+        &mut self,
+        wjid: &str,
+    ) -> Result<thukit_engine::info_events::InfoEventAttachmentUrl, Error> {
+        self.inner.event_attachment_url(wjid).await
+    }
+
+    pub async fn event_media(
+        &mut self,
+        hdrc_ids: &[&str],
+    ) -> Result<Vec<thukit_engine::info_events::InfoEventMediaItem>, Error> {
+        self.inner.event_media(hdrc_ids).await
+    }
+
+    pub async fn favorite_events_by_day(
+        &mut self,
+        day: &str,
+    ) -> Result<Vec<thukit_engine::info_events::InfoEventItem>, Error> {
+        self.inner.favorite_events_by_day(day).await
+    }
+
+    pub async fn favorite_events_by_month(
+        &mut self,
+        month: &str,
+    ) -> Result<Vec<thukit_engine::info_events::InfoEventItem>, Error> {
+        self.inner.favorite_events_by_month(month).await
+    }
+
+    // --- Wave 1 Extended Portal Apps ---
+
+    pub async fn recommended_apps(
+        &mut self,
+    ) -> Result<Vec<thukit_engine::info_portal_apps::PortalAppEntry>, Error> {
+        self.inner.recommended_apps().await
+    }
+
+    pub async fn hot_apps(
+        &mut self,
+    ) -> Result<Vec<thukit_engine::info_portal_apps::PortalAppEntry>, Error> {
+        self.inner.hot_apps().await
+    }
+
+    pub async fn dept_hot_apps(
+        &mut self,
+        dwnm: &str,
+    ) -> Result<Vec<thukit_engine::info_portal_apps::PortalAppEntry>, Error> {
+        self.inner.dept_hot_apps(dwnm).await
+    }
+
+    pub async fn self_liked_apps(&mut self) -> Result<Vec<String>, Error> {
+        self.inner.self_liked_apps().await
+    }
+
+    pub async fn record_search_history(
+        &mut self,
+        keyword: &str,
+    ) -> Result<thukit_engine::info_portal_apps::PortalWriteResult, Error> {
+        self.inner.record_search_history(keyword).await
+    }
+
+    // --- Wave 1 Extended Service Hall ---
+
+    pub async fn service_search_tips(
+        &mut self,
+        query: &str,
+    ) -> Result<Vec<thukit_engine::info_service_hall::InfoServiceSearchTip>, Error> {
+        self.inner.service_search_tips(query).await
+    }
+
+    pub async fn service_departments(
+        &mut self,
+    ) -> Result<Vec<thukit_engine::info_service_hall::InfoServiceDepartment>, Error> {
+        self.inner.service_departments().await
+    }
+
+    pub async fn service_hall_notices(
+        &mut self,
+    ) -> Result<Vec<thukit_engine::info_service_hall::InfoServiceHallNotice>, Error> {
+        self.inner.service_hall_notices().await
+    }
+
+    // --- Wave 1 Extended Workbench ---
+
+    pub async fn set_profile_preference(&mut self, key: &str, value: &str) -> Result<(), Error> {
+        self.inner.set_profile_preference(key, value).await
+    }
+
+    pub async fn set_portal_language(&mut self, lang: &str) -> Result<(), Error> {
+        self.inner.set_portal_language(lang).await
+    }
+
+    pub async fn common_services_list(
+        &mut self,
+    ) -> Result<Vec<thukit_engine::info_workbench::InfoWorkbenchApp>, Error> {
+        self.inner.common_services_list().await
+    }
+
+    // --- Wave 1 Department Sub-Sites ---
+
+    pub async fn department_info(
+        &mut self,
+        code: &str,
+    ) -> Result<crate::info_department::DepartmentInfo, Error> {
+        self.inner.department_info(code).await
+    }
+
+    pub async fn department_rotations(
+        &mut self,
+        code: &str,
+    ) -> Result<Vec<crate::info_department::DepartmentRotationItem>, Error> {
+        self.inner.department_rotations(code).await
+    }
+
+    pub async fn department_columns(
+        &mut self,
+        dwh: &str,
+    ) -> Result<Vec<crate::info_department::DepartmentColumn>, Error> {
+        self.inner.department_columns(dwh).await
+    }
+
+    pub async fn is_department_favorite(&mut self, code: &str) -> Result<bool, Error> {
+        self.inner.is_department_favorite(code).await
+    }
+
+    pub async fn add_department_favorite(
+        &mut self,
+        code: &str,
+    ) -> Result<crate::info_department::DepartmentWriteResult, Error> {
+        self.inner.add_department_favorite(code).await
+    }
+
+    pub async fn remove_department_favorite(
+        &mut self,
+        code: &str,
+    ) -> Result<crate::info_department::DepartmentWriteResult, Error> {
+        self.inner.remove_department_favorite(code).await
+    }
+
+    // --- Wave 1 Extended ZHJW Info Extras ---
+
+    pub async fn all_completed_grades(
+        &mut self,
+    ) -> Result<crate::info_extras_read::CompletedGradesReport, Error> {
+        self.inner.all_completed_grades().await
+    }
+
+    pub async fn student_status_info(
+        &mut self,
+    ) -> Result<crate::info_extras_read::StudentStatusInfo, Error> {
+        self.inner.student_status_info().await
+    }
+
+    pub async fn student_photo_bytes(
+        &mut self,
+    ) -> Result<crate::info_extras_read::StudentPhotoBytes, Error> {
+        self.inner.student_photo_bytes().await
+    }
+
+    pub async fn open_office_hours(
+        &mut self,
+    ) -> Result<crate::info_extras_read::OpenOfficeHoursPage, Error> {
+        self.inner.open_office_hours().await
+    }
+
+    pub async fn cet_ticket_info(
+        &mut self,
+    ) -> Result<crate::info_extras_read::CetTicketInfo, Error> {
+        self.inner.cet_ticket_info().await
+    }
+
+    pub async fn major_training_plan(
+        &mut self,
+    ) -> Result<crate::info_extras_read::MajorTrainingPlan, Error> {
+        self.inner.major_training_plan().await
+    }
+
+    pub async fn thesis_review_status(
+        &mut self,
+    ) -> Result<crate::info_extras_read::ThesisReviewStatus, Error> {
+        self.inner.thesis_review_status().await
+    }
+
+    pub async fn thesis_defense_info(
+        &mut self,
+    ) -> Result<crate::info_extras_read::ThesisDefenseInfo, Error> {
+        self.inner.thesis_defense_info().await
+    }
+
+    pub async fn graduation_pre_apply_status(
+        &mut self,
+    ) -> Result<crate::info_extras_read::GraduationPreApplyStatus, Error> {
+        self.inner.graduation_pre_apply_status().await
+    }
+
+    pub async fn graduation_clearance_status(
+        &mut self,
+    ) -> Result<crate::info_extras_read::GraduationClearanceStatus, Error> {
+        self.inner.graduation_clearance_status().await
     }
 }
 

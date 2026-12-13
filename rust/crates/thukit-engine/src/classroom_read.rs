@@ -21,7 +21,8 @@ use reqwest::{
     Method, StatusCode, Url,
     header::{ACCEPT, CONTENT_TYPE, LOCATION},
 };
-use serde::Serialize;
+use scraper::{Html, Selector};
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::transport::{CampusHttpTransport, TransportError};
@@ -37,6 +38,8 @@ pub const CLASSROOM_STATE_METHOD: &str = "qyClassroomState";
 pub const CLASSROOM_STATE_QUERY_PREFIX: &str = "m=qyClassroomState&classroom=";
 pub const CLASSROOM_STATE_QUERY_MIDDLE: &str = "&weeknumber=";
 pub const CLASSROOM_STATUS_SLOT_COUNT: usize = 42;
+pub const CLASSROOM_MY_APPLICATIONS_PATH: &str = "/pk.classroomctrl.do";
+pub const CLASSROOM_MY_APPLICATIONS_QUERY: &str = "m=mylist";
 
 const CLASSROOM_TIMEOUT_MESSAGE: &str = "time out用户登陆超时或访问内容不存在。请重试";
 const CLASSROOM_WEBVPN_TITLE: &str = "清华大学WebVPN";
@@ -93,6 +96,7 @@ impl ClassroomRequestPlan {
 pub enum ClassroomOperation {
     BuildingList,
     WeeklyState,
+    MyApplications,
 }
 
 /// Fixed classroom route profile.
@@ -133,6 +137,17 @@ impl ClassroomReadProfile {
             body: None,
             session_prerequisite: ClassroomSessionPrerequisite::ExistingInfoWebVpnSession,
         })
+    }
+
+    pub fn my_applications_request(self) -> ClassroomRequestPlan {
+        ClassroomRequestPlan {
+            operation: ClassroomOperation::MyApplications,
+            method: ClassroomHttpMethod::Get,
+            path: CLASSROOM_MY_APPLICATIONS_PATH.to_owned(),
+            query: CLASSROOM_MY_APPLICATIONS_QUERY.to_owned(),
+            body: None,
+            session_prerequisite: ClassroomSessionPrerequisite::ExistingInfoWebVpnSession,
+        }
     }
 }
 
@@ -249,6 +264,28 @@ pub struct ClassroomStateResult {
     pub current_week_number: u32,
     pub dates_of_current_week: [String; 7],
     pub classroom_states: Vec<ClassroomState>,
+}
+
+/// One student classroom booking / application record from
+/// `zhjw.cic.tsinghua.edu.cn/pk.classroomctrl.do?m=mylist`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClassroomApplicationRecord {
+    pub application_id: Option<String>,
+    pub classroom: String,
+    pub building: Option<String>,
+    pub date: String,
+    pub time_slot: String,
+    pub purpose: Option<String>,
+    pub applicant: Option<String>,
+    pub status: String,
+    pub applied_at: Option<String>,
+    pub remarks: Option<String>,
+}
+
+/// Student's classroom booking/application list parsed from `pk.classroomctrl.do?m=mylist`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClassroomApplicationList {
+    pub applications: Vec<ClassroomApplicationRecord>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -518,6 +555,16 @@ impl ClassroomReadAdapter {
             .await
     }
 
+    /// Fetches the student's classroom booking/application list from
+    /// `zhjw.cic.tsinghua.edu.cn/pk.classroomctrl.do?m=mylist`.
+    pub async fn fetch_my_classroom_applications(
+        &self,
+    ) -> Result<ClassroomApplicationList, ClassroomAdapterError> {
+        let plan = self.profile.my_applications_request();
+        let body = self.execute(&plan).await?;
+        parse_my_classroom_applications(&body).map_err(Self::map_parse_error)
+    }
+
     /// Returns whether a proof was created by this adapter's validated
     /// classroom directory request.  This is the business proof required by
     /// the weekly state operation; INFO authentication alone is insufficient.
@@ -631,6 +678,311 @@ impl fmt::Debug for ClassroomReadAdapter {
             .field("has_opaque_path", &(!self.base_url.path().is_empty()))
             .field("profile", &self.profile)
             .finish()
+    }
+}
+
+/// Fetches the authenticated student's classroom booking/application list from
+/// `zhjw.cic.tsinghua.edu.cn/pk.classroomctrl.do?m=mylist`.
+pub async fn fetch_my_classroom_applications(
+    transport: &CampusHttpTransport,
+    base_url: Url,
+) -> Result<ClassroomApplicationList, ClassroomAdapterError> {
+    let adapter = ClassroomReadAdapter::try_with_transport(base_url, transport.clone())?;
+    adapter.fetch_my_classroom_applications().await
+}
+
+/// Parses the student's classroom booking/application HTML table from
+/// `pk.classroomctrl.do?m=mylist`.
+pub fn parse_my_classroom_applications(
+    html: &str,
+) -> Result<ClassroomApplicationList, ClassroomParseError> {
+    if html.trim().is_empty() {
+        return Err(ClassroomParseError::EmptyBody);
+    }
+    match classify_page(html) {
+        Some(PageSignal::Login) => return Err(ClassroomParseError::LoginHtml),
+        Some(PageSignal::Timeout) => return Err(ClassroomParseError::TimeoutPage),
+        None => {}
+    }
+    let lower = html.to_ascii_lowercase();
+    if lower.contains("id.tsinghua.edu.cn") || lower.contains("请重新登录") {
+        return Err(ClassroomParseError::LoginHtml);
+    }
+
+    let document = Html::parse_document(html);
+    let table_sel = Selector::parse("table").expect("static selector");
+    let tr_sel = Selector::parse("tr").expect("static selector");
+    let cell_sel = Selector::parse("th, td").expect("static selector");
+
+    let mut applications = Vec::new();
+    let mut found_table = false;
+
+    for table in document.select(&table_sel) {
+        if table.select(&table_sel).any(|nested| nested.id() != table.id()) {
+            continue;
+        }
+        let mut rows: Vec<Vec<String>> = Vec::new();
+        for tr in table.select(&tr_sel) {
+            let cells: Vec<String> = tr
+                .select(&cell_sel)
+                .map(|c| {
+                    c.text()
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                        .split_whitespace()
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                })
+                .collect();
+            if cells.iter().any(|s| !s.is_empty()) {
+                rows.push(cells);
+            }
+        }
+        if rows.is_empty() {
+            continue;
+        }
+
+        let mut header_match = None;
+        for (idx, row) in rows.iter().enumerate() {
+            let mut col_id = None;
+            let mut col_room = None;
+            let mut col_building = None;
+            let mut col_date = None;
+            let mut col_slot = None;
+            let mut col_purpose = None;
+            let mut col_applicant = None;
+            let mut col_status = None;
+            let mut col_applied_at = None;
+            let mut col_remarks = None;
+
+            for (c, cell) in row.iter().enumerate() {
+                let norm = cell.trim().to_ascii_lowercase();
+                if norm == "操作" || norm == "action" {
+                    continue;
+                }
+                if col_id.is_none() && (norm.contains("单号") || norm.contains("申请编号")) {
+                    col_id = Some(c);
+                } else if col_building.is_none()
+                    && (norm.contains("教学楼") || norm.contains("楼宇") || norm.contains("building"))
+                {
+                    col_building = Some(c);
+                } else if col_room.is_none()
+                    && (norm.contains("教室") || norm.contains("classroom") || norm.contains("room"))
+                {
+                    col_room = Some(c);
+                } else if col_applied_at.is_none() && norm.contains("申请时间") {
+                    col_applied_at = Some(c);
+                } else if col_date.is_none()
+                    && (norm.contains("借用日期")
+                        || norm.contains("使用日期")
+                        || norm.contains("日期")
+                        || norm.contains("date"))
+                {
+                    col_date = Some(c);
+                } else if col_slot.is_none()
+                    && (norm.contains("节次")
+                        || norm.contains("时间段")
+                        || norm.contains("使用时间")
+                        || norm.contains("借用时间")
+                        || norm.contains("time"))
+                {
+                    col_slot = Some(c);
+                } else if col_purpose.is_none()
+                    && (norm.contains("事由")
+                        || norm.contains("用途")
+                        || norm.contains("活动")
+                        || norm.contains("名称")
+                        || norm.contains("purpose"))
+                {
+                    col_purpose = Some(c);
+                } else if col_applicant.is_none() && norm.contains("申请人") {
+                    col_applicant = Some(c);
+                } else if col_status.is_none()
+                    && (norm.contains("状态") || norm.contains("审批") || norm.contains("status"))
+                {
+                    col_status = Some(c);
+                } else if col_remarks.is_none()
+                    && (norm.contains("备注") || norm.contains("意见"))
+                {
+                    col_remarks = Some(c);
+                }
+            }
+
+            if col_room.is_some() && (col_status.is_some() || col_date.is_some() || col_slot.is_some())
+            {
+                header_match = Some((
+                    idx,
+                    col_id,
+                    col_room.expect("checked"),
+                    col_building,
+                    col_date,
+                    col_slot,
+                    col_purpose,
+                    col_applicant,
+                    col_status,
+                    col_applied_at,
+                    col_remarks,
+                ));
+                break;
+            }
+        }
+
+        let Some((
+            header_idx,
+            col_id,
+            col_room,
+            col_building,
+            col_date,
+            col_slot,
+            col_purpose,
+            col_applicant,
+            col_status,
+            col_applied_at,
+            col_remarks,
+        )) = header_match
+        else {
+            continue;
+        };
+
+        found_table = true;
+        for row in rows.iter().skip(header_idx + 1) {
+            let joined = row.join(" ");
+            if is_classroom_empty_state(&joined) {
+                continue;
+            }
+            if row.len() <= col_room {
+                continue;
+            }
+            let classroom = row[col_room].trim();
+            if classroom.is_empty() {
+                continue;
+            }
+            let get_opt = |col: Option<usize>| -> Option<String> {
+                col.and_then(|c| row.get(c))
+                    .map(|s| s.trim())
+                    .filter(|s| !s.is_empty() && !matches!(*s, "-" | "--" | "—" | "－"))
+                    .map(str::to_owned)
+            };
+            applications.push(ClassroomApplicationRecord {
+                application_id: get_opt(col_id),
+                classroom: classroom.to_owned(),
+                building: get_opt(col_building),
+                date: get_opt(col_date).unwrap_or_default(),
+                time_slot: get_opt(col_slot).unwrap_or_default(),
+                purpose: get_opt(col_purpose),
+                applicant: get_opt(col_applicant),
+                status: get_opt(col_status).unwrap_or_default(),
+                applied_at: get_opt(col_applied_at),
+                remarks: get_opt(col_remarks),
+            });
+        }
+    }
+
+    if !found_table {
+        let body_text = document
+            .root_element()
+            .text()
+            .collect::<Vec<_>>()
+            .join(" ");
+        if is_classroom_empty_state(&body_text) {
+            return Ok(ClassroomApplicationList { applications });
+        }
+        return Err(ClassroomParseError::MissingClassroomTable);
+    }
+
+    Ok(ClassroomApplicationList { applications })
+}
+
+fn is_classroom_empty_state(text: &str) -> bool {
+    let norm = text.trim();
+    norm.is_empty()
+        || norm.contains("暂无")
+        || norm.contains("没有找到")
+        || norm.contains("无记录")
+        || norm.contains("无数据")
+        || norm.contains("没有申请记录")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn my_applications_request_plan_targets_mylist_endpoint() {
+        let plan = ClassroomReadProfile::new().my_applications_request();
+        assert_eq!(plan.operation, ClassroomOperation::MyApplications);
+        assert_eq!(plan.method, ClassroomHttpMethod::Get);
+        assert_eq!(plan.path, "/pk.classroomctrl.do");
+        assert_eq!(plan.query_string(), "m=mylist");
+        assert!(plan.is_relative_path());
+    }
+
+    #[test]
+    fn parse_my_classroom_applications_extracts_bookings_and_empty_state() {
+        let html = r#"
+        <html><body>
+          <table class="table">
+            <tr>
+              <th>申请单号</th>
+              <th>教学楼</th>
+              <th>借用教室</th>
+              <th>使用日期</th>
+              <th>节次</th>
+              <th>借用事由</th>
+              <th>审核状态</th>
+              <th>申请时间</th>
+              <th>操作</th>
+            </tr>
+            <tr>
+              <td>JS20260410001</td>
+              <td>第六教学楼</td>
+              <td>6A201</td>
+              <td>2026-04-15</td>
+              <td>第6节</td>
+              <td>学术讨论会</td>
+              <td>审核通过</td>
+              <td>2026-04-10 10:20</td>
+              <td><a href="javascript:cancel('JS20260410001')">撤销</a></td>
+            </tr>
+          </table>
+        </body></html>
+        "#;
+
+        let list = parse_my_classroom_applications(html).expect("applications");
+        assert_eq!(list.applications.len(), 1);
+        let item = &list.applications[0];
+        assert_eq!(item.application_id.as_deref(), Some("JS20260410001"));
+        assert_eq!(item.building.as_deref(), Some("第六教学楼"));
+        assert_eq!(item.classroom, "6A201");
+        assert_eq!(item.date, "2026-04-15");
+        assert_eq!(item.time_slot, "第6节");
+        assert_eq!(item.purpose.as_deref(), Some("学术讨论会"));
+        assert_eq!(item.status, "审核通过");
+        assert_eq!(item.applied_at.as_deref(), Some("2026-04-10 10:20"));
+
+        let json = serde_json::to_string(&list).expect("serialize");
+        let roundtrip: ClassroomApplicationList = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(roundtrip, list);
+
+        let empty_html = r#"<html><body><table><tr><th>借用教室</th><th>使用日期</th><th>审核状态</th></tr><tr><td colspan="3">暂无申请记录</td></tr></table></body></html>"#;
+        let empty = parse_my_classroom_applications(empty_html).expect("empty list");
+        assert!(empty.applications.is_empty());
+    }
+
+    #[test]
+    fn parse_my_classroom_applications_rejects_empty_login_and_missing_table() {
+        assert_eq!(
+            parse_my_classroom_applications("   "),
+            Err(ClassroomParseError::EmptyBody)
+        );
+        assert_eq!(
+            parse_my_classroom_applications("<html><body>请重新登录</body></html>"),
+            Err(ClassroomParseError::LoginHtml)
+        );
+        assert_eq!(
+            parse_my_classroom_applications("<html><body><p>unrelated page</p></body></html>"),
+            Err(ClassroomParseError::MissingClassroomTable)
+        );
     }
 }
 

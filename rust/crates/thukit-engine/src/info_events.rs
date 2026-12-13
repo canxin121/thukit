@@ -14,6 +14,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use thiserror::Error;
 
+use crate::info_session::InfoSessionAdapter;
+use crate::session::SessionCoordinator;
+
 // ---------------------------------------------------------------------------
 // Endpoint path constants
 // ---------------------------------------------------------------------------
@@ -23,6 +26,22 @@ pub const EVENTS_ALL_PATH: &str = "/b/hdrc_fg/index/all";
 
 /// Monthly calendar event-count summary endpoint.
 pub const EVENTS_MONTH_CALENDAR_PATH: &str = "/b/hdrc_fg/index/month/calendar";
+
+/// Weekly calendar event summary/listing endpoint.
+pub const EVENTS_WEEK_CALENDAR_PATH: &str = "/b/hdrc_fg/index/week/calendar";
+
+/// Event attachment download URL lookup endpoint (`GET ?wjid={wjid}`).
+pub const EVENTS_ATTACHMENT_URL_PATH: &str = "/b/hdrc_fg/hd_hdrcb/uploadFile/getUrl";
+
+/// Batch event image/video media lookup endpoint (`GET ?hdrcIds={csv}`).
+pub const EVENTS_MEDIA_PATH: &str = "/b/hdrc_fg/index/getHdrcImageOrVideo";
+
+/// Favorited events for a single day prefix (`/{day}`).
+pub const EVENTS_FAVORITE_DAY_PREFIX: &str = "/b/info/gxfw_fg/common/queryFavoriteEventList/day";
+
+/// Favorited events for a month prefix (`/{month}`).
+pub const EVENTS_FAVORITE_MONTH_PREFIX: &str =
+    "/b/info/gxfw_fg/common/queryFavoriteEventList/month";
 
 /// Single-day event list endpoint.
 pub const EVENTS_DAY_PATH: &str = "/b/hdrc_fg/index/day";
@@ -128,6 +147,9 @@ pub enum InfoEventsError {
 
     #[error("failed to serialize request payload: {detail}")]
     Serialization { detail: String },
+
+    #[error("info events session request failed: {message}")]
+    Session { message: String },
 }
 
 // ---------------------------------------------------------------------------
@@ -2104,6 +2126,444 @@ fn extract_query_param(href: &str, key: &str) -> Option<String> {
 }
 
 // ---------------------------------------------------------------------------
+// Extended INFO Events endpoints: week calendar, attachment URL, media, favorites
+// ---------------------------------------------------------------------------
+
+/// A single day entry returned by [`EVENTS_WEEK_CALENDAR_PATH`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InfoEventWeekDay {
+    pub date: String,
+    pub count: u64,
+    pub weekday: Option<String>,
+    pub events: Vec<InfoEventItem>,
+}
+
+/// Resolved attachment download URL returned by [`EVENTS_ATTACHMENT_URL_PATH`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InfoEventAttachmentUrl {
+    pub wjid: String,
+    pub url: String,
+    pub file_name: Option<String>,
+}
+
+/// Image or video media metadata returned by [`EVENTS_MEDIA_PATH`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InfoEventMediaItem {
+    pub hdrc_id: String,
+    pub media_type: String,
+    pub url: String,
+    pub cover_url: Option<String>,
+    pub title: Option<String>,
+}
+
+fn validate_event_path_token(field: &str, raw: &str) -> Result<String, InfoEventsError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(InfoEventsError::InvalidInput {
+            field: field.to_owned(),
+            reason: "must not be empty".to_owned(),
+        });
+    }
+    if trimmed.len() > 128
+        || trimmed
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '/' | '\\' | '?' | '#' | '&'))
+    {
+        return Err(InfoEventsError::InvalidInput {
+            field: field.to_owned(),
+            reason: "contains forbidden characters or exceeds length limit".to_owned(),
+        });
+    }
+    Ok(trimmed.to_owned())
+}
+
+/// Builds `/b/info/gxfw_fg/common/queryFavoriteEventList/day/{day}`.
+pub fn build_favorite_events_day_path(day: &str) -> Result<String, InfoEventsError> {
+    let day = validate_event_path_token("day", day)?;
+    Ok(format!("{EVENTS_FAVORITE_DAY_PREFIX}/{day}"))
+}
+
+/// Builds `/b/info/gxfw_fg/common/queryFavoriteEventList/month/{month}`.
+pub fn build_favorite_events_month_path(month: &str) -> Result<String, InfoEventsError> {
+    let month = validate_event_path_token("month", month)?;
+    Ok(format!("{EVENTS_FAVORITE_MONTH_PREFIX}/{month}"))
+}
+
+/// Parses weekly calendar entries from [`EVENTS_WEEK_CALENDAR_PATH`].
+pub fn parse_events_week_calendar(body: &str) -> Result<Vec<InfoEventWeekDay>, InfoEventsError> {
+    const CTX: &str = "events_week_calendar";
+    let root = parse_json_envelope(body, CTX)?;
+    let container = unwrap_object_container(&root);
+
+    let mut out = Vec::new();
+    match container {
+        Value::Array(arr) => {
+            for item in arr {
+                let obj = item
+                    .as_object()
+                    .ok_or_else(|| malformed(CTX, "week calendar entry must be an object"))?;
+                let raw_date = extract_str(obj, &["date", "rq", "day", "hdDate", "kssj"])
+                    .ok_or_else(|| malformed(CTX, "week calendar entry missing date"))?;
+                let date = normalize_date_str(&raw_date).unwrap_or(raw_date);
+                let weekday = extract_str(obj, &["week", "weekday", "xq", "weekDay"]);
+                let mut events = Vec::new();
+                for list_key in ["list", "hdList", "dataList", "events", "items"] {
+                    if let Some(arr_val) = obj.get(list_key).and_then(Value::as_array) {
+                        for ev in arr_val {
+                            events.push(parse_event_item(ev, CTX)?);
+                        }
+                        break;
+                    }
+                }
+                let count = extract_u64(obj, &["count", "num", "total", "hdCount", "sl"])
+                    .unwrap_or(events.len() as u64);
+                out.push(InfoEventWeekDay {
+                    date,
+                    count,
+                    weekday,
+                    events,
+                });
+            }
+        }
+        Value::Object(map) => {
+            if let Some(arr) = map
+                .get("weekList")
+                .or_else(|| map.get("dataList"))
+                .or_else(|| map.get("list"))
+                .or_else(|| map.get("days"))
+                .and_then(Value::as_array)
+            {
+                for item in arr {
+                    let obj = item
+                        .as_object()
+                        .ok_or_else(|| malformed(CTX, "week calendar entry must be an object"))?;
+                    let raw_date = extract_str(obj, &["date", "rq", "day", "hdDate"])
+                        .ok_or_else(|| malformed(CTX, "week calendar entry missing date"))?;
+                    let date = normalize_date_str(&raw_date).unwrap_or(raw_date);
+                    let weekday = extract_str(obj, &["week", "weekday", "xq", "weekDay"]);
+                    let mut events = Vec::new();
+                    for list_key in ["list", "hdList", "dataList", "events", "items"] {
+                        if let Some(arr_val) = obj.get(list_key).and_then(Value::as_array) {
+                            for ev in arr_val {
+                                events.push(parse_event_item(ev, CTX)?);
+                            }
+                            break;
+                        }
+                    }
+                    let count = extract_u64(obj, &["count", "num", "total", "hdCount", "sl"])
+                        .unwrap_or(events.len() as u64);
+                    out.push(InfoEventWeekDay {
+                        date,
+                        count,
+                        weekday,
+                        events,
+                    });
+                }
+            } else {
+                // Map keyed by date string -> count or list of events.
+                let mut entries: Vec<(String, &Value)> = map
+                    .iter()
+                    .filter_map(|(k, v)| normalize_date_str(k).map(|d| (d, v)))
+                    .collect();
+                entries.sort_by(|a, b| a.0.cmp(&b.0));
+                for (date, val) in entries {
+                    match val {
+                        Value::Array(arr) => {
+                            let mut events = Vec::with_capacity(arr.len());
+                            for ev in arr {
+                                events.push(parse_event_item(ev, CTX)?);
+                            }
+                            let count = events.len() as u64;
+                            out.push(InfoEventWeekDay {
+                                date,
+                                count,
+                                weekday: None,
+                                events,
+                            });
+                        }
+                        Value::Number(n) => {
+                            let count = n.as_u64().unwrap_or(0);
+                            out.push(InfoEventWeekDay {
+                                date,
+                                count,
+                                weekday: None,
+                                events: Vec::new(),
+                            });
+                        }
+                        Value::Object(obj) => {
+                            let weekday = extract_str(obj, &["week", "weekday", "xq"]);
+                            let count = extract_u64(obj, &["count", "num", "total"]).unwrap_or(0);
+                            out.push(InfoEventWeekDay {
+                                date,
+                                count,
+                                weekday,
+                                events: Vec::new(),
+                            });
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+        _ => return Err(malformed(CTX, "expected array or object for week calendar")),
+    }
+    Ok(out)
+}
+
+/// Parses an attachment download URL from [`EVENTS_ATTACHMENT_URL_PATH`].
+pub fn parse_event_attachment_url(
+    body: &str,
+    fallback_wjid: &str,
+) -> Result<InfoEventAttachmentUrl, InfoEventsError> {
+    const CTX: &str = "event_attachment_url";
+    let root = parse_json_envelope(body, CTX)?;
+    let container = unwrap_object_container(&root);
+
+    match container {
+        Value::String(raw) => {
+            let url = raw.trim();
+            if url.is_empty() {
+                return Err(malformed(CTX, "attachment url string is empty"));
+            }
+            Ok(InfoEventAttachmentUrl {
+                wjid: fallback_wjid.trim().to_owned(),
+                url: url.to_owned(),
+                file_name: None,
+            })
+        }
+        Value::Object(obj) => {
+            let url = extract_str(obj, &["url", "fileUrl", "wjlj", "downloadUrl", "path"])
+                .ok_or_else(|| malformed(CTX, "attachment payload missing url"))?;
+            let wjid = extract_str(obj, &["wjid", "wjId", "fileId", "id"])
+                .unwrap_or_else(|| fallback_wjid.trim().to_owned());
+            let file_name = extract_str(obj, &["wjmc", "fileName", "name", "filename"]);
+            Ok(InfoEventAttachmentUrl {
+                wjid,
+                url,
+                file_name,
+            })
+        }
+        _ => Err(malformed(CTX, "expected string or object for attachment url")),
+    }
+}
+
+fn push_event_media_entry(
+    out: &mut Vec<InfoEventMediaItem>,
+    fallback_id: Option<&str>,
+    entry: &Value,
+) -> Result<(), InfoEventsError> {
+    const CTX: &str = "event_media";
+    let obj = entry
+        .as_object()
+        .ok_or_else(|| malformed(CTX, "media item must be an object"))?;
+    let hdrc_id = extract_str(obj, &["hdrcId", "hdrcid", "hdrc_id", "ywId", "id"])
+        .or_else(|| fallback_id.map(str::to_owned))
+        .unwrap_or_default();
+    let url = extract_str(
+        obj,
+        &["url", "wjlj", "tplj", "videoUrl", "imgUrl", "src", "path", "fileUrl"],
+    )
+    .ok_or_else(|| malformed(CTX, "media item missing url"))?;
+    let media_type = extract_str(obj, &["mediaType", "type", "wjlx", "lx"]).unwrap_or_else(|| {
+        let lower = url.to_ascii_lowercase();
+        if lower.ends_with(".mp4") || lower.ends_with(".m3u8") || lower.contains("video") {
+            "video".to_owned()
+        } else {
+            "image".to_owned()
+        }
+    });
+    let cover_url = extract_str(obj, &["coverUrl", "fmtp", "poster", "thumbUrl", "slt"]);
+    let title = extract_str(obj, &["bt", "title", "wjmc", "name"]);
+    out.push(InfoEventMediaItem {
+        hdrc_id,
+        media_type,
+        url,
+        cover_url,
+        title,
+    });
+    Ok(())
+}
+
+/// Parses batch event image/video media metadata from [`EVENTS_MEDIA_PATH`].
+pub fn parse_event_media(body: &str) -> Result<Vec<InfoEventMediaItem>, InfoEventsError> {
+    const CTX: &str = "event_media";
+    let root = parse_json_envelope(body, CTX)?;
+    let container = unwrap_object_container(&root);
+    let mut out = Vec::new();
+
+    match container {
+        Value::Array(arr) => {
+            for entry in arr {
+                push_event_media_entry(&mut out, None, entry)?;
+            }
+        }
+        Value::Object(map) => {
+            if let Some(arr) = map
+                .get("mediaList")
+                .or_else(|| map.get("dataList"))
+                .or_else(|| map.get("list"))
+                .or_else(|| map.get("files"))
+                .and_then(Value::as_array)
+            {
+                for entry in arr {
+                    push_event_media_entry(&mut out, None, entry)?;
+                }
+            } else {
+                for (key, value) in map {
+                    match value {
+                        Value::Array(items) => {
+                            for entry in items {
+                                push_event_media_entry(&mut out, Some(key), entry)?;
+                            }
+                        }
+                        Value::Object(_) => push_event_media_entry(&mut out, Some(key), value)?,
+                        Value::String(url) if !url.trim().is_empty() => {
+                            out.push(InfoEventMediaItem {
+                                hdrc_id: key.clone(),
+                                media_type: "image".to_owned(),
+                                url: url.trim().to_owned(),
+                                cover_url: None,
+                                title: None,
+                            });
+                        }
+                        Value::Null => {}
+                        _ => return Err(malformed(CTX, "unexpected media map entry type")),
+                    }
+                }
+            }
+        }
+        _ => return Err(malformed(CTX, "expected array or object for event media")),
+    }
+    Ok(out)
+}
+
+/// Parses favorited events returned by `queryFavoriteEventList/day/{day}` or
+/// `queryFavoriteEventList/month/{month}`.
+pub fn parse_favorite_events_list(body: &str) -> Result<Vec<InfoEventItem>, InfoEventsError> {
+    const CTX: &str = "favorite_events_list";
+    let root = parse_json_envelope(body, CTX)?;
+    let container = unwrap_object_container(&root);
+    let arr: &[Value] = if let Some(a) = container.as_array() {
+        a.as_slice()
+    } else if let Some(obj) = container.as_object() {
+        obj.get("dataList")
+            .or_else(|| obj.get("resultsList"))
+            .or_else(|| obj.get("list"))
+            .or_else(|| obj.get("rows"))
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+            .ok_or_else(|| malformed(CTX, "missing favorite events list array"))?
+    } else {
+        return Err(malformed(CTX, "expected array or object for favorite events"));
+    };
+    let groups = parse_date_groups_or_flat_items(arr, false, CTX)?;
+    Ok(groups.into_iter().flat_map(|g| g.events).collect())
+}
+
+/// Fetches the weekly campus events calendar via `/b/hdrc_fg/index/week/calendar`.
+pub async fn fetch_week_calendar(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    date_str: &str,
+) -> Result<Vec<InfoEventWeekDay>, InfoEventsError> {
+    let date = validate_event_path_token("date", date_str)?;
+    let body = session
+        .post_portal_form(
+            coordinator,
+            EVENTS_WEEK_CALENDAR_PATH,
+            &[("rq", date.as_str()), ("date", date.as_str())],
+            &[],
+        )
+        .await
+        .map_err(|err| InfoEventsError::Session {
+            message: err.to_string(),
+        })?;
+    parse_events_week_calendar(&body)
+}
+
+/// Fetches a downloadable URL for an event attachment via
+/// `/b/hdrc_fg/hd_hdrcb/uploadFile/getUrl?wjid={wjid}`.
+pub async fn fetch_event_attachment_url(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    wjid: &str,
+) -> Result<InfoEventAttachmentUrl, InfoEventsError> {
+    let wjid = validate_event_path_token("wjid", wjid)?;
+    let body = session
+        .get_portal_page(
+            coordinator,
+            EVENTS_ATTACHMENT_URL_PATH,
+            &[("wjid", wjid.as_str())],
+        )
+        .await
+        .map_err(|err| InfoEventsError::Session {
+            message: err.to_string(),
+        })?;
+    parse_event_attachment_url(&body, &wjid)
+}
+
+/// Fetches image/video media metadata for one or more event IDs via
+/// `/b/hdrc_fg/index/getHdrcImageOrVideo?hdrcIds={csv}`.
+pub async fn fetch_event_media(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    hdrc_ids: &[&str],
+) -> Result<Vec<InfoEventMediaItem>, InfoEventsError> {
+    if hdrc_ids.is_empty() {
+        return Err(InfoEventsError::InvalidInput {
+            field: "hdrc_ids".to_owned(),
+            reason: "must provide at least one hdrc_id".to_owned(),
+        });
+    }
+    let mut cleaned = Vec::with_capacity(hdrc_ids.len());
+    for raw in hdrc_ids {
+        cleaned.push(validate_event_path_token("hdrc_id", raw)?);
+    }
+    let csv = cleaned.join(",");
+    let body = session
+        .get_portal_page(coordinator, EVENTS_MEDIA_PATH, &[("hdrcIds", csv.as_str())])
+        .await
+        .map_err(|err| InfoEventsError::Session {
+            message: err.to_string(),
+        })?;
+    parse_event_media(&body)
+}
+
+/// Fetches favorited events on a specific day via
+/// `/b/info/gxfw_fg/common/queryFavoriteEventList/day/{day}`.
+pub async fn fetch_favorite_events_by_day(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    day: &str,
+) -> Result<Vec<InfoEventItem>, InfoEventsError> {
+    let path = build_favorite_events_day_path(day)?;
+    let body = session
+        .post_portal_form(coordinator, &path, &[], &[])
+        .await
+        .map_err(|err| InfoEventsError::Session {
+            message: err.to_string(),
+        })?;
+    parse_favorite_events_list(&body)
+}
+
+/// Fetches favorited events in a specific month via
+/// `/b/info/gxfw_fg/common/queryFavoriteEventList/month/{month}`.
+pub async fn fetch_favorite_events_by_month(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    month: &str,
+) -> Result<Vec<InfoEventItem>, InfoEventsError> {
+    let path = build_favorite_events_month_path(month)?;
+    let body = session
+        .post_portal_form(coordinator, &path, &[], &[])
+        .await
+        .map_err(|err| InfoEventsError::Session {
+            message: err.to_string(),
+        })?;
+    parse_favorite_events_list(&body)
+}
+
+// ---------------------------------------------------------------------------
 // Unit tests
 // ---------------------------------------------------------------------------
 
@@ -2476,5 +2936,93 @@ mod tests {
             unescape_html_entities("&amp;lt;p&amp;gt;A &amp; B&#39;s &#x2014; C&amp;lt;/p&amp;gt;"),
             "<p>A & B's — C</p>"
         );
+    }
+
+    #[test]
+    fn parses_week_calendar_array_and_map_shapes() {
+        let arr_body = r#"{
+            "result": "success",
+            "object": [
+                {
+                    "rq": "2026-04-06",
+                    "week": "周一",
+                    "count": 2,
+                    "list": [
+                        {"hdrcid": "EV-1", "bt": "AI Seminar", "kssj": "2026-04-06 14:00"}
+                    ]
+                },
+                {"rq": "2026-04-07", "week": "周二", "count": 0}
+            ]
+        }"#;
+        let days = parse_events_week_calendar(arr_body).expect("week calendar");
+        assert_eq!(days.len(), 2);
+        assert_eq!(days[0].date, "2026-04-06");
+        assert_eq!(days[0].count, 2);
+        assert_eq!(days[0].weekday.as_deref(), Some("周一"));
+        assert_eq!(days[0].events.len(), 1);
+        assert_eq!(days[1].count, 0);
+
+        let map_body = r#"{
+            "result": "success",
+            "object": {
+                "2026-04-08": 3,
+                "2026-04-09": 1
+            }
+        }"#;
+        let mapped = parse_events_week_calendar(map_body).expect("week map");
+        assert_eq!(mapped.len(), 2);
+        assert_eq!(mapped[0].date, "2026-04-08");
+        assert_eq!(mapped[0].count, 3);
+    }
+
+    #[test]
+    fn parses_event_attachment_url_string_and_object() {
+        let str_body = r#"{"result": "success", "object": "https://info.tsinghua.edu.cn/file/a.pdf"}"#;
+        let parsed = parse_event_attachment_url(str_body, "WJ-01").expect("attachment str");
+        assert_eq!(parsed.wjid, "WJ-01");
+        assert_eq!(parsed.url, "https://info.tsinghua.edu.cn/file/a.pdf");
+
+        let obj_body = r#"{
+            "result": "success",
+            "object": {"wjid": "WJ-02", "url": "/download/b.docx", "wjmc": "Schedule.docx"}
+        }"#;
+        let parsed_obj = parse_event_attachment_url(obj_body, "FALLBACK").expect("attachment obj");
+        assert_eq!(parsed_obj.wjid, "WJ-02");
+        assert_eq!(parsed_obj.file_name.as_deref(), Some("Schedule.docx"));
+    }
+
+    #[test]
+    fn parses_event_media_and_favorite_paths() {
+        let media_body = r#"{
+            "result": "success",
+            "object": {
+                "EV-10": [{"url": "/media/poster.jpg", "title": "Poster"}],
+                "EV-11": {"url": "/media/clip.mp4", "coverUrl": "/media/thumb.jpg"}
+            }
+        }"#;
+        let media = parse_event_media(media_body).expect("event media");
+        assert_eq!(media.len(), 2);
+        assert!(media.iter().any(|m| m.hdrc_id == "EV-10" && m.media_type == "image"));
+        assert!(media.iter().any(|m| m.hdrc_id == "EV-11" && m.media_type == "video"));
+
+        assert_eq!(
+            build_favorite_events_day_path("2026-04-06").unwrap(),
+            "/b/info/gxfw_fg/common/queryFavoriteEventList/day/2026-04-06"
+        );
+        assert_eq!(
+            build_favorite_events_month_path("2026-04").unwrap(),
+            "/b/info/gxfw_fg/common/queryFavoriteEventList/month/2026-04"
+        );
+        assert!(build_favorite_events_day_path("../bad").is_err());
+
+        let fav_body = r#"{
+            "result": "success",
+            "object": [
+                {"hdrcid": "FAV-1", "bt": "Concert", "kssj": "2026-04-06 19:00"}
+            ]
+        }"#;
+        let favs = parse_favorite_events_list(fav_body).expect("favorite events");
+        assert_eq!(favs.len(), 1);
+        assert_eq!(favs[0].id, "FAV-1");
     }
 }
