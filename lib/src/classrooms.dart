@@ -103,6 +103,12 @@ class ClassroomsClient {
               week: week,
             ),
           ));
+
+  /// Reads the authenticated user's classroom booking applications (`我的教室借用申请`).
+  Future<Map<String, dynamic>> myApplications() async {
+    final raw = await _sdkCall(() => _handle.classroomMyApplicationsJson());
+    return _decodeJsonMap(jsonDecode(raw));
+  }
 }
 
 ReadResult<ClassroomBuildings> _classroomBuildingsResult(

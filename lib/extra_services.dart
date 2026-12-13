@@ -5,6 +5,7 @@ library;
 export 'thukit.dart'
     show
         CampusBusClient,
+        CampusExtrasClient,
         CareerClient,
         CourseSelectionClient,
         CourseSelectionStage,

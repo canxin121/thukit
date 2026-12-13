@@ -211,6 +211,50 @@ class BankClient {
           await _handle.graduateIncomeResult(begin: begin, end: end),
         ),
       );
+
+  /// Reads tuition payment information (`交费信息查询`).
+  Future<Map<String, dynamic>> tuitionPaymentInfo() async {
+    final raw = await _sdkCall(() => _handle.bankTuitionPaymentInfoJson());
+    return _decodeJsonMap(jsonDecode(raw));
+  }
+
+  /// Reads bound bank account information (`银行账号查询`, masked card numbers).
+  Future<Map<String, dynamic>> bankAccountInfo() async {
+    final raw = await _sdkCall(() => _handle.bankAccountInfoJson());
+    return _decodeJsonMap(jsonDecode(raw));
+  }
+
+  /// Reads dormitory fee records (`住宿费查询`).
+  Future<Map<String, dynamic>> dormFeeInfo() async {
+    final raw = await _sdkCall(() => _handle.bankDormFeeInfoJson());
+    return _decodeJsonMap(jsonDecode(raw));
+  }
+
+  /// Reads stipend and financial aid disbursement records (`奖助学金/酬金查询`).
+  Future<Map<String, dynamic>> stipendAidQuery() async {
+    final raw = await _sdkCall(() => _handle.bankStipendAidQueryJson());
+    return _decodeJsonMap(jsonDecode(raw));
+  }
+
+  /// Reads graduate income summary (`研究生收入汇总`).
+  Future<Map<String, dynamic>> graduateIncomeSummary() async {
+    final raw = await _sdkCall(() => _handle.bankGraduateIncomeSummaryJson());
+    return _decodeJsonMap(jsonDecode(raw));
+  }
+
+  /// Reads medical insurance enrollment and reimbursement info (`医保信息查询`).
+  Future<Map<String, dynamic>> medicalInsuranceInfo() async {
+    final raw = await _sdkCall(() => _handle.bankMedicalInsuranceInfoJson());
+    return _decodeJsonMap(jsonDecode(raw));
+  }
+
+  /// Reads comprehensive finance portal summary (`财务信息综合查询`).
+  Future<Map<String, dynamic>> financeComprehensiveSummary() async {
+    final raw = await _sdkCall(
+      () => _handle.bankFinanceComprehensiveSummaryJson(),
+    );
+    return _decodeJsonMap(jsonDecode(raw));
+  }
 }
 
 /// The bridge's 64-bit integer is `int` on native and `BigInt` on the web;

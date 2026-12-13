@@ -128,6 +128,60 @@ class CareerClient {
     );
     return _decodeJsonMapList(jsonDecode(raw));
   }
+
+  /// Loads career job post category tabs.
+  Future<List<Map<String, dynamic>>> jobPostTabs() async {
+    final raw = await _sdkCall(() => _handle.careerJobPostTabsJson());
+    return _decodeJsonMapList(jsonDecode(raw));
+  }
+
+  /// Loads a single career job post detail (`zpxxid`).
+  Future<Map<String, dynamic>> jobPostDetail(String zpxxid) async {
+    final raw = await _sdkCall(
+      () => _handle.careerJobPostDetailJson(zpxxid: zpxxid),
+    );
+    return _decodeJsonMap(jsonDecode(raw));
+  }
+}
+
+/// Read-only campus extras client (off-campus e-resources, regulations,
+/// teaching building study rooms, and graduate archive destination).
+class CampusExtrasClient {
+  CampusExtrasClient._(this._handle);
+
+  final native.ClientHandle _handle;
+
+  /// Loads the off-campus library e-resources navigation overview.
+  Future<Map<String, dynamic>> offCampusEresources() async {
+    final raw = await _sdkCall(
+      () => _handle.campusExtrasOffCampusEresourcesJson(),
+    );
+    return _decodeJsonMap(jsonDecode(raw));
+  }
+
+  /// Loads the campus regulations search index overview.
+  Future<Map<String, dynamic>> regulationsIndex() async {
+    final raw = await _sdkCall(
+      () => _handle.campusExtrasRegulationsIndexJson(),
+    );
+    return _decodeJsonMap(jsonDecode(raw));
+  }
+
+  /// Loads the teaching building study rooms overview.
+  Future<Map<String, dynamic>> teachingBuildingRoomsOverview() async {
+    final raw = await _sdkCall(
+      () => _handle.campusExtrasTeachingBuildingRoomsOverviewJson(),
+    );
+    return _decodeJsonMap(jsonDecode(raw));
+  }
+
+  /// Loads the graduate archive destination query overview.
+  Future<Map<String, dynamic>> archiveDestinationOverview() async {
+    final raw = await _sdkCall(
+      () => _handle.campusExtrasArchiveDestinationOverviewJson(),
+    );
+    return _decodeJsonMap(jsonDecode(raw));
+  }
 }
 
 /// Tsinghua Library real-time occupancy and headcount reader.
@@ -356,4 +410,12 @@ class YuketangClient {
 List<Map<String, dynamic>> _decodeJsonMapList(dynamic raw) {
   if (raw is! List<dynamic>) return const [];
   return raw.whereType<Map<String, dynamic>>().toList(growable: false);
+}
+
+Map<String, dynamic> _decodeJsonMap(dynamic raw) {
+  if (raw is Map<String, dynamic>) return raw;
+  if (raw is Map) {
+    return raw.map((key, value) => MapEntry(key.toString(), value));
+  }
+  return const <String, dynamic>{};
 }

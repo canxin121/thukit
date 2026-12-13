@@ -356,6 +356,7 @@ class ThuKitClient {
         campusBus = CampusBusClient._(handle),
         hall = HallClient._(handle),
         career = CareerClient._(handle),
+        campusExtras = CampusExtrasClient._(handle),
         libraryTraffic = LibraryTrafficClient._(handle),
         discoverLib = DiscoverLibClient._(handle),
         courseSelection = CourseSelectionClient._(handle),
@@ -387,6 +388,9 @@ class ThuKitClient {
 
   /// Tsinghua Career Center (职业发展中心) reader.
   final CareerClient career;
+
+  /// Read-only campus extras (off-campus e-resources, regulations, study rooms, archives).
+  final CampusExtrasClient campusExtras;
 
   /// Tsinghua Library real-time occupancy and headcount reader.
   final LibraryTrafficClient libraryTraffic;

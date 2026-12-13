@@ -2021,6 +2021,284 @@ class InfoPortalClient {
   Future<String> serviceHallDetailUrl(String sxid) => _sdkCall(
         () => native.infoServiceHallDetailUrl(sxid: sxid),
       );
+
+  // -------------------------------------------------------------------------
+  // Wave 1 Extended INFO News, Events, Portal Apps, Service Hall, Workbench,
+  // Department Sub-Sites, and ZHJW Extras
+  // -------------------------------------------------------------------------
+
+  /// Loads AI translation for an INFO news article (`xxid`).
+  Future<Map<String, dynamic>> aiTranslateNews(String xxid) async {
+    final raw = await _sdkCall(
+      () => _handle.infoNewsAiTranslateJson(xxid: xxid),
+    );
+    return _decodeJsonMap(jsonDecode(raw));
+  }
+
+  /// Loads INFO news department filter options for channel `lmid`.
+  Future<List<Map<String, dynamic>>> newsDepartments(String lmid) async {
+    final raw = await _sdkCall(
+      () => _handle.infoNewsDepartmentsJson(lmid: lmid),
+    );
+    return _decodeJsonMapList(jsonDecode(raw));
+  }
+
+  /// Loads INFO news subcategory filter options for channel `lmid`.
+  Future<List<Map<String, dynamic>>> newsSubcategories(String lmid) async {
+    final raw = await _sdkCall(
+      () => _handle.infoNewsSubcategoriesJson(lmid: lmid),
+    );
+    return _decodeJsonMapList(jsonDecode(raw));
+  }
+
+  /// Loads INFO news banner items (optionally filtered by `lmid`).
+  Future<List<Map<String, dynamic>>> newsBanner({String? lmid}) async {
+    final raw = await _sdkCall(() => _handle.infoNewsBannerJson(lmid: lmid));
+    return _decodeJsonMapList(jsonDecode(raw));
+  }
+
+  /// Loads recent INFO news (`oType`, 1-indexed `page`, `pageSize`).
+  Future<Map<String, dynamic>> recentNews({
+    String oType = 'all',
+    int page = 1,
+    int pageSize = 20,
+  }) async {
+    final raw = await _sdkCall(
+      () => _handle.infoRecentNewsJson(
+        oType: oType,
+        page: page,
+        pageSize: pageSize,
+      ),
+    );
+    return _decodeJsonMap(jsonDecode(raw));
+  }
+
+  /// Loads batch INFO news image/video media metadata for `xxids`.
+  Future<List<Map<String, dynamic>>> newsMedia(List<String> xxids) async {
+    final raw = await _sdkCall(() => _handle.infoNewsMediaJson(xxids: xxids));
+    return _decodeJsonMapList(jsonDecode(raw));
+  }
+
+  /// Loads the INFO events week calendar around `dateStr` (`YYYY-MM-DD`).
+  Future<List<Map<String, dynamic>>> eventWeekCalendar(String dateStr) async {
+    final raw = await _sdkCall(
+      () => _handle.infoEventWeekCalendarJson(dateStr: dateStr),
+    );
+    return _decodeJsonMapList(jsonDecode(raw));
+  }
+
+  /// Resolves an INFO event attachment download URL (`wjid`).
+  Future<Map<String, dynamic>> eventAttachmentUrl(String wjid) async {
+    final raw = await _sdkCall(
+      () => _handle.infoEventAttachmentUrlJson(wjid: wjid),
+    );
+    return _decodeJsonMap(jsonDecode(raw));
+  }
+
+  /// Loads batch INFO event media metadata for `hdrcIds`.
+  Future<List<Map<String, dynamic>>> eventMedia(List<String> hdrcIds) async {
+    final raw = await _sdkCall(
+      () => _handle.infoEventMediaJson(hdrcIds: hdrcIds),
+    );
+    return _decodeJsonMapList(jsonDecode(raw));
+  }
+
+  /// Loads favorited INFO events for a specific day (`YYYY-MM-DD`).
+  Future<List<InfoEventItem>> favoriteEventsByDay(String day) async {
+    final raw = await _sdkCall(
+      () => _handle.infoFavoriteEventsByDayJson(day: day),
+    );
+    return _decodeList(jsonDecode(raw), InfoEventItem.fromJson);
+  }
+
+  /// Loads favorited INFO events for a specific month (`YYYY-MM`).
+  Future<List<InfoEventItem>> favoriteEventsByMonth(String month) async {
+    final raw = await _sdkCall(
+      () => _handle.infoFavoriteEventsByMonthJson(month: month),
+    );
+    return _decodeList(jsonDecode(raw), InfoEventItem.fromJson);
+  }
+
+  /// Loads recommended INFO portal apps.
+  Future<List<PortalAppEntry>> recommendedApps() async {
+    final raw = await _sdkCall(() => _handle.infoRecommendedAppsJson());
+    return _decodeList(jsonDecode(raw), PortalAppEntry.fromJson);
+  }
+
+  /// Loads hot/popular INFO portal apps.
+  Future<List<PortalAppEntry>> hotApps() async {
+    final raw = await _sdkCall(() => _handle.infoHotAppsJson());
+    return _decodeList(jsonDecode(raw), PortalAppEntry.fromJson);
+  }
+
+  /// Loads hot INFO portal apps for department `dwnm`.
+  Future<List<PortalAppEntry>> deptHotApps(String dwnm) async {
+    final raw = await _sdkCall(() => _handle.infoDeptHotAppsJson(dwnm: dwnm));
+    return _decodeList(jsonDecode(raw), PortalAppEntry.fromJson);
+  }
+
+  /// Loads the authenticated user's liked INFO portal app IDs.
+  Future<List<String>> selfLikedApps() =>
+      _sdkCall(() => _handle.infoSelfLikedApps());
+
+  /// Records a portal search history keyword.
+  Future<Map<String, dynamic>> recordSearchHistory(String keyword) async {
+    final raw = await _sdkCall(
+      () => _handle.infoRecordSearchHistoryJson(keyword: keyword),
+    );
+    return _decodeJsonMap(jsonDecode(raw));
+  }
+
+  /// Loads 师生综合服务大厅 search autocomplete tips for `query`.
+  Future<List<Map<String, dynamic>>> serviceSearchTips(String query) async {
+    final raw = await _sdkCall(
+      () => _handle.infoServiceSearchTipsJson(query: query),
+    );
+    return _decodeJsonMapList(jsonDecode(raw));
+  }
+
+  /// Loads 师生综合服务大厅 responsible departments.
+  Future<List<Map<String, dynamic>>> serviceDepartments() async {
+    final raw = await _sdkCall(() => _handle.infoServiceDepartmentsJson());
+    return _decodeJsonMapList(jsonDecode(raw));
+  }
+
+  /// Loads 师生综合服务大厅 notices.
+  Future<List<Map<String, dynamic>>> serviceHallNotices() async {
+    final raw = await _sdkCall(() => _handle.infoServiceHallNoticesJson());
+    return _decodeJsonMapList(jsonDecode(raw));
+  }
+
+  /// Updates an INFO workbench profile preference (`key`, `value`).
+  Future<void> setProfilePreference({
+    required String key,
+    required String value,
+  }) =>
+      _sdkCall(
+        () => _handle.infoSetProfilePreference(key: key, value: value),
+      );
+
+  /// Updates the INFO portal UI language (`lang`, e.g. `"zh"` or `"en"`).
+  Future<void> setPortalLanguage(String lang) =>
+      _sdkCall(() => _handle.infoSetPortalLanguage(lang: lang));
+
+  /// Loads the INFO workbench common services list.
+  Future<List<InfoWorkbenchApp>> commonServicesList() async {
+    final raw = await _sdkCall(() => _handle.infoCommonServicesListJson());
+    return _decodeList(jsonDecode(raw), InfoWorkbenchApp.fromJson);
+  }
+
+  /// Loads INFO department sub-site overview info (`code`).
+  Future<Map<String, dynamic>> departmentInfo(String code) async {
+    final raw = await _sdkCall(
+      () => _handle.infoDepartmentInfoJson(code: code),
+    );
+    return _decodeJsonMap(jsonDecode(raw));
+  }
+
+  /// Loads INFO department sub-site banner rotations (`code`).
+  Future<List<Map<String, dynamic>>> departmentRotations(String code) async {
+    final raw = await _sdkCall(
+      () => _handle.infoDepartmentRotationsJson(code: code),
+    );
+    return _decodeJsonMapList(jsonDecode(raw));
+  }
+
+  /// Loads INFO department sub-site news/service columns (`dwh`).
+  Future<List<Map<String, dynamic>>> departmentColumns(String dwh) async {
+    final raw = await _sdkCall(
+      () => _handle.infoDepartmentColumnsJson(dwh: dwh),
+    );
+    return _decodeJsonMapList(jsonDecode(raw));
+  }
+
+  /// Checks whether a department (`code`) is favorited on INFO.
+  Future<bool> isDepartmentFavorite(String code) =>
+      _sdkCall(() => _handle.infoDepartmentIsFavorite(code: code));
+
+  /// Adds a department (`code`) to INFO favorites.
+  Future<Map<String, dynamic>> addDepartmentFavorite(String code) async {
+    final raw = await _sdkCall(
+      () => _handle.infoAddDepartmentFavoriteJson(code: code),
+    );
+    return _decodeJsonMap(jsonDecode(raw));
+  }
+
+  /// Removes a department (`code`) from INFO favorites.
+  Future<Map<String, dynamic>> removeDepartmentFavorite(String code) async {
+    final raw = await _sdkCall(
+      () => _handle.infoRemoveDepartmentFavoriteJson(code: code),
+    );
+    return _decodeJsonMap(jsonDecode(raw));
+  }
+
+  /// Loads all completed grades from `zhjw`.
+  Future<Map<String, dynamic>> allCompletedGrades() async {
+    final raw = await _sdkCall(() => _handle.infoAllCompletedGradesJson());
+    return _decodeJsonMap(jsonDecode(raw));
+  }
+
+  /// Loads student academic status info (`学籍信息`) from `zhjw`.
+  Future<Map<String, dynamic>> studentStatusInfo() async {
+    final raw = await _sdkCall(() => _handle.infoStudentStatusInfoJson());
+    return _decodeJsonMap(jsonDecode(raw));
+  }
+
+  /// Loads the student's ID photo bytes and content type from `zhjw`.
+  Future<InfoDownloadedFile> studentPhotoBytes() async {
+    final dto = await _sdkCall(() => _handle.infoStudentPhotoBytes());
+    return InfoDownloadedFile(
+      filename: dto.filename,
+      contentType: dto.contentType,
+      bytes: dto.bytes,
+    );
+  }
+
+  /// Loads teacher open office hours (`师生开放交流时间`) from `zhjw`.
+  Future<Map<String, dynamic>> openOfficeHours() async {
+    final raw = await _sdkCall(() => _handle.infoOpenOfficeHoursJson());
+    return _decodeJsonMap(jsonDecode(raw));
+  }
+
+  /// Loads CET-4/6 admission ticket info (`四六级准考证`) from `zhjw`.
+  Future<Map<String, dynamic>> cetTicketInfo() async {
+    final raw = await _sdkCall(() => _handle.infoCetTicketInfoJson());
+    return _decodeJsonMap(jsonDecode(raw));
+  }
+
+  /// Loads major training plan (`专业培养方案`) from `zhjw`.
+  Future<Map<String, dynamic>> majorTrainingPlan() async {
+    final raw = await _sdkCall(() => _handle.infoMajorTrainingPlanJson());
+    return _decodeJsonMap(jsonDecode(raw));
+  }
+
+  /// Loads thesis blind/peer review status (`论文评阅状态`) from `zhjw`.
+  Future<Map<String, dynamic>> thesisReviewStatus() async {
+    final raw = await _sdkCall(() => _handle.infoThesisReviewStatusJson());
+    return _decodeJsonMap(jsonDecode(raw));
+  }
+
+  /// Loads thesis defense schedule & committee info (`论文答辩信息`) from `zhjw`.
+  Future<Map<String, dynamic>> thesisDefenseInfo() async {
+    final raw = await _sdkCall(() => _handle.infoThesisDefenseInfoJson());
+    return _decodeJsonMap(jsonDecode(raw));
+  }
+
+  /// Loads graduation pre-application status (`毕业预申请状态`) from `zhjw`.
+  Future<Map<String, dynamic>> graduationPreApplyStatus() async {
+    final raw = await _sdkCall(
+      () => _handle.infoGraduationPreApplyStatusJson(),
+    );
+    return _decodeJsonMap(jsonDecode(raw));
+  }
+
+  /// Loads graduation clearance checklist status (`离校手续状态`) from `zhjw`.
+  Future<Map<String, dynamic>> graduationClearanceStatus() async {
+    final raw = await _sdkCall(
+      () => _handle.infoGraduationClearanceStatusJson(),
+    );
+    return _decodeJsonMap(jsonDecode(raw));
+  }
 }
 
 List<T> _decodeList<T>(

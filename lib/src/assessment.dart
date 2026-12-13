@@ -219,6 +219,12 @@ class AssessmentClient {
           answers: _assessmentAnswersDto(answers),
         ),
       );
+
+  /// Reads historical completed teaching evaluations (`历史评估查询`).
+  Future<Map<String, dynamic>> historyEvaluations() async {
+    final raw = await _sdkCall(() => _handle.assessmentHistoryEvaluationsJson());
+    return _decodeJsonMap(jsonDecode(raw));
+  }
 }
 
 ReadResult<AssessmentList> _assessmentList(native.AssessmentListResultDto value) =>
