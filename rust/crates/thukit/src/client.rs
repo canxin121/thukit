@@ -30,6 +30,7 @@ use thukit_engine::{
         ElectricityClient as EngineElectricityClient, IdentityLoginOutcome, IdentityLoginRequest,
         IdentitySessionStoragePolicy as EngineIdentitySessionStoragePolicy,
         InfoPortalClient as EngineInfoPortalClient,
+        PublicCampusClient as EnginePublicCampusClient,
         InvoiceClient as EngineInvoiceClient, LearnClient as EngineLearnClient,
         LibraryClient as EngineLibraryClient, LibraryRoomClient as EngineLibraryRoomClient,
         NetworkClient as EngineNetworkClient, NetworkProfilesClient as EngineNetworkProfilesClient,
@@ -253,6 +254,15 @@ impl Client {
     pub fn info_portal(&mut self) -> InfoPortalClient<'_> {
         InfoPortalClient {
             inner: self.inner.info_portal(),
+        }
+    }
+
+    /// Borrows the public & logistics campus read-only facade (93001 phonebook,
+    /// hospital medicine search, library electronic resources navigation, and
+    /// 93001 logistics portal/repairs/dining/hotels).
+    pub fn public_campus(&self) -> PublicCampusClient<'_> {
+        PublicCampusClient {
+            inner: self.inner.public_campus(),
         }
     }
 
@@ -1853,5 +1863,233 @@ impl InfoPortalClient<'_> {
         kind: &str,
     ) -> Result<Vec<crate::info_extras_read::SelfPrintApplication>, Error> {
         self.inner.self_print_applications(kind).await
+    }
+}
+
+/// Public & logistics campus read-only client facade.
+///
+/// Provides native read access to:
+/// - 93001 Campus Phonebook (`phonebook_*`)
+/// - Tsinghua Hospital medicine search (`hospital_*`)
+/// - Tsinghua Library electronic resources navigation (`ecollection_*`)
+/// - 93001 Logistics portal, repairs, dining, and guest rooms (`logistics_*`)
+pub struct PublicCampusClient<'a> {
+    inner: EnginePublicCampusClient<'a>,
+}
+
+impl PublicCampusClient<'_> {
+    /// Lists all top-level 93001 campus phonebook units.
+    pub async fn phonebook_top_units(
+        &self,
+    ) -> Result<Vec<crate::phonebook::PhonebookTopUnit>, Error> {
+        self.inner.phonebook_top_units().await
+    }
+
+    /// Lists sub-units under a top-level campus unit.
+    pub async fn phonebook_sub_units(
+        &self,
+        one_company_name: &str,
+    ) -> Result<Vec<crate::phonebook::PhonebookSubUnit>, Error> {
+        self.inner.phonebook_sub_units(one_company_name).await
+    }
+
+    /// Searches campus phonebook entries by alias keyword (optional `campusCard`
+    /// unlocks internal numbers).
+    pub async fn phonebook_search(
+        &self,
+        query: &str,
+        campus_card: Option<&str>,
+    ) -> Result<Vec<crate::phonebook::PhonebookEntry>, Error> {
+        self.inner.phonebook_search(query, campus_card).await
+    }
+
+    /// Lists campus phonebook entries by top-level unit and optional sub-unit.
+    pub async fn phonebook_entries_by_unit(
+        &self,
+        one_company_name: &str,
+        two_company_name: Option<&str>,
+        campus_card: Option<&str>,
+    ) -> Result<Vec<crate::phonebook::PhonebookEntry>, Error> {
+        self.inner
+            .phonebook_entries_by_unit(one_company_name, two_company_name, campus_card)
+            .await
+    }
+
+    /// Searches Tsinghua Hospital medicines by name substring, category (`bm`),
+    /// and 1-indexed page (`dqys`).
+    pub async fn hospital_search_medicines(
+        &self,
+        query: &str,
+        category: crate::hospital_medicine::HospitalMedicineCategory,
+        page: u32,
+    ) -> Result<Vec<crate::hospital_medicine::HospitalMedicineItem>, Error> {
+        self.inner
+            .hospital_search_medicines(query, category, page)
+            .await
+    }
+
+    /// Lists or searches library electronic journals.
+    pub async fn ecollection_list_journals(
+        &self,
+        query: &crate::ecollection::EcollectionJournalQuery,
+    ) -> Result<crate::ecollection::EcollectionJournalPage, Error> {
+        self.inner.ecollection_list_journals(query).await
+    }
+
+    /// Lists electronic journal subject categories.
+    pub async fn ecollection_journal_subjects(
+        &self,
+    ) -> Result<Vec<crate::ecollection::EcollectionSubject>, Error> {
+        self.inner.ecollection_journal_subjects().await
+    }
+
+    /// Lists electronic journal guide topbar navigation links.
+    pub async fn ecollection_journal_topbar(
+        &self,
+    ) -> Result<Vec<crate::ecollection::EcollectionTopbarItem>, Error> {
+        self.inner.ecollection_journal_topbar().await
+    }
+
+    /// Lists or searches library electronic databases by letter/filters.
+    pub async fn ecollection_select_databases(
+        &self,
+        query: &crate::ecollection::EcollectionDatabaseQuery,
+    ) -> Result<crate::ecollection::EcollectionDatabasePage, Error> {
+        self.inner.ecollection_select_databases(query).await
+    }
+
+    /// Fetches detailed metadata and description for one electronic database.
+    pub async fn ecollection_database_detail(
+        &self,
+        mmsid: &str,
+    ) -> Result<crate::ecollection::EcollectionDatabaseDetail, Error> {
+        self.inner.ecollection_database_detail(mmsid).await
+    }
+
+    /// Lists electronic database resource types.
+    pub async fn ecollection_database_types(
+        &self,
+    ) -> Result<Vec<crate::ecollection::EcollectionDatabaseType>, Error> {
+        self.inner.ecollection_database_types().await
+    }
+
+    /// Lists electronic database subject categories.
+    pub async fn ecollection_database_subjects(
+        &self,
+    ) -> Result<Vec<crate::ecollection::EcollectionSubject>, Error> {
+        self.inner.ecollection_database_subjects().await
+    }
+
+    /// Lists electronic database guide helper tools.
+    pub async fn ecollection_database_tools(
+        &self,
+    ) -> Result<Vec<crate::ecollection::EcollectionToolItem>, Error> {
+        self.inner.ecollection_database_tools().await
+    }
+
+    /// Fetches view/click counts for one electronic database by `mmsid`.
+    pub async fn ecollection_database_count(
+        &self,
+        mmsid: &str,
+    ) -> Result<crate::ecollection::EcollectionDatabaseCount, Error> {
+        self.inner.ecollection_database_count(mmsid).await
+    }
+
+    /// Fetches public 93001 logistics portal links (unauthenticated).
+    pub async fn logistics_portal_urls(
+        &self,
+    ) -> Result<Vec<crate::logistics::LogisticsPortalLink>, Error> {
+        self.inner.logistics_portal_urls().await
+    }
+
+    /// Fetches public 93001 logistics portal notices (unauthenticated).
+    pub async fn logistics_portal_notices(
+        &self,
+    ) -> Result<Vec<crate::logistics::LogisticsNotice>, Error> {
+        self.inner.logistics_portal_notices().await
+    }
+
+    /// Authenticates with 93001 logistics using phone + password (`POST /logistics/loginWz`).
+    pub async fn logistics_login(
+        &self,
+        phone: &str,
+        password: &str,
+    ) -> Result<crate::logistics::LogisticsAuthSession, Error> {
+        self.inner.logistics_login(phone, password).await
+    }
+
+    /// Lists authenticated repair records (`GET /logistics/repair/app/list`).
+    pub async fn logistics_repairs(
+        &self,
+        token: &str,
+        page_num: Option<u32>,
+        page_size: Option<u32>,
+    ) -> Result<crate::logistics::LogisticsRepairPage, Error> {
+        self.inner.logistics_repairs(token, page_num, page_size).await
+    }
+
+    /// Lists authenticated user repair orders (`GET /logistics/repair/app/order`).
+    pub async fn logistics_repair_orders(
+        &self,
+        token: &str,
+    ) -> Result<Vec<crate::logistics::LogisticsRepairOrder>, Error> {
+        self.inner.logistics_repair_orders(token).await
+    }
+
+    /// Fetches detail for one repair record (`GET /logistics/repair/app/info/{id}`).
+    pub async fn logistics_repair_detail(
+        &self,
+        token: &str,
+        repair_id: &str,
+    ) -> Result<crate::logistics::LogisticsRepairDetail, Error> {
+        self.inner.logistics_repair_detail(token, repair_id).await
+    }
+
+    /// Lists dining restaurants (`GET /logistics/restaurant/app/list`).
+    pub async fn logistics_restaurants(
+        &self,
+        token: &str,
+    ) -> Result<Vec<crate::logistics::LogisticsRestaurant>, Error> {
+        self.inner.logistics_restaurants(token).await
+    }
+
+    /// Lists dining booking rules (`GET /logistics/restaurant/app/ruleList`).
+    pub async fn logistics_dining_rules(
+        &self,
+        token: &str,
+    ) -> Result<Vec<crate::logistics::LogisticsDiningRule>, Error> {
+        self.inner.logistics_dining_rules(token).await
+    }
+
+    /// Fetches dining order counts (`GET /logistics/restaurant/app/orderNum`).
+    pub async fn logistics_dining_order_num(
+        &self,
+        token: &str,
+    ) -> Result<crate::logistics::LogisticsDiningOrderCount, Error> {
+        self.inner.logistics_dining_order_num(token).await
+    }
+
+    /// Lists user dining/venue orders (`GET /logistics/place/app/orderList`).
+    pub async fn logistics_dining_orders(
+        &self,
+        token: &str,
+    ) -> Result<Vec<crate::logistics::LogisticsDiningOrder>, Error> {
+        self.inner.logistics_dining_orders(token).await
+    }
+
+    /// Lists campus guest rooms/hotels (`GET /logistics/roomapp/app/queryHotelInfoListApp`).
+    pub async fn logistics_hotels(
+        &self,
+        token: &str,
+    ) -> Result<Vec<crate::logistics::LogisticsHotelInfo>, Error> {
+        self.inner.logistics_hotels(token).await
+    }
+
+    /// Lists user guest-room orders (`GET /logistics/roomOrders/queryOrdersMasterListUser`).
+    pub async fn logistics_hotel_orders(
+        &self,
+        token: &str,
+    ) -> Result<Vec<crate::logistics::LogisticsHotelOrder>, Error> {
+        self.inner.logistics_hotel_orders(token).await
     }
 }

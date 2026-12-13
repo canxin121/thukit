@@ -1096,6 +1096,15 @@ impl Client {
         }
     }
 
+    /// Borrows the public & logistics campus read-only facade (93001 phonebook,
+    /// hospital medicine search, library electronic resources navigation, and
+    /// 93001 logistics portal/repairs/dining/hotels).
+    pub fn public_campus(&self) -> PublicCampusClient<'_> {
+        PublicCampusClient {
+            runtime: &self.runtime,
+        }
+    }
+
     /// Borrows the Learn course and student-assignment read API. References
     /// returned by this facade are scoped to this client and its latest reads.
     pub fn learn(&mut self) -> LearnClient<'_> {
@@ -5755,5 +5764,346 @@ impl InfoPortalClient<'_> {
             .load_self_print_applications(kind)
             .await
             .map_err(|_| program_failure(self.runtime))
+    }
+}
+
+/// Public & logistics campus read-only client facade.
+///
+/// Covers:
+/// - 93001 campus phonebook (`phonebook_*`)
+/// - Tsinghua Hospital medicine search (`hospital_*`)
+/// - Tsinghua Library electronic resources navigation (`ecollection_*`)
+/// - 93001 logistics portal, repairs, dining, and guest rooms (`logistics_*`)
+pub struct PublicCampusClient<'client> {
+    runtime: &'client CampusRuntime,
+}
+
+fn map_phonebook_error(error: crate::phonebook_read::PhonebookAdapterError) -> Error {
+    let code = match error {
+        crate::phonebook_read::PhonebookAdapterError::InvalidInput(_) => ErrorCode::InvalidInput,
+        crate::phonebook_read::PhonebookAdapterError::Transport(_) => ErrorCode::NetworkUnavailable,
+        crate::phonebook_read::PhonebookAdapterError::Json(_)
+        | crate::phonebook_read::PhonebookAdapterError::ApiError { .. }
+        | crate::phonebook_read::PhonebookAdapterError::Parse(_) => ErrorCode::InvalidResponse,
+    };
+    Error::new(Service::ServiceHall, code)
+}
+
+fn map_hospital_medicine_error(
+    error: crate::hospital_medicine_read::HospitalMedicineAdapterError,
+) -> Error {
+    let code = match error {
+        crate::hospital_medicine_read::HospitalMedicineAdapterError::InvalidInput(_) => {
+            ErrorCode::InvalidInput
+        }
+        crate::hospital_medicine_read::HospitalMedicineAdapterError::Transport(_) => {
+            ErrorCode::NetworkUnavailable
+        }
+        crate::hospital_medicine_read::HospitalMedicineAdapterError::Json(_)
+        | crate::hospital_medicine_read::HospitalMedicineAdapterError::ApiError { .. }
+        | crate::hospital_medicine_read::HospitalMedicineAdapterError::Parse(_) => {
+            ErrorCode::InvalidResponse
+        }
+    };
+    Error::new(Service::ServiceHall, code)
+}
+
+fn map_ecollection_error(error: crate::ecollection_read::EcollectionAdapterError) -> Error {
+    let code = match error {
+        crate::ecollection_read::EcollectionAdapterError::InvalidInput(_) => {
+            ErrorCode::InvalidInput
+        }
+        crate::ecollection_read::EcollectionAdapterError::Transport(_) => {
+            ErrorCode::NetworkUnavailable
+        }
+        crate::ecollection_read::EcollectionAdapterError::Json(_)
+        | crate::ecollection_read::EcollectionAdapterError::ApiError { .. }
+        | crate::ecollection_read::EcollectionAdapterError::Parse(_) => ErrorCode::InvalidResponse,
+    };
+    Error::new(Service::Library, code)
+}
+
+fn map_logistics_error(error: crate::logistics_read::LogisticsAdapterError) -> Error {
+    let code = match error {
+        crate::logistics_read::LogisticsAdapterError::InvalidInput(_) => ErrorCode::InvalidInput,
+        crate::logistics_read::LogisticsAdapterError::AuthFailed(_) => {
+            ErrorCode::AuthenticationRejected
+        }
+        crate::logistics_read::LogisticsAdapterError::Transport(_) => ErrorCode::NetworkUnavailable,
+        crate::logistics_read::LogisticsAdapterError::Json(_)
+        | crate::logistics_read::LogisticsAdapterError::ApiError { .. }
+        | crate::logistics_read::LogisticsAdapterError::Parse(_) => ErrorCode::InvalidResponse,
+    };
+    Error::new(Service::ServiceHall, code)
+}
+
+impl PublicCampusClient<'_> {
+    // -- 93001 Phonebook --
+
+    pub async fn phonebook_top_units(
+        &self,
+    ) -> Result<Vec<crate::phonebook_read::PhonebookTopUnit>, Error> {
+        self.runtime
+            .phonebook_top_units()
+            .await
+            .map_err(map_phonebook_error)
+    }
+
+    pub async fn phonebook_sub_units(
+        &self,
+        one_company_name: &str,
+    ) -> Result<Vec<crate::phonebook_read::PhonebookSubUnit>, Error> {
+        self.runtime
+            .phonebook_sub_units(one_company_name)
+            .await
+            .map_err(map_phonebook_error)
+    }
+
+    pub async fn phonebook_search(
+        &self,
+        query: &str,
+        campus_card: Option<&str>,
+    ) -> Result<Vec<crate::phonebook_read::PhonebookEntry>, Error> {
+        self.runtime
+            .phonebook_search(query, campus_card)
+            .await
+            .map_err(map_phonebook_error)
+    }
+
+    pub async fn phonebook_entries_by_unit(
+        &self,
+        one_company_name: &str,
+        two_company_name: Option<&str>,
+        campus_card: Option<&str>,
+    ) -> Result<Vec<crate::phonebook_read::PhonebookEntry>, Error> {
+        self.runtime
+            .phonebook_entries_by_unit(one_company_name, two_company_name, campus_card)
+            .await
+            .map_err(map_phonebook_error)
+    }
+
+    // -- Tsinghua Hospital Medicine Query --
+
+    pub async fn hospital_search_medicines(
+        &self,
+        query: &str,
+        category: crate::hospital_medicine_read::HospitalMedicineCategory,
+        page: u32,
+    ) -> Result<Vec<crate::hospital_medicine_read::HospitalMedicineItem>, Error> {
+        self.runtime
+            .hospital_search_medicines(query, category, page)
+            .await
+            .map_err(map_hospital_medicine_error)
+    }
+
+    // -- Library Electronic Resources Navigation --
+
+    pub async fn ecollection_list_journals(
+        &self,
+        query: &crate::ecollection_read::EcollectionJournalQuery,
+    ) -> Result<crate::ecollection_read::EcollectionJournalPage, Error> {
+        self.runtime
+            .ecollection_list_journals(query)
+            .await
+            .map_err(map_ecollection_error)
+    }
+
+    pub async fn ecollection_journal_subjects(
+        &self,
+    ) -> Result<Vec<crate::ecollection_read::EcollectionSubject>, Error> {
+        self.runtime
+            .ecollection_journal_subjects()
+            .await
+            .map_err(map_ecollection_error)
+    }
+
+    pub async fn ecollection_journal_topbar(
+        &self,
+    ) -> Result<Vec<crate::ecollection_read::EcollectionTopbarItem>, Error> {
+        self.runtime
+            .ecollection_journal_topbar()
+            .await
+            .map_err(map_ecollection_error)
+    }
+
+    pub async fn ecollection_select_databases(
+        &self,
+        query: &crate::ecollection_read::EcollectionDatabaseQuery,
+    ) -> Result<crate::ecollection_read::EcollectionDatabasePage, Error> {
+        self.runtime
+            .ecollection_select_databases(query)
+            .await
+            .map_err(map_ecollection_error)
+    }
+
+    pub async fn ecollection_database_detail(
+        &self,
+        mmsid: &str,
+    ) -> Result<crate::ecollection_read::EcollectionDatabaseDetail, Error> {
+        self.runtime
+            .ecollection_database_detail(mmsid)
+            .await
+            .map_err(map_ecollection_error)
+    }
+
+    pub async fn ecollection_database_types(
+        &self,
+    ) -> Result<Vec<crate::ecollection_read::EcollectionDatabaseType>, Error> {
+        self.runtime
+            .ecollection_database_types()
+            .await
+            .map_err(map_ecollection_error)
+    }
+
+    pub async fn ecollection_database_subjects(
+        &self,
+    ) -> Result<Vec<crate::ecollection_read::EcollectionSubject>, Error> {
+        self.runtime
+            .ecollection_database_subjects()
+            .await
+            .map_err(map_ecollection_error)
+    }
+
+    pub async fn ecollection_database_tools(
+        &self,
+    ) -> Result<Vec<crate::ecollection_read::EcollectionToolItem>, Error> {
+        self.runtime
+            .ecollection_database_tools()
+            .await
+            .map_err(map_ecollection_error)
+    }
+
+    pub async fn ecollection_database_count(
+        &self,
+        mmsid: &str,
+    ) -> Result<crate::ecollection_read::EcollectionDatabaseCount, Error> {
+        self.runtime
+            .ecollection_database_count(mmsid)
+            .await
+            .map_err(map_ecollection_error)
+    }
+
+    // -- 93001 Logistics Comprehensive Service --
+
+    pub async fn logistics_portal_urls(
+        &self,
+    ) -> Result<Vec<crate::logistics_read::LogisticsPortalLink>, Error> {
+        self.runtime
+            .logistics_portal_urls()
+            .await
+            .map_err(map_logistics_error)
+    }
+
+    pub async fn logistics_portal_notices(
+        &self,
+    ) -> Result<Vec<crate::logistics_read::LogisticsNotice>, Error> {
+        self.runtime
+            .logistics_portal_notices()
+            .await
+            .map_err(map_logistics_error)
+    }
+
+    pub async fn logistics_login(
+        &self,
+        phone: &str,
+        password: &str,
+    ) -> Result<crate::logistics_read::LogisticsAuthSession, Error> {
+        self.runtime
+            .logistics_login(phone, password)
+            .await
+            .map_err(map_logistics_error)
+    }
+
+    pub async fn logistics_repairs(
+        &self,
+        token: &str,
+        page_num: Option<u32>,
+        page_size: Option<u32>,
+    ) -> Result<crate::logistics_read::LogisticsRepairPage, Error> {
+        self.runtime
+            .logistics_repairs(token, page_num, page_size)
+            .await
+            .map_err(map_logistics_error)
+    }
+
+    pub async fn logistics_repair_orders(
+        &self,
+        token: &str,
+    ) -> Result<Vec<crate::logistics_read::LogisticsRepairOrder>, Error> {
+        self.runtime
+            .logistics_repair_orders(token)
+            .await
+            .map_err(map_logistics_error)
+    }
+
+    pub async fn logistics_repair_detail(
+        &self,
+        token: &str,
+        repair_id: &str,
+    ) -> Result<crate::logistics_read::LogisticsRepairDetail, Error> {
+        self.runtime
+            .logistics_repair_detail(token, repair_id)
+            .await
+            .map_err(map_logistics_error)
+    }
+
+    pub async fn logistics_restaurants(
+        &self,
+        token: &str,
+    ) -> Result<Vec<crate::logistics_read::LogisticsRestaurant>, Error> {
+        self.runtime
+            .logistics_restaurants(token)
+            .await
+            .map_err(map_logistics_error)
+    }
+
+    pub async fn logistics_dining_rules(
+        &self,
+        token: &str,
+    ) -> Result<Vec<crate::logistics_read::LogisticsDiningRule>, Error> {
+        self.runtime
+            .logistics_dining_rules(token)
+            .await
+            .map_err(map_logistics_error)
+    }
+
+    pub async fn logistics_dining_order_num(
+        &self,
+        token: &str,
+    ) -> Result<crate::logistics_read::LogisticsDiningOrderCount, Error> {
+        self.runtime
+            .logistics_dining_order_num(token)
+            .await
+            .map_err(map_logistics_error)
+    }
+
+    pub async fn logistics_dining_orders(
+        &self,
+        token: &str,
+    ) -> Result<Vec<crate::logistics_read::LogisticsDiningOrder>, Error> {
+        self.runtime
+            .logistics_dining_orders(token)
+            .await
+            .map_err(map_logistics_error)
+    }
+
+    pub async fn logistics_hotels(
+        &self,
+        token: &str,
+    ) -> Result<Vec<crate::logistics_read::LogisticsHotelInfo>, Error> {
+        self.runtime
+            .logistics_hotels(token)
+            .await
+            .map_err(map_logistics_error)
+    }
+
+    pub async fn logistics_hotel_orders(
+        &self,
+        token: &str,
+    ) -> Result<Vec<crate::logistics_read::LogisticsHotelOrder>, Error> {
+        self.runtime
+            .logistics_hotel_orders(token)
+            .await
+            .map_err(map_logistics_error)
     }
 }

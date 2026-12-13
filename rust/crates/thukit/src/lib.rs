@@ -775,6 +775,34 @@ pub mod info_portal {
     pub use crate::client::InfoPortalClient;
 }
 
+/// 93001 Campus Phonebook (`kf.93001.tsinghua.edu.cn:9000`) read-only types and parsers.
+pub mod phonebook {
+    pub use thukit_engine::phonebook_read::*;
+}
+
+/// Tsinghua Hospital medicine search (`wx.pt.tsinghua.edu.cn`) read-only types,
+/// parsers, and WebView constants.
+pub mod hospital_medicine {
+    pub use thukit_engine::hospital_medicine_read::*;
+}
+
+/// Tsinghua Library Electronic Resources Navigation (`ecollection.lib.tsinghua.edu.cn`)
+/// read-only types and parsers.
+pub mod ecollection {
+    pub use thukit_engine::ecollection_read::*;
+}
+
+/// 93001 Logistics Comprehensive Service (`93001.tsinghua.edu.cn`) read-only types,
+/// parsers, and WebView constants.
+pub mod logistics {
+    pub use thukit_engine::logistics_read::*;
+}
+
+/// Public & logistics campus client facade.
+pub mod public_campus {
+    pub use crate::client::PublicCampusClient;
+}
+
 /// The standard result type for public SDK operations.
 pub type Result<T> = std::result::Result<T, Error>;
 
