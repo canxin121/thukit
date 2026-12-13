@@ -262,7 +262,10 @@ pub use info_news::{
     NewsProfileError, NewsRequestPlan, NewsSearchInput, NewsSubscriptionDraft, NewsWriteOutcome,
     parse_news_detail, parse_news_list, parse_news_page, parse_news_search,
 };
-pub use info_session::{InfoSessionAdapter, InfoSessionError, InfoSessionResult, InfoWebVpnConfig};
+pub use info_session::{
+    InfoSessionAdapter, InfoSessionError, InfoSessionResult, InfoUserProfile, InfoWebVpnConfig,
+    extract_app_redirect_yyfw_id, parse_portal_user_profile,
+};
 pub use invoice_read::{
     INVOICE_DOCUMENT_PATH, INVOICE_LIST_PATH, INVOICE_PAGE_SIZE, INVOICE_ROAM_AUTH_PATH,
     INVOICE_WEBVPN_TARGET, InvoiceAdapter, InvoiceAdapterConfig, InvoiceAdapterError,

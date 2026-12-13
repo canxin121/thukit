@@ -150,6 +150,15 @@ pub struct GraduateProgressOverview {
     pub sections: Vec<GraduateProgressSection>,
 }
 
+/// Binary payload returned by an INFO portal attachment or document download
+/// endpoint (e.g. `/f/wj/openNewWindow?fileId={wjid}`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InfoDownloadedFile {
+    pub filename: Option<String>,
+    pub content_type: Option<String>,
+    pub bytes: Vec<u8>,
+}
+
 /// Builds the relative download path for an INFO news attachment (`?fileId={wjid}`).
 pub fn news_attachment_download_path(file_id: &str) -> Result<String, InfoExtrasError> {
     let trimmed = validate_identifier(file_id, "attachment", "fileId")?;
@@ -568,6 +577,282 @@ pub fn parse_graduate_progress_html(html: &str) -> Result<GraduateProgressOvervi
     }
 
     Ok(GraduateProgressOverview { sections })
+}
+
+/// Extracts and sanitizes the filename from an HTTP `Content-Disposition`
+/// header (supporting both RFC 5987 `filename*=UTF-8''...` and quoted/unquoted
+/// `filename=...`). Path separators and control characters are rejected.
+pub fn parse_content_disposition_filename(header: &str) -> Option<String> {
+    let mut plain_name: Option<String> = None;
+    for part in header.split(';') {
+        let trimmed = part.trim();
+        let Some((raw_key, raw_val)) = trimmed.split_once('=') else {
+            continue;
+        };
+        let key = raw_key.trim().to_ascii_lowercase();
+        let val = raw_val.trim();
+        if key == "filename*" {
+            let encoded = val
+                .strip_prefix("UTF-8''")
+                .or_else(|| val.strip_prefix("utf-8''"))
+                .unwrap_or_else(|| {
+                    val.split_once("''").map(|(_, rest)| rest).unwrap_or(val)
+                })
+                .trim_matches('"');
+            let decoded = percent_decode_utf8(encoded);
+            if let Some(clean) = sanitize_download_filename(&decoded) {
+                return Some(clean);
+            }
+        } else if key == "filename" && plain_name.is_none() {
+            let unquoted = val.trim_matches('"').trim_matches('\'');
+            let decoded = percent_decode_utf8(unquoted);
+            plain_name = sanitize_download_filename(&decoded);
+        }
+    }
+    plain_name
+}
+
+fn sanitize_download_filename(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 255 || trimmed.chars().any(char::is_control) {
+        return None;
+    }
+    // Strip any directory prefix sent by legacy servers.
+    let leaf = trimmed
+        .rsplit(['/', '\\'])
+        .next()
+        .map(str::trim)
+        .unwrap_or("");
+    if leaf.is_empty() || leaf == "." || leaf == ".." {
+        return None;
+    }
+    Some(leaf.to_owned())
+}
+
+fn percent_decode_utf8(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let (Some(hi), Some(lo)) = (hex_nibble(bytes[i + 1]), hex_nibble(bytes[i + 2]))
+        {
+            out.push((hi << 4) | lo);
+            i += 3;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8(out).unwrap_or_else(|_| input.to_owned())
+}
+
+fn hex_nibble(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+/// Verifies that a downloaded free electronic transcript payload is a non-empty
+/// PDF document (starts with `%PDF-`) rather than an error or login HTML page.
+pub fn validate_pdf_bytes(bytes: &[u8]) -> Result<(), InfoExtrasError> {
+    if bytes.is_empty() {
+        return Err(InfoExtrasError::EmptyBody);
+    }
+    if bytes.starts_with(b"%PDF-") {
+        return Ok(());
+    }
+    Err(InfoExtrasError::UnexpectedStructure(
+        "downloaded self-print transcript payload is not a valid PDF document".to_owned(),
+    ))
+}
+
+/// Parses the graduate English transcript HTML page from
+/// [`ZHJW_ENGLISH_TRANSCRIPT_PATH`] (`/cj.cjCjbAll.do?m=yjs_cjdcx&cjdlx=yw`)
+/// into the shared [`crate::registrar_academic::RegistrarGradeReport`] struct.
+pub fn parse_graduate_english_transcript_html(
+    html: &str,
+) -> Result<crate::registrar_academic::RegistrarGradeReport, InfoExtrasError> {
+    if html.trim().is_empty() {
+        return Err(InfoExtrasError::EmptyBody);
+    }
+    let lower = html.to_ascii_lowercase();
+    if lower.contains("id.tsinghua.edu.cn")
+        || lower.contains("请重新登录")
+        || lower.contains("session expired")
+        || lower.contains("用户登录")
+    {
+        return Err(InfoExtrasError::InvalidHtml(
+            "transcript response appears to be a login or session-expired page".to_owned(),
+        ));
+    }
+
+    let document = Html::parse_document(html);
+    let table_sel = Selector::parse("table").expect("static selector");
+    let tr_sel = Selector::parse("tr").expect("static selector");
+    let cell_sel = Selector::parse("th, td").expect("static selector");
+
+    let mut courses: Vec<crate::registrar_academic::RegistrarCourseGrade> = Vec::new();
+    let mut found_grade_table = false;
+
+    for table in document.select(&table_sel) {
+        let mut rows: Vec<Vec<String>> = Vec::new();
+        for tr in table.select(&tr_sel) {
+            let cells: Vec<String> = tr
+                .select(&cell_sel)
+                .map(|c| {
+                    c.text()
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                        .split_whitespace()
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                })
+                .collect();
+            if !cells.is_empty() {
+                rows.push(cells);
+            }
+        }
+        if rows.len() < 2 {
+            continue;
+        }
+
+        // Locate header row binding course name, credit, grade, optional grade point, and semester.
+        let mut header_match: Option<(usize, usize, usize, usize, Option<usize>, Option<usize>)> =
+            None;
+        for (idx, row) in rows.iter().enumerate() {
+            let mut col_name = None;
+            let mut col_credit = None;
+            let mut col_grade = None;
+            let mut col_gp = None;
+            let mut col_sem = None;
+
+            for (c, cell) in row.iter().enumerate() {
+                let norm = cell.trim().to_ascii_lowercase();
+                if col_name.is_none()
+                    && (norm.contains("course name")
+                        || norm.contains("course title")
+                        || norm == "course"
+                        || norm.contains("课程名"))
+                {
+                    col_name = Some(c);
+                } else if col_credit.is_none()
+                    && (norm == "credit"
+                        || norm == "credits"
+                        || norm.contains("credit")
+                        || norm.contains("学分"))
+                {
+                    col_credit = Some(c);
+                } else if col_gp.is_none()
+                    && (norm.contains("grade point")
+                        || norm == "gp"
+                        || norm == "gpa"
+                        || norm.contains("绩点"))
+                {
+                    col_gp = Some(c);
+                } else if col_grade.is_none()
+                    && (norm == "grade"
+                        || norm == "score"
+                        || norm == "mark"
+                        || norm.contains("成绩"))
+                {
+                    col_grade = Some(c);
+                } else if col_sem.is_none()
+                    && (norm.contains("semester")
+                        || norm.contains("term")
+                        || norm.contains("academic year")
+                        || norm.contains("学年")
+                        || norm.contains("学期"))
+                {
+                    col_sem = Some(c);
+                }
+            }
+
+            if let (Some(cn), Some(cc), Some(cg)) = (col_name, col_credit, col_grade) {
+                header_match = Some((idx, cn, cc, cg, col_gp, col_sem));
+                break;
+            }
+        }
+
+        let Some((header_idx, col_name, col_credit, col_grade, col_gp, col_sem)) = header_match
+        else {
+            continue;
+        };
+
+        found_grade_table = true;
+        let required_min_cols = col_name.max(col_credit).max(col_grade) + 1;
+
+        for row in rows.iter().skip(header_idx + 1) {
+            if row.len() < required_min_cols {
+                continue;
+            }
+            let course_name = row[col_name].trim();
+            let credit_str = row[col_credit].trim();
+            let grade = row[col_grade].trim();
+
+            if course_name.is_empty() || grade.is_empty() {
+                continue;
+            }
+            // Skip summary/total rows (e.g. "Total Credits", "GPA").
+            let name_lower = course_name.to_ascii_lowercase();
+            if name_lower.starts_with("total")
+                || name_lower.starts_with("gpa")
+                || name_lower.contains("合计")
+                || name_lower.contains("总计")
+            {
+                continue;
+            }
+            let Ok(credit) = credit_str.parse::<f64>() else {
+                continue;
+            };
+            if !credit.is_finite() || credit < 0.0 {
+                continue;
+            }
+
+            let grade_point = col_gp
+                .and_then(|c| row.get(c))
+                .map(|s| s.trim())
+                .filter(|s| {
+                    !s.is_empty()
+                        && !matches!(
+                            s.to_ascii_uppercase().as_str(),
+                            "-" | "—" | "–" | "－" | "N/A" | "NA" | "N.A."
+                        )
+                })
+                .and_then(|s| s.parse::<f64>().ok())
+                .filter(|v| v.is_finite() && *v >= 0.0);
+
+            let semester = col_sem
+                .and_then(|c| row.get(c))
+                .map(|s| s.trim().to_owned())
+                .unwrap_or_default();
+
+            courses.push(crate::registrar_academic::RegistrarCourseGrade {
+                course_name: course_name.to_owned(),
+                credit,
+                grade: grade.to_owned(),
+                grade_point,
+                semester,
+            });
+        }
+    }
+
+    if !found_grade_table {
+        return Err(InfoExtrasError::InvalidHtml(
+            "graduate English transcript HTML did not contain a recognizable grade table"
+                .to_owned(),
+        ));
+    }
+
+    Ok(crate::registrar_academic::RegistrarGradeReport {
+        stage: crate::protocol::AcademicStage::Graduate,
+        undergraduate_report: None,
+        courses,
+    })
 }
 
 fn validate_identifier<'a>(
@@ -1410,6 +1695,108 @@ mod tests {
         );
         assert!(matches!(
             parse_graduate_progress_html("<html><body><p>请重新登录</p></body></html>"),
+            Err(InfoExtrasError::InvalidHtml(_))
+        ));
+    }
+
+    #[test]
+    fn parse_content_disposition_filename_handles_rfc5987_and_quoted() {
+        assert_eq!(
+            parse_content_disposition_filename(
+                "attachment; filename=\"notice.docx\"; filename*=UTF-8''%E9%80%9A%E7%9F%A5.docx"
+            ),
+            Some("通知.docx".to_owned())
+        );
+        assert_eq!(
+            parse_content_disposition_filename("attachment; filename=\"report_2026.xlsx\""),
+            Some("report_2026.xlsx".to_owned())
+        );
+        assert_eq!(
+            parse_content_disposition_filename("attachment; filename=\"../../etc/passwd\""),
+            Some("passwd".to_owned())
+        );
+        assert_eq!(
+            parse_content_disposition_filename("attachment; filename=\"..\""),
+            None
+        );
+    }
+
+    #[test]
+    fn validate_pdf_bytes_accepts_pdf_and_rejects_html() {
+        assert!(validate_pdf_bytes(b"%PDF-1.7\n...").is_ok());
+        assert_eq!(validate_pdf_bytes(b""), Err(InfoExtrasError::EmptyBody));
+        assert!(matches!(
+            validate_pdf_bytes(b"<html><body>Login</body></html>"),
+            Err(InfoExtrasError::UnexpectedStructure(_))
+        ));
+    }
+
+    #[test]
+    fn parse_graduate_english_transcript_html_parses_courses_and_skips_summary() {
+        let html = r#"
+        <html><body>
+          <table cellspacing="1">
+            <tr>
+              <th>Course No.</th>
+              <th>Course Name</th>
+              <th>Credit</th>
+              <th>Grade</th>
+              <th>Grade Point</th>
+              <th>Semester</th>
+            </tr>
+            <tr>
+              <td>80240013</td>
+              <td>Advanced Operating Systems</td>
+              <td>3.0</td>
+              <td>A</td>
+              <td>4.0</td>
+              <td>2025-2026-1</td>
+            </tr>
+            <tr>
+              <td>80240022</td>
+              <td>Academic Ethics</td>
+              <td>1.0</td>
+              <td>P</td>
+              <td>N/A</td>
+              <td>2025-2026-1</td>
+            </tr>
+            <tr>
+              <td colspan="2">Total Credits</td>
+              <td>4.0</td>
+              <td>-</td>
+              <td>4.0</td>
+              <td></td>
+            </tr>
+          </table>
+        </body></html>
+        "#;
+
+        let report = parse_graduate_english_transcript_html(html).expect("english transcript");
+        assert_eq!(report.stage, crate::protocol::AcademicStage::Graduate);
+        assert_eq!(report.undergraduate_report, None);
+        assert_eq!(report.courses.len(), 2);
+        assert_eq!(report.courses[0].course_name, "Advanced Operating Systems");
+        assert_eq!(report.courses[0].credit, 3.0);
+        assert_eq!(report.courses[0].grade, "A");
+        assert_eq!(report.courses[0].grade_point, Some(4.0));
+        assert_eq!(report.courses[0].semester, "2025-2026-1");
+        assert_eq!(report.courses[1].course_name, "Academic Ethics");
+        assert_eq!(report.courses[1].grade, "P");
+        assert_eq!(report.courses[1].grade_point, None);
+    }
+
+    #[test]
+    fn parse_graduate_english_transcript_html_rejects_empty_login_and_missing_table() {
+        assert_eq!(
+            parse_graduate_english_transcript_html("  "),
+            Err(InfoExtrasError::EmptyBody)
+        );
+        assert!(matches!(
+            parse_graduate_english_transcript_html("<html><body>请重新登录</body></html>"),
+            Err(InfoExtrasError::InvalidHtml(_))
+        ));
+        assert!(matches!(
+            parse_graduate_english_transcript_html("<html><body><table><tr><td>No headers</td></tr></table></body></html>"),
             Err(InfoExtrasError::InvalidHtml(_))
         ));
     }

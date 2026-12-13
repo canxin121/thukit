@@ -9,45 +9,68 @@
 use super::*;
 use crate::{
     info_events::{
-        EVENTS_ADD_FAVORITE_PREFIX, EVENTS_ALL_PATH, EVENTS_DEL_FAVORITE_PREFIX,
-        EVENTS_DETAIL_PATH, EVENTS_FAVORITE_FUTURE_PATH, EVENTS_FAVORITE_PAST_PATH,
-        EVENTS_FILTER_CATEGORY_PATH, EVENTS_FILTER_DEPARTMENT_PATH, EVENTS_SEARCH_PATH,
+        EVENTS_ADD_FAVORITE_PREFIX, EVENTS_ADD_LIKE_PREFIX, EVENTS_ADD_SUBSCRIBE_PATH,
+        EVENTS_ALL_PATH, EVENTS_DAY_PATH, EVENTS_DEL_FAVORITE_PREFIX, EVENTS_DEL_LIKE_PREFIX,
+        EVENTS_DEL_SUBSCRIBE_PREFIX, EVENTS_DETAIL_PATH, EVENTS_FAVORITE_FUTURE_PATH,
+        EVENTS_FAVORITE_PAST_PATH, EVENTS_FILTER_CATEGORY_PATH, EVENTS_FILTER_DEPARTMENT_PATH,
+        EVENTS_MODULE_ID, EVENTS_MONTH_CALENDAR_PATH, EVENTS_SEARCH_PATH,
+        EVENTS_SUBSCRIBE_FUTURE_PATH, EVENTS_SUBSCRIBE_PAST_PATH, EVENTS_SUBSCRIBE_RULES_PATH,
         InfoEventCategoryOption, InfoEventDepartmentOption, InfoEventDetail, InfoEventItem,
-        InfoEventPage, build_events_search_payload, export_event_to_ics, parse_event_categories,
-        parse_event_departments, parse_event_detail_html, parse_event_write_result,
-        parse_events_page,
+        InfoEventMonthDay, InfoEventPage, InfoEventSubscriptionRule, InfoEventWriteResult,
+        build_event_subscription_dygz, build_events_search_payload, export_event_to_ics,
+        parse_event_categories, parse_event_departments, parse_event_detail_html,
+        parse_event_subscription_rules, parse_event_write_result, parse_events_day,
+        parse_events_month_calendar, parse_events_page,
     },
     info_extras_read::{
-        CampusHeadlineItem, GraduateProgressOverview, InfoStudentNewsChannel, NEWS_CAROUSEL_PATH,
-        NEWS_STUDENT_CHANNELS_PATH, SelfPrintApplication, ZHJW_GRAD_PROGRESS_PATH,
-        ZHJW_SELF_PRINT_ENROLLMENT_JSON_PATH, ZHJW_SELF_PRINT_TRANSCRIPT_JSON_PATH,
-        news_add_like_path, news_del_like_path, parse_campus_headlines,
-        parse_graduate_progress_html, parse_self_print_applications, parse_student_news_channels,
+        CampusHeadlineItem, GraduateProgressOverview, InfoDownloadedFile, InfoHomeNewsItem,
+        InfoStudentNewsChannel, NEWS_CAROUSEL_PATH, NEWS_HOME_SECTION_PATH,
+        NEWS_STUDENT_CHANNELS_PATH, SelfPrintApplication, ZHJW_ENGLISH_TRANSCRIPT_PATH,
+        ZHJW_GRAD_PROGRESS_PATH, ZHJW_SELF_PRINT_ENROLLMENT_JSON_PATH,
+        ZHJW_SELF_PRINT_TRANSCRIPT_JSON_PATH, news_add_like_path, news_attachment_download_path,
+        news_del_like_path, news_is_like_path, parse_campus_headlines,
+        parse_graduate_english_transcript_html, parse_graduate_progress_html,
+        parse_home_news_section, parse_news_is_like, parse_self_print_applications,
+        parse_student_news_channels, self_print_pdf_download_path, validate_pdf_bytes,
     },
     info_portal_apps::{
-        DEPT_GUIDE_LEFT_PATH, DEPT_GUIDE_PHONEBOOK_PATH, DepartmentGuideUnit,
-        DepartmentPhoneEntry, PORTAL_APP_ALL_STUDENT_PATH, PORTAL_APP_FILTERS_PATH,
-        PORTAL_APP_SEARCH_PATH, PORTAL_SEARCH_SUGGEST_HISTORY_PATH, PORTAL_SEARCH_TAG_SUGGEST_PATH,
-        PortalAppCategoryGroup, PortalAppEntry, PortalAppFilters, PortalSearchSuggestions,
-        build_add_favorite_path, build_app_search_payload, build_del_favorite_path,
-        parse_department_guide_units, parse_department_phonebook, parse_portal_app_filters,
+        DEPT_GUIDE_LEFT_PATH, DEPT_GUIDE_PHONEBOOK_PATH, DEPT_GUIDE_RIGHT_PATH,
+        DEPT_GUIDE_SEARCH_PATH, DepartmentGuideUnit, DepartmentPhoneEntry, DepartmentServiceItem,
+        PORTAL_APP_ALL_STUDENT_PATH, PORTAL_APP_FILTERS_PATH, PORTAL_APP_LIST_PATH,
+        PORTAL_APP_SEARCH_PATH, PORTAL_APP_SELF_FAVORITES_PATH, PORTAL_APP_SUGGEST_PATH,
+        PORTAL_SEARCH_SUGGEST_HISTORY_PATH, PORTAL_SEARCH_TAG_SUGGEST_PATH,
+        PORTAL_SEARCH_TYPE_SUM_PATH, PORTAL_SEARCH_UNIFIED_PATH, PortalAppCategoryGroup,
+        PortalAppEntry, PortalAppFilters, PortalSearchSuggestions, PortalUnifiedSearchCounts,
+        PortalUnifiedSearchPage, build_add_favorite_path, build_add_like_path,
+        build_app_list_query_json, build_app_search_payload, build_del_favorite_path,
+        build_del_like_path, build_unified_search_payload, parse_department_guide_units,
+        parse_department_phonebook, parse_department_service_items, parse_portal_app_filters,
         parse_portal_apps_grouped, parse_portal_apps_list, parse_portal_write_result,
-        parse_search_suggestions, parse_tag_suggestions,
+        parse_search_suggestions, parse_self_favorite_app_ids, parse_tag_suggestions,
+        parse_unified_search_counts, parse_unified_search_page,
     },
-    info_session::InfoSessionError,
+    info_session::{InfoSessionError, InfoUserProfile},
     info_workbench::{
-        InfoLoginLogEntry, InfoPortalMessageDetail, InfoPortalMessagePage, InfoWorkbenchApp,
-        InfoWorkbenchSummary, WORKBENCH_CALENDAR_PATH, WORKBENCH_DEADLINE_LIST_PATH,
-        WORKBENCH_FAVORITE_APPS_PATH, WORKBENCH_FREQUENT_APPS_PATH, WORKBENCH_LAST_LOGIN_PATH,
+        InfoFavoriteDepartment, InfoLoginLogEntry, InfoPortalMessageDetail, InfoPortalMessagePage,
+        InfoWorkbenchApp, InfoWorkbenchDonePage, InfoWorkbenchSummary, InfoWorkbenchTodoGroup,
+        WORKBENCH_CALENDAR_PATH, WORKBENCH_DEADLINE_LIST_PATH, WORKBENCH_FAVORITE_APPS_PATH,
+        WORKBENCH_FAVORITE_DEPS_PATH, WORKBENCH_FREQUENT_APPS_PATH, WORKBENCH_LAST_LOGIN_PATH,
         WORKBENCH_LOGIN_LOG_PATH, WORKBENCH_MSG_MARK_READ_PATH, WORKBENCH_MSG_PAGE_LIST_PATH,
-        WORKBENCH_MSG_UNREAD_COUNT_PATH, WORKBENCH_MSG_UNREAD_FIVE_PATH, WORKBENCH_TODO_LIST_PATH,
+        WORKBENCH_MSG_UNREAD_COUNT_PATH, WORKBENCH_MSG_UNREAD_FIVE_PATH,
+        WORKBENCH_TODO_CLEAR_CACHE_PATH, WORKBENCH_TODO_DONE_PATH, WORKBENCH_TODO_LIST_PATH,
+        WORKBENCH_TODO_MORE_PATH, WORKBENCH_UPDATE_FAVORITE_SORT_PATH, done_todo_page_query,
         favorite_apps_query, mark_message_read_params, message_page_query, message_view_path,
-        parse_academic_calendar_state, parse_last_login_time, parse_login_log_html,
-        parse_message_detail_html, parse_message_page, parse_unread_message_count,
-        parse_unread_messages_five, parse_workbench_apps, parse_workbench_deadlines,
-        parse_workbench_todo_groups, parse_write_result,
+        parse_academic_calendar_state, parse_favorite_departments, parse_last_login_time,
+        parse_login_log_html, parse_message_detail_html, parse_message_page,
+        parse_unread_message_count, parse_unread_messages_five, parse_workbench_apps,
+        parse_workbench_deadlines, parse_workbench_done_page, parse_workbench_todo_groups,
+        parse_write_result, update_favorite_sort_params, validate_favorite_sort_ids,
     },
+    registrar_academic::RegistrarGradeReport,
 };
+
+const MAX_INFO_ATTACHMENT_DOWNLOAD_BYTES: usize = 32 * 1024 * 1024;
+const MAX_ZHJW_PDF_DOWNLOAD_BYTES: usize = 16 * 1024 * 1024;
 
 fn validate_safe_path_segment(field: &str, value: &str) -> Result<String, String> {
     let trimmed = value.trim();
@@ -58,6 +81,35 @@ fn validate_safe_path_segment(field: &str, value: &str) -> Result<String, String
         || trimmed.contains("..")
     {
         return Err(format!("invalid {field}"));
+    }
+    Ok(trimmed.to_owned())
+}
+
+fn validate_non_empty_keyword(field: &str, value: &str) -> Result<String, String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() || trimmed.chars().count() > 256 || trimmed.chars().any(char::is_control)
+    {
+        return Err(format!("invalid {field}"));
+    }
+    Ok(trimmed.to_owned())
+}
+
+fn validate_iso_date(date: &str) -> Result<String, String> {
+    let trimmed = date.trim();
+    let bytes = trimmed.as_bytes();
+    if bytes.len() != 10
+        || bytes[4] != b'-'
+        || bytes[7] != b'-'
+        || !bytes[0..4].iter().all(u8::is_ascii_digit)
+        || !bytes[5..7].iter().all(u8::is_ascii_digit)
+        || !bytes[8..10].iter().all(u8::is_ascii_digit)
+    {
+        return Err("date must use YYYY-MM-DD format".to_owned());
+    }
+    let month: u32 = trimmed[5..7].parse().unwrap_or(0);
+    let day: u32 = trimmed[8..10].parse().unwrap_or(0);
+    if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return Err("date has out-of-range month or day".to_owned());
     }
     Ok(trimmed.to_owned())
 }
@@ -147,6 +199,77 @@ impl CampusRuntime {
             .post_portal_write(&self.coordinator, path, form, query)
             .await
             .map_err(|err| self.map_info_portal_error(operation, err))
+    }
+
+    async fn info_get_bytes(
+        &mut self,
+        operation: &'static str,
+        path: &str,
+        query: &[(&str, &str)],
+        max_bytes: usize,
+    ) -> Result<InfoDownloadedFile, String> {
+        self.ensure_info_portal_session().await?;
+        let Some(adapter) = self.info_adapter.as_ref() else {
+            return Err(self.record_error("INFO 服务会话尚未建立"));
+        };
+        adapter
+            .get_portal_bytes(&self.coordinator, path, query, max_bytes)
+            .await
+            .map_err(|err| self.map_info_portal_error(operation, err))
+    }
+
+    async fn zhjw_get_bytes(
+        &mut self,
+        operation: &'static str,
+        relative_path: &str,
+        max_bytes: usize,
+    ) -> Result<Vec<u8>, String> {
+        self.allow_live_operation()?;
+        let user = self.ensure_identity_user_for_live_read().await?;
+        self.ensure_info_reader_session(&user).await?;
+
+        if !self.service_session_is_proven(ServiceId::Registrar) {
+            if self.learn_source.is_some() {
+                self.establish_registrar_runtime(&user).await?;
+            } else {
+                let selector = registrar_auth::calendar_selector(self.stage);
+                if let Some(info) = self.info_adapter.as_ref() {
+                    let _ = info.additional_roaming(selector).await;
+                }
+            }
+        }
+
+        let mut base_url = self
+            .info_adapter
+            .as_ref()
+            .map(|info| info.config().webvpn_base_url.clone())
+            .ok_or_else(|| self.record_error("INFO 服务会话尚未建立"))?;
+        let mapping = Url::parse(REGISTRAR_WEBVPN_BASE_URL).expect("static zhjw mapping");
+        base_url.set_path(mapping.path());
+        base_url.set_query(None);
+        base_url.set_fragment(None);
+
+        let target = base_url
+            .join(relative_path.trim_start_matches('/'))
+            .map_err(|err| self.record_error(format!("{operation}: {err}")))?;
+
+        let transport = self.identity.transport().clone();
+        let request = transport
+            .client()
+            .get(target)
+            .build()
+            .map_err(|err| self.record_error(format!("{operation}: {err}")))?;
+        let response = transport
+            .execute_once(transport.client(), request)
+            .await
+            .map_err(|err| self.record_error(format!("{operation}: {err}")))?;
+        let status = response.status();
+        if !status.is_success() {
+            return Err(self.record_error(format!("{operation}: HTTP {status}")));
+        }
+        crate::telemetry::timing::read_bounded_bytes(response, max_bytes)
+            .await
+            .map_err(|err| self.record_error(format!("{operation}: {err:?}")))
     }
 
     /// Fetches a `zhjw` page over WebVPN using the shared authenticated
@@ -385,6 +508,95 @@ impl CampusRuntime {
             .map_err(|err| self.record_error(format!("login logs parse: {err}")))
     }
 
+    /// Loads the expanded pending todos list (`/b/info/gxfw_fg/common/todo/xtList/more`).
+    pub async fn load_info_workbench_todos_more(
+        &mut self,
+    ) -> Result<Vec<InfoWorkbenchTodoGroup>, String> {
+        let body = self
+            .info_post_form("info_workbench_todos_more", WORKBENCH_TODO_MORE_PATH, &[], &[])
+            .await?;
+        parse_workbench_todo_groups(&body)
+            .map_err(|err| self.record_error(format!("workbench todos more: {err}")))
+    }
+
+    /// Loads one page of completed todos (`/b/info/gxfw_fg/common/todo/pageList?status=1`).
+    pub async fn load_info_workbench_todos_done(
+        &mut self,
+        page: u32,
+    ) -> Result<InfoWorkbenchDonePage, String> {
+        let query_owned = done_todo_page_query(page)
+            .map_err(|err| self.record_error(format!("workbench done todos query: {err}")))?;
+        let query_refs: Vec<(&str, &str)> = query_owned
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.as_str()))
+            .collect();
+        let body = self
+            .info_post_form(
+                "info_workbench_todos_done",
+                WORKBENCH_TODO_DONE_PATH,
+                &[],
+                &query_refs,
+            )
+            .await?;
+        parse_workbench_done_page(&body)
+            .map_err(|err| self.record_error(format!("workbench done todos parse: {err}")))
+    }
+
+    /// Loads the user's favorite departments (`/b/info/gxfw_fg/common/queryFavoriteDepInfo`).
+    pub async fn load_info_workbench_favorite_departments(
+        &mut self,
+    ) -> Result<Vec<InfoFavoriteDepartment>, String> {
+        let body = self
+            .info_post_form(
+                "info_workbench_favorite_deps",
+                WORKBENCH_FAVORITE_DEPS_PATH,
+                &[],
+                &[],
+            )
+            .await?;
+        parse_favorite_departments(&body)
+            .map_err(|err| self.record_error(format!("workbench favorite departments: {err}")))
+    }
+
+    /// Clears the server-side INFO workbench todo cache (single-shot write, no retries).
+    pub async fn clear_info_workbench_todo_cache(&mut self) -> Result<(), String> {
+        let body = self
+            .info_post_write(
+                "info_workbench_todo_clear_cache",
+                WORKBENCH_TODO_CLEAR_CACHE_PATH,
+                &[],
+                &[],
+            )
+            .await?;
+        parse_write_result(&body)
+            .map_err(|err| self.record_error(format!("clear todo cache parse: {err}")))
+    }
+
+    /// Updates the display order of favorited workbench apps (`scids`, single-shot write).
+    pub async fn update_info_workbench_favorite_sort(
+        &mut self,
+        scids: &[&str],
+    ) -> Result<(), String> {
+        let joined = validate_favorite_sort_ids(scids)
+            .map_err(|err| self.record_error(format!("favorite sort scids: {err}")))?;
+        let form_owned = update_favorite_sort_params(&joined)
+            .map_err(|err| self.record_error(format!("favorite sort params: {err}")))?;
+        let form_refs: Vec<(&str, &str)> = form_owned
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.as_str()))
+            .collect();
+        let body = self
+            .info_post_write(
+                "info_workbench_favorite_sort",
+                WORKBENCH_UPDATE_FAVORITE_SORT_PATH,
+                &form_refs,
+                &[],
+            )
+            .await?;
+        parse_write_result(&body)
+            .map_err(|err| self.record_error(format!("favorite sort parse: {err}")))
+    }
+
     // -----------------------------------------------------------------------
     // 2. Campus Events (`hdrc_fg`)
     // -----------------------------------------------------------------------
@@ -528,6 +740,166 @@ impl CampusRuntime {
         export_event_to_ics(event)
     }
 
+    /// Loads monthly calendar day counts/dots (`/b/hdrc_fg/index/month/calendar`).
+    pub async fn load_info_events_month_calendar(
+        &mut self,
+        year: u32,
+        month: u32,
+    ) -> Result<Vec<InfoEventMonthDay>, String> {
+        if !(1900..=2100).contains(&year) || !(1..=12).contains(&month) {
+            return Err(self.record_error("invalid year or month for events calendar"));
+        }
+        let ym = format!("{year:04}-{month:02}");
+        let body = self
+            .info_post_form(
+                "info_events_month_calendar",
+                EVENTS_MONTH_CALENDAR_PATH,
+                &[("rq", ym.as_str()), ("month", ym.as_str())],
+                &[],
+            )
+            .await?;
+        parse_events_month_calendar(&body)
+            .map_err(|err| self.record_error(format!("events month calendar parse: {err}")))
+    }
+
+    /// Loads campus events scheduled on a specific day (`YYYY-MM-DD`, `/b/hdrc_fg/index/day`).
+    pub async fn load_info_events_day(
+        &mut self,
+        date: &str,
+    ) -> Result<Vec<InfoEventItem>, String> {
+        let clean = validate_iso_date(date).map_err(|err| self.record_error(err))?;
+        let body = self
+            .info_post_form(
+                "info_events_day",
+                EVENTS_DAY_PATH,
+                &[("rq", clean.as_str()), ("date", clean.as_str())],
+                &[],
+            )
+            .await?;
+        parse_events_day(&body)
+            .map_err(|err| self.record_error(format!("events day parse: {err}")))
+    }
+
+    /// Loads paginated subscribed campus events (upcoming when `past == false`, past when `true`).
+    pub async fn load_info_subscribed_events(
+        &mut self,
+        past: bool,
+        page: u32,
+    ) -> Result<InfoEventPage, String> {
+        if page == 0 {
+            return Err(self.record_error("page number must be at least 1"));
+        }
+        let path = if past {
+            EVENTS_SUBSCRIBE_PAST_PATH
+        } else {
+            EVENTS_SUBSCRIBE_FUTURE_PATH
+        };
+        let page_str = page.to_string();
+        let body = self
+            .info_post_form(
+                "info_subscribed_events",
+                path,
+                &[("page", page_str.as_str())],
+                &[],
+            )
+            .await?;
+        parse_events_page(&body)
+            .map_err(|err| self.record_error(format!("subscribed events parse: {err}")))
+    }
+
+    /// Loads saved campus-event subscription rules (`querySubscribeConditionNameList/HDRC`).
+    pub async fn load_info_event_subscription_rules(
+        &mut self,
+    ) -> Result<Vec<InfoEventSubscriptionRule>, String> {
+        let body = self
+            .info_post_form(
+                "info_event_subscription_rules",
+                EVENTS_SUBSCRIBE_RULES_PATH,
+                &[],
+                &[],
+            )
+            .await?;
+        parse_event_subscription_rules(&body)
+            .map_err(|err| self.record_error(format!("event subscription rules parse: {err}")))
+    }
+
+    /// Adds a campus-event subscription rule (`addSubscribeCondition`, single-shot write).
+    pub async fn add_info_event_subscription(
+        &mut self,
+        category_code: Option<&str>,
+        department_code: Option<&str>,
+        keyword: Option<&str>,
+    ) -> Result<InfoEventWriteResult, String> {
+        let dygz = build_event_subscription_dygz(category_code, department_code, keyword)
+            .map_err(|err| self.record_error(format!("event subscription dygz: {err}")))?;
+        let body = self
+            .info_post_write(
+                "info_event_subscription_add",
+                EVENTS_ADD_SUBSCRIBE_PATH,
+                &[("mkid", EVENTS_MODULE_ID), ("dygz", dygz.as_str())],
+                &[],
+            )
+            .await?;
+        let outcome = parse_event_write_result(&body)
+            .map_err(|err| self.record_error(format!("event subscription add parse: {err}")))?;
+        if !outcome.accepted {
+            return Err(self.record_error(
+                outcome
+                    .message
+                    .unwrap_or_else(|| "event subscription add was not accepted".to_owned()),
+            ));
+        }
+        Ok(outcome)
+    }
+
+    /// Deletes a campus-event subscription rule (`deleteSubscribeCondition/{rule_id}/HDRC`,
+    /// single-shot write).
+    pub async fn delete_info_event_subscription(&mut self, rule_id: &str) -> Result<(), String> {
+        let id = validate_safe_path_segment("rule_id", rule_id)?;
+        let path = format!("{EVENTS_DEL_SUBSCRIBE_PREFIX}/{id}/{EVENTS_MODULE_ID}");
+        let body = self
+            .info_post_write("info_event_subscription_delete", &path, &[], &[])
+            .await?;
+        let outcome = parse_event_write_result(&body)
+            .map_err(|err| self.record_error(format!("event subscription delete parse: {err}")))?;
+        if !outcome.accepted {
+            return Err(self.record_error(
+                outcome
+                    .message
+                    .unwrap_or_else(|| "event subscription delete was not accepted".to_owned()),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Likes or unlikes a campus event (`{addLike,delLike}/HDRC/{event_id}`, single-shot write).
+    pub async fn set_info_event_like(
+        &mut self,
+        event_id: &str,
+        liked: bool,
+    ) -> Result<(), String> {
+        let id = validate_safe_path_segment("event_id", event_id)?;
+        let prefix = if liked {
+            EVENTS_ADD_LIKE_PREFIX
+        } else {
+            EVENTS_DEL_LIKE_PREFIX
+        };
+        let path = format!("{prefix}/{id}");
+        let body = self
+            .info_post_write("info_event_like_write", &path, &[], &[])
+            .await?;
+        let outcome = parse_event_write_result(&body)
+            .map_err(|err| self.record_error(format!("event like parse: {err}")))?;
+        if !outcome.accepted {
+            return Err(self.record_error(
+                outcome
+                    .message
+                    .unwrap_or_else(|| "event like update was not accepted".to_owned()),
+            ));
+        }
+        Ok(())
+    }
+
     // -----------------------------------------------------------------------
     // 3. Portal Apps, Unified Search & Department Guide
     // -----------------------------------------------------------------------
@@ -667,6 +1039,149 @@ impl CampusRuntime {
             .map_err(|err| self.record_error(format!("department phonebook: {err}")))
     }
 
+    /// Loads filtered and paginated portal apps (`/b/yyfw/vyyfwxx/info/portal_fg/common/getAppList`).
+    pub async fn load_info_portal_apps(
+        &mut self,
+        category_code: Option<&str>,
+        department_code: Option<&str>,
+        keyword: Option<&str>,
+        page: u32,
+        page_size: u32,
+    ) -> Result<Vec<PortalAppEntry>, String> {
+        let payload =
+            build_app_list_query_json(category_code, department_code, keyword, page, page_size)
+                .map_err(|err| self.record_error(format!("portal apps query: {err}")))?;
+        let body = self
+            .info_post_json("info_portal_apps_list", PORTAL_APP_LIST_PATH, &payload)
+            .await?;
+        parse_portal_apps_list(&body)
+            .map_err(|err| self.record_error(format!("portal apps list parse: {err}")))
+    }
+
+    /// Loads recommended/suggested portal apps (`getSuggestAppList`).
+    pub async fn load_info_portal_suggested_apps(&mut self) -> Result<Vec<PortalAppEntry>, String> {
+        let body = self
+            .info_post_form("info_portal_suggest_apps", PORTAL_APP_SUGGEST_PATH, &[], &[])
+            .await?;
+        parse_portal_apps_list(&body)
+            .map_err(|err| self.record_error(format!("portal suggested apps parse: {err}")))
+    }
+
+    /// Loads the current user's favorited portal app IDs (`querySelfFocuseAppList`).
+    pub async fn load_info_portal_self_favorite_app_ids(&mut self) -> Result<Vec<String>, String> {
+        let body = self
+            .info_post_form(
+                "info_portal_self_favorite_apps",
+                PORTAL_APP_SELF_FAVORITES_PATH,
+                &[],
+                &[],
+            )
+            .await?;
+        parse_self_favorite_app_ids(&body)
+            .map_err(|err| self.record_error(format!("portal self favorite apps parse: {err}")))
+    }
+
+    /// Likes or unlikes a portal app (`{addLike,delLike}/YYFW/{yyfw_id}`, single-shot write).
+    pub async fn set_info_portal_app_like(
+        &mut self,
+        yyfw_id: &str,
+        liked: bool,
+    ) -> Result<(), String> {
+        let path = if liked {
+            build_add_like_path(yyfw_id)
+        } else {
+            build_del_like_path(yyfw_id)
+        }
+        .map_err(|err| self.record_error(format!("portal app like path: {err}")))?;
+        let body = self
+            .info_post_write("info_portal_app_like_write", &path, &[], &[])
+            .await?;
+        let outcome = parse_portal_write_result(&body)
+            .map_err(|err| self.record_error(format!("portal app like parse: {err}")))?;
+        if !outcome.success {
+            return Err(self.record_error(
+                outcome
+                    .message
+                    .unwrap_or_else(|| "portal app like update was not accepted".to_owned()),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Loads aggregated unified search tab totals (`getTypeSumSize`).
+    pub async fn load_info_unified_search_counts(
+        &mut self,
+        keyword: &str,
+    ) -> Result<PortalUnifiedSearchCounts, String> {
+        let kw = validate_non_empty_keyword("keyword", keyword)?;
+        let body = self
+            .info_post_form(
+                "info_portal_unified_search_counts",
+                PORTAL_SEARCH_TYPE_SUM_PATH,
+                &[("keyword", kw.as_str())],
+                &[],
+            )
+            .await?;
+        parse_unified_search_counts(&body)
+            .map_err(|err| self.record_error(format!("unified search counts parse: {err}")))
+    }
+
+    /// Searches across both campus news and campus events (`getXnzxAndHdrcPageList`).
+    pub async fn search_info_unified(
+        &mut self,
+        keyword: &str,
+        page: u32,
+        page_size: u32,
+    ) -> Result<PortalUnifiedSearchPage, String> {
+        let payload = build_unified_search_payload(keyword, page, page_size)
+            .map_err(|err| self.record_error(format!("unified search payload: {err}")))?;
+        let body = self
+            .info_post_json(
+                "info_portal_unified_search",
+                PORTAL_SEARCH_UNIFIED_PATH,
+                &payload,
+            )
+            .await?;
+        parse_unified_search_page(&body)
+            .map_err(|err| self.record_error(format!("unified search parse: {err}")))
+    }
+
+    /// Loads department service guide items for a unit code (`xjgfwcx/index/right`).
+    pub async fn load_department_service_items(
+        &mut self,
+        unit_code: &str,
+    ) -> Result<Vec<DepartmentServiceItem>, String> {
+        let code = validate_safe_path_segment("unit_code", unit_code)?;
+        let body = self
+            .info_post_form(
+                "info_dept_service_items",
+                DEPT_GUIDE_RIGHT_PATH,
+                &[("dwbh", &code), ("dwh", &code)],
+                &[],
+            )
+            .await?;
+        parse_department_service_items(&body)
+            .map_err(|err| self.record_error(format!("department service items: {err}")))
+    }
+
+    /// Searches department service guide items by keyword (`xjgfwcx/index/query_sx`).
+    pub async fn search_department_service_items(
+        &mut self,
+        keyword: &str,
+    ) -> Result<Vec<DepartmentServiceItem>, String> {
+        let kw = validate_non_empty_keyword("keyword", keyword)?;
+        let body = self
+            .info_post_form(
+                "info_dept_service_search",
+                DEPT_GUIDE_SEARCH_PATH,
+                &[("sxmc", kw.as_str()), ("keyword", kw.as_str())],
+                &[],
+            )
+            .await?;
+        parse_department_service_items(&body)
+            .map_err(|err| self.record_error(format!("department service search: {err}")))
+    }
+
     // -----------------------------------------------------------------------
     // 4. News Enhancements & Graduate / `zhjw` Read-Only Views
     // -----------------------------------------------------------------------
@@ -749,5 +1264,124 @@ impl CampusRuntime {
         let body = self.zhjw_get_page("zhjw_self_print", path).await?;
         parse_self_print_applications(&body, canonical_kind)
             .map_err(|err| self.record_error(format!("self-print applications: {err}")))
+    }
+
+    /// Loads home news section items (including pinned `zdList`) from
+    /// `/b/info/xxfb_fg/xnzx/getindex`.
+    pub async fn load_info_home_news(
+        &mut self,
+        channel_id: &str,
+    ) -> Result<Vec<InfoHomeNewsItem>, String> {
+        let lmid = if channel_id.trim().is_empty() {
+            "all".to_owned()
+        } else {
+            validate_safe_path_segment("channel_id", channel_id)?
+        };
+        let body = self
+            .info_post_form(
+                "info_home_news",
+                NEWS_HOME_SECTION_PATH,
+                &[("lmid", lmid.as_str()), ("preview", "N")],
+                &[],
+            )
+            .await?;
+        parse_home_news_section(&body)
+            .map_err(|err| self.record_error(format!("home news section parse: {err}")))
+    }
+
+    /// Checks whether the authenticated user has liked an INFO news article
+    /// (`/b/info/gxfw_fg/common/isLike/XXFB/{xxid}`).
+    pub async fn check_info_news_is_like(&mut self, xxid: &str) -> Result<bool, String> {
+        let path = news_is_like_path(xxid)
+            .map_err(|err| self.record_error(format!("news isLike path: {err}")))?;
+        let body = self
+            .info_post_form("info_news_is_like", &path, &[], &[])
+            .await?;
+        parse_news_is_like(&body)
+            .map_err(|err| self.record_error(format!("news isLike parse: {err}")))
+    }
+
+    /// Downloads a general (non-PDF or PDF) INFO news attachment via
+    /// `/f/wj/openNewWindow?fileId={wjid}` returning bytes, filename, and content-type.
+    pub async fn download_info_news_attachment(
+        &mut self,
+        file_id: &str,
+    ) -> Result<InfoDownloadedFile, String> {
+        let path = news_attachment_download_path(file_id)
+            .map_err(|err| self.record_error(format!("news attachment path: {err}")))?;
+        self.info_get_bytes(
+            "info_news_attachment_download",
+            &path,
+            &[],
+            MAX_INFO_ATTACHMENT_DOWNLOAD_BYTES,
+        )
+        .await
+    }
+
+    /// Downloads a free graduate electronic transcript PDF from `zhjw`
+    /// (`/cjddyb.v_zzfw_zzdy_yjsdysq_yjs.do?cm=download_yjsdzcjd_mf&sqid={sqid}`).
+    pub async fn download_self_print_transcript_pdf(
+        &mut self,
+        sqid: &str,
+    ) -> Result<Vec<u8>, String> {
+        let path = self_print_pdf_download_path(sqid)
+            .map_err(|err| self.record_error(format!("self-print pdf path: {err}")))?;
+        let bytes = self
+            .zhjw_get_bytes(
+                "zhjw_self_print_transcript_pdf",
+                &path,
+                MAX_ZHJW_PDF_DOWNLOAD_BYTES,
+            )
+            .await?;
+        validate_pdf_bytes(&bytes)
+            .map_err(|err| self.record_error(format!("self-print transcript pdf: {err}")))?;
+        Ok(bytes)
+    }
+
+    /// Loads and parses the graduate English transcript from `zhjw`
+    /// (`/cj.cjCjbAll.do?m=yjs_cjdcx&cjdlx=yw`).
+    pub async fn load_graduate_english_transcript(
+        &mut self,
+    ) -> Result<RegistrarGradeReport, String> {
+        let body = self
+            .zhjw_get_page(
+                "zhjw_graduate_english_transcript",
+                ZHJW_ENGLISH_TRANSCRIPT_PATH,
+            )
+            .await?;
+        parse_graduate_english_transcript_html(&body)
+            .map_err(|err| self.record_error(format!("graduate english transcript: {err}")))
+    }
+
+    // -----------------------------------------------------------------------
+    // 5. INFO Session Profile & App Redirect Resolver
+    // -----------------------------------------------------------------------
+
+    /// Loads the authenticated user's INFO portal profile (`/b/info/gxfw_fg/common/grjbxx`).
+    pub async fn load_info_user_profile(&mut self) -> Result<InfoUserProfile, String> {
+        self.ensure_info_portal_session().await?;
+        let Some(adapter) = self.info_adapter.as_ref() else {
+            return Err(self.record_error("INFO 服务会话尚未建立"));
+        };
+        adapter
+            .fetch_user_profile(&self.coordinator)
+            .await
+            .map_err(|err| self.map_info_portal_error("info_user_profile", err))
+    }
+
+    /// Resolves a portal app `yyfwid` or `roamingToApp?yyfwid=...` link into a
+    /// fresh WebVPN-mapped target URL via `onlineAppRedirect` for WebView handoff.
+    pub async fn resolve_info_app_redirect_url(
+        &mut self,
+        yyfw_id_or_roaming_url: &str,
+    ) -> Result<String, String> {
+        self.ensure_info_portal_session().await?;
+        let Some(adapter) = self.info_adapter.as_ref() else {
+            return Err(self.record_error("INFO 服务会话尚未建立"));
+        };
+        adapter
+            .resolve_app_redirect_url(yyfw_id_or_roaming_url)
+            .await
+            .map_err(|err| self.map_info_portal_error("info_app_redirect", err))
     }
 }

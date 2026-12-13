@@ -1854,4 +1854,214 @@ impl InfoPortalClient<'_> {
     ) -> Result<Vec<crate::info_extras_read::SelfPrintApplication>, Error> {
         self.inner.self_print_applications(kind).await
     }
+
+    /// Loads the expanded pending todos list (`/b/info/gxfw_fg/common/todo/xtList/more`).
+    pub async fn workbench_todos_more(
+        &mut self,
+    ) -> Result<Vec<crate::info_workbench::InfoWorkbenchTodoGroup>, Error> {
+        self.inner.workbench_todos_more().await
+    }
+
+    /// Loads one page of completed todos (`/b/info/gxfw_fg/common/todo/pageList?status=1`).
+    pub async fn workbench_todos_done(
+        &mut self,
+        page: u32,
+    ) -> Result<crate::info_workbench::InfoWorkbenchDonePage, Error> {
+        self.inner.workbench_todos_done(page).await
+    }
+
+    /// Loads the user's favorite departments (`/b/info/gxfw_fg/common/queryFavoriteDepInfo`).
+    pub async fn workbench_favorite_departments(
+        &mut self,
+    ) -> Result<Vec<crate::info_workbench::InfoFavoriteDepartment>, Error> {
+        self.inner.workbench_favorite_departments().await
+    }
+
+    /// Clears the server-side INFO workbench todo cache.
+    pub async fn clear_workbench_todo_cache(&mut self) -> Result<(), Error> {
+        self.inner.clear_workbench_todo_cache().await
+    }
+
+    /// Updates the display order of favorited workbench apps (`scids`).
+    pub async fn update_workbench_favorite_sort(&mut self, scids: &[&str]) -> Result<(), Error> {
+        self.inner.update_workbench_favorite_sort(scids).await
+    }
+
+    /// Loads monthly calendar day counts/dots (`/b/hdrc_fg/index/month/calendar`).
+    pub async fn events_month_calendar(
+        &mut self,
+        year: u32,
+        month: u32,
+    ) -> Result<Vec<crate::info_events::InfoEventMonthDay>, Error> {
+        self.inner.events_month_calendar(year, month).await
+    }
+
+    /// Loads campus events scheduled on a specific day (`YYYY-MM-DD`, `/b/hdrc_fg/index/day`).
+    pub async fn events_day(
+        &mut self,
+        date: &str,
+    ) -> Result<Vec<crate::info_events::InfoEventItem>, Error> {
+        self.inner.events_day(date).await
+    }
+
+    /// Loads paginated subscribed campus events (upcoming when `past == false`, past when `true`).
+    pub async fn subscribed_events(
+        &mut self,
+        past: bool,
+        page: u32,
+    ) -> Result<crate::info_events::InfoEventPage, Error> {
+        self.inner.subscribed_events(past, page).await
+    }
+
+    /// Loads saved campus-event subscription rules (`HDRC`).
+    pub async fn event_subscription_rules(
+        &mut self,
+    ) -> Result<Vec<crate::info_events::InfoEventSubscriptionRule>, Error> {
+        self.inner.event_subscription_rules().await
+    }
+
+    /// Adds a campus-event subscription rule (`HDRC`).
+    pub async fn add_event_subscription(
+        &mut self,
+        category_code: Option<&str>,
+        department_code: Option<&str>,
+        keyword: Option<&str>,
+    ) -> Result<crate::info_events::InfoEventWriteResult, Error> {
+        self.inner
+            .add_event_subscription(category_code, department_code, keyword)
+            .await
+    }
+
+    /// Deletes a campus-event subscription rule (`HDRC`).
+    pub async fn delete_event_subscription(&mut self, rule_id: &str) -> Result<(), Error> {
+        self.inner.delete_event_subscription(rule_id).await
+    }
+
+    /// Likes or unlikes a campus event (`HDRC`).
+    pub async fn set_event_like(&mut self, event_id: &str, liked: bool) -> Result<(), Error> {
+        self.inner.set_event_like(event_id, liked).await
+    }
+
+    /// Loads filtered and paginated portal apps (`getAppList`).
+    pub async fn portal_apps(
+        &mut self,
+        category_code: Option<&str>,
+        department_code: Option<&str>,
+        keyword: Option<&str>,
+        page: u32,
+        page_size: u32,
+    ) -> Result<Vec<crate::info_portal_apps::PortalAppEntry>, Error> {
+        self.inner
+            .portal_apps(category_code, department_code, keyword, page, page_size)
+            .await
+    }
+
+    /// Loads recommended/suggested portal apps (`getSuggestAppList`).
+    pub async fn portal_suggested_apps(
+        &mut self,
+    ) -> Result<Vec<crate::info_portal_apps::PortalAppEntry>, Error> {
+        self.inner.portal_suggested_apps().await
+    }
+
+    /// Loads the current user's favorited portal app IDs (`querySelfFocuseAppList`).
+    pub async fn portal_self_favorite_app_ids(&mut self) -> Result<Vec<String>, Error> {
+        self.inner.portal_self_favorite_app_ids().await
+    }
+
+    /// Likes or unlikes a portal app (`YYFW`).
+    pub async fn set_portal_app_like(
+        &mut self,
+        yyfw_id: &str,
+        liked: bool,
+    ) -> Result<(), Error> {
+        self.inner.set_portal_app_like(yyfw_id, liked).await
+    }
+
+    /// Loads aggregated unified search tab totals (`getTypeSumSize`).
+    pub async fn unified_search_counts(
+        &mut self,
+        keyword: &str,
+    ) -> Result<crate::info_portal_apps::PortalUnifiedSearchCounts, Error> {
+        self.inner.unified_search_counts(keyword).await
+    }
+
+    /// Searches across both campus news and campus events (`getXnzxAndHdrcPageList`).
+    pub async fn unified_search(
+        &mut self,
+        keyword: &str,
+        page: u32,
+        page_size: u32,
+    ) -> Result<crate::info_portal_apps::PortalUnifiedSearchPage, Error> {
+        self.inner.unified_search(keyword, page, page_size).await
+    }
+
+    /// Loads department service guide items for a unit code (`xjgfwcx/index/right`).
+    pub async fn department_service_items(
+        &mut self,
+        unit_code: &str,
+    ) -> Result<Vec<crate::info_portal_apps::DepartmentServiceItem>, Error> {
+        self.inner.department_service_items(unit_code).await
+    }
+
+    /// Searches department service guide items by keyword (`xjgfwcx/index/query_sx`).
+    pub async fn search_department_service_items(
+        &mut self,
+        keyword: &str,
+    ) -> Result<Vec<crate::info_portal_apps::DepartmentServiceItem>, Error> {
+        self.inner.search_department_service_items(keyword).await
+    }
+
+    /// Loads home news section items (including pinned `zdList`) from `xnzx/getindex`.
+    pub async fn home_news(
+        &mut self,
+        channel_id: &str,
+    ) -> Result<Vec<crate::info_extras_read::InfoHomeNewsItem>, Error> {
+        self.inner.home_news(channel_id).await
+    }
+
+    /// Checks whether the authenticated user has liked an INFO news article.
+    pub async fn news_is_like(&mut self, xxid: &str) -> Result<bool, Error> {
+        self.inner.news_is_like(xxid).await
+    }
+
+    /// Downloads a general INFO news attachment (`/f/wj/openNewWindow?fileId={wjid}`).
+    pub async fn download_news_attachment(
+        &mut self,
+        file_id: &str,
+    ) -> Result<crate::info_extras_read::InfoDownloadedFile, Error> {
+        self.inner.download_news_attachment(file_id).await
+    }
+
+    /// Downloads a free graduate electronic transcript PDF from `zhjw`.
+    pub async fn download_self_print_transcript_pdf(
+        &mut self,
+        sqid: &str,
+    ) -> Result<Vec<u8>, Error> {
+        self.inner.download_self_print_transcript_pdf(sqid).await
+    }
+
+    /// Loads and parses the graduate English transcript from `zhjw`.
+    pub async fn graduate_english_transcript(
+        &mut self,
+    ) -> Result<crate::info_portal::RegistrarGradeReport, Error> {
+        self.inner.graduate_english_transcript().await
+    }
+
+    /// Loads the authenticated user's INFO portal profile (`grjbxx`).
+    pub async fn user_profile(
+        &mut self,
+    ) -> Result<crate::info_portal::InfoUserProfile, Error> {
+        self.inner.user_profile().await
+    }
+
+    /// Resolves a portal app `yyfwid` or `roamingToApp?yyfwid=...` link into a
+    /// fresh WebVPN-mapped target URL via `onlineAppRedirect` for WebView handoff.
+    pub async fn resolve_app_redirect_url(
+        &mut self,
+        yyfw_id_or_roaming_url: &str,
+    ) -> Result<String, Error> {
+        self.inner
+            .resolve_app_redirect_url(yyfw_id_or_roaming_url)
+            .await
+    }
 }

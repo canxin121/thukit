@@ -195,6 +195,33 @@ pub struct PortalUnifiedSearchCounts {
     pub personal_total: u64,
 }
 
+/// One news or campus-event hit returned by `getXnzxAndHdrcPageList`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PortalUnifiedSearchItem {
+    pub id: String,
+    /// Normalized item kind: `"news"`, `"event"`, or `"unknown"`.
+    pub kind: String,
+    pub title: String,
+    pub department: Option<String>,
+    pub published_at: Option<String>,
+    pub summary: Option<String>,
+    pub url: Option<String>,
+    pub category: Option<String>,
+    pub location: Option<String>,
+}
+
+/// Paginated unified search result (news + campus events) from
+/// [`PORTAL_SEARCH_UNIFIED_PATH`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PortalUnifiedSearchPage {
+    pub page: u32,
+    pub page_size: u32,
+    pub total_rows: u64,
+    pub total_pages: u32,
+    pub has_more: bool,
+    pub items: Vec<PortalUnifiedSearchItem>,
+}
+
 /// Department/unit entry in the `xjgfwcx` left navigation panel.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DepartmentGuideUnit {
@@ -341,6 +368,61 @@ pub fn build_app_search_payload(
         ("keyword".to_owned(), trimmed.to_owned()),
         ("currentPage".to_owned(), page.to_string()),
     ])
+}
+
+/// Builds the JSON search payload for [`PORTAL_SEARCH_UNIFIED_PATH`]
+/// (`/b/all/search/info/all/common/getXnzxAndHdrcPageList`).
+pub fn build_unified_search_payload(
+    keyword: &str,
+    page: u32,
+    page_size: u32,
+) -> Result<String, InfoPortalAppsError> {
+    let trimmed = keyword.trim();
+    if trimmed.is_empty() {
+        return Err(InfoPortalAppsError::InvalidInput {
+            field: "keyword",
+            detail: "keyword must not be empty",
+        });
+    }
+    if trimmed.chars().count() > MAX_KEYWORD_CHARS {
+        return Err(InfoPortalAppsError::InvalidInput {
+            field: "keyword",
+            detail: "keyword exceeds maximum length",
+        });
+    }
+    if trimmed.chars().any(char::is_control) {
+        return Err(InfoPortalAppsError::InvalidInput {
+            field: "keyword",
+            detail: "keyword contains control characters",
+        });
+    }
+    if page == 0 {
+        return Err(InfoPortalAppsError::InvalidInput {
+            field: "page",
+            detail: "page must be at least 1",
+        });
+    }
+    if page_size == 0 || page_size > MAX_PAGE_SIZE {
+        return Err(InfoPortalAppsError::InvalidInput {
+            field: "page_size",
+            detail: "page_size must be between 1 and 200",
+        });
+    }
+
+    let payload = json!({
+        "params": {
+            "bt": trimmed,
+            "nr": trimmed,
+        },
+        "keyword": trimmed,
+        "pageNumber": page,
+        "currentPage": page,
+        "pageSize": page_size,
+        "length": page_size,
+    });
+    serde_json::to_string(&payload).map_err(|err| InfoPortalAppsError::InvalidJson {
+        message: err.to_string(),
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -728,6 +810,191 @@ pub fn parse_unified_search_counts(
         Value::Array(arr) => parse_counts_array(arr, CONTEXT),
         _ => Err(malformed(CONTEXT, "expected JSON object or array")),
     }
+}
+
+/// Parses unified news + campus-event search results from
+/// [`PORTAL_SEARCH_UNIFIED_PATH`] (`/b/all/search/info/all/common/getXnzxAndHdrcPageList`).
+pub fn parse_unified_search_page(
+    body: &str,
+) -> Result<PortalUnifiedSearchPage, InfoPortalAppsError> {
+    const CONTEXT: &str = "unified_search_page";
+    let root = parse_info_json_payload(body, CONTEXT)?;
+
+    let (arr, page, page_size, total_rows, total_pages_opt) = match &root {
+        Value::Array(items) => {
+            let count = items.len() as u64;
+            (items.as_slice(), 1u32, items.len().max(1) as u32, count, None)
+        }
+        Value::Object(map) => {
+            let items = first_array_field(
+                map,
+                &[
+                    "resultList",
+                    "resultsList",
+                    "dataList",
+                    "list",
+                    "rows",
+                    "records",
+                    "hits",
+                    "data",
+                ],
+            )
+            .ok_or_else(|| {
+                malformed(CONTEXT, "missing unified search results list")
+            })?;
+
+            let page = optional_u64_field(map, &["currentPage", "pageNumber", "page", "pageNum"])
+                .and_then(|v| u32::try_from(v).ok())
+                .filter(|&v| v > 0)
+                .unwrap_or(1);
+            let page_size = optional_u64_field(map, &["pageSize", "length", "size", "limit"])
+                .and_then(|v| u32::try_from(v).ok())
+                .filter(|&v| v > 0)
+                .unwrap_or_else(|| items.len().max(1) as u32);
+            let total_rows = optional_u64_field(
+                map,
+                &[
+                    "totalCount",
+                    "totalRows",
+                    "total",
+                    "recordsTotal",
+                    "rowCount",
+                    "count",
+                ],
+            )
+            .unwrap_or(items.len() as u64);
+            let total_pages_opt =
+                optional_u64_field(map, &["totalPages", "pageCount", "pages"])
+                    .and_then(|v| u32::try_from(v).ok());
+
+            (items.as_slice(), page, page_size, total_rows, total_pages_opt)
+        }
+        _ => return Err(malformed(CONTEXT, "expected JSON object or array")),
+    };
+
+    let mut items = Vec::with_capacity(arr.len());
+    for entry in arr {
+        let obj = entry
+            .as_object()
+            .ok_or_else(|| malformed(CONTEXT, "unified search hit must be a JSON object"))?;
+        let id = required_string_field(
+            obj,
+            &["id", "xxid", "hdrc_id", "hdrcId", "hdid", "infoId"],
+            CONTEXT,
+            "id",
+        )?;
+        let title = required_string_field(
+            obj,
+            &["title", "bt", "hdbt", "xxbt", "name"],
+            CONTEXT,
+            "title",
+        )?;
+        let kind = classify_unified_search_kind(obj);
+        let department = optional_string_field(
+            obj,
+            &[
+                "department",
+                "fbdw",
+                "fbdwmc",
+                "zbdw",
+                "dwmc",
+                "lydw",
+                "bmmc",
+            ],
+        );
+        let published_at = optional_string_field(
+            obj,
+            &[
+                "published_at",
+                "fbsj",
+                "hdrq",
+                "hdsj",
+                "kssj",
+                "createTime",
+                "publishTime",
+                "time",
+                "date",
+            ],
+        );
+        let summary = optional_string_field(
+            obj,
+            &["summary", "zy", "jj", "nr", "hdjj", "content", "highlight"],
+        );
+        let url = optional_string_field(obj, &["url", "link", "href", "detailUrl", "xxlj"]);
+        let category =
+            optional_string_field(obj, &["category", "lmmc", "hdlxmc", "hdlx", "lm", "fl"]);
+        let location = optional_string_field(obj, &["location", "hddd", "dd", "address"]);
+
+        items.push(PortalUnifiedSearchItem {
+            id,
+            kind,
+            title,
+            department,
+            published_at,
+            summary,
+            url,
+            category,
+            location,
+        });
+    }
+
+    let total_pages = total_pages_opt.unwrap_or_else(|| {
+        if total_rows == 0 {
+            0
+        } else {
+            let ps = u64::from(page_size.max(1));
+            total_rows.div_ceil(ps).min(u64::from(u32::MAX)) as u32
+        }
+    });
+    let has_more = if total_pages > 0 {
+        page < total_pages
+    } else {
+        (u64::from(page) * u64::from(page_size)) < total_rows
+    };
+
+    Ok(PortalUnifiedSearchPage {
+        page,
+        page_size,
+        total_rows,
+        total_pages,
+        has_more,
+        items,
+    })
+}
+
+fn classify_unified_search_kind(obj: &Map<String, Value>) -> String {
+    if let Some(raw) =
+        optional_string_field(obj, &["mkid", "type", "dataType", "xxlx", "lx", "sourceType"])
+    {
+        let lower = raw.trim().to_ascii_lowercase();
+        if matches!(
+            lower.as_str(),
+            "xxfb" | "xnzx" | "news" | "info" | "notice" | "1"
+        ) || raw.contains("新闻")
+            || raw.contains("通知")
+            || raw.contains("资讯")
+        {
+            return "news".to_owned();
+        }
+        if matches!(lower.as_str(), "hdrc" | "event" | "events" | "activity" | "2")
+            || raw.contains("活动")
+            || raw.contains("讲座")
+        {
+            return "event".to_owned();
+        }
+    }
+    if obj.contains_key("hdrc_id")
+        || obj.contains_key("hdrcId")
+        || obj.contains_key("hdrq")
+        || obj.contains_key("hddd")
+        || obj.contains_key("hdlxmc")
+    {
+        return "event".to_owned();
+    }
+    if obj.contains_key("xxid") || obj.contains_key("lmid") || obj.contains_key("lmmc") {
+        return "news".to_owned();
+    }
+    "unknown".to_owned()
 }
 
 /// Parses department units from [`DEPT_GUIDE_LEFT_PATH`].
@@ -2404,6 +2671,99 @@ mod tests {
                 field: "yyfw_id",
                 ..
             })
+        ));
+    }
+
+    #[test]
+    fn build_unified_search_payload_validates_and_serializes() {
+        let json_str = build_unified_search_payload(" 人工智能 ", 2, 20).expect("payload");
+        let parsed: Value = serde_json::from_str(&json_str).expect("valid json");
+        assert_eq!(parsed["keyword"], "人工智能");
+        assert_eq!(parsed["params"]["bt"], "人工智能");
+        assert_eq!(parsed["pageNumber"], 2);
+        assert_eq!(parsed["currentPage"], 2);
+        assert_eq!(parsed["pageSize"], 20);
+
+        assert!(matches!(
+            build_unified_search_payload("   ", 1, 10),
+            Err(InfoPortalAppsError::InvalidInput { field: "keyword", .. })
+        ));
+        assert!(matches!(
+            build_unified_search_payload("AI", 0, 10),
+            Err(InfoPortalAppsError::InvalidInput { field: "page", .. })
+        ));
+        assert!(matches!(
+            build_unified_search_payload("AI", 1, 0),
+            Err(InfoPortalAppsError::InvalidInput { field: "page_size", .. })
+        ));
+        assert!(matches!(
+            build_unified_search_payload("AI", 1, 201),
+            Err(InfoPortalAppsError::InvalidInput { field: "page_size", .. })
+        ));
+    }
+
+    #[test]
+    fn parse_unified_search_page_classifies_news_and_events() {
+        let body = r#"{
+            "result": "success",
+            "object": {
+                "currentPage": 1,
+                "pageSize": 10,
+                "totalCount": 25,
+                "resultList": [
+                    {
+                        "xxid": "NEWS_001",
+                        "mkid": "XXFB",
+                        "bt": "关于2026年春季学期选课的通知",
+                        "fbdw": "教务处",
+                        "fbsj": "2026-02-20 09:00",
+                        "lmmc": "教务公告",
+                        "zy": "请同学们按时完成选课"
+                    },
+                    {
+                        "hdrc_id": "EVT_002",
+                        "bt": "AI Systems Colloquium",
+                        "zbdw": "计算机系",
+                        "hdrq": "2026-03-01",
+                        "hddd": "FIT楼多功能厅",
+                        "hdlxmc": "学术讲座"
+                    }
+                ]
+            }
+        }"#;
+
+        let page = parse_unified_search_page(body).expect("unified page");
+        assert_eq!(page.page, 1);
+        assert_eq!(page.page_size, 10);
+        assert_eq!(page.total_rows, 25);
+        assert_eq!(page.total_pages, 3);
+        assert!(page.has_more);
+        assert_eq!(page.items.len(), 2);
+
+        assert_eq!(page.items[0].id, "NEWS_001");
+        assert_eq!(page.items[0].kind, "news");
+        assert_eq!(page.items[0].department.as_deref(), Some("教务处"));
+        assert_eq!(page.items[0].category.as_deref(), Some("教务公告"));
+
+        assert_eq!(page.items[1].id, "EVT_002");
+        assert_eq!(page.items[1].kind, "event");
+        assert_eq!(page.items[1].location.as_deref(), Some("FIT楼多功能厅"));
+        assert_eq!(page.items[1].published_at.as_deref(), Some("2026-03-01"));
+    }
+
+    #[test]
+    fn parse_unified_search_page_rejects_malformed_and_login() {
+        assert!(matches!(
+            parse_unified_search_page(""),
+            Err(InfoPortalAppsError::EmptyBody)
+        ));
+        assert!(matches!(
+            parse_unified_search_page(r#"{"result":"success","object":{"foo":"bar"}}"#),
+            Err(InfoPortalAppsError::MalformedPayload { .. })
+        ));
+        assert!(matches!(
+            parse_unified_search_page("<html><body>id.tsinghua.edu.cn login</body></html>"),
+            Err(InfoPortalAppsError::HtmlLoginPage)
         ));
     }
 }

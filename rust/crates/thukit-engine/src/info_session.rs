@@ -10,12 +10,14 @@
 // mappings are deployment details and must not be copied as constants into a
 // new client.
 
+use std::collections::BTreeMap;
 use std::fmt;
 
 use reqwest::{
     Method, StatusCode, Url,
-    header::{CONTENT_TYPE, LOCATION},
+    header::{CONTENT_DISPOSITION, CONTENT_TYPE, LOCATION},
 };
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::{
@@ -323,6 +325,20 @@ pub struct InfoSessionResult {
     /// runtime so follow-up adapters can reuse the same mapped origin. It is
     /// intentionally not an FRB DTO and its Debug representation is redacted.
     pub roaming_url: crate::info::OpaqueUrl,
+}
+
+/// Public user profile returned by INFO's `/b/info/gxfw_fg/common/grjbxx`
+/// account endpoint.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InfoUserProfile {
+    pub user_id: String,
+    pub name: Option<String>,
+    pub unit_code: Option<String>,
+    pub unit_name: Option<String>,
+    pub identity_type: Option<String>,
+    pub email: Option<String>,
+    pub phone: Option<String>,
+    pub raw_fields: BTreeMap<String, String>,
 }
 
 pub struct InfoSessionAdapter {
@@ -2587,6 +2603,140 @@ impl InfoSessionAdapter {
         self.read_portal_response(response, 256 * 1024).await
     }
 
+    /// Fetches and parses the authenticated user's INFO portal profile from
+    /// `/b/info/gxfw_fg/common/grjbxx`.
+    pub async fn fetch_user_profile(
+        &self,
+        coordinator: &SessionCoordinator,
+    ) -> Result<InfoUserProfile, InfoSessionError> {
+        let csrf = self.news_csrf(coordinator).await?;
+        let body = self
+            .get_portal_page(coordinator, PORTAL_ACCOUNT_PATH, &[("_csrf", csrf.as_str())])
+            .await?;
+        parse_portal_user_profile(&body)
+    }
+
+    /// Resolves a portal app `yyfwid` or `roamingToApp?yyfwid=...` link into a
+    /// fresh WebVPN-mapped target URL via `onlineAppRedirect` without consuming
+    /// the one-time ticket, suitable for handing off to an embedded WebView.
+    pub async fn resolve_app_redirect_url(
+        &self,
+        yyfw_id_or_roaming_url: &str,
+    ) -> Result<String, InfoSessionError> {
+        let yyfw_id = extract_app_redirect_yyfw_id(yyfw_id_or_roaming_url)?;
+        let opaque = self.resolve_roaming_url(&yyfw_id).await?;
+        let roaming_url = crate::webview_session::validate_tsinghua_roaming_url(opaque.as_str())
+            .map_err(|err| {
+                InfoSessionError::InvalidConfig(format!("invalid roaming target URL: {err}"))
+            })?;
+        let normalized = crate::webview_session::normalize_campus_webview_url(&roaming_url);
+        let mut webvpn_origin = self.config.webvpn_base_url.clone();
+        webvpn_origin.set_path("/");
+        webvpn_origin.set_query(None);
+        webvpn_origin.set_fragment(None);
+        let mapped =
+            crate::webview_session::map_tsinghua_url_to_webvpn(&normalized, &webvpn_origin)
+                .map_err(|err| {
+                    InfoSessionError::InvalidConfig(format!(
+                        "failed to map roaming URL to WebVPN: {err}"
+                    ))
+                })?;
+        Ok(mapped.to_string())
+    }
+
+    /// Dispatches a read-only GET request against an INFO portal binary
+    /// download endpoint (e.g. `/f/wj/openNewWindow?fileId={wjid}`) and returns
+    /// the raw bytes alongside parsed filename and content-type metadata.
+    pub async fn get_portal_bytes(
+        &self,
+        coordinator: &SessionCoordinator,
+        path: &str,
+        query: &[(&str, &str)],
+        max_bytes: usize,
+    ) -> Result<crate::info_extras_read::InfoDownloadedFile, InfoSessionError> {
+        self.ensure_info_snapshot(coordinator)?;
+        let endpoint = self.config.target_url(path)?;
+        let request = self
+            .transport
+            .client()
+            .get(endpoint)
+            .query(query)
+            .build()
+            .map_err(|error| {
+                InfoSessionError::InvalidConfig(format!("INFO portal binary GET request: {error}"))
+            })?;
+        let response = self
+            .transport
+            .execute_once(self.transport.client(), request)
+            .await
+            .map_err(|_| {
+                InfoSessionError::Transport(TransportError::DecodeBody {
+                    message: "INFO portal binary GET request failed".to_owned(),
+                })
+            })?;
+
+        let status = response.status();
+        let final_url = response.url().clone();
+        let location = response
+            .headers()
+            .get(LOCATION)
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_owned);
+        let content_type = response
+            .headers()
+            .get(CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_owned);
+        let filename = response
+            .headers()
+            .get(CONTENT_DISPOSITION)
+            .and_then(|value| value.to_str().ok())
+            .and_then(crate::info_extras_read::parse_content_disposition_filename);
+
+        if is_authentication_status(status) || self.config.is_identity_login_target(&final_url) {
+            return Err(InfoSessionError::LoginRequired);
+        }
+        if let Some(loc) = location.as_deref()
+            && let Ok(resolved) = final_url.join(loc)
+            && (self.config.is_identity_login_target(&resolved)
+                || (same_origin(&self.config.webvpn_base_url, &resolved)
+                    && matches!(resolved.path(), "/" | "/login" | "/f/login")))
+        {
+            return Err(InfoSessionError::LoginRequired);
+        }
+        if !same_origin(&self.config.webvpn_base_url, &final_url) {
+            return Err(InfoSessionError::UnexpectedOrigin);
+        }
+        if !status.is_success() {
+            return Err(InfoSessionError::NewsHttpStatus { status });
+        }
+
+        let bytes = crate::telemetry::timing::read_bounded_bytes(response, max_bytes)
+            .await
+            .map_err(|_| {
+                InfoSessionError::Transport(TransportError::DecodeBody {
+                    message: "INFO portal binary response could not be read".to_owned(),
+                })
+            })?;
+
+        // Reject HTML login pages returned with HTTP 200.
+        if content_type
+            .as_deref()
+            .is_some_and(|ct| ct.to_ascii_lowercase().contains("text/html"))
+        {
+            let body_preview = String::from_utf8_lossy(&bytes);
+            if is_login_page(&final_url, content_type.as_deref(), &body_preview) {
+                return Err(InfoSessionError::LoginRequired);
+            }
+        }
+
+        Ok(crate::info_extras_read::InfoDownloadedFile {
+            filename,
+            content_type,
+            bytes,
+        })
+    }
+
     async fn read_portal_response(
         &self,
         response: reqwest::Response,
@@ -3042,6 +3192,136 @@ fn validate_portal_account(body: &str, expected: &str) -> Result<(), InfoSession
     Ok(())
 }
 
+/// Parses the JSON payload from INFO's `/b/info/gxfw_fg/common/grjbxx`
+/// endpoint into a structured [`InfoUserProfile`].
+pub fn parse_portal_user_profile(body: &str) -> Result<InfoUserProfile, InfoSessionError> {
+    if body.len() > 1024 * 1024 || body.trim().is_empty() {
+        return Err(InfoSessionError::PortalAccountResponse);
+    }
+    let value: serde_json::Value = serde_json::from_str(body.trim_start_matches('\u{feff}'))
+        .map_err(|_| InfoSessionError::PortalAccountResponse)?;
+    let envelope = value
+        .as_object()
+        .ok_or(InfoSessionError::PortalAccountResponse)?;
+    if ["message", "msg", "error"]
+        .iter()
+        .filter_map(|field| envelope.get(*field).and_then(serde_json::Value::as_str))
+        .any(crate::info::is_login_failure_message)
+    {
+        return Err(InfoSessionError::LoginRequired);
+    }
+    if envelope
+        .get("success")
+        .is_some_and(|v| v != &serde_json::Value::Bool(true))
+        || envelope
+            .get("result")
+            .is_some_and(|v| v.as_str() != Some("success"))
+    {
+        return Err(InfoSessionError::PortalAccountResponse);
+    }
+    let obj = envelope
+        .get("object")
+        .and_then(serde_json::Value::as_object)
+        .ok_or(InfoSessionError::PortalAccountResponse)?;
+
+    let user_id = obj
+        .get("ryh")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .ok_or(InfoSessionError::PortalAccountResponse)?
+        .to_owned();
+
+    let pick = |keys: &[&str]| -> Option<String> {
+        keys.iter().find_map(|key| {
+            obj.get(*key).and_then(|val| match val {
+                serde_json::Value::String(s) => {
+                    let t = s.trim();
+                    (!t.is_empty()).then(|| t.to_owned())
+                }
+                serde_json::Value::Number(n) => Some(n.to_string()),
+                _ => None,
+            })
+        })
+    };
+
+    let mut raw_fields = BTreeMap::new();
+    for (k, v) in obj {
+        let rendered = match v {
+            serde_json::Value::String(s) => {
+                let t = s.trim();
+                if t.is_empty() {
+                    continue;
+                }
+                t.to_owned()
+            }
+            serde_json::Value::Number(n) => n.to_string(),
+            serde_json::Value::Bool(b) => b.to_string(),
+            _ => continue,
+        };
+        raw_fields.insert(k.clone(), rendered);
+    }
+
+    Ok(InfoUserProfile {
+        user_id,
+        name: pick(&["xm", "name", "userName"]),
+        unit_code: pick(&["dwh", "szdwh", "yxsh", "bmbh"]),
+        unit_name: pick(&["dwmc", "szdw", "yxmc", "dw", "bmmc"]),
+        identity_type: pick(&["rylxmc", "rylx", "sfbz", "sf", "yhlx", "yhlxmc"]),
+        email: pick(&["dzyx", "email", "yx"]),
+        phone: pick(&["sjh", "lxdh", "dh", "phone", "mobile"]),
+        raw_fields,
+    })
+}
+
+/// Extracts and validates an INFO portal `yyfwid` from either a bare
+/// application ID or a `roamingToApp?yyfwid=...` URL (relative or absolute).
+pub fn extract_app_redirect_yyfw_id(input: &str) -> Result<String, InfoSessionError> {
+    let trimmed = input.trim();
+    if trimmed.is_empty() || trimmed.chars().any(char::is_control) {
+        return Err(InfoSessionError::InvalidConfig(
+            "INFO yyfwid or roaming URL must be non-empty".to_owned(),
+        ));
+    }
+
+    let candidate = if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+        let parsed = Url::parse(trimmed).map_err(|_| {
+            InfoSessionError::InvalidConfig("invalid roamingToApp URL".to_owned())
+        })?;
+        crate::webview_session::extract_info_roaming_yyfwid(&parsed).ok_or_else(|| {
+            InfoSessionError::InvalidConfig(
+                "roaming URL does not contain a valid `yyfwid` query parameter".to_owned(),
+            )
+        })?
+    } else if trimmed.starts_with('/') || trimmed.contains("roamingToApp") {
+        let joined = Url::parse("https://info.tsinghua.edu.cn/")
+            .expect("static info origin")
+            .join(trimmed)
+            .map_err(|_| {
+                InfoSessionError::InvalidConfig("invalid relative roamingToApp URL".to_owned())
+            })?;
+        crate::webview_session::extract_info_roaming_yyfwid(&joined).ok_or_else(|| {
+            InfoSessionError::InvalidConfig(
+                "relative roaming path does not contain a valid `yyfwid` query parameter"
+                    .to_owned(),
+            )
+        })?
+    } else {
+        trimmed.to_owned()
+    };
+
+    if candidate.is_empty()
+        || candidate.len() > 128
+        || candidate.chars().any(char::is_control)
+        || candidate.contains(['/', '\\', '?', '#', ':', '&', ' '])
+    {
+        return Err(InfoSessionError::InvalidConfig(
+            "INFO yyfwid must be non-empty and contain no URL delimiters".to_owned(),
+        ));
+    }
+    Ok(candidate)
+}
+
 fn extract_cookie_token<'a>(body: &'a str, name: &str) -> Option<&'a str> {
     body.split([';', ',']).find_map(|segment| {
         let (key, value) = segment.trim().split_once('=')?;
@@ -3462,3 +3742,74 @@ fn safe_news_mapping_path(path: &str, mapping_prefix: &str) -> bool {
 
 #[path = "info_news_navigation.rs"]
 mod news_navigation;
+
+#[cfg(test)]
+mod info_session_extra_tests {
+    use super::*;
+
+    #[test]
+    fn parse_portal_user_profile_extracts_standard_and_raw_fields() {
+        let body = r#"{
+            "result": "success",
+            "object": {
+                "ryh": "2024310001",
+                "xm": "张三",
+                "dwh": "010",
+                "dwmc": "计算机系",
+                "rylxmc": "博士研究生",
+                "dzyx": "zhangsan@mails.tsinghua.edu.cn",
+                "sjh": "13800138000",
+                "nj": 2024
+            }
+        }"#;
+        let profile = parse_portal_user_profile(body).expect("user profile");
+        assert_eq!(profile.user_id, "2024310001");
+        assert_eq!(profile.name.as_deref(), Some("张三"));
+        assert_eq!(profile.unit_code.as_deref(), Some("010"));
+        assert_eq!(profile.unit_name.as_deref(), Some("计算机系"));
+        assert_eq!(profile.identity_type.as_deref(), Some("博士研究生"));
+        assert_eq!(
+            profile.email.as_deref(),
+            Some("zhangsan@mails.tsinghua.edu.cn")
+        );
+        assert_eq!(profile.phone.as_deref(), Some("13800138000"));
+        assert_eq!(profile.raw_fields.get("nj").map(String::as_str), Some("2024"));
+    }
+
+    #[test]
+    fn parse_portal_user_profile_rejects_login_and_missing_ryh() {
+        assert!(matches!(
+            parse_portal_user_profile(r#"{"result":"error","msg":"请先登录"}"#),
+            Err(InfoSessionError::LoginRequired)
+        ));
+        assert!(matches!(
+            parse_portal_user_profile(r#"{"result":"success","object":{"xm":"张三"}}"#),
+            Err(InfoSessionError::PortalAccountResponse)
+        ));
+    }
+
+    #[test]
+    fn extract_app_redirect_yyfw_id_handles_bare_relative_and_absolute_urls() {
+        assert_eq!(
+            extract_app_redirect_yyfw_id("FF64DE15F6E17E49236E60789BD789E2").unwrap(),
+            "FF64DE15F6E17E49236E60789BD789E2"
+        );
+        assert_eq!(
+            extract_app_redirect_yyfw_id(
+                "/f/info/portal_fg/common/roamingToApp?yyfwid=APP_12345"
+            )
+            .unwrap(),
+            "APP_12345"
+        );
+        assert_eq!(
+            extract_app_redirect_yyfw_id(
+                "https://info.tsinghua.edu.cn/f/info/portal_fg/common/roamingToApp?yyfwid=APP_999"
+            )
+            .unwrap(),
+            "APP_999"
+        );
+        assert!(extract_app_redirect_yyfw_id("   ").is_err());
+        assert!(extract_app_redirect_yyfw_id("https://info.tsinghua.edu.cn/other").is_err());
+        assert!(extract_app_redirect_yyfw_id("bad/id").is_err());
+    }
+}

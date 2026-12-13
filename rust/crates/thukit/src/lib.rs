@@ -773,6 +773,10 @@ pub mod info_extras_read {
 /// INFO Portal client facade.
 pub mod info_portal {
     pub use crate::client::InfoPortalClient;
+    pub use thukit_engine::info_session::{
+        InfoUserProfile, extract_app_redirect_yyfw_id, parse_portal_user_profile,
+    };
+    pub use thukit_engine::registrar_academic::{RegistrarCourseGrade, RegistrarGradeReport};
 }
 
 /// The standard result type for public SDK operations.
