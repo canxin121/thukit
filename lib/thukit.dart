@@ -46,6 +46,8 @@ part 'src/self_service.dart';
 part 'src/public_campus.dart';
 part 'src/webview.dart';
 part 'src/extra_services.dart';
+part 'src/cloud.dart';
+part 'src/mail.dart';
 
 /// A structured, redacted failure returned by the Rust SDK.
 ///
@@ -357,7 +359,9 @@ class ThuKitClient {
         libraryTraffic = LibraryTrafficClient._(handle),
         discoverLib = DiscoverLibClient._(handle),
         courseSelection = CourseSelectionClient._(handle),
-        yuketang = YuketangClient._(handle);
+        yuketang = YuketangClient._(handle),
+        cloud = CloudClient._(handle),
+        mail = MailClient._(handle);
 
   final native.ClientHandle _handle;
 
@@ -395,6 +399,14 @@ class ThuKitClient {
 
   /// Yuketang (雨课堂) read-only course, activity, presentation, and replay client.
   final YuketangClient yuketang;
+
+  /// Tsinghua Cloud (Seafile Pro) library browsing, file management,
+  /// share-link, and sync client (`cloud.tsinghua.edu.cn`).
+  final CloudClient cloud;
+
+  /// Tsinghua Student Mail (Coremail XT5) folder, message, compose, and batch
+  /// mutation client (`mails.tsinghua.edu.cn`).
+  final MailClient mail;
 
   /// Academic schedule, grades, and examination reads.
   final RegistrarClient registrar;

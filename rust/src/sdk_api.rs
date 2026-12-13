@@ -8774,6 +8774,517 @@ impl ClientHandle {
         let value = self.inner.yuketang().replay_info(lesson_id).await?;
         serialize_sdk_json("yuketang", &value)
     }
+
+    // -----------------------------------------------------------------------
+    // Tsinghua Cloud (Seafile Pro)
+    // -----------------------------------------------------------------------
+
+    /// Loads public Tsinghua Cloud Seafile server metadata as JSON.
+    pub async fn cloud_server_info_json(
+        &mut self,
+        auth_mode: Option<String>,
+        auth_token: Option<String>,
+    ) -> Result<String, SdkErrorDto> {
+        let auth = parse_cloud_auth(auth_mode.as_deref(), auth_token.as_deref())?;
+        let value = self.inner.cloud().with_auth(auth).server_info().await?;
+        serialize_sdk_json("cloud", &value)
+    }
+
+    /// Lists accessible Tsinghua Cloud libraries as JSON.
+    pub async fn cloud_repos_json(
+        &mut self,
+        auth_mode: Option<String>,
+        auth_token: Option<String>,
+    ) -> Result<String, SdkErrorDto> {
+        let auth = parse_cloud_auth(auth_mode.as_deref(), auth_token.as_deref())?;
+        let value = self.inner.cloud().with_auth(auth).repos().await?;
+        serialize_sdk_json("cloud", &value)
+    }
+
+    /// Lists directory entries inside `path` of Tsinghua Cloud library `repo_id` as JSON.
+    pub async fn cloud_list_dir_json(
+        &mut self,
+        repo_id: String,
+        path: String,
+        auth_mode: Option<String>,
+        auth_token: Option<String>,
+    ) -> Result<String, SdkErrorDto> {
+        let auth = parse_cloud_auth(auth_mode.as_deref(), auth_token.as_deref())?;
+        let value = self
+            .inner
+            .cloud()
+            .with_auth(auth)
+            .list_dir(&repo_id, &path)
+            .await?;
+        serialize_sdk_json("cloud", &value)
+    }
+
+    /// Searches files in Tsinghua Cloud as JSON.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn cloud_search_files_json(
+        &mut self,
+        query: String,
+        repo_id: Option<String>,
+        page: Option<u32>,
+        per_page: Option<u32>,
+        auth_mode: Option<String>,
+        auth_token: Option<String>,
+    ) -> Result<String, SdkErrorDto> {
+        let auth = parse_cloud_auth(auth_mode.as_deref(), auth_token.as_deref())?;
+        let value = self
+            .inner
+            .cloud()
+            .with_auth(auth)
+            .search_files(&query, repo_id.as_deref(), page, per_page)
+            .await?;
+        serialize_sdk_json("cloud", &value)
+    }
+
+    /// Resolves a temporary direct download URL for a Tsinghua Cloud file.
+    pub async fn cloud_download_link(
+        &mut self,
+        repo_id: String,
+        path: String,
+        reuse: bool,
+        auth_mode: Option<String>,
+        auth_token: Option<String>,
+    ) -> Result<String, SdkErrorDto> {
+        let auth = parse_cloud_auth(auth_mode.as_deref(), auth_token.as_deref())?;
+        self.inner
+            .cloud()
+            .with_auth(auth)
+            .download_link(&repo_id, &path, reuse)
+            .await
+            .map_err(Into::into)
+    }
+
+    /// Lists Tsinghua Cloud share links as JSON.
+    pub async fn cloud_share_links_json(
+        &mut self,
+        repo_id: Option<String>,
+        path: Option<String>,
+        auth_mode: Option<String>,
+        auth_token: Option<String>,
+    ) -> Result<String, SdkErrorDto> {
+        let auth = parse_cloud_auth(auth_mode.as_deref(), auth_token.as_deref())?;
+        let value = self
+            .inner
+            .cloud()
+            .with_auth(auth)
+            .share_links(repo_id.as_deref(), path.as_deref())
+            .await?;
+        serialize_sdk_json("cloud", &value)
+    }
+
+    /// Creates a new directory in Tsinghua Cloud and returns the write receipt as JSON.
+    pub async fn cloud_create_dir_json(
+        &mut self,
+        repo_id: String,
+        path: String,
+        auth_mode: Option<String>,
+        auth_token: Option<String>,
+        csrf_token: Option<String>,
+    ) -> Result<String, SdkErrorDto> {
+        let auth = parse_cloud_auth(auth_mode.as_deref(), auth_token.as_deref())?;
+        let mut cloud = self.inner.cloud().with_auth(auth);
+        if let Some(csrf) = csrf_token {
+            cloud = cloud.with_csrf_token(csrf);
+        }
+        let value = cloud.create_dir(&repo_id, &path).await?;
+        serialize_sdk_json("cloud", &value)
+    }
+
+    /// Deletes a directory in Tsinghua Cloud and returns the write receipt as JSON.
+    pub async fn cloud_delete_dir_json(
+        &mut self,
+        repo_id: String,
+        path: String,
+        auth_mode: Option<String>,
+        auth_token: Option<String>,
+        csrf_token: Option<String>,
+    ) -> Result<String, SdkErrorDto> {
+        let auth = parse_cloud_auth(auth_mode.as_deref(), auth_token.as_deref())?;
+        let mut cloud = self.inner.cloud().with_auth(auth);
+        if let Some(csrf) = csrf_token {
+            cloud = cloud.with_csrf_token(csrf);
+        }
+        let value = cloud.delete_dir(&repo_id, &path).await?;
+        serialize_sdk_json("cloud", &value)
+    }
+
+    /// Deletes a file in Tsinghua Cloud and returns the write receipt as JSON.
+    pub async fn cloud_delete_file_json(
+        &mut self,
+        repo_id: String,
+        path: String,
+        auth_mode: Option<String>,
+        auth_token: Option<String>,
+        csrf_token: Option<String>,
+    ) -> Result<String, SdkErrorDto> {
+        let auth = parse_cloud_auth(auth_mode.as_deref(), auth_token.as_deref())?;
+        let mut cloud = self.inner.cloud().with_auth(auth);
+        if let Some(csrf) = csrf_token {
+            cloud = cloud.with_csrf_token(csrf);
+        }
+        let value = cloud.delete_file(&repo_id, &path).await?;
+        serialize_sdk_json("cloud", &value)
+    }
+
+    /// Renames a file or directory in Tsinghua Cloud and returns the write receipt as JSON.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn cloud_rename_entry_json(
+        &mut self,
+        repo_id: String,
+        path: String,
+        new_name: String,
+        is_dir: bool,
+        auth_mode: Option<String>,
+        auth_token: Option<String>,
+        csrf_token: Option<String>,
+    ) -> Result<String, SdkErrorDto> {
+        let auth = parse_cloud_auth(auth_mode.as_deref(), auth_token.as_deref())?;
+        let mut cloud = self.inner.cloud().with_auth(auth);
+        if let Some(csrf) = csrf_token {
+            cloud = cloud.with_csrf_token(csrf);
+        }
+        let value = cloud.rename_entry(&repo_id, &path, &new_name, is_dir).await?;
+        serialize_sdk_json("cloud", &value)
+    }
+
+    /// Obtains a temporary Seafile upload link for `parent_dir` in `repo_id`.
+    pub async fn cloud_get_upload_link(
+        &mut self,
+        repo_id: String,
+        parent_dir: String,
+        auth_mode: Option<String>,
+        auth_token: Option<String>,
+        csrf_token: Option<String>,
+    ) -> Result<String, SdkErrorDto> {
+        let auth = parse_cloud_auth(auth_mode.as_deref(), auth_token.as_deref())?;
+        let mut cloud = self.inner.cloud().with_auth(auth);
+        if let Some(csrf) = csrf_token {
+            cloud = cloud.with_csrf_token(csrf);
+        }
+        cloud
+            .get_upload_link(&repo_id, &parent_dir)
+            .await
+            .map_err(Into::into)
+    }
+
+    /// Uploads raw file bytes to an upload link and returns the upload result as JSON.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn cloud_upload_file_bytes_json(
+        &mut self,
+        upload_link: String,
+        parent_dir: String,
+        filename: String,
+        bytes: Vec<u8>,
+        replace: bool,
+        auth_mode: Option<String>,
+        auth_token: Option<String>,
+        csrf_token: Option<String>,
+    ) -> Result<String, SdkErrorDto> {
+        let auth = parse_cloud_auth(auth_mode.as_deref(), auth_token.as_deref())?;
+        let mut cloud = self.inner.cloud().with_auth(auth);
+        if let Some(csrf) = csrf_token {
+            cloud = cloud.with_csrf_token(csrf);
+        }
+        let value = cloud
+            .upload_file_bytes(&upload_link, &parent_dir, &filename, &bytes, replace)
+            .await?;
+        serialize_sdk_json("cloud", &value)
+    }
+
+    /// Creates a share link for a Tsinghua Cloud file or directory and returns it as JSON.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn cloud_create_share_link_json(
+        &mut self,
+        repo_id: String,
+        path: String,
+        password: Option<String>,
+        expire_days: Option<u32>,
+        can_edit: Option<bool>,
+        can_download: Option<bool>,
+        can_upload: Option<bool>,
+        auth_mode: Option<String>,
+        auth_token: Option<String>,
+        csrf_token: Option<String>,
+    ) -> Result<String, SdkErrorDto> {
+        let auth = parse_cloud_auth(auth_mode.as_deref(), auth_token.as_deref())?;
+        let mut cloud = self.inner.cloud().with_auth(auth);
+        if let Some(csrf) = csrf_token {
+            cloud = cloud.with_csrf_token(csrf);
+        }
+        let permissions = if can_edit.is_some() || can_download.is_some() || can_upload.is_some() {
+            Some(thukit_sdk::cloud::CloudSharePermissions {
+                can_edit: can_edit.unwrap_or(false),
+                can_download: can_download.unwrap_or(false),
+                can_upload: can_upload.unwrap_or(false),
+            })
+        } else {
+            None
+        };
+        let value = cloud
+            .create_share_link(
+                &repo_id,
+                &path,
+                password.as_deref(),
+                expire_days,
+                permissions.as_ref(),
+            )
+            .await?;
+        serialize_sdk_json("cloud", &value)
+    }
+
+    /// Deletes a Tsinghua Cloud share link by token and returns the write receipt as JSON.
+    pub async fn cloud_delete_share_link_json(
+        &mut self,
+        token: String,
+        auth_mode: Option<String>,
+        auth_token: Option<String>,
+        csrf_token: Option<String>,
+    ) -> Result<String, SdkErrorDto> {
+        let auth = parse_cloud_auth(auth_mode.as_deref(), auth_token.as_deref())?;
+        let mut cloud = self.inner.cloud().with_auth(auth);
+        if let Some(csrf) = csrf_token {
+            cloud = cloud.with_csrf_token(csrf);
+        }
+        let value = cloud.delete_share_link(&token).await?;
+        serialize_sdk_json("cloud", &value)
+    }
+
+    /// Compares local files in `local_sync_dir` against the remote Cloud sync repository as JSON.
+    pub async fn cloud_inspect_sync_diff_json(
+        &mut self,
+        local_sync_dir: String,
+        repo_id_override: Option<String>,
+        auth_mode: Option<String>,
+        auth_token: Option<String>,
+    ) -> Result<String, SdkErrorDto> {
+        let auth = parse_cloud_auth(auth_mode.as_deref(), auth_token.as_deref())?;
+        let value = self
+            .inner
+            .cloud()
+            .with_auth(auth)
+            .inspect_sync_diff(&local_sync_dir, repo_id_override.as_deref())
+            .await?;
+        serialize_sdk_json("cloud", &value)
+    }
+
+    /// Pushes selected (or all modified) local files from `local_sync_dir` to Cloud sync as JSON.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn cloud_push_sync_json(
+        &mut self,
+        local_sync_dir: String,
+        repo_id_override: Option<String>,
+        relative_paths: Vec<String>,
+        auth_mode: Option<String>,
+        auth_token: Option<String>,
+        csrf_token: Option<String>,
+    ) -> Result<String, SdkErrorDto> {
+        let auth = parse_cloud_auth(auth_mode.as_deref(), auth_token.as_deref())?;
+        let mut cloud = self.inner.cloud().with_auth(auth);
+        if let Some(csrf) = csrf_token {
+            cloud = cloud.with_csrf_token(csrf);
+        }
+        let value = cloud
+            .push_sync(&local_sync_dir, repo_id_override.as_deref(), &relative_paths)
+            .await?;
+        serialize_sdk_json("cloud", &value)
+    }
+
+    /// Pulls selected (or all remote-newer) files from Cloud sync into `local_sync_dir` as JSON.
+    pub async fn cloud_pull_sync_json(
+        &mut self,
+        local_sync_dir: String,
+        repo_id_override: Option<String>,
+        relative_paths: Vec<String>,
+        auth_mode: Option<String>,
+        auth_token: Option<String>,
+    ) -> Result<String, SdkErrorDto> {
+        let auth = parse_cloud_auth(auth_mode.as_deref(), auth_token.as_deref())?;
+        let value = self
+            .inner
+            .cloud()
+            .with_auth(auth)
+            .pull_sync(&local_sync_dir, repo_id_override.as_deref(), &relative_paths)
+            .await?;
+        serialize_sdk_json("cloud", &value)
+    }
+
+    // -----------------------------------------------------------------------
+    // Tsinghua Student Mail (Coremail XT5)
+    // -----------------------------------------------------------------------
+
+    /// Lists all Coremail mailbox folders as JSON.
+    pub async fn mail_folders_json(&mut self, sid: String) -> Result<String, SdkErrorDto> {
+        let value = self.inner.mail().with_sid(sid).folders().await?;
+        serialize_sdk_json("mail", &value)
+    }
+
+    /// Lists messages in `folder_id` starting at `start` with page size `limit` as JSON.
+    pub async fn mail_messages_json(
+        &mut self,
+        sid: String,
+        folder_id: i64,
+        start: u32,
+        limit: u32,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .mail()
+            .with_sid(sid)
+            .messages(folder_id, start, limit)
+            .await?;
+        serialize_sdk_json("mail", &value)
+    }
+
+    /// Reads a single Coremail message by ID as JSON, optionally marking it read.
+    pub async fn mail_read_message_json(
+        &mut self,
+        sid: String,
+        message_id: String,
+        mark_read: bool,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .mail()
+            .with_sid(sid)
+            .read_message(&message_id, mark_read)
+            .await?;
+        serialize_sdk_json("mail", &value)
+    }
+
+    /// Fetches Coremail user mailbox attributes as JSON.
+    pub async fn mail_user_attrs_json(&mut self, sid: String) -> Result<String, SdkErrorDto> {
+        let value = self.inner.mail().with_sid(sid).user_attrs().await?;
+        serialize_sdk_json("mail", &value)
+    }
+
+    /// Composes and sends an email via Coremail and returns the compose result as JSON.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn mail_compose_and_send_json(
+        &mut self,
+        sid: String,
+        account: Option<String>,
+        to: Vec<String>,
+        cc: Vec<String>,
+        bcc: Vec<String>,
+        subject: String,
+        content: String,
+        is_html: bool,
+        draft_id: Option<String>,
+    ) -> Result<String, SdkErrorDto> {
+        let req = thukit_sdk::mail::MailComposeRequest {
+            account,
+            to,
+            cc,
+            bcc,
+            subject,
+            content,
+            is_html,
+            draft_id,
+        };
+        let value = self
+            .inner
+            .mail()
+            .with_sid(sid)
+            .compose_and_send(&req)
+            .await?;
+        serialize_sdk_json("mail", &value)
+    }
+
+    /// Saves a composed email as a draft via Coremail and returns the compose result as JSON.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn mail_save_draft_json(
+        &mut self,
+        sid: String,
+        account: Option<String>,
+        to: Vec<String>,
+        cc: Vec<String>,
+        bcc: Vec<String>,
+        subject: String,
+        content: String,
+        is_html: bool,
+        draft_id: Option<String>,
+    ) -> Result<String, SdkErrorDto> {
+        let req = thukit_sdk::mail::MailComposeRequest {
+            account,
+            to,
+            cc,
+            bcc,
+            subject,
+            content,
+            is_html,
+            draft_id,
+        };
+        let value = self.inner.mail().with_sid(sid).save_draft(&req).await?;
+        serialize_sdk_json("mail", &value)
+    }
+
+    /// Marks one or more Coremail messages as read or unread and returns the mutation result as JSON.
+    pub async fn mail_mark_read_json(
+        &mut self,
+        sid: String,
+        mids: Vec<String>,
+        read: bool,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .mail()
+            .with_sid(sid)
+            .mark_read(&mids, read)
+            .await?;
+        serialize_sdk_json("mail", &value)
+    }
+
+    /// Marks one or more Coremail messages as flagged or unflagged and returns the mutation result as JSON.
+    pub async fn mail_mark_flagged_json(
+        &mut self,
+        sid: String,
+        mids: Vec<String>,
+        flagged: bool,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .mail()
+            .with_sid(sid)
+            .mark_flagged(&mids, flagged)
+            .await?;
+        serialize_sdk_json("mail", &value)
+    }
+
+    /// Moves one or more Coremail messages to `target_fid` and returns the mutation result as JSON.
+    pub async fn mail_move_messages_json(
+        &mut self,
+        sid: String,
+        mids: Vec<String>,
+        target_fid: i64,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .mail()
+            .with_sid(sid)
+            .move_messages(&mids, target_fid)
+            .await?;
+        serialize_sdk_json("mail", &value)
+    }
+
+    /// Deletes one or more Coremail messages and returns the mutation result as JSON.
+    pub async fn mail_delete_messages_json(
+        &mut self,
+        sid: String,
+        mids: Vec<String>,
+        permanent: bool,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .mail()
+            .with_sid(sid)
+            .delete_messages(&mids, permanent)
+            .await?;
+        serialize_sdk_json("mail", &value)
+    }
 }
 
 /// Binary file payload downloaded from INFO portal.
@@ -8896,6 +9407,32 @@ fn parse_course_selection_stage(
         }
         "graduate" | "grad" => Ok(thukit_sdk::course_selection::CourseSelectionStage::Graduate),
         _ => Err(invalid_input("course_selection")),
+    }
+}
+
+fn parse_cloud_auth(
+    auth_mode: Option<&str>,
+    auth_token: Option<&str>,
+) -> Result<thukit_sdk::cloud::CloudAuth, SdkErrorDto> {
+    let trimmed_token = auth_token.map(str::trim).filter(|token| !token.is_empty());
+    match auth_mode.map(|mode| mode.trim().to_ascii_lowercase()) {
+        None => Ok(match trimmed_token {
+            Some(token) => thukit_sdk::cloud::CloudAuth::Token(token.to_owned()),
+            None => thukit_sdk::cloud::CloudAuth::SessionCookie,
+        }),
+        Some(mode) if mode.is_empty() || mode == "session_cookie" || mode == "session" => {
+            Ok(thukit_sdk::cloud::CloudAuth::SessionCookie)
+        }
+        Some(mode) if mode == "anonymous" || mode == "anon" => {
+            Ok(thukit_sdk::cloud::CloudAuth::Anonymous)
+        }
+        Some(mode) if mode == "token" => trimmed_token
+            .map(|token| thukit_sdk::cloud::CloudAuth::Token(token.to_owned()))
+            .ok_or_else(|| invalid_input("cloud")),
+        Some(mode) if mode == "bearer" => trimmed_token
+            .map(|token| thukit_sdk::cloud::CloudAuth::Bearer(token.to_owned()))
+            .ok_or_else(|| invalid_input("cloud")),
+        Some(_) => Err(invalid_input("cloud")),
     }
 }
 
