@@ -202,6 +202,40 @@ class ServiceHallClient {
               policy: _serviceHallPolicyDto(policy),
             ),
           ));
+
+  /// Searches and filters the THOS online service hall catalogue.
+  Future<ReadResult<ServiceHallDirectory>> searchServices({
+    String? keyword,
+    String? categoryIds,
+    String? unitId,
+    String? firstCharacter,
+    String? department,
+    String? kind,
+    bool openOnly = false,
+    bool forceRefresh = false,
+  }) =>
+      _sdkCall(
+        () async => _serviceHallDirectoryResult(
+          await _handle.searchThosServices(
+            keyword: keyword,
+            categoryIds: categoryIds,
+            unitId: unitId,
+            firstCharacter: firstCharacter,
+            department: department,
+            kind: kind,
+            openOnly: openOnly,
+            forceRefresh: forceRefresh,
+          ),
+        ),
+      );
+
+  /// Builds the validated canonical THOS WebView URL for one service ID.
+  static Future<String> serviceWebViewUrl(String serviceId) async {
+    await ThuKit.initialize();
+    return _sdkCall(
+      () => native.thosServiceWebviewUrl(serviceId: serviceId),
+    );
+  }
 }
 
 native.ServiceHallReadPolicyDto _serviceHallPolicyDto(

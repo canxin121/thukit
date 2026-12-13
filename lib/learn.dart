@@ -1,9 +1,10 @@
-/// Learn courses, announcements, assignments, files, and discussions.
+/// Learn courses, announcements, assignments, files, discussions, and ICS export.
 library;
 
 export 'thukit.dart'
     show
         LearnAnnouncement,
+        LearnAnnouncementReadReceipt,
         LearnAnnouncements,
         LearnClient,
         LearnCourse,
@@ -23,6 +24,8 @@ export 'thukit.dart'
         LearnHomeworkList,
         LearnHomeworkReference,
         LearnHomeworkState,
+        LearnIcsEventInput,
+        LearnWriteReceipt,
         ReadResult,
         SavedLearnCourseFile,
         ThuKitClient;

@@ -132,8 +132,67 @@ class LibraryRoomClient {
         ),
       );
 
+  /// Books a CAB study room.
+  Future<LibraryRoomBookReceipt> bookRoom({
+    required BigInt deviceId,
+    required BigInt applicantAccNo,
+    List<BigInt> memberAccNos = const [],
+    required String beginTime,
+    required String endTime,
+    required String topic,
+    String? memo,
+    String? captcha,
+    int sysKind = 8,
+    int memberKind = 1,
+    int resvProperty = 0,
+  }) =>
+      _sdkCall(() async {
+        final dto = await _handle.libraryRoomBook(
+          deviceId: deviceId,
+          applicantAccNo: applicantAccNo,
+          memberAccNos: Uint64List.fromList(memberAccNos),
+          beginTime: beginTime,
+          endTime: endTime,
+          topic: topic,
+          memo: memo,
+          captcha: captcha,
+          sysKind: sysKind,
+          memberKind: memberKind,
+          resvProperty: resvProperty,
+        );
+        return LibraryRoomBookReceipt(uuid: dto.uuid, resvId: dto.resvId);
+      });
+
+  /// Cancels a CAB study-room reservation.
+  Future<LibraryRoomCancelReceipt> cancelRoomReservation({
+    required String uuid,
+    BigInt? resvId,
+  }) =>
+      _sdkCall(() async {
+        final dto = await _handle.libraryRoomCancelReservation(
+          uuid: uuid,
+          resvId: resvId,
+        );
+        return LibraryRoomCancelReceipt(uuid: dto.uuid);
+      });
+
   /// The widest reservation window this client will read, in days.
   static const int maxWindowDays = 31;
+}
+
+/// Confirmed receipt for booking a CAB study room.
+class LibraryRoomBookReceipt {
+  const LibraryRoomBookReceipt({this.uuid, this.resvId});
+
+  final String? uuid;
+  final BigInt? resvId;
+}
+
+/// Confirmed receipt for cancelling a CAB study-room reservation.
+class LibraryRoomCancelReceipt {
+  const LibraryRoomCancelReceipt({required this.uuid});
+
+  final String uuid;
 }
 
 ReadResult<LibraryRoomCatalog> _libraryRoomCatalog(

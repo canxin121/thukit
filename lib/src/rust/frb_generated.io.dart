@@ -234,6 +234,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       dco_decode_campus_card_transactions_result_dto(dynamic raw);
 
   @protected
+  CampusWebViewEntryDto dco_decode_campus_web_view_entry_dto(dynamic raw);
+
+  @protected
   ClassroomAvailabilityDto dco_decode_classroom_availability_dto(dynamic raw);
 
   @protected
@@ -343,6 +346,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   IdentityLoginResultDto dco_decode_identity_login_result_dto(dynamic raw);
 
   @protected
+  InfoDownloadedFileDto dco_decode_info_downloaded_file_dto(dynamic raw);
+
+  @protected
   InvoiceDocumentDataDto dco_decode_invoice_document_data_dto(dynamic raw);
 
   @protected
@@ -381,6 +387,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   LearnAnnouncementDto dco_decode_learn_announcement_dto(dynamic raw);
+
+  @protected
+  LearnAnnouncementReadReceiptDto
+      dco_decode_learn_announcement_read_receipt_dto(dynamic raw);
 
   @protected
   LearnAnnouncementsDto dco_decode_learn_announcements_dto(dynamic raw);
@@ -468,6 +478,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       dynamic raw);
 
   @protected
+  LearnWriteReceiptDto dco_decode_learn_write_receipt_dto(dynamic raw);
+
+  @protected
   LibraryAvailabilityDto dco_decode_library_availability_dto(dynamic raw);
 
   @protected
@@ -504,6 +517,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   LibraryReservationsResultDto dco_decode_library_reservations_result_dto(
+      dynamic raw);
+
+  @protected
+  LibraryRoomBookReceiptDto dco_decode_library_room_book_receipt_dto(
+      dynamic raw);
+
+  @protected
+  LibraryRoomCancelReceiptDto dco_decode_library_room_cancel_receipt_dto(
       dynamic raw);
 
   @protected
@@ -601,6 +622,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<CampusCardTransactionDto> dco_decode_list_campus_card_transaction_dto(
+      dynamic raw);
+
+  @protected
+  List<CampusWebViewEntryDto> dco_decode_list_campus_web_view_entry_dto(
       dynamic raw);
 
   @protected
@@ -740,6 +765,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Uint32List dco_decode_list_prim_u_32_strict(dynamic raw);
 
   @protected
+  Uint64List dco_decode_list_prim_u_64_strict(dynamic raw);
+
+  @protected
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
 
   @protected
@@ -786,6 +814,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<SportsResourceDto> dco_decode_list_sports_resource_dto(dynamic raw);
+
+  @protected
+  List<VenueReserveTimeRangeDto> dco_decode_list_venue_reserve_time_range_dto(
+      dynamic raw);
 
   @protected
   LoginStageDto dco_decode_login_stage_dto(dynamic raw);
@@ -1128,6 +1160,17 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BigInt dco_decode_usize(dynamic raw);
 
   @protected
+  VenueAddReserveReceiptDto dco_decode_venue_add_reserve_receipt_dto(
+      dynamic raw);
+
+  @protected
+  VenueCancelReserveReceiptDto dco_decode_venue_cancel_reserve_receipt_dto(
+      dynamic raw);
+
+  @protected
+  VenueReserveTimeRangeDto dco_decode_venue_reserve_time_range_dto(dynamic raw);
+
+  @protected
   WaterUserDto dco_decode_water_user_dto(dynamic raw);
 
   @protected
@@ -1354,6 +1397,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
           SseDeserializer deserializer);
 
   @protected
+  CampusWebViewEntryDto sse_decode_campus_web_view_entry_dto(
+      SseDeserializer deserializer);
+
+  @protected
   ClassroomAvailabilityDto sse_decode_classroom_availability_dto(
       SseDeserializer deserializer);
 
@@ -1479,6 +1526,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  InfoDownloadedFileDto sse_decode_info_downloaded_file_dto(
+      SseDeserializer deserializer);
+
+  @protected
   InvoiceDocumentDataDto sse_decode_invoice_document_data_dto(
       SseDeserializer deserializer);
 
@@ -1525,6 +1576,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   LearnAnnouncementDto sse_decode_learn_announcement_dto(
       SseDeserializer deserializer);
+
+  @protected
+  LearnAnnouncementReadReceiptDto
+      sse_decode_learn_announcement_read_receipt_dto(
+          SseDeserializer deserializer);
 
   @protected
   LearnAnnouncementsDto sse_decode_learn_announcements_dto(
@@ -1623,6 +1679,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  LearnWriteReceiptDto sse_decode_learn_write_receipt_dto(
+      SseDeserializer deserializer);
+
+  @protected
   LibraryAvailabilityDto sse_decode_library_availability_dto(
       SseDeserializer deserializer);
 
@@ -1664,6 +1724,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   LibraryReservationsResultDto sse_decode_library_reservations_result_dto(
+      SseDeserializer deserializer);
+
+  @protected
+  LibraryRoomBookReceiptDto sse_decode_library_room_book_receipt_dto(
+      SseDeserializer deserializer);
+
+  @protected
+  LibraryRoomCancelReceiptDto sse_decode_library_room_cancel_receipt_dto(
       SseDeserializer deserializer);
 
   @protected
@@ -1779,6 +1847,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<CampusCardTransactionDto> sse_decode_list_campus_card_transaction_dto(
+      SseDeserializer deserializer);
+
+  @protected
+  List<CampusWebViewEntryDto> sse_decode_list_campus_web_view_entry_dto(
       SseDeserializer deserializer);
 
   @protected
@@ -1947,6 +2019,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Uint32List sse_decode_list_prim_u_32_strict(SseDeserializer deserializer);
 
   @protected
+  Uint64List sse_decode_list_prim_u_64_strict(SseDeserializer deserializer);
+
+  @protected
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
 
   @protected
@@ -2001,6 +2076,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<SportsResourceDto> sse_decode_list_sports_resource_dto(
+      SseDeserializer deserializer);
+
+  @protected
+  List<VenueReserveTimeRangeDto> sse_decode_list_venue_reserve_time_range_dto(
       SseDeserializer deserializer);
 
   @protected
@@ -2397,6 +2476,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BigInt sse_decode_usize(SseDeserializer deserializer);
 
   @protected
+  VenueAddReserveReceiptDto sse_decode_venue_add_reserve_receipt_dto(
+      SseDeserializer deserializer);
+
+  @protected
+  VenueCancelReserveReceiptDto sse_decode_venue_cancel_reserve_receipt_dto(
+      SseDeserializer deserializer);
+
+  @protected
+  VenueReserveTimeRangeDto sse_decode_venue_reserve_time_range_dto(
+      SseDeserializer deserializer);
+
+  @protected
   WaterUserDto sse_decode_water_user_dto(SseDeserializer deserializer);
 
   @protected
@@ -2627,6 +2718,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       CampusCardTransactionsResultDto self, SseSerializer serializer);
 
   @protected
+  void sse_encode_campus_web_view_entry_dto(
+      CampusWebViewEntryDto self, SseSerializer serializer);
+
+  @protected
   void sse_encode_classroom_availability_dto(
       ClassroomAvailabilityDto self, SseSerializer serializer);
 
@@ -2758,6 +2853,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       IdentityLoginResultDto self, SseSerializer serializer);
 
   @protected
+  void sse_encode_info_downloaded_file_dto(
+      InfoDownloadedFileDto self, SseSerializer serializer);
+
+  @protected
   void sse_encode_invoice_document_data_dto(
       InvoiceDocumentDataDto self, SseSerializer serializer);
 
@@ -2808,6 +2907,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_learn_announcement_dto(
       LearnAnnouncementDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_learn_announcement_read_receipt_dto(
+      LearnAnnouncementReadReceiptDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_learn_announcements_dto(
@@ -2906,6 +3009,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       LearnTermCalendarResultDto self, SseSerializer serializer);
 
   @protected
+  void sse_encode_learn_write_receipt_dto(
+      LearnWriteReceiptDto self, SseSerializer serializer);
+
+  @protected
   void sse_encode_library_availability_dto(
       LibraryAvailabilityDto self, SseSerializer serializer);
 
@@ -2951,6 +3058,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_library_reservations_result_dto(
       LibraryReservationsResultDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_library_room_book_receipt_dto(
+      LibraryRoomBookReceiptDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_library_room_cancel_receipt_dto(
+      LibraryRoomCancelReceiptDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_library_room_catalog_data_dto(
@@ -3066,6 +3181,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_campus_card_transaction_dto(
       List<CampusCardTransactionDto> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_campus_web_view_entry_dto(
+      List<CampusWebViewEntryDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_classroom_building_dto(
@@ -3231,6 +3350,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       Uint32List self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_prim_u_64_strict(
+      Uint64List self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_prim_u_8_strict(
       Uint8List self, SseSerializer serializer);
 
@@ -3285,6 +3408,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_sports_resource_dto(
       List<SportsResourceDto> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_venue_reserve_time_range_dto(
+      List<VenueReserveTimeRangeDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_login_stage_dto(LoginStageDto self, SseSerializer serializer);
@@ -3686,6 +3813,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_usize(BigInt self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_venue_add_reserve_receipt_dto(
+      VenueAddReserveReceiptDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_venue_cancel_reserve_receipt_dto(
+      VenueCancelReserveReceiptDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_venue_reserve_time_range_dto(
+      VenueReserveTimeRangeDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_water_user_dto(WaterUserDto self, SseSerializer serializer);

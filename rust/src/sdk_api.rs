@@ -7406,6 +7406,1423 @@ impl ClientHandle {
             .await?;
         serialize_portal_json(&value)
     }
+
+    /// Loads additional pending workbench todo groups as JSON.
+    pub async fn info_workbench_todos_more_json(&mut self) -> Result<String, SdkErrorDto> {
+        let value = self.inner.info_portal().workbench_todos_more().await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads paginated completed workbench todos as JSON.
+    pub async fn info_workbench_todos_done_json(
+        &mut self,
+        page: u32,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self.inner.info_portal().workbench_todos_done(page).await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads favorited workbench departments as JSON.
+    pub async fn info_workbench_favorite_departments_json(
+        &mut self,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .workbench_favorite_departments()
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Clears the server-side INFO workbench todo cache.
+    pub async fn clear_info_workbench_todo_cache(&mut self) -> Result<(), SdkErrorDto> {
+        self.inner
+            .info_portal()
+            .clear_workbench_todo_cache()
+            .await
+            .map_err(Into::into)
+    }
+
+    /// Updates the display order of favorited workbench apps.
+    pub async fn update_info_workbench_favorite_sort(
+        &mut self,
+        scids: Vec<String>,
+    ) -> Result<(), SdkErrorDto> {
+        let refs: Vec<&str> = scids.iter().map(String::as_str).collect();
+        self.inner
+            .info_portal()
+            .update_workbench_favorite_sort(&refs)
+            .await
+            .map_err(Into::into)
+    }
+
+    /// Loads monthly campus events calendar counts as JSON.
+    pub async fn info_events_month_calendar_json(
+        &mut self,
+        year: u32,
+        month: u32,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .events_month_calendar(year, month)
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads campus events for a specific date (`YYYY-MM-DD`) as JSON.
+    pub async fn info_events_day_json(&mut self, date: String) -> Result<String, SdkErrorDto> {
+        let value = self.inner.info_portal().events_day(&date).await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads paginated subscribed campus events as JSON.
+    pub async fn info_subscribed_events_json(
+        &mut self,
+        past: bool,
+        page: u32,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .subscribed_events(past, page)
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads saved campus event subscription rules as JSON.
+    pub async fn info_event_subscription_rules_json(&mut self) -> Result<String, SdkErrorDto> {
+        let value = self.inner.info_portal().event_subscription_rules().await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Adds a campus event subscription rule and returns the write result as JSON.
+    pub async fn add_info_event_subscription_json(
+        &mut self,
+        category_code: Option<String>,
+        department_code: Option<String>,
+        keyword: Option<String>,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .add_event_subscription(
+                category_code.as_deref(),
+                department_code.as_deref(),
+                keyword.as_deref(),
+            )
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Deletes a campus event subscription rule by ID.
+    pub async fn delete_info_event_subscription(
+        &mut self,
+        rule_id: String,
+    ) -> Result<(), SdkErrorDto> {
+        self.inner
+            .info_portal()
+            .delete_event_subscription(&rule_id)
+            .await
+            .map_err(Into::into)
+    }
+
+    /// Likes or unlikes a campus event.
+    pub async fn set_info_event_like(
+        &mut self,
+        event_id: String,
+        liked: bool,
+    ) -> Result<(), SdkErrorDto> {
+        self.inner
+            .info_portal()
+            .set_event_like(&event_id, liked)
+            .await
+            .map_err(Into::into)
+    }
+
+    /// Loads filtered and paginated portal apps as JSON.
+    pub async fn info_portal_apps_json(
+        &mut self,
+        category_code: Option<String>,
+        department_code: Option<String>,
+        keyword: Option<String>,
+        page: u32,
+        page_size: u32,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .portal_apps(
+                category_code.as_deref(),
+                department_code.as_deref(),
+                keyword.as_deref(),
+                page,
+                page_size,
+            )
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads suggested portal apps as JSON.
+    pub async fn info_portal_suggested_apps_json(&mut self) -> Result<String, SdkErrorDto> {
+        let value = self.inner.info_portal().portal_suggested_apps().await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads the user's favorited portal app IDs.
+    pub async fn info_portal_self_favorite_app_ids(&mut self) -> Result<Vec<String>, SdkErrorDto> {
+        self.inner
+            .info_portal()
+            .portal_self_favorite_app_ids()
+            .await
+            .map_err(Into::into)
+    }
+
+    /// Likes or unlikes a portal app.
+    pub async fn set_info_portal_app_like(
+        &mut self,
+        yyfw_id: String,
+        liked: bool,
+    ) -> Result<(), SdkErrorDto> {
+        self.inner
+            .info_portal()
+            .set_portal_app_like(&yyfw_id, liked)
+            .await
+            .map_err(Into::into)
+    }
+
+    /// Loads unified portal search result counts across categories as JSON.
+    pub async fn info_unified_search_counts_json(
+        &mut self,
+        keyword: String,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .unified_search_counts(&keyword)
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Executes unified portal search as JSON.
+    pub async fn info_unified_search_json(
+        &mut self,
+        keyword: String,
+        page: u32,
+        page_size: u32,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .unified_search(&keyword, page, page_size)
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads department service guide items for one unit code as JSON.
+    pub async fn info_department_service_items_json(
+        &mut self,
+        unit_code: String,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .department_service_items(&unit_code)
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Searches department service guide items by keyword as JSON.
+    pub async fn search_info_department_service_items_json(
+        &mut self,
+        keyword: String,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .search_department_service_items(&keyword)
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads INFO home news items for a channel ID as JSON.
+    pub async fn info_home_news_json(
+        &mut self,
+        channel_id: String,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self.inner.info_portal().home_news(&channel_id).await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Checks whether the current user has liked an INFO news article.
+    pub async fn info_news_is_like(&mut self, xxid: String) -> Result<bool, SdkErrorDto> {
+        self.inner
+            .info_portal()
+            .news_is_like(&xxid)
+            .await
+            .map_err(Into::into)
+    }
+
+    /// Downloads an INFO news attachment by file ID.
+    pub async fn download_info_news_attachment(
+        &mut self,
+        file_id: String,
+    ) -> Result<InfoDownloadedFileDto, SdkErrorDto> {
+        let file = self
+            .inner
+            .info_portal()
+            .download_news_attachment(&file_id)
+            .await?;
+        Ok(InfoDownloadedFileDto {
+            filename: file.filename,
+            content_type: file.content_type,
+            bytes: file.bytes,
+        })
+    }
+
+    /// Downloads a graduate self-print transcript PDF as raw bytes.
+    pub async fn download_self_print_transcript_pdf(
+        &mut self,
+        sqid: String,
+    ) -> Result<Vec<u8>, SdkErrorDto> {
+        self.inner
+            .info_portal()
+            .download_self_print_transcript_pdf(&sqid)
+            .await
+            .map_err(Into::into)
+    }
+
+    /// Loads the graduate English transcript (`zhjw`) as JSON.
+    pub async fn graduate_english_transcript_json(&mut self) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .graduate_english_transcript()
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads the INFO portal user profile (`grjbxx`) as JSON.
+    pub async fn info_user_profile_json(&mut self) -> Result<String, SdkErrorDto> {
+        let value = self.inner.info_portal().user_profile().await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Resolves an INFO portal app roaming URL or `yyfwId` to its target URL.
+    pub async fn resolve_info_app_redirect_url(
+        &mut self,
+        yyfw_id_or_roaming_url: String,
+    ) -> Result<String, SdkErrorDto> {
+        self.inner
+            .info_portal()
+            .resolve_app_redirect_url(&yyfw_id_or_roaming_url)
+            .await
+            .map_err(Into::into)
+    }
+
+    // -----------------------------------------------------------------------
+    // Public Campus & Logistics (Phonebook, Hospital Medicine, Ecollection, 93001)
+    // -----------------------------------------------------------------------
+
+    /// Lists top-level 93001 campus phonebook units as JSON.
+    pub async fn phonebook_top_units_json(&self) -> Result<String, SdkErrorDto> {
+        let value = self.inner.public_campus().phonebook_top_units().await?;
+        serialize_sdk_json("public_campus", &value)
+    }
+
+    /// Lists sub-units under a top-level 93001 phonebook unit as JSON.
+    pub async fn phonebook_sub_units_json(
+        &self,
+        one_company_name: String,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .public_campus()
+            .phonebook_sub_units(&one_company_name)
+            .await?;
+        serialize_sdk_json("public_campus", &value)
+    }
+
+    /// Searches 93001 campus phonebook entries by alias/keyword as JSON.
+    pub async fn phonebook_search_by_alias_json(
+        &self,
+        query: String,
+        campus_card: Option<String>,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .public_campus()
+            .phonebook_search(&query, campus_card.as_deref())
+            .await?;
+        serialize_sdk_json("public_campus", &value)
+    }
+
+    /// Lists 93001 campus phonebook entries for a unit (and optional sub-unit) as JSON.
+    pub async fn phonebook_list_by_unit_json(
+        &self,
+        one_company_name: String,
+        two_company_name: Option<String>,
+        campus_card: Option<String>,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .public_campus()
+            .phonebook_entries_by_unit(
+                &one_company_name,
+                two_company_name.as_deref(),
+                campus_card.as_deref(),
+            )
+            .await?;
+        serialize_sdk_json("public_campus", &value)
+    }
+
+    /// Searches Tsinghua Hospital medicines by query and category as JSON.
+    pub async fn hospital_search_medicines_json(
+        &self,
+        query: String,
+        category: String,
+        page: u32,
+    ) -> Result<String, SdkErrorDto> {
+        let cat = match category.trim().to_ascii_lowercase().as_str() {
+            "western_medicine" | "western" | "5" => {
+                thukit_sdk::hospital_medicine::HospitalMedicineCategory::WesternMedicine
+            }
+            "chinese_patent_medicine" | "chinese_patent" | "6" => {
+                thukit_sdk::hospital_medicine::HospitalMedicineCategory::ChinesePatentMedicine
+            }
+            "chinese_herbal_medicine" | "chinese_herbal" | "7" => {
+                thukit_sdk::hospital_medicine::HospitalMedicineCategory::ChineseHerbalMedicine
+            }
+            _ => return Err(invalid_input("public_campus")),
+        };
+        let value = self
+            .inner
+            .public_campus()
+            .hospital_search_medicines(&query, cat, page)
+            .await?;
+        serialize_sdk_json("public_campus", &value)
+    }
+
+    /// Lists Tsinghua Library ecollection journals as JSON.
+    pub async fn ecollection_list_journals_json(
+        &self,
+        keyword: Option<String>,
+        subject_id: Option<String>,
+        letter: Option<String>,
+        page_num: u32,
+        page_size: u32,
+    ) -> Result<String, SdkErrorDto> {
+        let query = thukit_sdk::ecollection::EcollectionJournalQuery {
+            keyword,
+            subject_id,
+            letter,
+            page_num,
+            page_size,
+        };
+        let value = self
+            .inner
+            .public_campus()
+            .ecollection_list_journals(&query)
+            .await?;
+        serialize_sdk_json("public_campus", &value)
+    }
+
+    /// Lists Tsinghua Library ecollection journal subjects as JSON.
+    pub async fn ecollection_journal_subjects_json(&self) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .public_campus()
+            .ecollection_journal_subjects()
+            .await?;
+        serialize_sdk_json("public_campus", &value)
+    }
+
+    /// Lists Tsinghua Library ecollection journal topbar items as JSON.
+    pub async fn ecollection_journal_topbar_json(&self) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .public_campus()
+            .ecollection_journal_topbar()
+            .await?;
+        serialize_sdk_json("public_campus", &value)
+    }
+
+    /// Queries Tsinghua Library ecollection databases by letter/filters as JSON.
+    pub async fn ecollection_select_databases_by_letter_json(
+        &self,
+        letter: Option<String>,
+        keyword: Option<String>,
+        subject_id: Option<String>,
+        database_type_id: Option<String>,
+        page_num: u32,
+        page_size: u32,
+    ) -> Result<String, SdkErrorDto> {
+        let query = thukit_sdk::ecollection::EcollectionDatabaseQuery {
+            letter,
+            keyword,
+            subject_id,
+            database_type_id,
+            page_num,
+            page_size,
+        };
+        let value = self
+            .inner
+            .public_campus()
+            .ecollection_select_databases(&query)
+            .await?;
+        serialize_sdk_json("public_campus", &value)
+    }
+
+    /// Loads one Tsinghua Library ecollection database detail as JSON.
+    pub async fn ecollection_view_database_desc_json(
+        &self,
+        mmsid: String,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .public_campus()
+            .ecollection_database_detail(&mmsid)
+            .await?;
+        serialize_sdk_json("public_campus", &value)
+    }
+
+    /// Lists Tsinghua Library ecollection database types as JSON.
+    pub async fn ecollection_database_types_json(&self) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .public_campus()
+            .ecollection_database_types()
+            .await?;
+        serialize_sdk_json("public_campus", &value)
+    }
+
+    /// Lists Tsinghua Library ecollection database subjects as JSON.
+    pub async fn ecollection_database_subjects_json(&self) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .public_campus()
+            .ecollection_database_subjects()
+            .await?;
+        serialize_sdk_json("public_campus", &value)
+    }
+
+    /// Lists Tsinghua Library ecollection database tools as JSON.
+    pub async fn ecollection_database_tools_json(&self) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .public_campus()
+            .ecollection_database_tools()
+            .await?;
+        serialize_sdk_json("public_campus", &value)
+    }
+
+    /// Loads usage count metadata for one Tsinghua Library ecollection database as JSON.
+    pub async fn ecollection_database_count_json(
+        &self,
+        mmsid: String,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .public_campus()
+            .ecollection_database_count(&mmsid)
+            .await?;
+        serialize_sdk_json("public_campus", &value)
+    }
+
+    /// Lists 93001 logistics portal links as JSON.
+    pub async fn logistics_portal_urls_json(&self) -> Result<String, SdkErrorDto> {
+        let value = self.inner.public_campus().logistics_portal_urls().await?;
+        serialize_sdk_json("public_campus", &value)
+    }
+
+    /// Lists 93001 logistics portal notices as JSON.
+    pub async fn logistics_portal_notices_json(&self) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .public_campus()
+            .logistics_portal_notices()
+            .await?;
+        serialize_sdk_json("public_campus", &value)
+    }
+
+    /// Logs into 93001 logistics portal and returns session metadata as JSON.
+    pub async fn logistics_login_json(
+        &self,
+        phone: String,
+        password: String,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .public_campus()
+            .logistics_login(&phone, &password)
+            .await?;
+        serialize_sdk_json("public_campus", &value)
+    }
+
+    /// Lists paginated 93001 logistics repairs as JSON.
+    pub async fn logistics_list_repairs_json(
+        &self,
+        token: String,
+        page_num: Option<u32>,
+        page_size: Option<u32>,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .public_campus()
+            .logistics_repairs(&token, page_num, page_size)
+            .await?;
+        serialize_sdk_json("public_campus", &value)
+    }
+
+    /// Lists 93001 logistics repair orders as JSON.
+    pub async fn logistics_list_repair_orders_json(
+        &self,
+        token: String,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .public_campus()
+            .logistics_repair_orders(&token)
+            .await?;
+        serialize_sdk_json("public_campus", &value)
+    }
+
+    /// Loads one 93001 logistics repair detail as JSON.
+    pub async fn logistics_repair_detail_json(
+        &self,
+        token: String,
+        repair_id: String,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .public_campus()
+            .logistics_repair_detail(&token, &repair_id)
+            .await?;
+        serialize_sdk_json("public_campus", &value)
+    }
+
+    /// Lists 93001 logistics restaurants as JSON.
+    pub async fn logistics_list_restaurants_json(
+        &self,
+        token: String,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .public_campus()
+            .logistics_restaurants(&token)
+            .await?;
+        serialize_sdk_json("public_campus", &value)
+    }
+
+    /// Lists 93001 logistics dining rules as JSON.
+    pub async fn logistics_dining_rules_json(&self, token: String) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .public_campus()
+            .logistics_dining_rules(&token)
+            .await?;
+        serialize_sdk_json("public_campus", &value)
+    }
+
+    /// Loads 93001 logistics dining order count summary as JSON.
+    pub async fn logistics_dining_order_num_json(
+        &self,
+        token: String,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .public_campus()
+            .logistics_dining_order_num(&token)
+            .await?;
+        serialize_sdk_json("public_campus", &value)
+    }
+
+    /// Lists 93001 logistics dining orders as JSON.
+    pub async fn logistics_list_dining_orders_json(
+        &self,
+        token: String,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .public_campus()
+            .logistics_dining_orders(&token)
+            .await?;
+        serialize_sdk_json("public_campus", &value)
+    }
+
+    /// Lists 93001 logistics hotels as JSON.
+    pub async fn logistics_list_hotels_json(&self, token: String) -> Result<String, SdkErrorDto> {
+        let value = self.inner.public_campus().logistics_hotels(&token).await?;
+        serialize_sdk_json("public_campus", &value)
+    }
+
+    /// Lists 93001 logistics hotel orders as JSON.
+    pub async fn logistics_list_hotel_orders_json(
+        &self,
+        token: String,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .public_campus()
+            .logistics_hotel_orders(&token)
+            .await?;
+        serialize_sdk_json("public_campus", &value)
+    }
+
+    // -----------------------------------------------------------------------
+    // Library Room Write Operations
+    // -----------------------------------------------------------------------
+
+    /// Books a CAB study room.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn library_room_book(
+        &mut self,
+        device_id: u64,
+        applicant_acc_no: u64,
+        member_acc_nos: Vec<u64>,
+        begin_time: String,
+        end_time: String,
+        topic: String,
+        memo: Option<String>,
+        captcha: Option<String>,
+        sys_kind: u32,
+        member_kind: u32,
+        resv_property: u32,
+    ) -> Result<LibraryRoomBookReceiptDto, SdkErrorDto> {
+        let request = thukit_engine::library_room_write::LibraryRoomBookRequest {
+            device_id,
+            applicant_acc_no,
+            member_acc_nos,
+            begin_time,
+            end_time,
+            topic,
+            memo,
+            captcha,
+            sys_kind,
+            member_kind,
+            resv_property,
+        };
+        let receipt = self.inner.library_room().book_room(&request).await?;
+        Ok(LibraryRoomBookReceiptDto {
+            uuid: receipt.uuid,
+            resv_id: receipt.resv_id,
+        })
+    }
+
+    /// Cancels a CAB study-room reservation.
+    pub async fn library_room_cancel_reservation(
+        &mut self,
+        uuid: String,
+        resv_id: Option<u64>,
+    ) -> Result<LibraryRoomCancelReceiptDto, SdkErrorDto> {
+        let request = thukit_engine::library_room_write::LibraryRoomCancelRequest { uuid, resv_id };
+        let receipt = self
+            .inner
+            .library_room()
+            .cancel_room_reservation(&request)
+            .await?;
+        Ok(LibraryRoomCancelReceiptDto { uuid: receipt.uuid })
+    }
+
+    // -----------------------------------------------------------------------
+    // Learn Write Operations & ICS Export
+    // -----------------------------------------------------------------------
+
+    /// Marks a Learn course announcement as read.
+    pub async fn learn_mark_announcement_read(
+        &mut self,
+        course_id: String,
+        announcement_id: String,
+    ) -> Result<LearnAnnouncementReadReceiptDto, SdkErrorDto> {
+        let receipt = self
+            .inner
+            .learn()
+            .mark_announcement_read(&course_id, &announcement_id)
+            .await?;
+        Ok(LearnAnnouncementReadReceiptDto {
+            course_id: receipt.course_id,
+            announcement_id: receipt.announcement_id,
+        })
+    }
+
+    /// Favorites or unfavorites a Learn course announcement.
+    pub async fn learn_set_announcement_favorite(
+        &mut self,
+        announcement_id: String,
+        favorited: bool,
+    ) -> Result<bool, SdkErrorDto> {
+        self.inner
+            .learn()
+            .set_announcement_favorite(&announcement_id, favorited)
+            .await
+            .map_err(Into::into)
+    }
+
+    /// Creates a new Learn course discussion post.
+    pub async fn learn_create_discussion_post(
+        &mut self,
+        course_id: String,
+        board_id: Option<String>,
+        title: String,
+        content: String,
+    ) -> Result<LearnWriteReceiptDto, SdkErrorDto> {
+        let post = thukit_engine::learn_write::LearnCreateDiscussionRequest {
+            course_id,
+            board_id,
+            title,
+            content,
+        };
+        let receipt = self.inner.learn().create_discussion_post(&post).await?;
+        Ok(LearnWriteReceiptDto {
+            object_id: receipt.object_id,
+        })
+    }
+
+    /// Replies to an existing Learn course discussion topic.
+    pub async fn learn_reply_discussion(
+        &mut self,
+        course_id: String,
+        topic_id: String,
+        parent_reply_id: Option<String>,
+        content: String,
+    ) -> Result<LearnWriteReceiptDto, SdkErrorDto> {
+        let reply = thukit_engine::learn_write::LearnReplyDiscussionRequest {
+            course_id,
+            topic_id,
+            parent_reply_id,
+            content,
+        };
+        let receipt = self.inner.learn().reply_discussion(&reply).await?;
+        Ok(LearnWriteReceiptDto {
+            object_id: receipt.object_id,
+        })
+    }
+
+    /// Builds an RFC 5545 `.ics` calendar from a JSON array of Learn event inputs.
+    pub fn learn_build_ics_calendar(
+        &mut self,
+        calendar_name: String,
+        events_json: String,
+    ) -> Result<String, SdkErrorDto> {
+        let events: Vec<thukit_engine::api::extra_services::LearnIcsEventInputDto> =
+            serde_json::from_str(&events_json).map_err(|_| invalid_input("learn"))?;
+        self.inner
+            .learn()
+            .build_learn_ics_calendar(calendar_name, events)
+            .map_err(Into::into)
+    }
+
+    // -----------------------------------------------------------------------
+    // Sports Phone & Venue Sub-Gaps
+    // -----------------------------------------------------------------------
+
+    /// Updates the contact phone number on the 50.tsinghua.edu.cn sports account.
+    pub async fn sports_update_phone(&mut self, phone: String) -> Result<(), SdkErrorDto> {
+        self.inner
+            .sports()
+            .update_phone(&phone)
+            .await
+            .map_err(Into::into)
+    }
+
+    /// Reads sports venue period availability slots as JSON.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn sports_venue_period_availability_json(
+        &mut self,
+        scene_uuid: String,
+        site_uuid: String,
+        site_type: String,
+        start_date: String,
+        end_date: String,
+        start_time: String,
+        end_time: String,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .sports()
+            .read_venue_period_availability(
+                &scene_uuid,
+                &site_uuid,
+                &site_type,
+                &start_date,
+                &end_date,
+                &start_time,
+                &end_time,
+            )
+            .await?;
+        serialize_sdk_json("sports", &value)
+    }
+
+    /// Reads sports venue user credit records as JSON.
+    pub async fn sports_venue_user_credit_json(
+        &mut self,
+        page_num: u32,
+        page_size: u32,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .sports()
+            .read_venue_user_credit(page_num, page_size)
+            .await?;
+        serialize_sdk_json("sports", &value)
+    }
+
+    /// Reads sports venue reservation history records as JSON.
+    pub async fn sports_venue_history_records_json(
+        &mut self,
+        year: String,
+        start_date: String,
+        end_date: String,
+        page_num: u32,
+        page_size: u32,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .sports()
+            .read_venue_history_records(&year, &start_date, &end_date, page_num, page_size)
+            .await?;
+        serialize_sdk_json("sports", &value)
+    }
+
+    /// Submits a sports venue reservation via the new venue API.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn sports_venue_add_reserve(
+        &mut self,
+        scene_uuid: String,
+        scene_use_type: Option<String>,
+        site_uuid: String,
+        site_type: Option<String>,
+        resv_kind: String,
+        resv_member: Vec<String>,
+        reserve_time: Vec<VenueReserveTimeRangeDto>,
+        pay_type: Option<String>,
+        purchase_uuid: Option<String>,
+        lock_key: Option<String>,
+        ignore_error: Option<u32>,
+        captcha: Option<String>,
+    ) -> Result<VenueAddReserveReceiptDto, SdkErrorDto> {
+        let req = thukit_engine::sports_write::VenueAddReserveRequest {
+            scene_uuid,
+            scene_use_type,
+            site_uuid,
+            site_type,
+            resv_kind,
+            resv_member,
+            reserve_time: reserve_time
+                .into_iter()
+                .map(|r| thukit_engine::sports_write::VenueReserveTimeRange {
+                    start_time: r.start_time,
+                    end_time: r.end_time,
+                })
+                .collect(),
+            pay_type,
+            purchase_uuid,
+            lock_key,
+            ignore_error,
+            captcha,
+        };
+        let receipt = self.inner.sports().venue_add_reserve(&req).await?;
+        Ok(VenueAddReserveReceiptDto {
+            outcome: map_sports_write_outcome(receipt.outcome).to_owned(),
+            resv_ids: receipt.resv_ids,
+            has_period_conflict: receipt.has_period_conflict,
+            code: receipt.code,
+        })
+    }
+
+    /// Cancels a sports venue reservation via the new venue API.
+    pub async fn sports_venue_cancel_reserve(
+        &mut self,
+        resv_uuid: String,
+    ) -> Result<VenueCancelReserveReceiptDto, SdkErrorDto> {
+        let receipt = self.inner.sports().venue_cancel_reserve(&resv_uuid).await?;
+        Ok(VenueCancelReserveReceiptDto {
+            outcome: map_sports_write_outcome(receipt.outcome).to_owned(),
+            code: receipt.code,
+        })
+    }
+
+    // -----------------------------------------------------------------------
+    // Registrar Exam Course & THOS Service Search
+    // -----------------------------------------------------------------------
+
+    /// Reads examination details for one specific course code/sequence/term.
+    pub async fn registrar_exam_course(
+        &mut self,
+        course_code: String,
+        course_sequence: String,
+        term: String,
+    ) -> Result<ExamReportResultDto, SdkErrorDto> {
+        let result = self
+            .inner
+            .registrar()
+            .fetch_exam_course(&course_code, &course_sequence, &term)
+            .await?;
+        Ok(exam_report_result(result))
+    }
+
+    /// Searches and filters the THOS online service hall catalogue.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn search_thos_services(
+        &mut self,
+        keyword: Option<String>,
+        category_ids: Option<String>,
+        unit_id: Option<String>,
+        first_character: Option<String>,
+        department: Option<String>,
+        kind: Option<String>,
+        open_only: bool,
+        force_refresh: bool,
+    ) -> Result<ServiceHallDirectoryResultDto, SdkErrorDto> {
+        let filter = thukit_sdk::service_hall::ThosServiceFilter {
+            keyword,
+            category_ids,
+            unit_id,
+            first_character,
+            department,
+            kind,
+            open_only,
+        };
+        let result = self
+            .inner
+            .service_hall()
+            .search_services(filter, force_refresh)
+            .await?;
+        Ok(service_hall_directory_result(result))
+    }
+
+    // -----------------------------------------------------------------------
+    // Extra Services (Campus Bus, Hall, Career, Library Traffic, Discover Lib,
+    // Course Selection, Yuketang)
+    // -----------------------------------------------------------------------
+
+    /// Loads live campus shuttle timetable info as JSON.
+    pub async fn campus_bus_live_info_json(&mut self) -> Result<String, SdkErrorDto> {
+        let value = self.inner.campus_bus().live_info().await?;
+        serialize_sdk_json("campus_bus", &value)
+    }
+
+    /// Loads live campus shuttle info or falls back to the built-in snapshot as JSON.
+    pub async fn campus_bus_live_or_fallback_json(&mut self) -> Result<String, SdkErrorDto> {
+        let value = self.inner.campus_bus().live_or_fallback().await;
+        serialize_sdk_json("campus_bus", &value)
+    }
+
+    /// Returns the built-in offline campus shuttle timetable snapshot as JSON.
+    pub fn campus_bus_builtin_snapshot_json(&mut self) -> Result<String, SdkErrorDto> {
+        let value = self.inner.campus_bus().builtin_snapshot();
+        serialize_sdk_json("campus_bus", &value)
+    }
+
+    /// Loads recent Tsinghua Hall events for a channel as JSON.
+    pub async fn hall_recent_events_json(
+        &mut self,
+        channel: String,
+        top: u32,
+    ) -> Result<String, SdkErrorDto> {
+        let ch = match channel.trim().to_ascii_lowercase().as_str() {
+            "performance" | "190" => thukit_sdk::hall::HallChannel::Performance,
+            "movie" | "191" => thukit_sdk::hall::HallChannel::Movie,
+            "art_jungle" | "artjungle" | "193" => thukit_sdk::hall::HallChannel::ArtJungle,
+            "lecture" | "194" => thukit_sdk::hall::HallChannel::Lecture,
+            other => match other.parse::<u32>() {
+                Ok(id) => thukit_sdk::hall::HallChannel::Custom(id),
+                Err(_) => return Err(invalid_input("hall")),
+            },
+        };
+        let value = self.inner.hall().recent_events(ch, top as usize).await?;
+        serialize_sdk_json("hall", &value)
+    }
+
+    /// Loads Tsinghua Hall monthly calendar events (`YYYY-MM`) as JSON.
+    pub async fn hall_calendar_json(&mut self, year_month: String) -> Result<String, SdkErrorDto> {
+        let value = self.inner.hall().calendar(&year_month).await?;
+        serialize_sdk_json("hall", &value)
+    }
+
+    /// Loads paginated Tsinghua Hall schedule as JSON.
+    pub async fn hall_schedule_json(&mut self, page: u32) -> Result<String, SdkErrorDto> {
+        let value = self.inner.hall().schedule(page).await?;
+        serialize_sdk_json("hall", &value)
+    }
+
+    /// Loads one Tsinghua Hall event detail as JSON.
+    pub async fn hall_event_detail_json(&mut self, event_id: u64) -> Result<String, SdkErrorDto> {
+        let value = self.inner.hall().event_detail(event_id).await?;
+        serialize_sdk_json("hall", &value)
+    }
+
+    /// Loads today's Tsinghua Career Center fairs/talks as JSON.
+    pub async fn career_today_fairs_json(&mut self) -> Result<String, SdkErrorDto> {
+        let value = self.inner.career().today_fairs().await?;
+        serialize_sdk_json("career", &value)
+    }
+
+    /// Loads Tsinghua Career Center events for one date (`YYYY-MM-DD`) as JSON.
+    pub async fn career_day_events_json(&mut self, date: String) -> Result<String, SdkErrorDto> {
+        let value = self.inner.career().day_events(&date).await?;
+        serialize_sdk_json("career", &value)
+    }
+
+    /// Searches Tsinghua Career Center job posts as JSON.
+    pub async fn career_job_posts_json(
+        &mut self,
+        keyword: Option<String>,
+        employer: Option<String>,
+        location: Option<String>,
+        job_type: Option<String>,
+        degree: Option<String>,
+        page: u32,
+    ) -> Result<String, SdkErrorDto> {
+        let query = thukit_sdk::career::CareerJobQuery {
+            keyword,
+            employer,
+            location,
+            job_type,
+            degree,
+            page,
+        };
+        let value = self.inner.career().job_posts(&query).await?;
+        serialize_sdk_json("career", &value)
+    }
+
+    /// Loads Tsinghua Library real-time occupancy snapshot as JSON.
+    pub async fn library_traffic_snapshot_json(&mut self) -> Result<String, SdkErrorDto> {
+        let value = self.inner.library_traffic().snapshot().await?;
+        serialize_sdk_json("library_traffic", &value)
+    }
+
+    /// Loads Tsinghua Library seat overview across buildings as JSON.
+    pub async fn library_traffic_seat_overview_json(&mut self) -> Result<String, SdkErrorDto> {
+        let value = self.inner.library_traffic().seat_overview().await?;
+        serialize_sdk_json("library_traffic", &value)
+    }
+
+    /// Loads current Tsinghua Library inside headcount.
+    pub async fn library_traffic_inside_count(&mut self) -> Result<u32, SdkErrorDto> {
+        self.inner
+            .library_traffic()
+            .inside_count()
+            .await
+            .map_err(Into::into)
+    }
+
+    /// Lists Discover Library search scopes as JSON.
+    pub async fn discover_lib_scopes_json(&mut self) -> Result<String, SdkErrorDto> {
+        let value = self.inner.discover_lib().scopes().await?;
+        serialize_sdk_json("discover_lib", &value)
+    }
+
+    /// Searches Discover Library catalog as JSON.
+    pub async fn discover_lib_search_json(
+        &mut self,
+        keyword: String,
+        scope: String,
+        sort: String,
+        q_include: String,
+        offset: u32,
+        page_size: u32,
+    ) -> Result<String, SdkErrorDto> {
+        let options = thukit_sdk::discover_lib::DiscoverSearchOptions {
+            scope,
+            sort,
+            q_include,
+            offset,
+            page_size,
+        };
+        let value = self.inner.discover_lib().search(&keyword, &options).await?;
+        serialize_sdk_json("discover_lib", &value)
+    }
+
+    /// Loads Discover Library account counters as JSON.
+    pub async fn discover_lib_counters_json(&mut self, lang: String) -> Result<String, SdkErrorDto> {
+        let value = self.inner.discover_lib().counters(&lang).await?;
+        serialize_sdk_json("discover_lib", &value)
+    }
+
+    /// Loads Discover Library current loans as JSON.
+    pub async fn discover_lib_loans_json(
+        &mut self,
+        offset: u32,
+        bulk: u32,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self.inner.discover_lib().loans(offset, bulk).await?;
+        serialize_sdk_json("discover_lib", &value)
+    }
+
+    /// Loads Discover Library loan history as JSON.
+    pub async fn discover_lib_loan_history_json(
+        &mut self,
+        offset: u32,
+        bulk: u32,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self.inner.discover_lib().loan_history(offset, bulk).await?;
+        serialize_sdk_json("discover_lib", &value)
+    }
+
+    /// Loads Discover Library active hold requests as JSON.
+    pub async fn discover_lib_requests_json(&mut self) -> Result<String, SdkErrorDto> {
+        let value = self.inner.discover_lib().requests().await?;
+        serialize_sdk_json("discover_lib", &value)
+    }
+
+    /// Loads Discover Library fines as JSON.
+    pub async fn discover_lib_fines_json(&mut self) -> Result<String, SdkErrorDto> {
+        let value = self.inner.discover_lib().fines().await?;
+        serialize_sdk_json("discover_lib", &value)
+    }
+
+    /// Loads selected courses from course selection (`zhjwxk`/`yjsy`) as JSON.
+    pub async fn course_selection_selected_courses_json(
+        &mut self,
+        stage: String,
+        term: String,
+    ) -> Result<String, SdkErrorDto> {
+        let parsed_stage = parse_course_selection_stage(&stage)?;
+        let value = self
+            .inner
+            .course_selection()
+            .with_stage(parsed_stage)
+            .selected_courses(&term)
+            .await?;
+        serialize_sdk_json("course_selection", &value)
+    }
+
+    /// Loads wish-list courses from course selection (`zhjwxk`/`yjsy`) as JSON.
+    pub async fn course_selection_wish_list_json(
+        &mut self,
+        stage: String,
+        term: String,
+    ) -> Result<String, SdkErrorDto> {
+        let parsed_stage = parse_course_selection_stage(&stage)?;
+        let value = self
+            .inner
+            .course_selection()
+            .with_stage(parsed_stage)
+            .wish_list(&term)
+            .await?;
+        serialize_sdk_json("course_selection", &value)
+    }
+
+    /// Searches the Tsinghua course selection catalog as JSON.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn course_selection_search_catalog_json(
+        &mut self,
+        stage: String,
+        term: String,
+        course_code: Option<String>,
+        course_sequence: Option<String>,
+        course_name: Option<String>,
+        department: Option<String>,
+        instructor: Option<String>,
+        page: Option<u32>,
+    ) -> Result<String, SdkErrorDto> {
+        let parsed_stage = parse_course_selection_stage(&stage)?;
+        let query = thukit_sdk::course_selection::CourseCatalogQuery {
+            term,
+            course_code,
+            course_sequence,
+            course_name,
+            department,
+            instructor,
+            page,
+        };
+        let value = self
+            .inner
+            .course_selection()
+            .with_stage(parsed_stage)
+            .search_catalog(&query)
+            .await?;
+        serialize_sdk_json("course_selection", &value)
+    }
+
+    /// Loads Yuketang user info as JSON.
+    pub async fn yuketang_user_info_json(&mut self) -> Result<String, SdkErrorDto> {
+        let value = self.inner.yuketang().user_info().await?;
+        serialize_sdk_json("yuketang", &value)
+    }
+
+    /// Loads Yuketang enrolled courses as JSON.
+    pub async fn yuketang_courses_json(&mut self) -> Result<String, SdkErrorDto> {
+        let value = self.inner.yuketang().courses().await?;
+        serialize_sdk_json("yuketang", &value)
+    }
+
+    /// Loads Yuketang classroom activity logs as JSON.
+    pub async fn yuketang_learn_logs_json(
+        &mut self,
+        classroom_id: u64,
+        page: u32,
+        offset: u32,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .yuketang()
+            .learn_logs(classroom_id, page, offset)
+            .await?;
+        serialize_sdk_json("yuketang", &value)
+    }
+
+    /// Loads Yuketang card detail as JSON.
+    pub async fn yuketang_card_detail_json(
+        &mut self,
+        classroom_id: u64,
+        card_id: u64,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .yuketang()
+            .card_detail(classroom_id, card_id)
+            .await?;
+        serialize_sdk_json("yuketang", &value)
+    }
+
+    /// Loads Yuketang presentation detail as JSON.
+    pub async fn yuketang_presentation_json(
+        &mut self,
+        presentation_id: u64,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self.inner.yuketang().presentation(presentation_id).await?;
+        serialize_sdk_json("yuketang", &value)
+    }
+
+    /// Loads Yuketang lesson replay info as JSON.
+    pub async fn yuketang_replay_info_json(
+        &mut self,
+        lesson_id: u64,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self.inner.yuketang().replay_info(lesson_id).await?;
+        serialize_sdk_json("yuketang", &value)
+    }
+}
+
+/// Binary file payload downloaded from INFO portal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InfoDownloadedFileDto {
+    pub filename: Option<String>,
+    pub content_type: Option<String>,
+    pub bytes: Vec<u8>,
+}
+
+/// Confirmed receipt for booking a CAB study room.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LibraryRoomBookReceiptDto {
+    pub uuid: Option<String>,
+    pub resv_id: Option<u64>,
+}
+
+/// Confirmed receipt for cancelling a CAB study-room reservation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LibraryRoomCancelReceiptDto {
+    pub uuid: String,
+}
+
+/// Confirmed receipt for marking a Learn announcement read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LearnAnnouncementReadReceiptDto {
+    pub course_id: String,
+    pub announcement_id: String,
+}
+
+/// Confirmed receipt for a Learn JSON write operation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LearnWriteReceiptDto {
+    pub object_id: Option<String>,
+}
+
+/// One start/end time range for a sports venue reservation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VenueReserveTimeRangeDto {
+    pub start_time: String,
+    pub end_time: String,
+}
+
+/// Confirmed receipt for adding a sports venue reservation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VenueAddReserveReceiptDto {
+    pub outcome: String,
+    pub resv_ids: Vec<String>,
+    pub has_period_conflict: bool,
+    pub code: Option<i64>,
+}
+
+/// Confirmed receipt for cancelling a sports venue reservation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VenueCancelReserveReceiptDto {
+    pub outcome: String,
+    pub code: Option<i64>,
+}
+
+/// Canonical WebView-only entry metadata for a high-risk campus flow.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CampusWebViewEntryDto {
+    pub key: String,
+    pub display_name: String,
+    pub display_name_key: String,
+    pub category: String,
+    pub url: String,
+}
+
+/// Returns all 10 canonical WebView-only entries for high-risk campus flows.
+pub fn canonical_webview_entries() -> Vec<CampusWebViewEntryDto> {
+    thukit_sdk::webview::canonical_webview_entries()
+        .iter()
+        .map(|entry| CampusWebViewEntryDto {
+            key: entry.key.to_owned(),
+            display_name: entry.display_name.to_owned(),
+            display_name_key: entry.display_name_key.to_owned(),
+            category: entry.category.as_str().to_owned(),
+            url: entry.url.to_owned(),
+        })
+        .collect()
+}
+
+/// Resolves the canonical WebView-only URL for a high-risk campus flow key.
+pub fn canonical_webview_url(flow_key: String) -> Option<String> {
+    thukit_sdk::webview::canonical_webview_entry_by_key(flow_key.trim())
+        .map(|entry| entry.url.to_owned())
+}
+
+/// Builds the validated canonical THOS WebView URL for one service ID.
+pub fn thos_service_webview_url(service_id: String) -> Result<String, SdkErrorDto> {
+    thukit_sdk::service_hall::thos_service_webview_url(&service_id)
+        .map(|url| url.to_string())
+        .map_err(|_| invalid_input("service_hall"))
+}
+
+fn map_sports_write_outcome(
+    outcome: thukit_engine::sports_write::SportsWriteOutcome,
+) -> &'static str {
+    match outcome {
+        thukit_engine::sports_write::SportsWriteOutcome::Accepted => "accepted",
+        thukit_engine::sports_write::SportsWriteOutcome::Refused => "refused",
+        thukit_engine::sports_write::SportsWriteOutcome::LoginRequired => "login_required",
+        thukit_engine::sports_write::SportsWriteOutcome::Unrecognized => "unrecognized",
+    }
+}
+
+fn parse_course_selection_stage(
+    stage: &str,
+) -> Result<thukit_sdk::course_selection::CourseSelectionStage, SdkErrorDto> {
+    match stage.trim().to_ascii_lowercase().as_str() {
+        "undergraduate" | "ug" => {
+            Ok(thukit_sdk::course_selection::CourseSelectionStage::Undergraduate)
+        }
+        "graduate" | "grad" => Ok(thukit_sdk::course_selection::CourseSelectionStage::Graduate),
+        _ => Err(invalid_input("course_selection")),
+    }
+}
+
+fn serialize_sdk_json<T: serde::Serialize>(
+    service: &str,
+    value: &T,
+) -> Result<String, SdkErrorDto> {
+    serde_json::to_string(value).map_err(|_| SdkErrorDto {
+        service: service.to_owned(),
+        code: "invalid_response".to_owned(),
+        retry_after_ms: None,
+        diagnostic_id: uuid::Uuid::new_v4().to_string(),
+    })
 }
 
 fn serialize_portal_json<T: serde::Serialize>(value: &T) -> Result<String, SdkErrorDto> {

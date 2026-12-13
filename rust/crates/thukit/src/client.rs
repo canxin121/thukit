@@ -731,6 +731,15 @@ impl ServiceHallClient<'_> {
         self.inner.services(policy).await
     }
 
+    /// Searches and filters the online service catalogue.
+    pub async fn search_services(
+        &mut self,
+        filter: crate::service_hall::ThosServiceFilter,
+        force_refresh: bool,
+    ) -> Result<ReadResult<ServiceDirectory>, Error> {
+        self.inner.search_services(filter, force_refresh).await
+    }
+
     /// Reads completed items, drafts, copies, or phased workflows.
     pub async fn tasks(
         &mut self,

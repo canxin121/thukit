@@ -238,6 +238,22 @@ class RegistrarClient {
   Future<ReadResult<ExamReport>> exams() => _sdkCall(
         () async => _examReportResult(await _handle.registrarExams()),
       );
+
+  /// Reads examination details for one specific course code, sequence, and term.
+  Future<ReadResult<ExamReport>> examCourse({
+    required String courseCode,
+    required String courseSequence,
+    required String term,
+  }) =>
+      _sdkCall(
+        () async => _examReportResult(
+          await _handle.registrarExamCourse(
+            courseCode: courseCode,
+            courseSequence: courseSequence,
+            term: term,
+          ),
+        ),
+      );
 }
 
 /// Learn academic terms and published school-calendar images on this Client.

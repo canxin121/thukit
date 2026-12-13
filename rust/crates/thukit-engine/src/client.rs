@@ -1218,6 +1218,21 @@ impl ServiceHallClient<'_> {
         map_service_hall_directory(dto)
     }
 
+    /// Searches and filters the online service catalogue using validated
+    /// server-side category/unit filters and/or client-side keyword predicates.
+    pub async fn search_services(
+        &mut self,
+        filter: crate::thos::ThosServiceFilter,
+        force_refresh: bool,
+    ) -> Result<ReadResult<ServiceDirectory>, Error> {
+        let dto = self
+            .runtime
+            .search_thos_services(filter, force_refresh)
+            .await
+            .map_err(|_| service_hall_failure(self.runtime))?;
+        map_service_hall_directory(dto)
+    }
+
     /// Reads one of the fixed read-only task views.
     pub async fn tasks(
         &mut self,

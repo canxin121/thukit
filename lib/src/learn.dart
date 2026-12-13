@@ -333,6 +333,130 @@ class LearnClient {
         );
         return SavedLearnCourseFile(bytesWritten: result.bytesWritten);
       });
+
+  /// Marks a Learn course announcement as read.
+  Future<LearnAnnouncementReadReceipt> markAnnouncementRead({
+    required String courseId,
+    required String announcementId,
+  }) =>
+      _sdkCall(() async {
+        final dto = await _handle.learnMarkAnnouncementRead(
+          courseId: courseId,
+          announcementId: announcementId,
+        );
+        return LearnAnnouncementReadReceipt(
+          courseId: dto.courseId,
+          announcementId: dto.announcementId,
+        );
+      });
+
+  /// Favorites or unfavorites a Learn course announcement.
+  Future<bool> setAnnouncementFavorite({
+    required String announcementId,
+    required bool favorited,
+  }) =>
+      _sdkCall(
+        () => _handle.learnSetAnnouncementFavorite(
+          announcementId: announcementId,
+          favorited: favorited,
+        ),
+      );
+
+  /// Creates a new Learn course discussion post.
+  Future<LearnWriteReceipt> createDiscussionPost({
+    required String courseId,
+    String? boardId,
+    required String title,
+    required String content,
+  }) =>
+      _sdkCall(() async {
+        final dto = await _handle.learnCreateDiscussionPost(
+          courseId: courseId,
+          boardId: boardId,
+          title: title,
+          content: content,
+        );
+        return LearnWriteReceipt(objectId: dto.objectId);
+      });
+
+  /// Replies to an existing Learn course discussion topic.
+  Future<LearnWriteReceipt> replyDiscussion({
+    required String courseId,
+    required String topicId,
+    String? parentReplyId,
+    required String content,
+  }) =>
+      _sdkCall(() async {
+        final dto = await _handle.learnReplyDiscussion(
+          courseId: courseId,
+          topicId: topicId,
+          parentReplyId: parentReplyId,
+          content: content,
+        );
+        return LearnWriteReceipt(objectId: dto.objectId);
+      });
+
+  /// Builds an RFC 5545 `.ics` calendar from Learn event inputs.
+  Future<String> buildIcsCalendar({
+    required String calendarName,
+    required List<LearnIcsEventInput> events,
+  }) =>
+      _sdkCall(
+        () => _handle.learnBuildIcsCalendar(
+          calendarName: calendarName,
+          eventsJson: jsonEncode(events.map((e) => e.toJson()).toList()),
+        ),
+      );
+}
+
+/// Confirmed receipt for marking a Learn announcement read.
+class LearnAnnouncementReadReceipt {
+  const LearnAnnouncementReadReceipt({
+    required this.courseId,
+    required this.announcementId,
+  });
+
+  final String courseId;
+  final String announcementId;
+}
+
+/// Confirmed receipt for a Learn JSON write operation.
+class LearnWriteReceipt {
+  const LearnWriteReceipt({this.objectId});
+
+  final String? objectId;
+}
+
+/// Input event descriptor for [LearnClient.buildIcsCalendar].
+class LearnIcsEventInput {
+  const LearnIcsEventInput({
+    required this.uid,
+    required this.summary,
+    required this.startIso,
+    this.endIso,
+    this.location,
+    this.description,
+    this.reminderMinutesBefore,
+  });
+
+  final String uid;
+  final String summary;
+  final String startIso;
+  final String? endIso;
+  final String? location;
+  final String? description;
+  final int? reminderMinutesBefore;
+
+  Map<String, dynamic> toJson() => {
+        'uid': uid,
+        'summary': summary,
+        'start_iso': startIso,
+        if (endIso != null) 'end_iso': endIso,
+        if (location != null) 'location': location,
+        if (description != null) 'description': description,
+        if (reminderMinutesBefore != null)
+          'reminder_minutes_before': reminderMinutesBefore,
+      };
 }
 
 ReadResult<LearnCourseCatalog> _learnCourseCatalogResult(

@@ -1,0 +1,359 @@
+part of '../thukit.dart';
+
+/// Channel selector for Tsinghua Hall (`/info/topx/list/json`).
+enum HallChannel {
+  performance('performance'),
+  movie('movie'),
+  artJungle('art_jungle'),
+  lecture('lecture');
+
+  const HallChannel(this.wireValue);
+  final String wireValue;
+}
+
+/// Academic stage selector for course selection (`zhjwxk` / `yjsy`).
+enum CourseSelectionStage {
+  undergraduate('undergraduate'),
+  graduate('graduate');
+
+  const CourseSelectionStage(this.wireValue);
+  final String wireValue;
+}
+
+/// Campus shuttle timetable and surrounding transit reader.
+class CampusBusClient {
+  CampusBusClient._(this._handle);
+
+  final native.ClientHandle _handle;
+
+  /// Fetches live campus shuttle timetable info as a JSON map.
+  Future<Map<String, dynamic>> liveInfo() async {
+    final raw = await _sdkCall(() => _handle.campusBusLiveInfoJson());
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  /// Fetches live campus shuttle info or falls back to the built-in snapshot.
+  Future<Map<String, dynamic>> liveOrFallback() async {
+    final raw = await _sdkCall(() => _handle.campusBusLiveOrFallbackJson());
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  /// Returns the built-in offline campus shuttle timetable snapshot.
+  Future<Map<String, dynamic>> builtinSnapshot() async {
+    final raw = await _sdkCall(() => _handle.campusBusBuiltinSnapshotJson());
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
+}
+
+/// Tsinghua Hall (新清华学堂) public event reader.
+class HallClient {
+  HallClient._(this._handle);
+
+  final native.ClientHandle _handle;
+
+  /// Loads recent events for a channel (or custom numeric channel ID string).
+  Future<List<Map<String, dynamic>>> recentEvents({
+    HallChannel channel = HallChannel.performance,
+    String? customChannelId,
+    int top = 10,
+  }) async {
+    final raw = await _sdkCall(
+      () => _handle.hallRecentEventsJson(
+        channel: customChannelId ?? channel.wireValue,
+        top: top,
+      ),
+    );
+    return _decodeJsonMapList(jsonDecode(raw));
+  }
+
+  /// Loads monthly calendar events (`YYYY-MM`).
+  Future<List<Map<String, dynamic>>> calendar(String yearMonth) async {
+    final raw = await _sdkCall(
+      () => _handle.hallCalendarJson(yearMonth: yearMonth),
+    );
+    return _decodeJsonMapList(jsonDecode(raw));
+  }
+
+  /// Loads paginated Tsinghua Hall schedule.
+  Future<Map<String, dynamic>> schedule({int page = 1}) async {
+    final raw = await _sdkCall(() => _handle.hallScheduleJson(page: page));
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  /// Loads one Tsinghua Hall event detail by numeric ID.
+  Future<Map<String, dynamic>> eventDetail(BigInt eventId) async {
+    final raw = await _sdkCall(
+      () => _handle.hallEventDetailJson(eventId: eventId),
+    );
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
+}
+
+/// Tsinghua Career Center (职业发展中心) reader.
+class CareerClient {
+  CareerClient._(this._handle);
+
+  final native.ClientHandle _handle;
+
+  /// Loads today's career fairs and talks.
+  Future<List<Map<String, dynamic>>> todayFairs() async {
+    final raw = await _sdkCall(() => _handle.careerTodayFairsJson());
+    return _decodeJsonMapList(jsonDecode(raw));
+  }
+
+  /// Loads career events for a specific date (`YYYY-MM-DD`).
+  Future<List<Map<String, dynamic>>> dayEvents(String date) async {
+    final raw = await _sdkCall(() => _handle.careerDayEventsJson(date: date));
+    return _decodeJsonMapList(jsonDecode(raw));
+  }
+
+  /// Searches career job posts.
+  Future<List<Map<String, dynamic>>> jobPosts({
+    String? keyword,
+    String? employer,
+    String? location,
+    String? jobType,
+    String? degree,
+    int page = 1,
+  }) async {
+    final raw = await _sdkCall(
+      () => _handle.careerJobPostsJson(
+        keyword: keyword,
+        employer: employer,
+        location: location,
+        jobType: jobType,
+        degree: degree,
+        page: page,
+      ),
+    );
+    return _decodeJsonMapList(jsonDecode(raw));
+  }
+}
+
+/// Tsinghua Library real-time occupancy and headcount reader.
+class LibraryTrafficClient {
+  LibraryTrafficClient._(this._handle);
+
+  final native.ClientHandle _handle;
+
+  /// Loads the combined library occupancy snapshot.
+  Future<Map<String, dynamic>> snapshot() async {
+    final raw = await _sdkCall(() => _handle.libraryTrafficSnapshotJson());
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  /// Loads seat overview counts across library buildings.
+  Future<List<Map<String, dynamic>>> seatOverview() async {
+    final raw = await _sdkCall(() => _handle.libraryTrafficSeatOverviewJson());
+    return _decodeJsonMapList(jsonDecode(raw));
+  }
+
+  /// Loads the current library inside headcount.
+  Future<int> insideCount() =>
+      _sdkCall(() => _handle.libraryTrafficInsideCount());
+}
+
+/// Discover Library (Primo) catalog and account reader.
+class DiscoverLibClient {
+  DiscoverLibClient._(this._handle);
+
+  final native.ClientHandle _handle;
+
+  /// Lists available Primo search scopes.
+  Future<List<Map<String, dynamic>>> scopes() async {
+    final raw = await _sdkCall(() => _handle.discoverLibScopesJson());
+    return _decodeJsonMapList(jsonDecode(raw));
+  }
+
+  /// Searches the Discover Library catalog.
+  Future<Map<String, dynamic>> search({
+    required String keyword,
+    String scope = 'default_scope',
+    String sort = 'rank',
+    String qInclude = '',
+    int offset = 0,
+    int pageSize = 20,
+  }) async {
+    final raw = await _sdkCall(
+      () => _handle.discoverLibSearchJson(
+        keyword: keyword,
+        scope: scope,
+        sort: sort,
+        qInclude: qInclude,
+        offset: offset,
+        pageSize: pageSize,
+      ),
+    );
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  /// Loads account loan/request/fine counters.
+  Future<Map<String, dynamic>> counters({String lang = 'zh'}) async {
+    final raw = await _sdkCall(
+      () => _handle.discoverLibCountersJson(lang: lang),
+    );
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  /// Loads current library loans.
+  Future<Map<String, dynamic>> loans({int offset = 0, int bulk = 20}) async {
+    final raw = await _sdkCall(
+      () => _handle.discoverLibLoansJson(offset: offset, bulk: bulk),
+    );
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  /// Loads library loan history.
+  Future<Map<String, dynamic>> loanHistory({
+    int offset = 0,
+    int bulk = 20,
+  }) async {
+    final raw = await _sdkCall(
+      () => _handle.discoverLibLoanHistoryJson(offset: offset, bulk: bulk),
+    );
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  /// Loads active hold requests.
+  Future<List<Map<String, dynamic>>> requests() async {
+    final raw = await _sdkCall(() => _handle.discoverLibRequestsJson());
+    return _decodeJsonMapList(jsonDecode(raw));
+  }
+
+  /// Loads library fines.
+  Future<List<Map<String, dynamic>>> fines() async {
+    final raw = await _sdkCall(() => _handle.discoverLibFinesJson());
+    return _decodeJsonMapList(jsonDecode(raw));
+  }
+}
+
+/// Course selection and catalog reader (`zhjwxk` / `yjsy`).
+class CourseSelectionClient {
+  CourseSelectionClient._(this._handle);
+
+  final native.ClientHandle _handle;
+
+  /// Loads selected courses for one term.
+  Future<List<Map<String, dynamic>>> selectedCourses({
+    required String term,
+    CourseSelectionStage stage = CourseSelectionStage.undergraduate,
+  }) async {
+    final raw = await _sdkCall(
+      () => _handle.courseSelectionSelectedCoursesJson(
+        stage: stage.wireValue,
+        term: term,
+      ),
+    );
+    return _decodeJsonMapList(jsonDecode(raw));
+  }
+
+  /// Loads wish-list courses for one term.
+  Future<List<Map<String, dynamic>>> wishList({
+    required String term,
+    CourseSelectionStage stage = CourseSelectionStage.undergraduate,
+  }) async {
+    final raw = await _sdkCall(
+      () => _handle.courseSelectionWishListJson(
+        stage: stage.wireValue,
+        term: term,
+      ),
+    );
+    return _decodeJsonMapList(jsonDecode(raw));
+  }
+
+  /// Searches the Tsinghua course selection catalog.
+  Future<List<Map<String, dynamic>>> searchCatalog({
+    required String term,
+    CourseSelectionStage stage = CourseSelectionStage.undergraduate,
+    String? courseCode,
+    String? courseSequence,
+    String? courseName,
+    String? department,
+    String? instructor,
+    int? page,
+  }) async {
+    final raw = await _sdkCall(
+      () => _handle.courseSelectionSearchCatalogJson(
+        stage: stage.wireValue,
+        term: term,
+        courseCode: courseCode,
+        courseSequence: courseSequence,
+        courseName: courseName,
+        department: department,
+        instructor: instructor,
+        page: page,
+      ),
+    );
+    return _decodeJsonMapList(jsonDecode(raw));
+  }
+}
+
+/// Yuketang (雨课堂) read-only course, activity, presentation, and replay client.
+class YuketangClient {
+  YuketangClient._(this._handle);
+
+  final native.ClientHandle _handle;
+
+  /// Loads Yuketang user info.
+  Future<Map<String, dynamic>> userInfo() async {
+    final raw = await _sdkCall(() => _handle.yuketangUserInfoJson());
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  /// Loads enrolled Yuketang courses.
+  Future<List<Map<String, dynamic>>> courses() async {
+    final raw = await _sdkCall(() => _handle.yuketangCoursesJson());
+    return _decodeJsonMapList(jsonDecode(raw));
+  }
+
+  /// Loads Yuketang classroom activity logs.
+  Future<Map<String, dynamic>> learnLogs({
+    required BigInt classroomId,
+    int page = 1,
+    int offset = 0,
+  }) async {
+    final raw = await _sdkCall(
+      () => _handle.yuketangLearnLogsJson(
+        classroomId: classroomId,
+        page: page,
+        offset: offset,
+      ),
+    );
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  /// Loads one Yuketang card detail.
+  Future<Map<String, dynamic>> cardDetail({
+    required BigInt classroomId,
+    required BigInt cardId,
+  }) async {
+    final raw = await _sdkCall(
+      () => _handle.yuketangCardDetailJson(
+        classroomId: classroomId,
+        cardId: cardId,
+      ),
+    );
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  /// Loads one Yuketang presentation detail.
+  Future<Map<String, dynamic>> presentation(BigInt presentationId) async {
+    final raw = await _sdkCall(
+      () => _handle.yuketangPresentationJson(presentationId: presentationId),
+    );
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  /// Loads Yuketang lesson replay metadata.
+  Future<Map<String, dynamic>> replayInfo(BigInt lessonId) async {
+    final raw = await _sdkCall(
+      () => _handle.yuketangReplayInfoJson(lessonId: lessonId),
+    );
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
+}
+
+List<Map<String, dynamic>> _decodeJsonMapList(dynamic raw) {
+  if (raw is! List<dynamic>) return const [];
+  return raw.whereType<Map<String, dynamic>>().toList(growable: false);
+}

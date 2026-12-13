@@ -1,0 +1,35 @@
+/// Public campus & 93001 logistics services: phonebook, hospital medicines,
+/// library ecollection, and 93001 logistics portal/repairs/dining/hotels.
+library;
+
+export 'thukit.dart'
+    show
+        EcollectionDatabaseCount,
+        EcollectionDatabaseDetail,
+        EcollectionDatabasePage,
+        EcollectionDatabaseSummary,
+        EcollectionDatabaseType,
+        EcollectionJournalItem,
+        EcollectionJournalPage,
+        EcollectionSubject,
+        EcollectionToolItem,
+        EcollectionTopbarItem,
+        HospitalMedicineCategory,
+        HospitalMedicineItem,
+        LogisticsAuthSession,
+        LogisticsDiningOrder,
+        LogisticsDiningOrderCount,
+        LogisticsDiningRule,
+        LogisticsHotelInfo,
+        LogisticsHotelOrder,
+        LogisticsNotice,
+        LogisticsPortalLink,
+        LogisticsRepairDetail,
+        LogisticsRepairOrder,
+        LogisticsRepairPage,
+        LogisticsRestaurant,
+        PhonebookEntry,
+        PhonebookSubUnit,
+        PhonebookTopUnit,
+        PublicCampusClient,
+        ThuKitClient;

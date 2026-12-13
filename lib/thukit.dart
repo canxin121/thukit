@@ -8,6 +8,7 @@ library;
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart' show Uint64List;
 import 'src/rust/frb_generated.dart' show RustLib;
 import 'src/second_factor_method.dart'
     show
@@ -42,6 +43,9 @@ part 'src/news.dart';
 part 'src/info_portal.dart';
 part 'src/service_hall.dart';
 part 'src/self_service.dart';
+part 'src/public_campus.dart';
+part 'src/webview.dart';
+part 'src/extra_services.dart';
 
 /// A structured, redacted failure returned by the Rust SDK.
 ///
@@ -345,7 +349,15 @@ class ThuKitClient {
         news = NewsClient._(handle),
         infoPortal = InfoPortalClient._(handle),
         serviceHall = ServiceHallClient._(handle),
-        selfService = SelfServiceClient._(handle);
+        selfService = SelfServiceClient._(handle),
+        publicCampus = PublicCampusClient._(handle),
+        campusBus = CampusBusClient._(handle),
+        hall = HallClient._(handle),
+        career = CareerClient._(handle),
+        libraryTraffic = LibraryTrafficClient._(handle),
+        discoverLib = DiscoverLibClient._(handle),
+        courseSelection = CourseSelectionClient._(handle),
+        yuketang = YuketangClient._(handle);
 
   final native.ClientHandle _handle;
 
@@ -358,6 +370,31 @@ class ThuKitClient {
   /// INFO Portal workbench, campus events, portal apps, department guide,
   /// news enhancements, and graduate `zhjw` read-only APIs.
   final InfoPortalClient infoPortal;
+
+  /// Public campus & 93001 logistics services (phonebook, hospital medicines,
+  /// library ecollection, and 93001 logistics).
+  final PublicCampusClient publicCampus;
+
+  /// Campus shuttle timetable and surrounding transit reader.
+  final CampusBusClient campusBus;
+
+  /// Tsinghua Hall (新清华学堂) public event reader.
+  final HallClient hall;
+
+  /// Tsinghua Career Center (职业发展中心) reader.
+  final CareerClient career;
+
+  /// Tsinghua Library real-time occupancy and headcount reader.
+  final LibraryTrafficClient libraryTraffic;
+
+  /// Discover Library (Primo) catalog and account reader.
+  final DiscoverLibClient discoverLib;
+
+  /// Course selection and catalog reader (`zhjwxk` / `yjsy`).
+  final CourseSelectionClient courseSelection;
+
+  /// Yuketang (雨课堂) read-only course, activity, presentation, and replay client.
+  final YuketangClient yuketang;
 
   /// Academic schedule, grades, and examination reads.
   final RegistrarClient registrar;

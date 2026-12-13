@@ -68,7 +68,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -234309718;
+  int get rustContentHash => -410735319;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -80,6 +80,12 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
 }
 
 abstract class RustLibApi extends BaseApi {
+  Future<String> crateSdkApiClientHandleAddInfoEventSubscriptionJson(
+      {required ClientHandle that,
+      String? categoryCode,
+      String? departmentCode,
+      String? keyword});
+
   Future<AssessmentFormDto> crateSdkApiClientHandleAssessmentFormResult(
       {required ClientHandle that, required String referenceId});
 
@@ -105,6 +111,15 @@ abstract class RustLibApi extends BaseApi {
           int? year,
           required SchoolCalendarSemesterDto semester,
           required SchoolCalendarLanguageDto language});
+
+  Future<String> crateSdkApiClientHandleCampusBusBuiltinSnapshotJson(
+      {required ClientHandle that});
+
+  Future<String> crateSdkApiClientHandleCampusBusLiveInfoJson(
+      {required ClientHandle that});
+
+  Future<String> crateSdkApiClientHandleCampusBusLiveOrFallbackJson(
+      {required ClientHandle that});
 
   Future<CampusCardAccountResultDto> crateSdkApiClientHandleCampusCardAccount(
       {required ClientHandle that});
@@ -152,6 +167,21 @@ abstract class RustLibApi extends BaseApi {
   Future<void> crateSdkApiClientHandleCancelSelfServiceLogin(
       {required ClientHandle that});
 
+  Future<String> crateSdkApiClientHandleCareerDayEventsJson(
+      {required ClientHandle that, required String date});
+
+  Future<String> crateSdkApiClientHandleCareerJobPostsJson(
+      {required ClientHandle that,
+      String? keyword,
+      String? employer,
+      String? location,
+      String? jobType,
+      String? degree,
+      required int page});
+
+  Future<String> crateSdkApiClientHandleCareerTodayFairsJson(
+      {required ClientHandle that});
+
   Future<ClassroomAvailabilityResultDto>
       crateSdkApiClientHandleClassroomAvailability(
           {required ClientHandle that,
@@ -161,8 +191,35 @@ abstract class RustLibApi extends BaseApi {
   Future<ClassroomBuildingsResultDto> crateSdkApiClientHandleClassroomBuildings(
       {required ClientHandle that});
 
+  Future<void> crateSdkApiClientHandleClearInfoWorkbenchTodoCache(
+      {required ClientHandle that});
+
   Future<CourseScoreResultDto> crateSdkApiClientHandleCourseScoreResult(
       {required ClientHandle that, required String courseId});
+
+  Future<String> crateSdkApiClientHandleCourseSelectionSearchCatalogJson(
+      {required ClientHandle that,
+      required String stage,
+      required String term,
+      String? courseCode,
+      String? courseSequence,
+      String? courseName,
+      String? department,
+      String? instructor,
+      int? page});
+
+  Future<String> crateSdkApiClientHandleCourseSelectionSelectedCoursesJson(
+      {required ClientHandle that,
+      required String stage,
+      required String term});
+
+  Future<String> crateSdkApiClientHandleCourseSelectionWishListJson(
+      {required ClientHandle that,
+      required String stage,
+      required String term});
+
+  Future<void> crateSdkApiClientHandleDeleteInfoEventSubscription(
+      {required ClientHandle that, required String ruleId});
 
   Future<bool> crateSdkApiClientHandleDeleteNetworkProfile(
       {required ClientHandle that, required String id});
@@ -172,6 +229,78 @@ abstract class RustLibApi extends BaseApi {
 
   Future<String> crateSdkApiClientHandleDepartmentPhonebookJson(
       {required ClientHandle that, required String unitCode});
+
+  Future<String> crateSdkApiClientHandleDiscoverLibCountersJson(
+      {required ClientHandle that, required String lang});
+
+  Future<String> crateSdkApiClientHandleDiscoverLibFinesJson(
+      {required ClientHandle that});
+
+  Future<String> crateSdkApiClientHandleDiscoverLibLoanHistoryJson(
+      {required ClientHandle that, required int offset, required int bulk});
+
+  Future<String> crateSdkApiClientHandleDiscoverLibLoansJson(
+      {required ClientHandle that, required int offset, required int bulk});
+
+  Future<String> crateSdkApiClientHandleDiscoverLibRequestsJson(
+      {required ClientHandle that});
+
+  Future<String> crateSdkApiClientHandleDiscoverLibScopesJson(
+      {required ClientHandle that});
+
+  Future<String> crateSdkApiClientHandleDiscoverLibSearchJson(
+      {required ClientHandle that,
+      required String keyword,
+      required String scope,
+      required String sort,
+      required String qInclude,
+      required int offset,
+      required int pageSize});
+
+  Future<InfoDownloadedFileDto>
+      crateSdkApiClientHandleDownloadInfoNewsAttachment(
+          {required ClientHandle that, required String fileId});
+
+  Future<Uint8List> crateSdkApiClientHandleDownloadSelfPrintTranscriptPdf(
+      {required ClientHandle that, required String sqid});
+
+  Future<String> crateSdkApiClientHandleEcollectionDatabaseCountJson(
+      {required ClientHandle that, required String mmsid});
+
+  Future<String> crateSdkApiClientHandleEcollectionDatabaseSubjectsJson(
+      {required ClientHandle that});
+
+  Future<String> crateSdkApiClientHandleEcollectionDatabaseToolsJson(
+      {required ClientHandle that});
+
+  Future<String> crateSdkApiClientHandleEcollectionDatabaseTypesJson(
+      {required ClientHandle that});
+
+  Future<String> crateSdkApiClientHandleEcollectionJournalSubjectsJson(
+      {required ClientHandle that});
+
+  Future<String> crateSdkApiClientHandleEcollectionJournalTopbarJson(
+      {required ClientHandle that});
+
+  Future<String> crateSdkApiClientHandleEcollectionListJournalsJson(
+      {required ClientHandle that,
+      String? keyword,
+      String? subjectId,
+      String? letter,
+      required int pageNum,
+      required int pageSize});
+
+  Future<String> crateSdkApiClientHandleEcollectionSelectDatabasesByLetterJson(
+      {required ClientHandle that,
+      String? letter,
+      String? keyword,
+      String? subjectId,
+      String? databaseTypeId,
+      required int pageNum,
+      required int pageSize});
+
+  Future<String> crateSdkApiClientHandleEcollectionViewDatabaseDescJson(
+      {required ClientHandle that, required String mmsid});
 
   Future<ElectricityPaymentHistoryResultDto>
       crateSdkApiClientHandleElectricityPaymentHistory(
@@ -189,11 +318,32 @@ abstract class RustLibApi extends BaseApi {
   Future<void> crateSdkApiClientHandleForgetSavedSelfServiceCredentials(
       {required ClientHandle that, required String username});
 
+  Future<String> crateSdkApiClientHandleGraduateEnglishTranscriptJson(
+      {required ClientHandle that});
+
   Future<GraduateIncomeResultDto> crateSdkApiClientHandleGraduateIncomeResult(
       {required ClientHandle that, required String begin, required String end});
 
   Future<String> crateSdkApiClientHandleGraduateProgressOverviewJson(
       {required ClientHandle that});
+
+  Future<String> crateSdkApiClientHandleHallCalendarJson(
+      {required ClientHandle that, required String yearMonth});
+
+  Future<String> crateSdkApiClientHandleHallEventDetailJson(
+      {required ClientHandle that, required BigInt eventId});
+
+  Future<String> crateSdkApiClientHandleHallRecentEventsJson(
+      {required ClientHandle that, required String channel, required int top});
+
+  Future<String> crateSdkApiClientHandleHallScheduleJson(
+      {required ClientHandle that, required int page});
+
+  Future<String> crateSdkApiClientHandleHospitalSearchMedicinesJson(
+      {required ClientHandle that,
+      required String query,
+      required String category,
+      required int page});
 
   Future<IdentityLoginResultDto?> crateSdkApiClientHandleIdentityInteraction(
       {required ClientHandle that});
@@ -202,11 +352,20 @@ abstract class RustLibApi extends BaseApi {
       crateSdkApiClientHandleIdentityRevalidateRestoredSession(
           {required ClientHandle that});
 
+  Future<String> crateSdkApiClientHandleInfoDepartmentServiceItemsJson(
+      {required ClientHandle that, required String unitCode});
+
   Future<String> crateSdkApiClientHandleInfoEventDetailJson(
       {required ClientHandle that, required String eventId});
 
   Future<String> crateSdkApiClientHandleInfoEventFiltersJson(
       {required ClientHandle that});
+
+  Future<String> crateSdkApiClientHandleInfoEventSubscriptionRulesJson(
+      {required ClientHandle that});
+
+  Future<String> crateSdkApiClientHandleInfoEventsDayJson(
+      {required ClientHandle that, required String date});
 
   Future<String> crateSdkApiClientHandleInfoEventsJson(
       {required ClientHandle that,
@@ -214,17 +373,34 @@ abstract class RustLibApi extends BaseApi {
       String? department,
       required int page});
 
+  Future<String> crateSdkApiClientHandleInfoEventsMonthCalendarJson(
+      {required ClientHandle that, required int year, required int month});
+
   Future<String> crateSdkApiClientHandleInfoFavoriteEventsJson(
       {required ClientHandle that, required bool past, required int page});
 
+  Future<String> crateSdkApiClientHandleInfoHomeNewsJson(
+      {required ClientHandle that, required String channelId});
+
   Future<String> crateSdkApiClientHandleInfoLoginLogsJson(
       {required ClientHandle that});
+
+  Future<bool> crateSdkApiClientHandleInfoNewsIsLike(
+      {required ClientHandle that, required String xxid});
 
   Future<String> crateSdkApiClientHandleInfoPortalAppFiltersJson(
       {required ClientHandle that});
 
   Future<String> crateSdkApiClientHandleInfoPortalAppsAllJson(
       {required ClientHandle that});
+
+  Future<String> crateSdkApiClientHandleInfoPortalAppsJson(
+      {required ClientHandle that,
+      String? categoryCode,
+      String? departmentCode,
+      String? keyword,
+      required int page,
+      required int pageSize});
 
   Future<String> crateSdkApiClientHandleInfoPortalMessageDetailJson(
       {required ClientHandle that, required String msgId});
@@ -234,13 +410,43 @@ abstract class RustLibApi extends BaseApi {
       required bool readOnlyFlag,
       required int page});
 
+  Future<List<String>> crateSdkApiClientHandleInfoPortalSelfFavoriteAppIds(
+      {required ClientHandle that});
+
+  Future<String> crateSdkApiClientHandleInfoPortalSuggestedAppsJson(
+      {required ClientHandle that});
+
   Future<String> crateSdkApiClientHandleInfoSearchSuggestionsJson(
       {required ClientHandle that, String? query});
+
+  Future<String> crateSdkApiClientHandleInfoSubscribedEventsJson(
+      {required ClientHandle that, required bool past, required int page});
+
+  Future<String> crateSdkApiClientHandleInfoUnifiedSearchCountsJson(
+      {required ClientHandle that, required String keyword});
+
+  Future<String> crateSdkApiClientHandleInfoUnifiedSearchJson(
+      {required ClientHandle that,
+      required String keyword,
+      required int page,
+      required int pageSize});
+
+  Future<String> crateSdkApiClientHandleInfoUserProfileJson(
+      {required ClientHandle that});
 
   Future<String> crateSdkApiClientHandleInfoWorkbenchAppsJson(
       {required ClientHandle that});
 
+  Future<String> crateSdkApiClientHandleInfoWorkbenchFavoriteDepartmentsJson(
+      {required ClientHandle that});
+
   Future<String> crateSdkApiClientHandleInfoWorkbenchSummaryJson(
+      {required ClientHandle that});
+
+  Future<String> crateSdkApiClientHandleInfoWorkbenchTodosDoneJson(
+      {required ClientHandle that, required int page});
+
+  Future<String> crateSdkApiClientHandleInfoWorkbenchTodosMoreJson(
       {required ClientHandle that});
 
   Future<InvoiceDocumentResultDto> crateSdkApiClientHandleInvoiceDocumentResult(
@@ -263,8 +469,20 @@ abstract class RustLibApi extends BaseApi {
   Future<LearnAnnouncementsResultDto> crateSdkApiClientHandleLearnAnnouncements(
       {required ClientHandle that, required String courseReferenceId});
 
+  Future<String> crateSdkApiClientHandleLearnBuildIcsCalendar(
+      {required ClientHandle that,
+      required String calendarName,
+      required String eventsJson});
+
   Future<LearnCourseCatalogResultDto> crateSdkApiClientHandleLearnCourses(
       {required ClientHandle that});
+
+  Future<LearnWriteReceiptDto> crateSdkApiClientHandleLearnCreateDiscussionPost(
+      {required ClientHandle that,
+      required String courseId,
+      String? boardId,
+      required String title,
+      required String content});
 
   Future<LearnCourseDiscussionsResultDto>
       crateSdkApiClientHandleLearnDiscussions(
@@ -284,10 +502,28 @@ abstract class RustLibApi extends BaseApi {
       crateSdkApiClientHandleLearnHomeworkDetail(
           {required ClientHandle that, required String homeworkReferenceId});
 
+  Future<LearnAnnouncementReadReceiptDto>
+      crateSdkApiClientHandleLearnMarkAnnouncementRead(
+          {required ClientHandle that,
+          required String courseId,
+          required String announcementId});
+
+  Future<LearnWriteReceiptDto> crateSdkApiClientHandleLearnReplyDiscussion(
+      {required ClientHandle that,
+      required String courseId,
+      required String topicId,
+      String? parentReplyId,
+      required String content});
+
   Future<SavedLearnCourseFileDto> crateSdkApiClientHandleLearnSaveFile(
       {required ClientHandle that,
       required String fileReferenceId,
       required String destinationPath});
+
+  Future<bool> crateSdkApiClientHandleLearnSetAnnouncementFavorite(
+      {required ClientHandle that,
+      required String announcementId,
+      required bool favorited});
 
   Future<void> crateSdkApiClientHandleLibraryCancel(
       {required ClientHandle that, required String reservationReferenceId});
@@ -305,6 +541,24 @@ abstract class RustLibApi extends BaseApi {
       {required ClientHandle that,
       required String windowReferenceId,
       required String seatReferenceId});
+
+  Future<LibraryRoomBookReceiptDto> crateSdkApiClientHandleLibraryRoomBook(
+      {required ClientHandle that,
+      required BigInt deviceId,
+      required BigInt applicantAccNo,
+      required Uint64List memberAccNos,
+      required String beginTime,
+      required String endTime,
+      required String topic,
+      String? memo,
+      String? captcha,
+      required int sysKind,
+      required int memberKind,
+      required int resvProperty});
+
+  Future<LibraryRoomCancelReceiptDto>
+      crateSdkApiClientHandleLibraryRoomCancelReservation(
+          {required ClientHandle that, required String uuid, BigInt? resvId});
 
   Future<LibraryRoomCatalogResultDto>
       crateSdkApiClientHandleLibraryRoomCatalogResult(
@@ -336,6 +590,15 @@ abstract class RustLibApi extends BaseApi {
   Future<LibraryTimeWindowsResultDto> crateSdkApiClientHandleLibraryTimeWindows(
       {required ClientHandle that, required String sectionReferenceId});
 
+  Future<int> crateSdkApiClientHandleLibraryTrafficInsideCount(
+      {required ClientHandle that});
+
+  Future<String> crateSdkApiClientHandleLibraryTrafficSeatOverviewJson(
+      {required ClientHandle that});
+
+  Future<String> crateSdkApiClientHandleLibraryTrafficSnapshotJson(
+      {required ClientHandle that});
+
   Future<ExperiencePreferencesDto>
       crateSdkApiClientHandleLoadExperiencePreferences(
           {required ClientHandle that});
@@ -347,6 +610,49 @@ abstract class RustLibApi extends BaseApi {
       required LoginStageDto stage,
       required bool trustDevice,
       required bool rememberCredentials});
+
+  Future<String> crateSdkApiClientHandleLogisticsDiningOrderNumJson(
+      {required ClientHandle that, required String token});
+
+  Future<String> crateSdkApiClientHandleLogisticsDiningRulesJson(
+      {required ClientHandle that, required String token});
+
+  Future<String> crateSdkApiClientHandleLogisticsListDiningOrdersJson(
+      {required ClientHandle that, required String token});
+
+  Future<String> crateSdkApiClientHandleLogisticsListHotelOrdersJson(
+      {required ClientHandle that, required String token});
+
+  Future<String> crateSdkApiClientHandleLogisticsListHotelsJson(
+      {required ClientHandle that, required String token});
+
+  Future<String> crateSdkApiClientHandleLogisticsListRepairOrdersJson(
+      {required ClientHandle that, required String token});
+
+  Future<String> crateSdkApiClientHandleLogisticsListRepairsJson(
+      {required ClientHandle that,
+      required String token,
+      int? pageNum,
+      int? pageSize});
+
+  Future<String> crateSdkApiClientHandleLogisticsListRestaurantsJson(
+      {required ClientHandle that, required String token});
+
+  Future<String> crateSdkApiClientHandleLogisticsLoginJson(
+      {required ClientHandle that,
+      required String phone,
+      required String password});
+
+  Future<String> crateSdkApiClientHandleLogisticsPortalNoticesJson(
+      {required ClientHandle that});
+
+  Future<String> crateSdkApiClientHandleLogisticsPortalUrlsJson(
+      {required ClientHandle that});
+
+  Future<String> crateSdkApiClientHandleLogisticsRepairDetailJson(
+      {required ClientHandle that,
+      required String token,
+      required String repairId});
 
   Future<AuthStatusDto> crateSdkApiClientHandleLogoutAll(
       {required ClientHandle that});
@@ -444,6 +750,21 @@ abstract class RustLibApi extends BaseApi {
       required String date,
       required ReadPolicyDto policy});
 
+  Future<String> crateSdkApiClientHandlePhonebookListByUnitJson(
+      {required ClientHandle that,
+      required String oneCompanyName,
+      String? twoCompanyName,
+      String? campusCard});
+
+  Future<String> crateSdkApiClientHandlePhonebookSearchByAliasJson(
+      {required ClientHandle that, required String query, String? campusCard});
+
+  Future<String> crateSdkApiClientHandlePhonebookSubUnitsJson(
+      {required ClientHandle that, required String oneCompanyName});
+
+  Future<String> crateSdkApiClientHandlePhonebookTopUnitsJson(
+      {required ClientHandle that});
+
   Future<PhysicalExamResultDto> crateSdkApiClientHandlePhysicalExamResult(
       {required ClientHandle that});
 
@@ -458,6 +779,12 @@ abstract class RustLibApi extends BaseApi {
   Future<SelfServiceCaptchaDto>
       crateSdkApiClientHandleRefreshSelfServiceCaptcha(
           {required ClientHandle that});
+
+  Future<ExamReportResultDto> crateSdkApiClientHandleRegistrarExamCourse(
+      {required ClientHandle that,
+      required String courseCode,
+      required String courseSequence,
+      required String term});
 
   Future<ExamReportResultDto> crateSdkApiClientHandleRegistrarExams(
       {required ClientHandle that});
@@ -477,6 +804,9 @@ abstract class RustLibApi extends BaseApi {
       required String bookName,
       required int page});
 
+  Future<String> crateSdkApiClientHandleResolveInfoAppRedirectUrl(
+      {required ClientHandle that, required String yyfwIdOrRoamingUrl});
+
   Future<ExperiencePreferencesDto>
       crateSdkApiClientHandleSaveExperiencePreferences(
           {required ClientHandle that,
@@ -489,6 +819,9 @@ abstract class RustLibApi extends BaseApi {
       required NetworkAccessMethodDto method,
       String? password});
 
+  Future<String> crateSdkApiClientHandleSearchInfoDepartmentServiceItemsJson(
+      {required ClientHandle that, required String keyword});
+
   Future<String> crateSdkApiClientHandleSearchInfoEventsJson(
       {required ClientHandle that,
       required String keyword,
@@ -497,6 +830,18 @@ abstract class RustLibApi extends BaseApi {
 
   Future<String> crateSdkApiClientHandleSearchInfoPortalAppsJson(
       {required ClientHandle that, required String keyword, required int page});
+
+  Future<ServiceHallDirectoryResultDto>
+      crateSdkApiClientHandleSearchThosServices(
+          {required ClientHandle that,
+          String? keyword,
+          String? categoryIds,
+          String? unitId,
+          String? firstCharacter,
+          String? department,
+          String? kind,
+          required bool openOnly,
+          required bool forceRefresh});
 
   Future<String> crateSdkApiClientHandleSelfPrintApplicationsJson(
       {required ClientHandle that, required String kind});
@@ -544,6 +889,11 @@ abstract class RustLibApi extends BaseApi {
       required String eventId,
       required bool favorited});
 
+  Future<void> crateSdkApiClientHandleSetInfoEventLike(
+      {required ClientHandle that,
+      required String eventId,
+      required bool liked});
+
   Future<void> crateSdkApiClientHandleSetInfoNewsLike(
       {required ClientHandle that, required String xxid, required bool liked});
 
@@ -551,6 +901,11 @@ abstract class RustLibApi extends BaseApi {
       {required ClientHandle that,
       required String yyfwId,
       required bool favorited});
+
+  Future<void> crateSdkApiClientHandleSetInfoPortalAppLike(
+      {required ClientHandle that,
+      required String yyfwId,
+      required bool liked});
 
   Future<void> crateSdkApiClientHandleSportsCancelReservation(
       {required ClientHandle that, required String reservationReferenceId});
@@ -571,6 +926,52 @@ abstract class RustLibApi extends BaseApi {
       required String gymId,
       required String itemId,
       required String date});
+
+  Future<void> crateSdkApiClientHandleSportsUpdatePhone(
+      {required ClientHandle that, required String phone});
+
+  Future<VenueAddReserveReceiptDto>
+      crateSdkApiClientHandleSportsVenueAddReserve(
+          {required ClientHandle that,
+          required String sceneUuid,
+          String? sceneUseType,
+          required String siteUuid,
+          String? siteType,
+          required String resvKind,
+          required List<String> resvMember,
+          required List<VenueReserveTimeRangeDto> reserveTime,
+          String? payType,
+          String? purchaseUuid,
+          String? lockKey,
+          int? ignoreError,
+          String? captcha});
+
+  Future<VenueCancelReserveReceiptDto>
+      crateSdkApiClientHandleSportsVenueCancelReserve(
+          {required ClientHandle that, required String resvUuid});
+
+  Future<String> crateSdkApiClientHandleSportsVenueHistoryRecordsJson(
+      {required ClientHandle that,
+      required String year,
+      required String startDate,
+      required String endDate,
+      required int pageNum,
+      required int pageSize});
+
+  Future<String> crateSdkApiClientHandleSportsVenuePeriodAvailabilityJson(
+      {required ClientHandle that,
+      required String sceneUuid,
+      required String siteUuid,
+      required String siteType,
+      required String startDate,
+      required String endDate,
+      required String startTime,
+      required String endTime});
+
+  Future<String> crateSdkApiClientHandleSportsVenueUserCreditJson(
+      {required ClientHandle that,
+      required int pageNum,
+      required int pageSize});
 
   Future<SelfServiceCaptchaDto>
       crateSdkApiClientHandleStartSavedSelfServiceLogin(
@@ -596,6 +997,9 @@ abstract class RustLibApi extends BaseApi {
           required String answer,
           String? smsCode});
 
+  Future<void> crateSdkApiClientHandleUpdateInfoWorkbenchFavoriteSort(
+      {required ClientHandle that, required List<String> scids});
+
   Future<NetworkProfileDto> crateSdkApiClientHandleUpdateNetworkProfile(
       {required ClientHandle that,
       required String id,
@@ -610,11 +1014,38 @@ abstract class RustLibApi extends BaseApi {
   Future<WaterUserDto> crateSdkApiClientHandleWaterUser(
       {required ClientHandle that, required String deliveryId});
 
+  Future<String> crateSdkApiClientHandleYuketangCardDetailJson(
+      {required ClientHandle that,
+      required BigInt classroomId,
+      required BigInt cardId});
+
+  Future<String> crateSdkApiClientHandleYuketangCoursesJson(
+      {required ClientHandle that});
+
+  Future<String> crateSdkApiClientHandleYuketangLearnLogsJson(
+      {required ClientHandle that,
+      required BigInt classroomId,
+      required int page,
+      required int offset});
+
+  Future<String> crateSdkApiClientHandleYuketangPresentationJson(
+      {required ClientHandle that, required BigInt presentationId});
+
+  Future<String> crateSdkApiClientHandleYuketangReplayInfoJson(
+      {required ClientHandle that, required BigInt lessonId});
+
+  Future<String> crateSdkApiClientHandleYuketangUserInfoJson(
+      {required ClientHandle that});
+
   Future<String> crateSdkApiNetworkProfilePasswordHandleExposeForForm(
       {required NetworkProfilePasswordHandle that});
 
   Future<NetworkProfileFillDto> crateSdkApiPreparedNetworkProfileFormFields(
       {required PreparedNetworkProfile that});
+
+  Future<List<CampusWebViewEntryDto>> crateSdkApiCanonicalWebviewEntries();
+
+  Future<String?> crateSdkApiCanonicalWebviewUrl({required String flowKey});
 
   Future<List<LaundryOptionDto>> crateSdkApiLaundryProviders();
 
@@ -622,6 +1053,8 @@ abstract class RustLibApi extends BaseApi {
 
   Future<LoginStageDto?> crateSdkApiSuggestIdentityLoginStage(
       {required String username});
+
+  Future<String> crateSdkApiThosServiceWebviewUrl({required String serviceId});
 
   Future<List<LaundryOptionDto>> crateSdkApiWaterBrands();
 
@@ -661,6 +1094,40 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   });
 
   @override
+  Future<String> crateSdkApiClientHandleAddInfoEventSubscriptionJson(
+      {required ClientHandle that,
+      String? categoryCode,
+      String? departmentCode,
+      String? keyword}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_opt_String(categoryCode, serializer);
+        sse_encode_opt_String(departmentCode, serializer);
+        sse_encode_opt_String(keyword, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 1, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleAddInfoEventSubscriptionJsonConstMeta,
+      argValues: [that, categoryCode, departmentCode, keyword],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleAddInfoEventSubscriptionJsonConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_add_info_event_subscription_json",
+            argNames: ["that", "categoryCode", "departmentCode", "keyword"],
+          );
+
+  @override
   Future<AssessmentFormDto> crateSdkApiClientHandleAssessmentFormResult(
       {required ClientHandle that, required String referenceId}) {
     return handler.executeNormal(NormalTask(
@@ -670,7 +1137,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(referenceId, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 1, port: port_);
+            funcId: 2, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_assessment_form_dto,
@@ -697,7 +1164,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 2, port: port_);
+            funcId: 3, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_assessment_list_result_dto,
@@ -725,7 +1192,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_box_autoadd_assessment_answers_dto(answers, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 3, port: port_);
+            funcId: 4, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -752,7 +1219,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 4, port: port_);
+            funcId: 5, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_auth_status_dto,
@@ -781,7 +1248,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_bank_ledger_dto(ledger, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 5, port: port_);
+            funcId: 6, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_bank_payment_ledger_result_dto,
@@ -808,7 +1275,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 6, port: port_);
+            funcId: 7, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_learn_term_calendar_result_dto,
@@ -842,7 +1309,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_school_calendar_semester_dto(semester, serializer);
         sse_encode_school_calendar_language_dto(language, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 7, port: port_);
+            funcId: 8, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_school_calendar_image_result_dto,
@@ -861,6 +1328,89 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<String> crateSdkApiClientHandleCampusBusBuiltinSnapshotJson(
+      {required ClientHandle that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 9, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleCampusBusBuiltinSnapshotJsonConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleCampusBusBuiltinSnapshotJsonConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_campus_bus_builtin_snapshot_json",
+            argNames: ["that"],
+          );
+
+  @override
+  Future<String> crateSdkApiClientHandleCampusBusLiveInfoJson(
+      {required ClientHandle that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 10, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleCampusBusLiveInfoJsonConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateSdkApiClientHandleCampusBusLiveInfoJsonConstMeta =>
+      const TaskConstMeta(
+        debugName: "ClientHandle_campus_bus_live_info_json",
+        argNames: ["that"],
+      );
+
+  @override
+  Future<String> crateSdkApiClientHandleCampusBusLiveOrFallbackJson(
+      {required ClientHandle that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 11, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleCampusBusLiveOrFallbackJsonConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleCampusBusLiveOrFallbackJsonConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_campus_bus_live_or_fallback_json",
+            argNames: ["that"],
+          );
+
+  @override
   Future<CampusCardAccountResultDto> crateSdkApiClientHandleCampusCardAccount(
       {required ClientHandle that}) {
     return handler.executeNormal(NormalTask(
@@ -869,7 +1419,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 8, port: port_);
+            funcId: 12, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_campus_card_account_result_dto,
@@ -897,7 +1447,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(transactionPassword, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 9, port: port_);
+            funcId: 13, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -924,7 +1474,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 10, port: port_);
+            funcId: 14, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_bool,
@@ -957,7 +1507,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(oldPassword, serializer);
         sse_encode_String(newPassword, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 11, port: port_);
+            funcId: 15, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -992,7 +1542,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_i_64(maxconsamtCents, serializer);
         sse_encode_i_64(maxconstolamtCents, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 12, port: port_);
+            funcId: 16, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -1031,7 +1581,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 13, port: port_);
+            funcId: 17, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData:
@@ -1061,7 +1611,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(transactionPassword, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 14, port: port_);
+            funcId: 18, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -1089,7 +1639,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(password, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 15, port: port_);
+            funcId: 19, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -1117,7 +1667,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_i_64(amountCents, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 16, port: port_);
+            funcId: 20, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -1152,7 +1702,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_campus_card_transaction_type_dto(
             transactionType, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 17, port: port_);
+            funcId: 21, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_campus_card_transactions_result_dto,
@@ -1179,7 +1729,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 18, port: port_);
+            funcId: 22, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -1206,7 +1756,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 19, port: port_);
+            funcId: 23, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -1225,6 +1775,108 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<String> crateSdkApiClientHandleCareerDayEventsJson(
+      {required ClientHandle that, required String date}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(date, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 24, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleCareerDayEventsJsonConstMeta,
+      argValues: [that, date],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateSdkApiClientHandleCareerDayEventsJsonConstMeta =>
+      const TaskConstMeta(
+        debugName: "ClientHandle_career_day_events_json",
+        argNames: ["that", "date"],
+      );
+
+  @override
+  Future<String> crateSdkApiClientHandleCareerJobPostsJson(
+      {required ClientHandle that,
+      String? keyword,
+      String? employer,
+      String? location,
+      String? jobType,
+      String? degree,
+      required int page}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_opt_String(keyword, serializer);
+        sse_encode_opt_String(employer, serializer);
+        sse_encode_opt_String(location, serializer);
+        sse_encode_opt_String(jobType, serializer);
+        sse_encode_opt_String(degree, serializer);
+        sse_encode_u_32(page, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 25, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleCareerJobPostsJsonConstMeta,
+      argValues: [that, keyword, employer, location, jobType, degree, page],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateSdkApiClientHandleCareerJobPostsJsonConstMeta =>
+      const TaskConstMeta(
+        debugName: "ClientHandle_career_job_posts_json",
+        argNames: [
+          "that",
+          "keyword",
+          "employer",
+          "location",
+          "jobType",
+          "degree",
+          "page"
+        ],
+      );
+
+  @override
+  Future<String> crateSdkApiClientHandleCareerTodayFairsJson(
+      {required ClientHandle that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 26, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleCareerTodayFairsJsonConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateSdkApiClientHandleCareerTodayFairsJsonConstMeta =>
+      const TaskConstMeta(
+        debugName: "ClientHandle_career_today_fairs_json",
+        argNames: ["that"],
+      );
+
+  @override
   Future<ClassroomAvailabilityResultDto>
       crateSdkApiClientHandleClassroomAvailability(
           {required ClientHandle that,
@@ -1238,7 +1890,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(buildingReferenceId, serializer);
         sse_encode_opt_box_autoadd_u_32(week, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 20, port: port_);
+            funcId: 27, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_classroom_availability_result_dto,
@@ -1265,7 +1917,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 21, port: port_);
+            funcId: 28, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_classroom_buildings_result_dto,
@@ -1284,6 +1936,34 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<void> crateSdkApiClientHandleClearInfoWorkbenchTodoCache(
+      {required ClientHandle that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 29, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_unit,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleClearInfoWorkbenchTodoCacheConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleClearInfoWorkbenchTodoCacheConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_clear_info_workbench_todo_cache",
+            argNames: ["that"],
+          );
+
+  @override
   Future<CourseScoreResultDto> crateSdkApiClientHandleCourseScoreResult(
       {required ClientHandle that, required String courseId}) {
     return handler.executeNormal(NormalTask(
@@ -1293,7 +1973,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(courseId, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 22, port: port_);
+            funcId: 30, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_course_score_result_dto,
@@ -1312,6 +1992,165 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<String> crateSdkApiClientHandleCourseSelectionSearchCatalogJson(
+      {required ClientHandle that,
+      required String stage,
+      required String term,
+      String? courseCode,
+      String? courseSequence,
+      String? courseName,
+      String? department,
+      String? instructor,
+      int? page}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(stage, serializer);
+        sse_encode_String(term, serializer);
+        sse_encode_opt_String(courseCode, serializer);
+        sse_encode_opt_String(courseSequence, serializer);
+        sse_encode_opt_String(courseName, serializer);
+        sse_encode_opt_String(department, serializer);
+        sse_encode_opt_String(instructor, serializer);
+        sse_encode_opt_box_autoadd_u_32(page, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 31, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta:
+          kCrateSdkApiClientHandleCourseSelectionSearchCatalogJsonConstMeta,
+      argValues: [
+        that,
+        stage,
+        term,
+        courseCode,
+        courseSequence,
+        courseName,
+        department,
+        instructor,
+        page
+      ],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleCourseSelectionSearchCatalogJsonConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_course_selection_search_catalog_json",
+            argNames: [
+              "that",
+              "stage",
+              "term",
+              "courseCode",
+              "courseSequence",
+              "courseName",
+              "department",
+              "instructor",
+              "page"
+            ],
+          );
+
+  @override
+  Future<String> crateSdkApiClientHandleCourseSelectionSelectedCoursesJson(
+      {required ClientHandle that,
+      required String stage,
+      required String term}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(stage, serializer);
+        sse_encode_String(term, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 32, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta:
+          kCrateSdkApiClientHandleCourseSelectionSelectedCoursesJsonConstMeta,
+      argValues: [that, stage, term],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleCourseSelectionSelectedCoursesJsonConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_course_selection_selected_courses_json",
+            argNames: ["that", "stage", "term"],
+          );
+
+  @override
+  Future<String> crateSdkApiClientHandleCourseSelectionWishListJson(
+      {required ClientHandle that,
+      required String stage,
+      required String term}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(stage, serializer);
+        sse_encode_String(term, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 33, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleCourseSelectionWishListJsonConstMeta,
+      argValues: [that, stage, term],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleCourseSelectionWishListJsonConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_course_selection_wish_list_json",
+            argNames: ["that", "stage", "term"],
+          );
+
+  @override
+  Future<void> crateSdkApiClientHandleDeleteInfoEventSubscription(
+      {required ClientHandle that, required String ruleId}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(ruleId, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 34, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_unit,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleDeleteInfoEventSubscriptionConstMeta,
+      argValues: [that, ruleId],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleDeleteInfoEventSubscriptionConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_delete_info_event_subscription",
+            argNames: ["that", "ruleId"],
+          );
+
+  @override
   Future<bool> crateSdkApiClientHandleDeleteNetworkProfile(
       {required ClientHandle that, required String id}) {
     return handler.executeNormal(NormalTask(
@@ -1321,7 +2160,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(id, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 23, port: port_);
+            funcId: 35, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_bool,
@@ -1348,7 +2187,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 24, port: port_);
+            funcId: 36, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -1376,7 +2215,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(unitCode, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 25, port: port_);
+            funcId: 37, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -1395,6 +2234,585 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<String> crateSdkApiClientHandleDiscoverLibCountersJson(
+      {required ClientHandle that, required String lang}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(lang, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 38, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleDiscoverLibCountersJsonConstMeta,
+      argValues: [that, lang],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateSdkApiClientHandleDiscoverLibCountersJsonConstMeta =>
+      const TaskConstMeta(
+        debugName: "ClientHandle_discover_lib_counters_json",
+        argNames: ["that", "lang"],
+      );
+
+  @override
+  Future<String> crateSdkApiClientHandleDiscoverLibFinesJson(
+      {required ClientHandle that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 39, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleDiscoverLibFinesJsonConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateSdkApiClientHandleDiscoverLibFinesJsonConstMeta =>
+      const TaskConstMeta(
+        debugName: "ClientHandle_discover_lib_fines_json",
+        argNames: ["that"],
+      );
+
+  @override
+  Future<String> crateSdkApiClientHandleDiscoverLibLoanHistoryJson(
+      {required ClientHandle that, required int offset, required int bulk}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_u_32(offset, serializer);
+        sse_encode_u_32(bulk, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 40, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleDiscoverLibLoanHistoryJsonConstMeta,
+      argValues: [that, offset, bulk],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleDiscoverLibLoanHistoryJsonConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_discover_lib_loan_history_json",
+            argNames: ["that", "offset", "bulk"],
+          );
+
+  @override
+  Future<String> crateSdkApiClientHandleDiscoverLibLoansJson(
+      {required ClientHandle that, required int offset, required int bulk}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_u_32(offset, serializer);
+        sse_encode_u_32(bulk, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 41, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleDiscoverLibLoansJsonConstMeta,
+      argValues: [that, offset, bulk],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateSdkApiClientHandleDiscoverLibLoansJsonConstMeta =>
+      const TaskConstMeta(
+        debugName: "ClientHandle_discover_lib_loans_json",
+        argNames: ["that", "offset", "bulk"],
+      );
+
+  @override
+  Future<String> crateSdkApiClientHandleDiscoverLibRequestsJson(
+      {required ClientHandle that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 42, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleDiscoverLibRequestsJsonConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateSdkApiClientHandleDiscoverLibRequestsJsonConstMeta =>
+      const TaskConstMeta(
+        debugName: "ClientHandle_discover_lib_requests_json",
+        argNames: ["that"],
+      );
+
+  @override
+  Future<String> crateSdkApiClientHandleDiscoverLibScopesJson(
+      {required ClientHandle that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 43, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleDiscoverLibScopesJsonConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateSdkApiClientHandleDiscoverLibScopesJsonConstMeta =>
+      const TaskConstMeta(
+        debugName: "ClientHandle_discover_lib_scopes_json",
+        argNames: ["that"],
+      );
+
+  @override
+  Future<String> crateSdkApiClientHandleDiscoverLibSearchJson(
+      {required ClientHandle that,
+      required String keyword,
+      required String scope,
+      required String sort,
+      required String qInclude,
+      required int offset,
+      required int pageSize}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(keyword, serializer);
+        sse_encode_String(scope, serializer);
+        sse_encode_String(sort, serializer);
+        sse_encode_String(qInclude, serializer);
+        sse_encode_u_32(offset, serializer);
+        sse_encode_u_32(pageSize, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 44, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleDiscoverLibSearchJsonConstMeta,
+      argValues: [that, keyword, scope, sort, qInclude, offset, pageSize],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateSdkApiClientHandleDiscoverLibSearchJsonConstMeta =>
+      const TaskConstMeta(
+        debugName: "ClientHandle_discover_lib_search_json",
+        argNames: [
+          "that",
+          "keyword",
+          "scope",
+          "sort",
+          "qInclude",
+          "offset",
+          "pageSize"
+        ],
+      );
+
+  @override
+  Future<InfoDownloadedFileDto>
+      crateSdkApiClientHandleDownloadInfoNewsAttachment(
+          {required ClientHandle that, required String fileId}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(fileId, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 45, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_info_downloaded_file_dto,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleDownloadInfoNewsAttachmentConstMeta,
+      argValues: [that, fileId],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleDownloadInfoNewsAttachmentConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_download_info_news_attachment",
+            argNames: ["that", "fileId"],
+          );
+
+  @override
+  Future<Uint8List> crateSdkApiClientHandleDownloadSelfPrintTranscriptPdf(
+      {required ClientHandle that, required String sqid}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(sqid, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 46, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_list_prim_u_8_strict,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta:
+          kCrateSdkApiClientHandleDownloadSelfPrintTranscriptPdfConstMeta,
+      argValues: [that, sqid],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleDownloadSelfPrintTranscriptPdfConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_download_self_print_transcript_pdf",
+            argNames: ["that", "sqid"],
+          );
+
+  @override
+  Future<String> crateSdkApiClientHandleEcollectionDatabaseCountJson(
+      {required ClientHandle that, required String mmsid}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(mmsid, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 47, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleEcollectionDatabaseCountJsonConstMeta,
+      argValues: [that, mmsid],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleEcollectionDatabaseCountJsonConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_ecollection_database_count_json",
+            argNames: ["that", "mmsid"],
+          );
+
+  @override
+  Future<String> crateSdkApiClientHandleEcollectionDatabaseSubjectsJson(
+      {required ClientHandle that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 48, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta:
+          kCrateSdkApiClientHandleEcollectionDatabaseSubjectsJsonConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleEcollectionDatabaseSubjectsJsonConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_ecollection_database_subjects_json",
+            argNames: ["that"],
+          );
+
+  @override
+  Future<String> crateSdkApiClientHandleEcollectionDatabaseToolsJson(
+      {required ClientHandle that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 49, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleEcollectionDatabaseToolsJsonConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleEcollectionDatabaseToolsJsonConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_ecollection_database_tools_json",
+            argNames: ["that"],
+          );
+
+  @override
+  Future<String> crateSdkApiClientHandleEcollectionDatabaseTypesJson(
+      {required ClientHandle that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 50, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleEcollectionDatabaseTypesJsonConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleEcollectionDatabaseTypesJsonConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_ecollection_database_types_json",
+            argNames: ["that"],
+          );
+
+  @override
+  Future<String> crateSdkApiClientHandleEcollectionJournalSubjectsJson(
+      {required ClientHandle that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 51, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta:
+          kCrateSdkApiClientHandleEcollectionJournalSubjectsJsonConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleEcollectionJournalSubjectsJsonConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_ecollection_journal_subjects_json",
+            argNames: ["that"],
+          );
+
+  @override
+  Future<String> crateSdkApiClientHandleEcollectionJournalTopbarJson(
+      {required ClientHandle that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 52, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleEcollectionJournalTopbarJsonConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleEcollectionJournalTopbarJsonConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_ecollection_journal_topbar_json",
+            argNames: ["that"],
+          );
+
+  @override
+  Future<String> crateSdkApiClientHandleEcollectionListJournalsJson(
+      {required ClientHandle that,
+      String? keyword,
+      String? subjectId,
+      String? letter,
+      required int pageNum,
+      required int pageSize}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_opt_String(keyword, serializer);
+        sse_encode_opt_String(subjectId, serializer);
+        sse_encode_opt_String(letter, serializer);
+        sse_encode_u_32(pageNum, serializer);
+        sse_encode_u_32(pageSize, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 53, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleEcollectionListJournalsJsonConstMeta,
+      argValues: [that, keyword, subjectId, letter, pageNum, pageSize],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleEcollectionListJournalsJsonConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_ecollection_list_journals_json",
+            argNames: [
+              "that",
+              "keyword",
+              "subjectId",
+              "letter",
+              "pageNum",
+              "pageSize"
+            ],
+          );
+
+  @override
+  Future<String> crateSdkApiClientHandleEcollectionSelectDatabasesByLetterJson(
+      {required ClientHandle that,
+      String? letter,
+      String? keyword,
+      String? subjectId,
+      String? databaseTypeId,
+      required int pageNum,
+      required int pageSize}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_opt_String(letter, serializer);
+        sse_encode_opt_String(keyword, serializer);
+        sse_encode_opt_String(subjectId, serializer);
+        sse_encode_opt_String(databaseTypeId, serializer);
+        sse_encode_u_32(pageNum, serializer);
+        sse_encode_u_32(pageSize, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 54, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta:
+          kCrateSdkApiClientHandleEcollectionSelectDatabasesByLetterJsonConstMeta,
+      argValues: [
+        that,
+        letter,
+        keyword,
+        subjectId,
+        databaseTypeId,
+        pageNum,
+        pageSize
+      ],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleEcollectionSelectDatabasesByLetterJsonConstMeta =>
+          const TaskConstMeta(
+            debugName:
+                "ClientHandle_ecollection_select_databases_by_letter_json",
+            argNames: [
+              "that",
+              "letter",
+              "keyword",
+              "subjectId",
+              "databaseTypeId",
+              "pageNum",
+              "pageSize"
+            ],
+          );
+
+  @override
+  Future<String> crateSdkApiClientHandleEcollectionViewDatabaseDescJson(
+      {required ClientHandle that, required String mmsid}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(mmsid, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 55, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta:
+          kCrateSdkApiClientHandleEcollectionViewDatabaseDescJsonConstMeta,
+      argValues: [that, mmsid],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleEcollectionViewDatabaseDescJsonConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_ecollection_view_database_desc_json",
+            argNames: ["that", "mmsid"],
+          );
+
+  @override
   Future<ElectricityPaymentHistoryResultDto>
       crateSdkApiClientHandleElectricityPaymentHistory(
           {required ClientHandle that}) {
@@ -1404,7 +2822,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 26, port: port_);
+            funcId: 56, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_electricity_payment_history_result_dto,
@@ -1433,7 +2851,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 27, port: port_);
+            funcId: 57, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_electricity_remainder_result_dto,
@@ -1461,7 +2879,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(newPassword, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 28, port: port_);
+            funcId: 58, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -1490,7 +2908,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(eventJson, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 29, port: port_);
+            funcId: 59, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -1518,7 +2936,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(username, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 30, port: port_);
+            funcId: 60, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -1539,6 +2957,34 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
 
   @override
+  Future<String> crateSdkApiClientHandleGraduateEnglishTranscriptJson(
+      {required ClientHandle that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 61, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleGraduateEnglishTranscriptJsonConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleGraduateEnglishTranscriptJsonConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_graduate_english_transcript_json",
+            argNames: ["that"],
+          );
+
+  @override
   Future<GraduateIncomeResultDto> crateSdkApiClientHandleGraduateIncomeResult(
       {required ClientHandle that,
       required String begin,
@@ -1551,7 +2997,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(begin, serializer);
         sse_encode_String(end, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 31, port: port_);
+            funcId: 62, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_graduate_income_result_dto,
@@ -1578,7 +3024,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 32, port: port_);
+            funcId: 63, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -1598,6 +3044,153 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
 
   @override
+  Future<String> crateSdkApiClientHandleHallCalendarJson(
+      {required ClientHandle that, required String yearMonth}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(yearMonth, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 64, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleHallCalendarJsonConstMeta,
+      argValues: [that, yearMonth],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateSdkApiClientHandleHallCalendarJsonConstMeta =>
+      const TaskConstMeta(
+        debugName: "ClientHandle_hall_calendar_json",
+        argNames: ["that", "yearMonth"],
+      );
+
+  @override
+  Future<String> crateSdkApiClientHandleHallEventDetailJson(
+      {required ClientHandle that, required BigInt eventId}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_u_64(eventId, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 65, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleHallEventDetailJsonConstMeta,
+      argValues: [that, eventId],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateSdkApiClientHandleHallEventDetailJsonConstMeta =>
+      const TaskConstMeta(
+        debugName: "ClientHandle_hall_event_detail_json",
+        argNames: ["that", "eventId"],
+      );
+
+  @override
+  Future<String> crateSdkApiClientHandleHallRecentEventsJson(
+      {required ClientHandle that, required String channel, required int top}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(channel, serializer);
+        sse_encode_u_32(top, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 66, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleHallRecentEventsJsonConstMeta,
+      argValues: [that, channel, top],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateSdkApiClientHandleHallRecentEventsJsonConstMeta =>
+      const TaskConstMeta(
+        debugName: "ClientHandle_hall_recent_events_json",
+        argNames: ["that", "channel", "top"],
+      );
+
+  @override
+  Future<String> crateSdkApiClientHandleHallScheduleJson(
+      {required ClientHandle that, required int page}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_u_32(page, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 67, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleHallScheduleJsonConstMeta,
+      argValues: [that, page],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateSdkApiClientHandleHallScheduleJsonConstMeta =>
+      const TaskConstMeta(
+        debugName: "ClientHandle_hall_schedule_json",
+        argNames: ["that", "page"],
+      );
+
+  @override
+  Future<String> crateSdkApiClientHandleHospitalSearchMedicinesJson(
+      {required ClientHandle that,
+      required String query,
+      required String category,
+      required int page}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(query, serializer);
+        sse_encode_String(category, serializer);
+        sse_encode_u_32(page, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 68, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleHospitalSearchMedicinesJsonConstMeta,
+      argValues: [that, query, category, page],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleHospitalSearchMedicinesJsonConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_hospital_search_medicines_json",
+            argNames: ["that", "query", "category", "page"],
+          );
+
+  @override
   Future<IdentityLoginResultDto?> crateSdkApiClientHandleIdentityInteraction(
       {required ClientHandle that}) {
     return handler.executeNormal(NormalTask(
@@ -1606,7 +3199,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 33, port: port_);
+            funcId: 69, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_opt_box_autoadd_identity_login_result_dto,
@@ -1634,7 +3227,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 34, port: port_);
+            funcId: 70, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_auth_status_dto,
@@ -1655,6 +3248,36 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
 
   @override
+  Future<String> crateSdkApiClientHandleInfoDepartmentServiceItemsJson(
+      {required ClientHandle that, required String unitCode}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(unitCode, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 71, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta:
+          kCrateSdkApiClientHandleInfoDepartmentServiceItemsJsonConstMeta,
+      argValues: [that, unitCode],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleInfoDepartmentServiceItemsJsonConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_info_department_service_items_json",
+            argNames: ["that", "unitCode"],
+          );
+
+  @override
   Future<String> crateSdkApiClientHandleInfoEventDetailJson(
       {required ClientHandle that, required String eventId}) {
     return handler.executeNormal(NormalTask(
@@ -1664,7 +3287,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(eventId, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 35, port: port_);
+            funcId: 72, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -1691,7 +3314,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 36, port: port_);
+            funcId: 73, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -1710,6 +3333,63 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<String> crateSdkApiClientHandleInfoEventSubscriptionRulesJson(
+      {required ClientHandle that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 74, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta:
+          kCrateSdkApiClientHandleInfoEventSubscriptionRulesJsonConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleInfoEventSubscriptionRulesJsonConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_info_event_subscription_rules_json",
+            argNames: ["that"],
+          );
+
+  @override
+  Future<String> crateSdkApiClientHandleInfoEventsDayJson(
+      {required ClientHandle that, required String date}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(date, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 75, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleInfoEventsDayJsonConstMeta,
+      argValues: [that, date],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateSdkApiClientHandleInfoEventsDayJsonConstMeta =>
+      const TaskConstMeta(
+        debugName: "ClientHandle_info_events_day_json",
+        argNames: ["that", "date"],
+      );
+
+  @override
   Future<String> crateSdkApiClientHandleInfoEventsJson(
       {required ClientHandle that,
       String? category,
@@ -1724,7 +3404,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_opt_String(department, serializer);
         sse_encode_u_32(page, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 37, port: port_);
+            funcId: 76, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -1743,6 +3423,36 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<String> crateSdkApiClientHandleInfoEventsMonthCalendarJson(
+      {required ClientHandle that, required int year, required int month}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_u_32(year, serializer);
+        sse_encode_u_32(month, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 77, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleInfoEventsMonthCalendarJsonConstMeta,
+      argValues: [that, year, month],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleInfoEventsMonthCalendarJsonConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_info_events_month_calendar_json",
+            argNames: ["that", "year", "month"],
+          );
+
+  @override
   Future<String> crateSdkApiClientHandleInfoFavoriteEventsJson(
       {required ClientHandle that, required bool past, required int page}) {
     return handler.executeNormal(NormalTask(
@@ -1753,7 +3463,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_bool(past, serializer);
         sse_encode_u_32(page, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 38, port: port_);
+            funcId: 78, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -1772,6 +3482,34 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<String> crateSdkApiClientHandleInfoHomeNewsJson(
+      {required ClientHandle that, required String channelId}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(channelId, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 79, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleInfoHomeNewsJsonConstMeta,
+      argValues: [that, channelId],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateSdkApiClientHandleInfoHomeNewsJsonConstMeta =>
+      const TaskConstMeta(
+        debugName: "ClientHandle_info_home_news_json",
+        argNames: ["that", "channelId"],
+      );
+
+  @override
   Future<String> crateSdkApiClientHandleInfoLoginLogsJson(
       {required ClientHandle that}) {
     return handler.executeNormal(NormalTask(
@@ -1780,7 +3518,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 39, port: port_);
+            funcId: 80, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -1799,6 +3537,34 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<bool> crateSdkApiClientHandleInfoNewsIsLike(
+      {required ClientHandle that, required String xxid}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(xxid, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 81, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_bool,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleInfoNewsIsLikeConstMeta,
+      argValues: [that, xxid],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateSdkApiClientHandleInfoNewsIsLikeConstMeta =>
+      const TaskConstMeta(
+        debugName: "ClientHandle_info_news_is_like",
+        argNames: ["that", "xxid"],
+      );
+
+  @override
   Future<String> crateSdkApiClientHandleInfoPortalAppFiltersJson(
       {required ClientHandle that}) {
     return handler.executeNormal(NormalTask(
@@ -1807,7 +3573,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 40, port: port_);
+            funcId: 82, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -1834,7 +3600,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 41, port: port_);
+            funcId: 83, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -1853,6 +3619,50 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<String> crateSdkApiClientHandleInfoPortalAppsJson(
+      {required ClientHandle that,
+      String? categoryCode,
+      String? departmentCode,
+      String? keyword,
+      required int page,
+      required int pageSize}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_opt_String(categoryCode, serializer);
+        sse_encode_opt_String(departmentCode, serializer);
+        sse_encode_opt_String(keyword, serializer);
+        sse_encode_u_32(page, serializer);
+        sse_encode_u_32(pageSize, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 84, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleInfoPortalAppsJsonConstMeta,
+      argValues: [that, categoryCode, departmentCode, keyword, page, pageSize],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateSdkApiClientHandleInfoPortalAppsJsonConstMeta =>
+      const TaskConstMeta(
+        debugName: "ClientHandle_info_portal_apps_json",
+        argNames: [
+          "that",
+          "categoryCode",
+          "departmentCode",
+          "keyword",
+          "page",
+          "pageSize"
+        ],
+      );
+
+  @override
   Future<String> crateSdkApiClientHandleInfoPortalMessageDetailJson(
       {required ClientHandle that, required String msgId}) {
     return handler.executeNormal(NormalTask(
@@ -1862,7 +3672,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(msgId, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 42, port: port_);
+            funcId: 85, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -1894,7 +3704,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_bool(readOnlyFlag, serializer);
         sse_encode_u_32(page, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 43, port: port_);
+            funcId: 86, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -1913,6 +3723,62 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<List<String>> crateSdkApiClientHandleInfoPortalSelfFavoriteAppIds(
+      {required ClientHandle that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 87, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_list_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleInfoPortalSelfFavoriteAppIdsConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleInfoPortalSelfFavoriteAppIdsConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_info_portal_self_favorite_app_ids",
+            argNames: ["that"],
+          );
+
+  @override
+  Future<String> crateSdkApiClientHandleInfoPortalSuggestedAppsJson(
+      {required ClientHandle that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 88, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleInfoPortalSuggestedAppsJsonConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleInfoPortalSuggestedAppsJsonConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_info_portal_suggested_apps_json",
+            argNames: ["that"],
+          );
+
+  @override
   Future<String> crateSdkApiClientHandleInfoSearchSuggestionsJson(
       {required ClientHandle that, String? query}) {
     return handler.executeNormal(NormalTask(
@@ -1922,7 +3788,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_opt_String(query, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 44, port: port_);
+            funcId: 89, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -1942,6 +3808,124 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
 
   @override
+  Future<String> crateSdkApiClientHandleInfoSubscribedEventsJson(
+      {required ClientHandle that, required bool past, required int page}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_bool(past, serializer);
+        sse_encode_u_32(page, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 90, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleInfoSubscribedEventsJsonConstMeta,
+      argValues: [that, past, page],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateSdkApiClientHandleInfoSubscribedEventsJsonConstMeta =>
+      const TaskConstMeta(
+        debugName: "ClientHandle_info_subscribed_events_json",
+        argNames: ["that", "past", "page"],
+      );
+
+  @override
+  Future<String> crateSdkApiClientHandleInfoUnifiedSearchCountsJson(
+      {required ClientHandle that, required String keyword}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(keyword, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 91, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleInfoUnifiedSearchCountsJsonConstMeta,
+      argValues: [that, keyword],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleInfoUnifiedSearchCountsJsonConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_info_unified_search_counts_json",
+            argNames: ["that", "keyword"],
+          );
+
+  @override
+  Future<String> crateSdkApiClientHandleInfoUnifiedSearchJson(
+      {required ClientHandle that,
+      required String keyword,
+      required int page,
+      required int pageSize}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(keyword, serializer);
+        sse_encode_u_32(page, serializer);
+        sse_encode_u_32(pageSize, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 92, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleInfoUnifiedSearchJsonConstMeta,
+      argValues: [that, keyword, page, pageSize],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateSdkApiClientHandleInfoUnifiedSearchJsonConstMeta =>
+      const TaskConstMeta(
+        debugName: "ClientHandle_info_unified_search_json",
+        argNames: ["that", "keyword", "page", "pageSize"],
+      );
+
+  @override
+  Future<String> crateSdkApiClientHandleInfoUserProfileJson(
+      {required ClientHandle that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 93, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleInfoUserProfileJsonConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateSdkApiClientHandleInfoUserProfileJsonConstMeta =>
+      const TaskConstMeta(
+        debugName: "ClientHandle_info_user_profile_json",
+        argNames: ["that"],
+      );
+
+  @override
   Future<String> crateSdkApiClientHandleInfoWorkbenchAppsJson(
       {required ClientHandle that}) {
     return handler.executeNormal(NormalTask(
@@ -1950,7 +3934,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 45, port: port_);
+            funcId: 94, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -1969,6 +3953,35 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<String> crateSdkApiClientHandleInfoWorkbenchFavoriteDepartmentsJson(
+      {required ClientHandle that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 95, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta:
+          kCrateSdkApiClientHandleInfoWorkbenchFavoriteDepartmentsJsonConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleInfoWorkbenchFavoriteDepartmentsJsonConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_info_workbench_favorite_departments_json",
+            argNames: ["that"],
+          );
+
+  @override
   Future<String> crateSdkApiClientHandleInfoWorkbenchSummaryJson(
       {required ClientHandle that}) {
     return handler.executeNormal(NormalTask(
@@ -1977,7 +3990,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 46, port: port_);
+            funcId: 96, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -1996,6 +4009,63 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<String> crateSdkApiClientHandleInfoWorkbenchTodosDoneJson(
+      {required ClientHandle that, required int page}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_u_32(page, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 97, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleInfoWorkbenchTodosDoneJsonConstMeta,
+      argValues: [that, page],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleInfoWorkbenchTodosDoneJsonConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_info_workbench_todos_done_json",
+            argNames: ["that", "page"],
+          );
+
+  @override
+  Future<String> crateSdkApiClientHandleInfoWorkbenchTodosMoreJson(
+      {required ClientHandle that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 98, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleInfoWorkbenchTodosMoreJsonConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleInfoWorkbenchTodosMoreJsonConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_info_workbench_todos_more_json",
+            argNames: ["that"],
+          );
+
+  @override
   Future<InvoiceDocumentResultDto> crateSdkApiClientHandleInvoiceDocumentResult(
       {required ClientHandle that, required String referenceId}) {
     return handler.executeNormal(NormalTask(
@@ -2005,7 +4075,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(referenceId, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 47, port: port_);
+            funcId: 99, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_invoice_document_result_dto,
@@ -2033,7 +4103,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_u_32(page, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 48, port: port_);
+            funcId: 100, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_invoice_list_result_dto,
@@ -2062,7 +4132,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPreparedNetworkProfile(
             prepared, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 49, port: port_);
+            funcId: 101, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_bool,
@@ -2091,7 +4161,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(provider, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 50, port: port_);
+            funcId: 102, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_list_laundry_building_group_dto,
@@ -2122,7 +4192,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(provider, serializer);
         sse_encode_String(buildingId, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 51, port: port_);
+            funcId: 103, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_laundry_rooms_dto,
@@ -2150,7 +4220,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(courseReferenceId, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 52, port: port_);
+            funcId: 104, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_learn_announcements_result_dto,
@@ -2169,6 +4239,37 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<String> crateSdkApiClientHandleLearnBuildIcsCalendar(
+      {required ClientHandle that,
+      required String calendarName,
+      required String eventsJson}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(calendarName, serializer);
+        sse_encode_String(eventsJson, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 105, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleLearnBuildIcsCalendarConstMeta,
+      argValues: [that, calendarName, eventsJson],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateSdkApiClientHandleLearnBuildIcsCalendarConstMeta =>
+      const TaskConstMeta(
+        debugName: "ClientHandle_learn_build_ics_calendar",
+        argNames: ["that", "calendarName", "eventsJson"],
+      );
+
+  @override
   Future<LearnCourseCatalogResultDto> crateSdkApiClientHandleLearnCourses(
       {required ClientHandle that}) {
     return handler.executeNormal(NormalTask(
@@ -2177,7 +4278,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 53, port: port_);
+            funcId: 106, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_learn_course_catalog_result_dto,
@@ -2196,6 +4297,42 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<LearnWriteReceiptDto> crateSdkApiClientHandleLearnCreateDiscussionPost(
+      {required ClientHandle that,
+      required String courseId,
+      String? boardId,
+      required String title,
+      required String content}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(courseId, serializer);
+        sse_encode_opt_String(boardId, serializer);
+        sse_encode_String(title, serializer);
+        sse_encode_String(content, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 107, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_learn_write_receipt_dto,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleLearnCreateDiscussionPostConstMeta,
+      argValues: [that, courseId, boardId, title, content],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleLearnCreateDiscussionPostConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_learn_create_discussion_post",
+            argNames: ["that", "courseId", "boardId", "title", "content"],
+          );
+
+  @override
   Future<LearnCourseDiscussionsResultDto>
       crateSdkApiClientHandleLearnDiscussions(
           {required ClientHandle that, required String courseReferenceId}) {
@@ -2206,7 +4343,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(courseReferenceId, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 54, port: port_);
+            funcId: 108, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_learn_course_discussions_result_dto,
@@ -2235,7 +4372,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(courseReferenceId, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 55, port: port_);
+            funcId: 109, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_learn_course_file_categories_result_dto,
@@ -2263,7 +4400,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(courseReferenceId, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 56, port: port_);
+            funcId: 110, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_learn_course_files_result_dto,
@@ -2291,7 +4428,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(courseReferenceId, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 57, port: port_);
+            funcId: 111, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_learn_homework_list_result_dto,
@@ -2320,7 +4457,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(homeworkReferenceId, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 58, port: port_);
+            funcId: 112, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_learn_homework_detail_result_dto,
@@ -2339,6 +4476,74 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<LearnAnnouncementReadReceiptDto>
+      crateSdkApiClientHandleLearnMarkAnnouncementRead(
+          {required ClientHandle that,
+          required String courseId,
+          required String announcementId}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(courseId, serializer);
+        sse_encode_String(announcementId, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 113, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_learn_announcement_read_receipt_dto,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleLearnMarkAnnouncementReadConstMeta,
+      argValues: [that, courseId, announcementId],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleLearnMarkAnnouncementReadConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_learn_mark_announcement_read",
+            argNames: ["that", "courseId", "announcementId"],
+          );
+
+  @override
+  Future<LearnWriteReceiptDto> crateSdkApiClientHandleLearnReplyDiscussion(
+      {required ClientHandle that,
+      required String courseId,
+      required String topicId,
+      String? parentReplyId,
+      required String content}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(courseId, serializer);
+        sse_encode_String(topicId, serializer);
+        sse_encode_opt_String(parentReplyId, serializer);
+        sse_encode_String(content, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 114, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_learn_write_receipt_dto,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleLearnReplyDiscussionConstMeta,
+      argValues: [that, courseId, topicId, parentReplyId, content],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateSdkApiClientHandleLearnReplyDiscussionConstMeta =>
+      const TaskConstMeta(
+        debugName: "ClientHandle_learn_reply_discussion",
+        argNames: ["that", "courseId", "topicId", "parentReplyId", "content"],
+      );
+
+  @override
   Future<SavedLearnCourseFileDto> crateSdkApiClientHandleLearnSaveFile(
       {required ClientHandle that,
       required String fileReferenceId,
@@ -2351,7 +4556,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(fileReferenceId, serializer);
         sse_encode_String(destinationPath, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 59, port: port_);
+            funcId: 115, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_saved_learn_course_file_dto,
@@ -2370,6 +4575,38 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<bool> crateSdkApiClientHandleLearnSetAnnouncementFavorite(
+      {required ClientHandle that,
+      required String announcementId,
+      required bool favorited}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(announcementId, serializer);
+        sse_encode_bool(favorited, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 116, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_bool,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleLearnSetAnnouncementFavoriteConstMeta,
+      argValues: [that, announcementId, favorited],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleLearnSetAnnouncementFavoriteConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_learn_set_announcement_favorite",
+            argNames: ["that", "announcementId", "favorited"],
+          );
+
+  @override
   Future<void> crateSdkApiClientHandleLibraryCancel(
       {required ClientHandle that, required String reservationReferenceId}) {
     return handler.executeNormal(NormalTask(
@@ -2379,7 +4616,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(reservationReferenceId, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 60, port: port_);
+            funcId: 117, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -2406,7 +4643,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 61, port: port_);
+            funcId: 118, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_library_directory_result_dto,
@@ -2434,7 +4671,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(libraryReferenceId, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 62, port: port_);
+            funcId: 119, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_library_floors_result_dto,
@@ -2461,7 +4698,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 63, port: port_);
+            funcId: 120, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_library_reservations_result_dto,
@@ -2492,7 +4729,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(windowReferenceId, serializer);
         sse_encode_String(seatReferenceId, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 64, port: port_);
+            funcId: 121, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -2511,6 +4748,112 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<LibraryRoomBookReceiptDto> crateSdkApiClientHandleLibraryRoomBook(
+      {required ClientHandle that,
+      required BigInt deviceId,
+      required BigInt applicantAccNo,
+      required Uint64List memberAccNos,
+      required String beginTime,
+      required String endTime,
+      required String topic,
+      String? memo,
+      String? captcha,
+      required int sysKind,
+      required int memberKind,
+      required int resvProperty}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_u_64(deviceId, serializer);
+        sse_encode_u_64(applicantAccNo, serializer);
+        sse_encode_list_prim_u_64_strict(memberAccNos, serializer);
+        sse_encode_String(beginTime, serializer);
+        sse_encode_String(endTime, serializer);
+        sse_encode_String(topic, serializer);
+        sse_encode_opt_String(memo, serializer);
+        sse_encode_opt_String(captcha, serializer);
+        sse_encode_u_32(sysKind, serializer);
+        sse_encode_u_32(memberKind, serializer);
+        sse_encode_u_32(resvProperty, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 122, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_library_room_book_receipt_dto,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleLibraryRoomBookConstMeta,
+      argValues: [
+        that,
+        deviceId,
+        applicantAccNo,
+        memberAccNos,
+        beginTime,
+        endTime,
+        topic,
+        memo,
+        captcha,
+        sysKind,
+        memberKind,
+        resvProperty
+      ],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateSdkApiClientHandleLibraryRoomBookConstMeta =>
+      const TaskConstMeta(
+        debugName: "ClientHandle_library_room_book",
+        argNames: [
+          "that",
+          "deviceId",
+          "applicantAccNo",
+          "memberAccNos",
+          "beginTime",
+          "endTime",
+          "topic",
+          "memo",
+          "captcha",
+          "sysKind",
+          "memberKind",
+          "resvProperty"
+        ],
+      );
+
+  @override
+  Future<LibraryRoomCancelReceiptDto>
+      crateSdkApiClientHandleLibraryRoomCancelReservation(
+          {required ClientHandle that, required String uuid, BigInt? resvId}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(uuid, serializer);
+        sse_encode_opt_box_autoadd_u_64(resvId, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 123, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_library_room_cancel_receipt_dto,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleLibraryRoomCancelReservationConstMeta,
+      argValues: [that, uuid, resvId],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleLibraryRoomCancelReservationConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_library_room_cancel_reservation",
+            argNames: ["that", "uuid", "resvId"],
+          );
+
+  @override
   Future<LibraryRoomCatalogResultDto>
       crateSdkApiClientHandleLibraryRoomCatalogResult(
           {required ClientHandle that}) {
@@ -2520,7 +4863,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 65, port: port_);
+            funcId: 124, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_library_room_catalog_result_dto,
@@ -2552,7 +4895,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(begin, serializer);
         sse_encode_String(end, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 66, port: port_);
+            funcId: 125, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_library_room_records_result_dto,
@@ -2580,7 +4923,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(windowReferenceId, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 67, port: port_);
+            funcId: 126, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_library_availability_result_dto,
@@ -2611,7 +4954,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(floorReferenceId, serializer);
         sse_encode_library_day_dto(day, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 68, port: port_);
+            funcId: 127, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_library_sections_result_dto,
@@ -2644,7 +4987,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(seatReferenceId, serializer);
         sse_encode_bool(isAvailable, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 69, port: port_);
+            funcId: 128, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -2677,7 +5020,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(availabilityReferenceId, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 70, port: port_);
+            funcId: 129, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_library_sockets_result_dto,
@@ -2705,7 +5048,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(sectionReferenceId, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 71, port: port_);
+            funcId: 130, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_library_time_windows_result_dto,
@@ -2724,6 +5067,91 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<int> crateSdkApiClientHandleLibraryTrafficInsideCount(
+      {required ClientHandle that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 131, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_u_32,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleLibraryTrafficInsideCountConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleLibraryTrafficInsideCountConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_library_traffic_inside_count",
+            argNames: ["that"],
+          );
+
+  @override
+  Future<String> crateSdkApiClientHandleLibraryTrafficSeatOverviewJson(
+      {required ClientHandle that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 132, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta:
+          kCrateSdkApiClientHandleLibraryTrafficSeatOverviewJsonConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleLibraryTrafficSeatOverviewJsonConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_library_traffic_seat_overview_json",
+            argNames: ["that"],
+          );
+
+  @override
+  Future<String> crateSdkApiClientHandleLibraryTrafficSnapshotJson(
+      {required ClientHandle that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 133, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleLibraryTrafficSnapshotJsonConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleLibraryTrafficSnapshotJsonConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_library_traffic_snapshot_json",
+            argNames: ["that"],
+          );
+
+  @override
   Future<ExperiencePreferencesDto>
       crateSdkApiClientHandleLoadExperiencePreferences(
           {required ClientHandle that}) {
@@ -2733,7 +5161,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 72, port: port_);
+            funcId: 134, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_experience_preferences_dto,
@@ -2771,7 +5199,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_bool(trustDevice, serializer);
         sse_encode_bool(rememberCredentials, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 73, port: port_);
+            funcId: 135, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_identity_login_result_dto,
@@ -2804,6 +5232,358 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<String> crateSdkApiClientHandleLogisticsDiningOrderNumJson(
+      {required ClientHandle that, required String token}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(token, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 136, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleLogisticsDiningOrderNumJsonConstMeta,
+      argValues: [that, token],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleLogisticsDiningOrderNumJsonConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_logistics_dining_order_num_json",
+            argNames: ["that", "token"],
+          );
+
+  @override
+  Future<String> crateSdkApiClientHandleLogisticsDiningRulesJson(
+      {required ClientHandle that, required String token}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(token, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 137, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleLogisticsDiningRulesJsonConstMeta,
+      argValues: [that, token],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateSdkApiClientHandleLogisticsDiningRulesJsonConstMeta =>
+      const TaskConstMeta(
+        debugName: "ClientHandle_logistics_dining_rules_json",
+        argNames: ["that", "token"],
+      );
+
+  @override
+  Future<String> crateSdkApiClientHandleLogisticsListDiningOrdersJson(
+      {required ClientHandle that, required String token}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(token, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 138, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleLogisticsListDiningOrdersJsonConstMeta,
+      argValues: [that, token],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleLogisticsListDiningOrdersJsonConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_logistics_list_dining_orders_json",
+            argNames: ["that", "token"],
+          );
+
+  @override
+  Future<String> crateSdkApiClientHandleLogisticsListHotelOrdersJson(
+      {required ClientHandle that, required String token}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(token, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 139, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleLogisticsListHotelOrdersJsonConstMeta,
+      argValues: [that, token],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleLogisticsListHotelOrdersJsonConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_logistics_list_hotel_orders_json",
+            argNames: ["that", "token"],
+          );
+
+  @override
+  Future<String> crateSdkApiClientHandleLogisticsListHotelsJson(
+      {required ClientHandle that, required String token}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(token, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 140, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleLogisticsListHotelsJsonConstMeta,
+      argValues: [that, token],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateSdkApiClientHandleLogisticsListHotelsJsonConstMeta =>
+      const TaskConstMeta(
+        debugName: "ClientHandle_logistics_list_hotels_json",
+        argNames: ["that", "token"],
+      );
+
+  @override
+  Future<String> crateSdkApiClientHandleLogisticsListRepairOrdersJson(
+      {required ClientHandle that, required String token}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(token, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 141, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleLogisticsListRepairOrdersJsonConstMeta,
+      argValues: [that, token],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleLogisticsListRepairOrdersJsonConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_logistics_list_repair_orders_json",
+            argNames: ["that", "token"],
+          );
+
+  @override
+  Future<String> crateSdkApiClientHandleLogisticsListRepairsJson(
+      {required ClientHandle that,
+      required String token,
+      int? pageNum,
+      int? pageSize}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(token, serializer);
+        sse_encode_opt_box_autoadd_u_32(pageNum, serializer);
+        sse_encode_opt_box_autoadd_u_32(pageSize, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 142, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleLogisticsListRepairsJsonConstMeta,
+      argValues: [that, token, pageNum, pageSize],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateSdkApiClientHandleLogisticsListRepairsJsonConstMeta =>
+      const TaskConstMeta(
+        debugName: "ClientHandle_logistics_list_repairs_json",
+        argNames: ["that", "token", "pageNum", "pageSize"],
+      );
+
+  @override
+  Future<String> crateSdkApiClientHandleLogisticsListRestaurantsJson(
+      {required ClientHandle that, required String token}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(token, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 143, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleLogisticsListRestaurantsJsonConstMeta,
+      argValues: [that, token],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleLogisticsListRestaurantsJsonConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_logistics_list_restaurants_json",
+            argNames: ["that", "token"],
+          );
+
+  @override
+  Future<String> crateSdkApiClientHandleLogisticsLoginJson(
+      {required ClientHandle that,
+      required String phone,
+      required String password}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(phone, serializer);
+        sse_encode_String(password, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 144, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleLogisticsLoginJsonConstMeta,
+      argValues: [that, phone, password],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateSdkApiClientHandleLogisticsLoginJsonConstMeta =>
+      const TaskConstMeta(
+        debugName: "ClientHandle_logistics_login_json",
+        argNames: ["that", "phone", "password"],
+      );
+
+  @override
+  Future<String> crateSdkApiClientHandleLogisticsPortalNoticesJson(
+      {required ClientHandle that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 145, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleLogisticsPortalNoticesJsonConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleLogisticsPortalNoticesJsonConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_logistics_portal_notices_json",
+            argNames: ["that"],
+          );
+
+  @override
+  Future<String> crateSdkApiClientHandleLogisticsPortalUrlsJson(
+      {required ClientHandle that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 146, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleLogisticsPortalUrlsJsonConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateSdkApiClientHandleLogisticsPortalUrlsJsonConstMeta =>
+      const TaskConstMeta(
+        debugName: "ClientHandle_logistics_portal_urls_json",
+        argNames: ["that"],
+      );
+
+  @override
+  Future<String> crateSdkApiClientHandleLogisticsRepairDetailJson(
+      {required ClientHandle that,
+      required String token,
+      required String repairId}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(token, serializer);
+        sse_encode_String(repairId, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 147, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleLogisticsRepairDetailJsonConstMeta,
+      argValues: [that, token, repairId],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleLogisticsRepairDetailJsonConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_logistics_repair_detail_json",
+            argNames: ["that", "token", "repairId"],
+          );
+
+  @override
   Future<AuthStatusDto> crateSdkApiClientHandleLogoutAll(
       {required ClientHandle that}) {
     return handler.executeNormal(NormalTask(
@@ -2812,7 +5592,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 74, port: port_);
+            funcId: 148, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_auth_status_dto,
@@ -2839,7 +5619,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 75, port: port_);
+            funcId: 149, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_auth_status_dto,
@@ -2866,7 +5646,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 76, port: port_);
+            funcId: 150, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_auth_status_dto,
@@ -2894,7 +5674,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(msgId, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 77, port: port_);
+            funcId: 151, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -2927,7 +5707,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             prepared, serializer);
         sse_encode_opt_String(password, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 78, port: port_);
+            funcId: 152, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_portal_connection_result_dto,
@@ -2955,7 +5735,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 79, port: port_);
+            funcId: 153, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_portal_connection_result_dto,
@@ -2982,7 +5762,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 80, port: port_);
+            funcId: 154, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_portal_observation_dto,
@@ -3013,7 +5793,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPreparedNetworkProfile(
             prepared, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 81, port: port_);
+            funcId: 155, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData:
@@ -3042,7 +5822,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 82, port: port_);
+            funcId: 156, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_list_network_profile_dto,
@@ -3080,7 +5860,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_opt_String(identitySessionRoot, serializer);
         sse_encode_opt_String(identitySessionNamespace, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 83, port: port_);
+            funcId: 157, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData:
@@ -3124,7 +5904,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(referenceId, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 84, port: port_);
+            funcId: 158, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -3157,7 +5937,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_opt_String(sourceReferenceId, serializer);
         sse_encode_opt_String(keyword, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 85, port: port_);
+            funcId: 159, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -3193,7 +5973,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(referenceId, serializer);
         sse_encode_read_policy_dto(policy, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 86, port: port_);
+            funcId: 160, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_article_detail_result_dto,
@@ -3230,7 +6010,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_opt_String(channelReferenceId, serializer);
         sse_encode_read_policy_dto(policy, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 87, port: port_);
+            funcId: 161, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_news_page_result_dto,
@@ -3271,7 +6051,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 88, port: port_);
+            funcId: 162, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_news_catalog_result_dto,
@@ -3298,7 +6078,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 89, port: port_);
+            funcId: 163, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_news_favorites_result_dto,
@@ -3326,7 +6106,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(referenceId, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 90, port: port_);
+            funcId: 164, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -3354,7 +6134,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(referenceId, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 91, port: port_);
+            funcId: 165, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -3391,7 +6171,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_bool(exactMatch, serializer);
         sse_encode_read_policy_dto(policy, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 92, port: port_);
+            funcId: 166, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_news_page_result_dto,
@@ -3429,7 +6209,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(referenceId, serializer);
         sse_encode_u_32(page, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 93, port: port_);
+            funcId: 167, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_news_page_result_dto,
@@ -3456,7 +6236,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 94, port: port_);
+            funcId: 168, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_news_subscriptions_result_dto,
@@ -3487,7 +6267,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(date, serializer);
         sse_encode_read_policy_dto(policy, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 95, port: port_);
+            funcId: 169, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_daily_overview_result_dto,
@@ -3506,6 +6286,124 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<String> crateSdkApiClientHandlePhonebookListByUnitJson(
+      {required ClientHandle that,
+      required String oneCompanyName,
+      String? twoCompanyName,
+      String? campusCard}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(oneCompanyName, serializer);
+        sse_encode_opt_String(twoCompanyName, serializer);
+        sse_encode_opt_String(campusCard, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 170, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandlePhonebookListByUnitJsonConstMeta,
+      argValues: [that, oneCompanyName, twoCompanyName, campusCard],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateSdkApiClientHandlePhonebookListByUnitJsonConstMeta =>
+      const TaskConstMeta(
+        debugName: "ClientHandle_phonebook_list_by_unit_json",
+        argNames: ["that", "oneCompanyName", "twoCompanyName", "campusCard"],
+      );
+
+  @override
+  Future<String> crateSdkApiClientHandlePhonebookSearchByAliasJson(
+      {required ClientHandle that, required String query, String? campusCard}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(query, serializer);
+        sse_encode_opt_String(campusCard, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 171, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandlePhonebookSearchByAliasJsonConstMeta,
+      argValues: [that, query, campusCard],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandlePhonebookSearchByAliasJsonConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_phonebook_search_by_alias_json",
+            argNames: ["that", "query", "campusCard"],
+          );
+
+  @override
+  Future<String> crateSdkApiClientHandlePhonebookSubUnitsJson(
+      {required ClientHandle that, required String oneCompanyName}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(oneCompanyName, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 172, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandlePhonebookSubUnitsJsonConstMeta,
+      argValues: [that, oneCompanyName],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateSdkApiClientHandlePhonebookSubUnitsJsonConstMeta =>
+      const TaskConstMeta(
+        debugName: "ClientHandle_phonebook_sub_units_json",
+        argNames: ["that", "oneCompanyName"],
+      );
+
+  @override
+  Future<String> crateSdkApiClientHandlePhonebookTopUnitsJson(
+      {required ClientHandle that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 173, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandlePhonebookTopUnitsJsonConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateSdkApiClientHandlePhonebookTopUnitsJsonConstMeta =>
+      const TaskConstMeta(
+        debugName: "ClientHandle_phonebook_top_units_json",
+        argNames: ["that"],
+      );
+
+  @override
   Future<PhysicalExamResultDto> crateSdkApiClientHandlePhysicalExamResult(
       {required ClientHandle that}) {
     return handler.executeNormal(NormalTask(
@@ -3514,7 +6412,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 96, port: port_);
+            funcId: 174, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_physical_exam_result_dto,
@@ -3543,7 +6441,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(id, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 97, port: port_);
+            funcId: 175, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData:
@@ -3573,7 +6471,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 98, port: port_);
+            funcId: 176, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_program_completion_result_dto,
@@ -3601,7 +6499,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 99, port: port_);
+            funcId: 177, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_self_service_captcha_dto,
@@ -3621,6 +6519,39 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
 
   @override
+  Future<ExamReportResultDto> crateSdkApiClientHandleRegistrarExamCourse(
+      {required ClientHandle that,
+      required String courseCode,
+      required String courseSequence,
+      required String term}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(courseCode, serializer);
+        sse_encode_String(courseSequence, serializer);
+        sse_encode_String(term, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 178, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_exam_report_result_dto,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleRegistrarExamCourseConstMeta,
+      argValues: [that, courseCode, courseSequence, term],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateSdkApiClientHandleRegistrarExamCourseConstMeta =>
+      const TaskConstMeta(
+        debugName: "ClientHandle_registrar_exam_course",
+        argNames: ["that", "courseCode", "courseSequence", "term"],
+      );
+
+  @override
   Future<ExamReportResultDto> crateSdkApiClientHandleRegistrarExams(
       {required ClientHandle that}) {
     return handler.executeNormal(NormalTask(
@@ -3629,7 +6560,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 100, port: port_);
+            funcId: 179, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_exam_report_result_dto,
@@ -3656,7 +6587,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 101, port: port_);
+            funcId: 180, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_grade_report_result_dto,
@@ -3684,7 +6615,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 102, port: port_);
+            funcId: 181, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_semester_schedule_result_dto,
@@ -3713,7 +6644,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(referenceId, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 103, port: port_);
+            funcId: 182, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_reserves_detail_result_dto,
@@ -3744,7 +6675,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(bookName, serializer);
         sse_encode_u_32(page, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 104, port: port_);
+            funcId: 183, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_reserves_search_result_dto,
@@ -3763,6 +6694,35 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<String> crateSdkApiClientHandleResolveInfoAppRedirectUrl(
+      {required ClientHandle that, required String yyfwIdOrRoamingUrl}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(yyfwIdOrRoamingUrl, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 184, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleResolveInfoAppRedirectUrlConstMeta,
+      argValues: [that, yyfwIdOrRoamingUrl],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleResolveInfoAppRedirectUrlConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_resolve_info_app_redirect_url",
+            argNames: ["that", "yyfwIdOrRoamingUrl"],
+          );
+
+  @override
   Future<ExperiencePreferencesDto>
       crateSdkApiClientHandleSaveExperiencePreferences(
           {required ClientHandle that,
@@ -3775,7 +6735,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_box_autoadd_experience_preferences_dto(
             preferences, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 105, port: port_);
+            funcId: 185, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_experience_preferences_dto,
@@ -3811,7 +6771,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_network_access_method_dto(method, serializer);
         sse_encode_opt_String(password, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 106, port: port_);
+            funcId: 186, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_network_profile_dto,
@@ -3830,6 +6790,36 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<String> crateSdkApiClientHandleSearchInfoDepartmentServiceItemsJson(
+      {required ClientHandle that, required String keyword}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(keyword, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 187, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta:
+          kCrateSdkApiClientHandleSearchInfoDepartmentServiceItemsJsonConstMeta,
+      argValues: [that, keyword],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleSearchInfoDepartmentServiceItemsJsonConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_search_info_department_service_items_json",
+            argNames: ["that", "keyword"],
+          );
+
+  @override
   Future<String> crateSdkApiClientHandleSearchInfoEventsJson(
       {required ClientHandle that,
       required String keyword,
@@ -3844,7 +6834,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(scope, serializer);
         sse_encode_u_32(page, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 107, port: port_);
+            funcId: 188, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -3875,7 +6865,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(keyword, serializer);
         sse_encode_u_32(page, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 108, port: port_);
+            funcId: 189, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -3894,6 +6884,70 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<ServiceHallDirectoryResultDto>
+      crateSdkApiClientHandleSearchThosServices(
+          {required ClientHandle that,
+          String? keyword,
+          String? categoryIds,
+          String? unitId,
+          String? firstCharacter,
+          String? department,
+          String? kind,
+          required bool openOnly,
+          required bool forceRefresh}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_opt_String(keyword, serializer);
+        sse_encode_opt_String(categoryIds, serializer);
+        sse_encode_opt_String(unitId, serializer);
+        sse_encode_opt_String(firstCharacter, serializer);
+        sse_encode_opt_String(department, serializer);
+        sse_encode_opt_String(kind, serializer);
+        sse_encode_bool(openOnly, serializer);
+        sse_encode_bool(forceRefresh, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 190, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_service_hall_directory_result_dto,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleSearchThosServicesConstMeta,
+      argValues: [
+        that,
+        keyword,
+        categoryIds,
+        unitId,
+        firstCharacter,
+        department,
+        kind,
+        openOnly,
+        forceRefresh
+      ],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateSdkApiClientHandleSearchThosServicesConstMeta =>
+      const TaskConstMeta(
+        debugName: "ClientHandle_search_thos_services",
+        argNames: [
+          "that",
+          "keyword",
+          "categoryIds",
+          "unitId",
+          "firstCharacter",
+          "department",
+          "kind",
+          "openOnly",
+          "forceRefresh"
+        ],
+      );
+
+  @override
   Future<String> crateSdkApiClientHandleSelfPrintApplicationsJson(
       {required ClientHandle that, required String kind}) {
     return handler.executeNormal(NormalTask(
@@ -3903,7 +6957,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(kind, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 109, port: port_);
+            funcId: 191, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -3931,7 +6985,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 110, port: port_);
+            funcId: 192, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_self_service_account_result_dto,
@@ -3959,7 +7013,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(referenceId, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 111, port: port_);
+            funcId: 193, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -3987,7 +7041,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 112, port: port_);
+            funcId: 194, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_self_service_login_phase_dto,
@@ -4015,7 +7069,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 113, port: port_);
+            funcId: 195, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_self_service_devices_result_dto,
@@ -4042,7 +7096,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 114, port: port_);
+            funcId: 196, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_self_service_usage_result_dto,
@@ -4070,7 +7124,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_second_factor_method_dto(method, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 115, port: port_);
+            funcId: 197, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_identity_login_result_dto,
@@ -4098,7 +7152,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_service_hall_read_policy_dto(policy, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 116, port: port_);
+            funcId: 198, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_service_hall_pending_result_dto,
@@ -4130,7 +7184,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(referenceId, serializer);
         sse_encode_service_hall_read_policy_dto(policy, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 117, port: port_);
+            funcId: 199, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_service_hall_phase_details_result_dto,
@@ -4160,7 +7214,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_service_hall_read_policy_dto(policy, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 118, port: port_);
+            funcId: 200, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_service_hall_directory_result_dto,
@@ -4191,7 +7245,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_service_hall_task_view_dto(view, serializer);
         sse_encode_service_hall_read_policy_dto(policy, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 119, port: port_);
+            funcId: 201, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_service_hall_task_list_result_dto,
@@ -4222,7 +7276,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(eventId, serializer);
         sse_encode_bool(favorited, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 120, port: port_);
+            funcId: 202, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -4241,6 +7295,37 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<void> crateSdkApiClientHandleSetInfoEventLike(
+      {required ClientHandle that,
+      required String eventId,
+      required bool liked}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(eventId, serializer);
+        sse_encode_bool(liked, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 203, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_unit,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleSetInfoEventLikeConstMeta,
+      argValues: [that, eventId, liked],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateSdkApiClientHandleSetInfoEventLikeConstMeta =>
+      const TaskConstMeta(
+        debugName: "ClientHandle_set_info_event_like",
+        argNames: ["that", "eventId", "liked"],
+      );
+
+  @override
   Future<void> crateSdkApiClientHandleSetInfoNewsLike(
       {required ClientHandle that, required String xxid, required bool liked}) {
     return handler.executeNormal(NormalTask(
@@ -4251,7 +7336,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(xxid, serializer);
         sse_encode_bool(liked, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 121, port: port_);
+            funcId: 204, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -4282,7 +7367,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(yyfwId, serializer);
         sse_encode_bool(favorited, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 122, port: port_);
+            funcId: 205, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -4301,6 +7386,37 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<void> crateSdkApiClientHandleSetInfoPortalAppLike(
+      {required ClientHandle that,
+      required String yyfwId,
+      required bool liked}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(yyfwId, serializer);
+        sse_encode_bool(liked, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 206, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_unit,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleSetInfoPortalAppLikeConstMeta,
+      argValues: [that, yyfwId, liked],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateSdkApiClientHandleSetInfoPortalAppLikeConstMeta =>
+      const TaskConstMeta(
+        debugName: "ClientHandle_set_info_portal_app_like",
+        argNames: ["that", "yyfwId", "liked"],
+      );
+
+  @override
   Future<void> crateSdkApiClientHandleSportsCancelReservation(
       {required ClientHandle that, required String reservationReferenceId}) {
     return handler.executeNormal(NormalTask(
@@ -4310,7 +7426,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(reservationReferenceId, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 123, port: port_);
+            funcId: 207, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -4337,7 +7453,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 124, port: port_);
+            funcId: 208, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_sports_captcha_dto,
@@ -4368,7 +7484,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(slotReferenceId, serializer);
         sse_encode_String(captcha, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 125, port: port_);
+            funcId: 209, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -4395,7 +7511,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 126, port: port_);
+            funcId: 210, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_sports_records_result_dto,
@@ -4428,7 +7544,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(itemId, serializer);
         sse_encode_String(date, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 127, port: port_);
+            funcId: 211, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_sports_resources_result_dto,
@@ -4447,6 +7563,281 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<void> crateSdkApiClientHandleSportsUpdatePhone(
+      {required ClientHandle that, required String phone}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(phone, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 212, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_unit,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleSportsUpdatePhoneConstMeta,
+      argValues: [that, phone],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateSdkApiClientHandleSportsUpdatePhoneConstMeta =>
+      const TaskConstMeta(
+        debugName: "ClientHandle_sports_update_phone",
+        argNames: ["that", "phone"],
+      );
+
+  @override
+  Future<VenueAddReserveReceiptDto>
+      crateSdkApiClientHandleSportsVenueAddReserve(
+          {required ClientHandle that,
+          required String sceneUuid,
+          String? sceneUseType,
+          required String siteUuid,
+          String? siteType,
+          required String resvKind,
+          required List<String> resvMember,
+          required List<VenueReserveTimeRangeDto> reserveTime,
+          String? payType,
+          String? purchaseUuid,
+          String? lockKey,
+          int? ignoreError,
+          String? captcha}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(sceneUuid, serializer);
+        sse_encode_opt_String(sceneUseType, serializer);
+        sse_encode_String(siteUuid, serializer);
+        sse_encode_opt_String(siteType, serializer);
+        sse_encode_String(resvKind, serializer);
+        sse_encode_list_String(resvMember, serializer);
+        sse_encode_list_venue_reserve_time_range_dto(reserveTime, serializer);
+        sse_encode_opt_String(payType, serializer);
+        sse_encode_opt_String(purchaseUuid, serializer);
+        sse_encode_opt_String(lockKey, serializer);
+        sse_encode_opt_box_autoadd_u_32(ignoreError, serializer);
+        sse_encode_opt_String(captcha, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 213, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_venue_add_reserve_receipt_dto,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleSportsVenueAddReserveConstMeta,
+      argValues: [
+        that,
+        sceneUuid,
+        sceneUseType,
+        siteUuid,
+        siteType,
+        resvKind,
+        resvMember,
+        reserveTime,
+        payType,
+        purchaseUuid,
+        lockKey,
+        ignoreError,
+        captcha
+      ],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateSdkApiClientHandleSportsVenueAddReserveConstMeta =>
+      const TaskConstMeta(
+        debugName: "ClientHandle_sports_venue_add_reserve",
+        argNames: [
+          "that",
+          "sceneUuid",
+          "sceneUseType",
+          "siteUuid",
+          "siteType",
+          "resvKind",
+          "resvMember",
+          "reserveTime",
+          "payType",
+          "purchaseUuid",
+          "lockKey",
+          "ignoreError",
+          "captcha"
+        ],
+      );
+
+  @override
+  Future<VenueCancelReserveReceiptDto>
+      crateSdkApiClientHandleSportsVenueCancelReserve(
+          {required ClientHandle that, required String resvUuid}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(resvUuid, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 214, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_venue_cancel_reserve_receipt_dto,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleSportsVenueCancelReserveConstMeta,
+      argValues: [that, resvUuid],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateSdkApiClientHandleSportsVenueCancelReserveConstMeta =>
+      const TaskConstMeta(
+        debugName: "ClientHandle_sports_venue_cancel_reserve",
+        argNames: ["that", "resvUuid"],
+      );
+
+  @override
+  Future<String> crateSdkApiClientHandleSportsVenueHistoryRecordsJson(
+      {required ClientHandle that,
+      required String year,
+      required String startDate,
+      required String endDate,
+      required int pageNum,
+      required int pageSize}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(year, serializer);
+        sse_encode_String(startDate, serializer);
+        sse_encode_String(endDate, serializer);
+        sse_encode_u_32(pageNum, serializer);
+        sse_encode_u_32(pageSize, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 215, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleSportsVenueHistoryRecordsJsonConstMeta,
+      argValues: [that, year, startDate, endDate, pageNum, pageSize],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleSportsVenueHistoryRecordsJsonConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_sports_venue_history_records_json",
+            argNames: [
+              "that",
+              "year",
+              "startDate",
+              "endDate",
+              "pageNum",
+              "pageSize"
+            ],
+          );
+
+  @override
+  Future<String> crateSdkApiClientHandleSportsVenuePeriodAvailabilityJson(
+      {required ClientHandle that,
+      required String sceneUuid,
+      required String siteUuid,
+      required String siteType,
+      required String startDate,
+      required String endDate,
+      required String startTime,
+      required String endTime}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(sceneUuid, serializer);
+        sse_encode_String(siteUuid, serializer);
+        sse_encode_String(siteType, serializer);
+        sse_encode_String(startDate, serializer);
+        sse_encode_String(endDate, serializer);
+        sse_encode_String(startTime, serializer);
+        sse_encode_String(endTime, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 216, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta:
+          kCrateSdkApiClientHandleSportsVenuePeriodAvailabilityJsonConstMeta,
+      argValues: [
+        that,
+        sceneUuid,
+        siteUuid,
+        siteType,
+        startDate,
+        endDate,
+        startTime,
+        endTime
+      ],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleSportsVenuePeriodAvailabilityJsonConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_sports_venue_period_availability_json",
+            argNames: [
+              "that",
+              "sceneUuid",
+              "siteUuid",
+              "siteType",
+              "startDate",
+              "endDate",
+              "startTime",
+              "endTime"
+            ],
+          );
+
+  @override
+  Future<String> crateSdkApiClientHandleSportsVenueUserCreditJson(
+      {required ClientHandle that,
+      required int pageNum,
+      required int pageSize}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_u_32(pageNum, serializer);
+        sse_encode_u_32(pageSize, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 217, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleSportsVenueUserCreditJsonConstMeta,
+      argValues: [that, pageNum, pageSize],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleSportsVenueUserCreditJsonConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_sports_venue_user_credit_json",
+            argNames: ["that", "pageNum", "pageSize"],
+          );
+
+  @override
   Future<SelfServiceCaptchaDto>
       crateSdkApiClientHandleStartSavedSelfServiceLogin(
           {required ClientHandle that, required String username}) {
@@ -4457,7 +7848,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(username, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 128, port: port_);
+            funcId: 218, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_self_service_captcha_dto,
@@ -4491,7 +7882,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(password, serializer);
         sse_encode_bool(rememberCredentials, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 129, port: port_);
+            funcId: 219, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_self_service_captcha_dto,
@@ -4518,7 +7909,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 130, port: port_);
+            funcId: 220, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -4549,7 +7940,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_second_factor_method_dto(method, serializer);
         sse_encode_String(code, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 131, port: port_);
+            funcId: 221, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_identity_login_result_dto,
@@ -4581,7 +7972,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(answer, serializer);
         sse_encode_opt_String(smsCode, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 132, port: port_);
+            funcId: 222, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_self_service_login_result_dto,
@@ -4598,6 +7989,36 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         debugName: "ClientHandle_submit_self_service_captcha",
         argNames: ["that", "answer", "smsCode"],
       );
+
+  @override
+  Future<void> crateSdkApiClientHandleUpdateInfoWorkbenchFavoriteSort(
+      {required ClientHandle that, required List<String> scids}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_list_String(scids, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 223, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_unit,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta:
+          kCrateSdkApiClientHandleUpdateInfoWorkbenchFavoriteSortConstMeta,
+      argValues: [that, scids],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleUpdateInfoWorkbenchFavoriteSortConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_update_info_workbench_favorite_sort",
+            argNames: ["that", "scids"],
+          );
 
   @override
   Future<NetworkProfileDto> crateSdkApiClientHandleUpdateNetworkProfile(
@@ -4618,7 +8039,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_network_access_method_dto(method, serializer);
         sse_encode_opt_String(password, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 133, port: port_);
+            funcId: 224, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_network_profile_dto,
@@ -4645,7 +8066,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 134, port: port_);
+            funcId: 225, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_list_laundry_option_dto,
@@ -4673,7 +8094,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(deliveryId, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 135, port: port_);
+            funcId: 226, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_water_user_dto,
@@ -4692,6 +8113,180 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<String> crateSdkApiClientHandleYuketangCardDetailJson(
+      {required ClientHandle that,
+      required BigInt classroomId,
+      required BigInt cardId}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_u_64(classroomId, serializer);
+        sse_encode_u_64(cardId, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 227, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleYuketangCardDetailJsonConstMeta,
+      argValues: [that, classroomId, cardId],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateSdkApiClientHandleYuketangCardDetailJsonConstMeta =>
+      const TaskConstMeta(
+        debugName: "ClientHandle_yuketang_card_detail_json",
+        argNames: ["that", "classroomId", "cardId"],
+      );
+
+  @override
+  Future<String> crateSdkApiClientHandleYuketangCoursesJson(
+      {required ClientHandle that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 228, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleYuketangCoursesJsonConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateSdkApiClientHandleYuketangCoursesJsonConstMeta =>
+      const TaskConstMeta(
+        debugName: "ClientHandle_yuketang_courses_json",
+        argNames: ["that"],
+      );
+
+  @override
+  Future<String> crateSdkApiClientHandleYuketangLearnLogsJson(
+      {required ClientHandle that,
+      required BigInt classroomId,
+      required int page,
+      required int offset}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_u_64(classroomId, serializer);
+        sse_encode_u_32(page, serializer);
+        sse_encode_u_32(offset, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 229, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleYuketangLearnLogsJsonConstMeta,
+      argValues: [that, classroomId, page, offset],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateSdkApiClientHandleYuketangLearnLogsJsonConstMeta =>
+      const TaskConstMeta(
+        debugName: "ClientHandle_yuketang_learn_logs_json",
+        argNames: ["that", "classroomId", "page", "offset"],
+      );
+
+  @override
+  Future<String> crateSdkApiClientHandleYuketangPresentationJson(
+      {required ClientHandle that, required BigInt presentationId}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_u_64(presentationId, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 230, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleYuketangPresentationJsonConstMeta,
+      argValues: [that, presentationId],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateSdkApiClientHandleYuketangPresentationJsonConstMeta =>
+      const TaskConstMeta(
+        debugName: "ClientHandle_yuketang_presentation_json",
+        argNames: ["that", "presentationId"],
+      );
+
+  @override
+  Future<String> crateSdkApiClientHandleYuketangReplayInfoJson(
+      {required ClientHandle that, required BigInt lessonId}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_u_64(lessonId, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 231, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleYuketangReplayInfoJsonConstMeta,
+      argValues: [that, lessonId],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateSdkApiClientHandleYuketangReplayInfoJsonConstMeta =>
+      const TaskConstMeta(
+        debugName: "ClientHandle_yuketang_replay_info_json",
+        argNames: ["that", "lessonId"],
+      );
+
+  @override
+  Future<String> crateSdkApiClientHandleYuketangUserInfoJson(
+      {required ClientHandle that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 232, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleYuketangUserInfoJsonConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateSdkApiClientHandleYuketangUserInfoJsonConstMeta =>
+      const TaskConstMeta(
+        debugName: "ClientHandle_yuketang_user_info_json",
+        argNames: ["that"],
+      );
+
+  @override
   Future<String> crateSdkApiNetworkProfilePasswordHandleExposeForForm(
       {required NetworkProfilePasswordHandle that}) {
     return handler.executeNormal(NormalTask(
@@ -4700,7 +8295,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNetworkProfilePasswordHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 136, port: port_);
+            funcId: 233, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -4728,7 +8323,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPreparedNetworkProfile(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 137, port: port_);
+            funcId: 234, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_network_profile_fill_dto,
@@ -4747,12 +8342,61 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<List<CampusWebViewEntryDto>> crateSdkApiCanonicalWebviewEntries() {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 235, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_list_campus_web_view_entry_dto,
+        decodeErrorData: null,
+      ),
+      constMeta: kCrateSdkApiCanonicalWebviewEntriesConstMeta,
+      argValues: [],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateSdkApiCanonicalWebviewEntriesConstMeta =>
+      const TaskConstMeta(
+        debugName: "canonical_webview_entries",
+        argNames: [],
+      );
+
+  @override
+  Future<String?> crateSdkApiCanonicalWebviewUrl({required String flowKey}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_String(flowKey, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 236, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_opt_String,
+        decodeErrorData: null,
+      ),
+      constMeta: kCrateSdkApiCanonicalWebviewUrlConstMeta,
+      argValues: [flowKey],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateSdkApiCanonicalWebviewUrlConstMeta =>
+      const TaskConstMeta(
+        debugName: "canonical_webview_url",
+        argNames: ["flowKey"],
+      );
+
+  @override
   Future<List<LaundryOptionDto>> crateSdkApiLaundryProviders() {
     return handler.executeNormal(NormalTask(
       callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 138, port: port_);
+            funcId: 237, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_list_laundry_option_dto,
@@ -4776,7 +8420,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 139, port: port_);
+            funcId: 238, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_list_laundry_option_dto,
@@ -4801,7 +8445,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(username, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 140, port: port_);
+            funcId: 239, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_opt_box_autoadd_login_stage_dto,
@@ -4820,12 +8464,37 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<String> crateSdkApiThosServiceWebviewUrl({required String serviceId}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_String(serviceId, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 240, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiThosServiceWebviewUrlConstMeta,
+      argValues: [serviceId],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateSdkApiThosServiceWebviewUrlConstMeta =>
+      const TaskConstMeta(
+        debugName: "thos_service_webview_url",
+        argNames: ["serviceId"],
+      );
+
+  @override
   Future<List<LaundryOptionDto>> crateSdkApiWaterBrands() {
     return handler.executeNormal(NormalTask(
       callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 141, port: port_);
+            funcId: 241, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_list_laundry_option_dto,
@@ -5427,6 +9096,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  CampusWebViewEntryDto dco_decode_campus_web_view_entry_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return CampusWebViewEntryDto(
+      key: dco_decode_String(arr[0]),
+      displayName: dco_decode_String(arr[1]),
+      displayNameKey: dco_decode_String(arr[2]),
+      category: dco_decode_String(arr[3]),
+      url: dco_decode_String(arr[4]),
+    );
+  }
+
+  @protected
   ClassroomAvailabilityDto dco_decode_classroom_availability_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -5853,6 +9537,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  InfoDownloadedFileDto dco_decode_info_downloaded_file_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return InfoDownloadedFileDto(
+      filename: dco_decode_opt_String(arr[0]),
+      contentType: dco_decode_opt_String(arr[1]),
+      bytes: dco_decode_list_prim_u_8_strict(arr[2]),
+    );
+  }
+
+  @protected
   InvoiceDocumentDataDto dco_decode_invoice_document_data_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -6031,6 +9728,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       important: dco_decode_opt_box_autoadd_bool(arr[6]),
       favorited: dco_decode_opt_box_autoadd_bool(arr[7]),
       expired: dco_decode_bool(arr[8]),
+    );
+  }
+
+  @protected
+  LearnAnnouncementReadReceiptDto
+      dco_decode_learn_announcement_read_receipt_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return LearnAnnouncementReadReceiptDto(
+      courseId: dco_decode_String(arr[0]),
+      announcementId: dco_decode_String(arr[1]),
     );
   }
 
@@ -6340,6 +10050,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  LearnWriteReceiptDto dco_decode_learn_write_receipt_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 1)
+      throw Exception('unexpected arr length: expect 1 but see ${arr.length}');
+    return LearnWriteReceiptDto(
+      objectId: dco_decode_opt_String(arr[0]),
+    );
+  }
+
+  @protected
   LibraryAvailabilityDto dco_decode_library_availability_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -6484,6 +10205,31 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return LibraryReservationsResultDto(
       data: dco_decode_library_reservations_dto(arr[0]),
       metadata: dco_decode_read_metadata_dto(arr[1]),
+    );
+  }
+
+  @protected
+  LibraryRoomBookReceiptDto dco_decode_library_room_book_receipt_dto(
+      dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return LibraryRoomBookReceiptDto(
+      uuid: dco_decode_opt_String(arr[0]),
+      resvId: dco_decode_opt_box_autoadd_u_64(arr[1]),
+    );
+  }
+
+  @protected
+  LibraryRoomCancelReceiptDto dco_decode_library_room_cancel_receipt_dto(
+      dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 1)
+      throw Exception('unexpected arr length: expect 1 but see ${arr.length}');
+    return LibraryRoomCancelReceiptDto(
+      uuid: dco_decode_String(arr[0]),
     );
   }
 
@@ -6804,6 +10550,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<CampusWebViewEntryDto> dco_decode_list_campus_web_view_entry_dto(
+      dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>)
+        .map(dco_decode_campus_web_view_entry_dto)
+        .toList();
+  }
+
+  @protected
   List<ClassroomBuildingDto> dco_decode_list_classroom_building_dto(
       dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
@@ -7100,6 +10855,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  Uint64List dco_decode_list_prim_u_64_strict(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dcoDecodeUint64List(raw);
+  }
+
+  @protected
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as Uint8List;
@@ -7204,6 +10965,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   List<SportsResourceDto> dco_decode_list_sports_resource_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_sports_resource_dto).toList();
+  }
+
+  @protected
+  List<VenueReserveTimeRangeDto> dco_decode_list_venue_reserve_time_range_dto(
+      dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>)
+        .map(dco_decode_venue_reserve_time_range_dto)
+        .toList();
   }
 
   @protected
@@ -8412,6 +12182,47 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  VenueAddReserveReceiptDto dco_decode_venue_add_reserve_receipt_dto(
+      dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return VenueAddReserveReceiptDto(
+      outcome: dco_decode_String(arr[0]),
+      resvIds: dco_decode_list_String(arr[1]),
+      hasPeriodConflict: dco_decode_bool(arr[2]),
+      code: dco_decode_opt_box_autoadd_i_64(arr[3]),
+    );
+  }
+
+  @protected
+  VenueCancelReserveReceiptDto dco_decode_venue_cancel_reserve_receipt_dto(
+      dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return VenueCancelReserveReceiptDto(
+      outcome: dco_decode_String(arr[0]),
+      code: dco_decode_opt_box_autoadd_i_64(arr[1]),
+    );
+  }
+
+  @protected
+  VenueReserveTimeRangeDto dco_decode_venue_reserve_time_range_dto(
+      dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return VenueReserveTimeRangeDto(
+      startTime: dco_decode_String(arr[0]),
+      endTime: dco_decode_String(arr[1]),
+    );
+  }
+
+  @protected
   WaterUserDto dco_decode_water_user_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -8987,6 +12798,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  CampusWebViewEntryDto sse_decode_campus_web_view_entry_dto(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_key = sse_decode_String(deserializer);
+    var var_displayName = sse_decode_String(deserializer);
+    var var_displayNameKey = sse_decode_String(deserializer);
+    var var_category = sse_decode_String(deserializer);
+    var var_url = sse_decode_String(deserializer);
+    return CampusWebViewEntryDto(
+        key: var_key,
+        displayName: var_displayName,
+        displayNameKey: var_displayNameKey,
+        category: var_category,
+        url: var_url);
+  }
+
+  @protected
   ClassroomAvailabilityDto sse_decode_classroom_availability_dto(
       SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -9394,6 +13222,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  InfoDownloadedFileDto sse_decode_info_downloaded_file_dto(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_filename = sse_decode_opt_String(deserializer);
+    var var_contentType = sse_decode_opt_String(deserializer);
+    var var_bytes = sse_decode_list_prim_u_8_strict(deserializer);
+    return InfoDownloadedFileDto(
+        filename: var_filename, contentType: var_contentType, bytes: var_bytes);
+  }
+
+  @protected
   InvoiceDocumentDataDto sse_decode_invoice_document_data_dto(
       SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -9564,6 +13403,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         important: var_important,
         favorited: var_favorited,
         expired: var_expired);
+  }
+
+  @protected
+  LearnAnnouncementReadReceiptDto
+      sse_decode_learn_announcement_read_receipt_dto(
+          SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_courseId = sse_decode_String(deserializer);
+    var var_announcementId = sse_decode_String(deserializer);
+    return LearnAnnouncementReadReceiptDto(
+        courseId: var_courseId, announcementId: var_announcementId);
   }
 
   @protected
@@ -9831,6 +13681,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  LearnWriteReceiptDto sse_decode_learn_write_receipt_dto(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_objectId = sse_decode_opt_String(deserializer);
+    return LearnWriteReceiptDto(objectId: var_objectId);
+  }
+
+  @protected
   LibraryAvailabilityDto sse_decode_library_availability_dto(
       SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -9955,6 +13813,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_data = sse_decode_library_reservations_dto(deserializer);
     var var_metadata = sse_decode_read_metadata_dto(deserializer);
     return LibraryReservationsResultDto(data: var_data, metadata: var_metadata);
+  }
+
+  @protected
+  LibraryRoomBookReceiptDto sse_decode_library_room_book_receipt_dto(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_uuid = sse_decode_opt_String(deserializer);
+    var var_resvId = sse_decode_opt_box_autoadd_u_64(deserializer);
+    return LibraryRoomBookReceiptDto(uuid: var_uuid, resvId: var_resvId);
+  }
+
+  @protected
+  LibraryRoomCancelReceiptDto sse_decode_library_room_cancel_receipt_dto(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_uuid = sse_decode_String(deserializer);
+    return LibraryRoomCancelReceiptDto(uuid: var_uuid);
   }
 
   @protected
@@ -10285,6 +14160,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var ans_ = <CampusCardTransactionDto>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
       ans_.add(sse_decode_campus_card_transaction_dto(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<CampusWebViewEntryDto> sse_decode_list_campus_web_view_entry_dto(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <CampusWebViewEntryDto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_campus_web_view_entry_dto(deserializer));
     }
     return ans_;
   }
@@ -10819,6 +14707,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  Uint64List sse_decode_list_prim_u_64_strict(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var len_ = sse_decode_i_32(deserializer);
+    return deserializer.buffer.getUint64List(len_);
+  }
+
+  @protected
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var len_ = sse_decode_i_32(deserializer);
@@ -10992,6 +14887,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var ans_ = <SportsResourceDto>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
       ans_.add(sse_decode_sports_resource_dto(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<VenueReserveTimeRangeDto> sse_decode_list_venue_reserve_time_range_dto(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <VenueReserveTimeRangeDto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_venue_reserve_time_range_dto(deserializer));
     }
     return ans_;
   }
@@ -12247,6 +16155,40 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  VenueAddReserveReceiptDto sse_decode_venue_add_reserve_receipt_dto(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_outcome = sse_decode_String(deserializer);
+    var var_resvIds = sse_decode_list_String(deserializer);
+    var var_hasPeriodConflict = sse_decode_bool(deserializer);
+    var var_code = sse_decode_opt_box_autoadd_i_64(deserializer);
+    return VenueAddReserveReceiptDto(
+        outcome: var_outcome,
+        resvIds: var_resvIds,
+        hasPeriodConflict: var_hasPeriodConflict,
+        code: var_code);
+  }
+
+  @protected
+  VenueCancelReserveReceiptDto sse_decode_venue_cancel_reserve_receipt_dto(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_outcome = sse_decode_String(deserializer);
+    var var_code = sse_decode_opt_box_autoadd_i_64(deserializer);
+    return VenueCancelReserveReceiptDto(outcome: var_outcome, code: var_code);
+  }
+
+  @protected
+  VenueReserveTimeRangeDto sse_decode_venue_reserve_time_range_dto(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_startTime = sse_decode_String(deserializer);
+    var var_endTime = sse_decode_String(deserializer);
+    return VenueReserveTimeRangeDto(
+        startTime: var_startTime, endTime: var_endTime);
+  }
+
+  @protected
   WaterUserDto sse_decode_water_user_dto(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_name = sse_decode_String(deserializer);
@@ -12742,6 +16684,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_campus_web_view_entry_dto(
+      CampusWebViewEntryDto self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.key, serializer);
+    sse_encode_String(self.displayName, serializer);
+    sse_encode_String(self.displayNameKey, serializer);
+    sse_encode_String(self.category, serializer);
+    sse_encode_String(self.url, serializer);
+  }
+
+  @protected
   void sse_encode_classroom_availability_dto(
       ClassroomAvailabilityDto self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -13052,6 +17005,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_info_downloaded_file_dto(
+      InfoDownloadedFileDto self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_opt_String(self.filename, serializer);
+    sse_encode_opt_String(self.contentType, serializer);
+    sse_encode_list_prim_u_8_strict(self.bytes, serializer);
+  }
+
+  @protected
   void sse_encode_invoice_document_data_dto(
       InvoiceDocumentDataDto self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -13178,6 +17140,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_box_autoadd_bool(self.important, serializer);
     sse_encode_opt_box_autoadd_bool(self.favorited, serializer);
     sse_encode_bool(self.expired, serializer);
+  }
+
+  @protected
+  void sse_encode_learn_announcement_read_receipt_dto(
+      LearnAnnouncementReadReceiptDto self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.courseId, serializer);
+    sse_encode_String(self.announcementId, serializer);
   }
 
   @protected
@@ -13387,6 +17357,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_learn_write_receipt_dto(
+      LearnWriteReceiptDto self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_opt_String(self.objectId, serializer);
+  }
+
+  @protected
   void sse_encode_library_availability_dto(
       LibraryAvailabilityDto self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -13486,6 +17463,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_library_reservations_dto(self.data, serializer);
     sse_encode_read_metadata_dto(self.metadata, serializer);
+  }
+
+  @protected
+  void sse_encode_library_room_book_receipt_dto(
+      LibraryRoomBookReceiptDto self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_opt_String(self.uuid, serializer);
+    sse_encode_opt_box_autoadd_u_64(self.resvId, serializer);
+  }
+
+  @protected
+  void sse_encode_library_room_cancel_receipt_dto(
+      LibraryRoomCancelReceiptDto self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.uuid, serializer);
   }
 
   @protected
@@ -13744,6 +17736,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_i_32(self.length, serializer);
     for (final item in self) {
       sse_encode_campus_card_transaction_dto(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_campus_web_view_entry_dto(
+      List<CampusWebViewEntryDto> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_campus_web_view_entry_dto(item, serializer);
     }
   }
 
@@ -14155,6 +18157,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_prim_u_64_strict(
+      Uint64List self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    serializer.buffer.putUint64List(self);
+  }
+
+  @protected
   void sse_encode_list_prim_u_8_strict(
       Uint8List self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -14289,6 +18299,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_i_32(self.length, serializer);
     for (final item in self) {
       sse_encode_sports_resource_dto(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_venue_reserve_time_range_dto(
+      List<VenueReserveTimeRangeDto> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_venue_reserve_time_range_dto(item, serializer);
     }
   }
 
@@ -15257,6 +19277,32 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_venue_add_reserve_receipt_dto(
+      VenueAddReserveReceiptDto self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.outcome, serializer);
+    sse_encode_list_String(self.resvIds, serializer);
+    sse_encode_bool(self.hasPeriodConflict, serializer);
+    sse_encode_opt_box_autoadd_i_64(self.code, serializer);
+  }
+
+  @protected
+  void sse_encode_venue_cancel_reserve_receipt_dto(
+      VenueCancelReserveReceiptDto self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.outcome, serializer);
+    sse_encode_opt_box_autoadd_i_64(self.code, serializer);
+  }
+
+  @protected
+  void sse_encode_venue_reserve_time_range_dto(
+      VenueReserveTimeRangeDto self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.startTime, serializer);
+    sse_encode_String(self.endTime, serializer);
+  }
+
+  @protected
   void sse_encode_water_user_dto(WaterUserDto self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.name, serializer);
@@ -15282,6 +19328,15 @@ class ClientHandleImpl extends RustOpaque implements ClientHandle {
     rustArcDecrementStrongCountPtr:
         RustLib.instance.api.rust_arc_decrement_strong_count_ClientHandlePtr,
   );
+
+  /// Adds a campus event subscription rule and returns the write result as JSON.
+  Future<String> addInfoEventSubscriptionJson(
+          {String? categoryCode, String? departmentCode, String? keyword}) =>
+      RustLib.instance.api.crateSdkApiClientHandleAddInfoEventSubscriptionJson(
+          that: this,
+          categoryCode: categoryCode,
+          departmentCode: departmentCode,
+          keyword: keyword);
 
   /// Reads one questionnaire's questions and the answers the service
   /// currently holds for them.
@@ -15355,6 +19410,24 @@ class ClientHandleImpl extends RustOpaque implements ClientHandle {
           required SchoolCalendarLanguageDto language}) =>
       RustLib.instance.api.crateSdkApiClientHandleCalendarSchoolImage(
           that: this, year: year, semester: semester, language: language);
+
+  /// Returns the built-in offline campus shuttle timetable snapshot as JSON.
+  Future<String> campusBusBuiltinSnapshotJson() =>
+      RustLib.instance.api.crateSdkApiClientHandleCampusBusBuiltinSnapshotJson(
+        that: this,
+      );
+
+  /// Loads live campus shuttle timetable info as JSON.
+  Future<String> campusBusLiveInfoJson() =>
+      RustLib.instance.api.crateSdkApiClientHandleCampusBusLiveInfoJson(
+        that: this,
+      );
+
+  /// Loads live campus shuttle info or falls back to the built-in snapshot as JSON.
+  Future<String> campusBusLiveOrFallbackJson() =>
+      RustLib.instance.api.crateSdkApiClientHandleCampusBusLiveOrFallbackJson(
+        that: this,
+      );
 
   /// Reads the current campus-card account through the shared Runtime.
   Future<CampusCardAccountResultDto> campusCardAccount() =>
@@ -15478,6 +19551,34 @@ class ClientHandleImpl extends RustOpaque implements ClientHandle {
         that: this,
       );
 
+  /// Loads Tsinghua Career Center events for one date (`YYYY-MM-DD`) as JSON.
+  Future<String> careerDayEventsJson({required String date}) =>
+      RustLib.instance.api
+          .crateSdkApiClientHandleCareerDayEventsJson(that: this, date: date);
+
+  /// Searches Tsinghua Career Center job posts as JSON.
+  Future<String> careerJobPostsJson(
+          {String? keyword,
+          String? employer,
+          String? location,
+          String? jobType,
+          String? degree,
+          required int page}) =>
+      RustLib.instance.api.crateSdkApiClientHandleCareerJobPostsJson(
+          that: this,
+          keyword: keyword,
+          employer: employer,
+          location: location,
+          jobType: jobType,
+          degree: degree,
+          page: page);
+
+  /// Loads today's Tsinghua Career Center fairs/talks as JSON.
+  Future<String> careerTodayFairsJson() =>
+      RustLib.instance.api.crateSdkApiClientHandleCareerTodayFairsJson(
+        that: this,
+      );
+
   /// Reads one building's weekly room matrix. A missing week selects the
   /// source-provided building default; supplied weeks are validated first.
   Future<ClassroomAvailabilityResultDto> classroomAvailability(
@@ -15491,6 +19592,12 @@ class ClientHandleImpl extends RustOpaque implements ClientHandle {
         that: this,
       );
 
+  /// Clears the server-side INFO workbench todo cache.
+  Future<void> clearInfoWorkbenchTodoCache() =>
+      RustLib.instance.api.crateSdkApiClientHandleClearInfoWorkbenchTodoCache(
+        that: this,
+      );
+
   /// Looks up one course result by the caller's course number.
   ///
   /// The account's own student id, which the service's query also needs, is
@@ -15501,6 +19608,46 @@ class ClientHandleImpl extends RustOpaque implements ClientHandle {
   Future<CourseScoreResultDto> courseScoreResult({required String courseId}) =>
       RustLib.instance.api.crateSdkApiClientHandleCourseScoreResult(
           that: this, courseId: courseId);
+
+  /// Searches the Tsinghua course selection catalog as JSON.
+  Future<String> courseSelectionSearchCatalogJson(
+          {required String stage,
+          required String term,
+          String? courseCode,
+          String? courseSequence,
+          String? courseName,
+          String? department,
+          String? instructor,
+          int? page}) =>
+      RustLib.instance.api
+          .crateSdkApiClientHandleCourseSelectionSearchCatalogJson(
+              that: this,
+              stage: stage,
+              term: term,
+              courseCode: courseCode,
+              courseSequence: courseSequence,
+              courseName: courseName,
+              department: department,
+              instructor: instructor,
+              page: page);
+
+  /// Loads selected courses from course selection (`zhjwxk`/`yjsy`) as JSON.
+  Future<String> courseSelectionSelectedCoursesJson(
+          {required String stage, required String term}) =>
+      RustLib.instance.api
+          .crateSdkApiClientHandleCourseSelectionSelectedCoursesJson(
+              that: this, stage: stage, term: term);
+
+  /// Loads wish-list courses from course selection (`zhjwxk`/`yjsy`) as JSON.
+  Future<String> courseSelectionWishListJson(
+          {required String stage, required String term}) =>
+      RustLib.instance.api.crateSdkApiClientHandleCourseSelectionWishListJson(
+          that: this, stage: stage, term: term);
+
+  /// Deletes a campus event subscription rule by ID.
+  Future<void> deleteInfoEventSubscription({required String ruleId}) =>
+      RustLib.instance.api.crateSdkApiClientHandleDeleteInfoEventSubscription(
+          that: this, ruleId: ruleId);
 
   /// Deletes a local profile without changing Auth or network state.
   Future<bool> deleteNetworkProfile({required String id}) =>
@@ -15517,6 +19664,144 @@ class ClientHandleImpl extends RustOpaque implements ClientHandle {
   Future<String> departmentPhonebookJson({required String unitCode}) =>
       RustLib.instance.api.crateSdkApiClientHandleDepartmentPhonebookJson(
           that: this, unitCode: unitCode);
+
+  /// Loads Discover Library account counters as JSON.
+  Future<String> discoverLibCountersJson({required String lang}) => RustLib
+      .instance.api
+      .crateSdkApiClientHandleDiscoverLibCountersJson(that: this, lang: lang);
+
+  /// Loads Discover Library fines as JSON.
+  Future<String> discoverLibFinesJson() =>
+      RustLib.instance.api.crateSdkApiClientHandleDiscoverLibFinesJson(
+        that: this,
+      );
+
+  /// Loads Discover Library loan history as JSON.
+  Future<String> discoverLibLoanHistoryJson(
+          {required int offset, required int bulk}) =>
+      RustLib.instance.api.crateSdkApiClientHandleDiscoverLibLoanHistoryJson(
+          that: this, offset: offset, bulk: bulk);
+
+  /// Loads Discover Library current loans as JSON.
+  Future<String> discoverLibLoansJson(
+          {required int offset, required int bulk}) =>
+      RustLib.instance.api.crateSdkApiClientHandleDiscoverLibLoansJson(
+          that: this, offset: offset, bulk: bulk);
+
+  /// Loads Discover Library active hold requests as JSON.
+  Future<String> discoverLibRequestsJson() =>
+      RustLib.instance.api.crateSdkApiClientHandleDiscoverLibRequestsJson(
+        that: this,
+      );
+
+  /// Lists Discover Library search scopes as JSON.
+  Future<String> discoverLibScopesJson() =>
+      RustLib.instance.api.crateSdkApiClientHandleDiscoverLibScopesJson(
+        that: this,
+      );
+
+  /// Searches Discover Library catalog as JSON.
+  Future<String> discoverLibSearchJson(
+          {required String keyword,
+          required String scope,
+          required String sort,
+          required String qInclude,
+          required int offset,
+          required int pageSize}) =>
+      RustLib.instance.api.crateSdkApiClientHandleDiscoverLibSearchJson(
+          that: this,
+          keyword: keyword,
+          scope: scope,
+          sort: sort,
+          qInclude: qInclude,
+          offset: offset,
+          pageSize: pageSize);
+
+  /// Downloads an INFO news attachment by file ID.
+  Future<InfoDownloadedFileDto> downloadInfoNewsAttachment(
+          {required String fileId}) =>
+      RustLib.instance.api.crateSdkApiClientHandleDownloadInfoNewsAttachment(
+          that: this, fileId: fileId);
+
+  /// Downloads a graduate self-print transcript PDF as raw bytes.
+  Future<Uint8List> downloadSelfPrintTranscriptPdf({required String sqid}) =>
+      RustLib.instance.api
+          .crateSdkApiClientHandleDownloadSelfPrintTranscriptPdf(
+              that: this, sqid: sqid);
+
+  /// Loads usage count metadata for one Tsinghua Library ecollection database as JSON.
+  Future<String> ecollectionDatabaseCountJson({required String mmsid}) =>
+      RustLib.instance.api.crateSdkApiClientHandleEcollectionDatabaseCountJson(
+          that: this, mmsid: mmsid);
+
+  /// Lists Tsinghua Library ecollection database subjects as JSON.
+  Future<String> ecollectionDatabaseSubjectsJson() => RustLib.instance.api
+          .crateSdkApiClientHandleEcollectionDatabaseSubjectsJson(
+        that: this,
+      );
+
+  /// Lists Tsinghua Library ecollection database tools as JSON.
+  Future<String> ecollectionDatabaseToolsJson() =>
+      RustLib.instance.api.crateSdkApiClientHandleEcollectionDatabaseToolsJson(
+        that: this,
+      );
+
+  /// Lists Tsinghua Library ecollection database types as JSON.
+  Future<String> ecollectionDatabaseTypesJson() =>
+      RustLib.instance.api.crateSdkApiClientHandleEcollectionDatabaseTypesJson(
+        that: this,
+      );
+
+  /// Lists Tsinghua Library ecollection journal subjects as JSON.
+  Future<String> ecollectionJournalSubjectsJson() => RustLib.instance.api
+          .crateSdkApiClientHandleEcollectionJournalSubjectsJson(
+        that: this,
+      );
+
+  /// Lists Tsinghua Library ecollection journal topbar items as JSON.
+  Future<String> ecollectionJournalTopbarJson() =>
+      RustLib.instance.api.crateSdkApiClientHandleEcollectionJournalTopbarJson(
+        that: this,
+      );
+
+  /// Lists Tsinghua Library ecollection journals as JSON.
+  Future<String> ecollectionListJournalsJson(
+          {String? keyword,
+          String? subjectId,
+          String? letter,
+          required int pageNum,
+          required int pageSize}) =>
+      RustLib.instance.api.crateSdkApiClientHandleEcollectionListJournalsJson(
+          that: this,
+          keyword: keyword,
+          subjectId: subjectId,
+          letter: letter,
+          pageNum: pageNum,
+          pageSize: pageSize);
+
+  /// Queries Tsinghua Library ecollection databases by letter/filters as JSON.
+  Future<String> ecollectionSelectDatabasesByLetterJson(
+          {String? letter,
+          String? keyword,
+          String? subjectId,
+          String? databaseTypeId,
+          required int pageNum,
+          required int pageSize}) =>
+      RustLib.instance.api
+          .crateSdkApiClientHandleEcollectionSelectDatabasesByLetterJson(
+              that: this,
+              letter: letter,
+              keyword: keyword,
+              subjectId: subjectId,
+              databaseTypeId: databaseTypeId,
+              pageNum: pageNum,
+              pageSize: pageSize);
+
+  /// Loads one Tsinghua Library ecollection database detail as JSON.
+  Future<String> ecollectionViewDatabaseDescJson({required String mmsid}) =>
+      RustLib.instance.api
+          .crateSdkApiClientHandleEcollectionViewDatabaseDescJson(
+              that: this, mmsid: mmsid);
 
   /// Reads the complete validated dorm-electricity payment history.
   Future<ElectricityPaymentHistoryResultDto> electricityPaymentHistory() =>
@@ -15558,6 +19843,12 @@ class ClientHandleImpl extends RustOpaque implements ClientHandle {
           .crateSdkApiClientHandleForgetSavedSelfServiceCredentials(
               that: this, username: username);
 
+  /// Loads the graduate English transcript (`zhjw`) as JSON.
+  Future<String> graduateEnglishTranscriptJson() =>
+      RustLib.instance.api.crateSdkApiClientHandleGraduateEnglishTranscriptJson(
+        that: this,
+      );
+
   /// Reads one live page of graduate-income records for a `YYYYMMDD` range.
   ///
   /// Both bounds must be eight digits.  A range that is not is refused before
@@ -15572,6 +19863,34 @@ class ClientHandleImpl extends RustOpaque implements ClientHandle {
       RustLib.instance.api.crateSdkApiClientHandleGraduateProgressOverviewJson(
         that: this,
       );
+
+  /// Loads Tsinghua Hall monthly calendar events (`YYYY-MM`) as JSON.
+  Future<String> hallCalendarJson({required String yearMonth}) =>
+      RustLib.instance.api.crateSdkApiClientHandleHallCalendarJson(
+          that: this, yearMonth: yearMonth);
+
+  /// Loads one Tsinghua Hall event detail as JSON.
+  Future<String> hallEventDetailJson({required BigInt eventId}) => RustLib
+      .instance.api
+      .crateSdkApiClientHandleHallEventDetailJson(that: this, eventId: eventId);
+
+  /// Loads recent Tsinghua Hall events for a channel as JSON.
+  Future<String> hallRecentEventsJson(
+          {required String channel, required int top}) =>
+      RustLib.instance.api.crateSdkApiClientHandleHallRecentEventsJson(
+          that: this, channel: channel, top: top);
+
+  /// Loads paginated Tsinghua Hall schedule as JSON.
+  Future<String> hallScheduleJson({required int page}) => RustLib.instance.api
+      .crateSdkApiClientHandleHallScheduleJson(that: this, page: page);
+
+  /// Searches Tsinghua Hospital medicines by query and category as JSON.
+  Future<String> hospitalSearchMedicinesJson(
+          {required String query,
+          required String category,
+          required int page}) =>
+      RustLib.instance.api.crateSdkApiClientHandleHospitalSearchMedicinesJson(
+          that: this, query: query, category: category, page: page);
 
   /// Reads the current Identity second-factor interaction without starting
   /// or replaying a login operation.
@@ -15588,6 +19907,12 @@ class ClientHandleImpl extends RustOpaque implements ClientHandle {
         that: this,
       );
 
+  /// Loads department service guide items for one unit code as JSON.
+  Future<String> infoDepartmentServiceItemsJson({required String unitCode}) =>
+      RustLib.instance.api
+          .crateSdkApiClientHandleInfoDepartmentServiceItemsJson(
+              that: this, unitCode: unitCode);
+
   /// Loads one campus event detail page as JSON.
   Future<String> infoEventDetailJson({required String eventId}) => RustLib
       .instance.api
@@ -15599,11 +19924,28 @@ class ClientHandleImpl extends RustOpaque implements ClientHandle {
         that: this,
       );
 
+  /// Loads saved campus event subscription rules as JSON.
+  Future<String> infoEventSubscriptionRulesJson() => RustLib.instance.api
+          .crateSdkApiClientHandleInfoEventSubscriptionRulesJson(
+        that: this,
+      );
+
+  /// Loads campus events for a specific date (`YYYY-MM-DD`) as JSON.
+  Future<String> infoEventsDayJson({required String date}) =>
+      RustLib.instance.api
+          .crateSdkApiClientHandleInfoEventsDayJson(that: this, date: date);
+
   /// Loads paginated campus events as JSON.
   Future<String> infoEventsJson(
           {String? category, String? department, required int page}) =>
       RustLib.instance.api.crateSdkApiClientHandleInfoEventsJson(
           that: this, category: category, department: department, page: page);
+
+  /// Loads monthly campus events calendar counts as JSON.
+  Future<String> infoEventsMonthCalendarJson(
+          {required int year, required int month}) =>
+      RustLib.instance.api.crateSdkApiClientHandleInfoEventsMonthCalendarJson(
+          that: this, year: year, month: month);
 
   /// Loads paginated favorited campus events as JSON.
   Future<String> infoFavoriteEventsJson(
@@ -15611,11 +19953,20 @@ class ClientHandleImpl extends RustOpaque implements ClientHandle {
       RustLib.instance.api.crateSdkApiClientHandleInfoFavoriteEventsJson(
           that: this, past: past, page: page);
 
+  /// Loads INFO home news items for a channel ID as JSON.
+  Future<String> infoHomeNewsJson({required String channelId}) =>
+      RustLib.instance.api.crateSdkApiClientHandleInfoHomeNewsJson(
+          that: this, channelId: channelId);
+
   /// Loads INFO portal login logs as JSON.
   Future<String> infoLoginLogsJson() =>
       RustLib.instance.api.crateSdkApiClientHandleInfoLoginLogsJson(
         that: this,
       );
+
+  /// Checks whether the current user has liked an INFO news article.
+  Future<bool> infoNewsIsLike({required String xxid}) => RustLib.instance.api
+      .crateSdkApiClientHandleInfoNewsIsLike(that: this, xxid: xxid);
 
   /// Loads portal app filters (categories & departments) as JSON.
   Future<String> infoPortalAppFiltersJson() =>
@@ -15629,6 +19980,21 @@ class ClientHandleImpl extends RustOpaque implements ClientHandle {
         that: this,
       );
 
+  /// Loads filtered and paginated portal apps as JSON.
+  Future<String> infoPortalAppsJson(
+          {String? categoryCode,
+          String? departmentCode,
+          String? keyword,
+          required int page,
+          required int pageSize}) =>
+      RustLib.instance.api.crateSdkApiClientHandleInfoPortalAppsJson(
+          that: this,
+          categoryCode: categoryCode,
+          departmentCode: departmentCode,
+          keyword: keyword,
+          page: page,
+          pageSize: pageSize);
+
   /// Loads one INFO portal message detail as JSON.
   Future<String> infoPortalMessageDetailJson({required String msgId}) =>
       RustLib.instance.api.crateSdkApiClientHandleInfoPortalMessageDetailJson(
@@ -15640,10 +20006,47 @@ class ClientHandleImpl extends RustOpaque implements ClientHandle {
       RustLib.instance.api.crateSdkApiClientHandleInfoPortalMessagesJson(
           that: this, readOnlyFlag: readOnlyFlag, page: page);
 
+  /// Loads the user's favorited portal app IDs.
+  Future<List<String>> infoPortalSelfFavoriteAppIds() =>
+      RustLib.instance.api.crateSdkApiClientHandleInfoPortalSelfFavoriteAppIds(
+        that: this,
+      );
+
+  /// Loads suggested portal apps as JSON.
+  Future<String> infoPortalSuggestedAppsJson() =>
+      RustLib.instance.api.crateSdkApiClientHandleInfoPortalSuggestedAppsJson(
+        that: this,
+      );
+
   /// Loads portal search suggestions as JSON.
   Future<String> infoSearchSuggestionsJson({String? query}) =>
       RustLib.instance.api.crateSdkApiClientHandleInfoSearchSuggestionsJson(
           that: this, query: query);
+
+  /// Loads paginated subscribed campus events as JSON.
+  Future<String> infoSubscribedEventsJson(
+          {required bool past, required int page}) =>
+      RustLib.instance.api.crateSdkApiClientHandleInfoSubscribedEventsJson(
+          that: this, past: past, page: page);
+
+  /// Loads unified portal search result counts across categories as JSON.
+  Future<String> infoUnifiedSearchCountsJson({required String keyword}) =>
+      RustLib.instance.api.crateSdkApiClientHandleInfoUnifiedSearchCountsJson(
+          that: this, keyword: keyword);
+
+  /// Executes unified portal search as JSON.
+  Future<String> infoUnifiedSearchJson(
+          {required String keyword,
+          required int page,
+          required int pageSize}) =>
+      RustLib.instance.api.crateSdkApiClientHandleInfoUnifiedSearchJson(
+          that: this, keyword: keyword, page: page, pageSize: pageSize);
+
+  /// Loads the INFO portal user profile (`grjbxx`) as JSON.
+  Future<String> infoUserProfileJson() =>
+      RustLib.instance.api.crateSdkApiClientHandleInfoUserProfileJson(
+        that: this,
+      );
 
   /// Loads frequent and favorite INFO workbench apps as JSON (`{"frequent": [...], "favorite": [...]}`).
   Future<String> infoWorkbenchAppsJson() =>
@@ -15651,9 +20054,26 @@ class ClientHandleImpl extends RustOpaque implements ClientHandle {
         that: this,
       );
 
+  /// Loads favorited workbench departments as JSON.
+  Future<String> infoWorkbenchFavoriteDepartmentsJson() => RustLib.instance.api
+          .crateSdkApiClientHandleInfoWorkbenchFavoriteDepartmentsJson(
+        that: this,
+      );
+
   /// Loads the aggregated INFO workbench snapshot as JSON.
   Future<String> infoWorkbenchSummaryJson() =>
       RustLib.instance.api.crateSdkApiClientHandleInfoWorkbenchSummaryJson(
+        that: this,
+      );
+
+  /// Loads paginated completed workbench todos as JSON.
+  Future<String> infoWorkbenchTodosDoneJson({required int page}) =>
+      RustLib.instance.api.crateSdkApiClientHandleInfoWorkbenchTodosDoneJson(
+          that: this, page: page);
+
+  /// Loads additional pending workbench todo groups as JSON.
+  Future<String> infoWorkbenchTodosMoreJson() =>
+      RustLib.instance.api.crateSdkApiClientHandleInfoWorkbenchTodosMoreJson(
         that: this,
       );
 
@@ -15712,12 +20132,31 @@ class ClientHandleImpl extends RustOpaque implements ClientHandle {
       RustLib.instance.api.crateSdkApiClientHandleLearnAnnouncements(
           that: this, courseReferenceId: courseReferenceId);
 
+  /// Builds an RFC 5545 `.ics` calendar from a JSON array of Learn event inputs.
+  Future<String> learnBuildIcsCalendar(
+          {required String calendarName, required String eventsJson}) =>
+      RustLib.instance.api.crateSdkApiClientHandleLearnBuildIcsCalendar(
+          that: this, calendarName: calendarName, eventsJson: eventsJson);
+
   /// Reads the verified current Learn course catalog. A successful read
   /// replaces course references and invalidates dependent homework/file refs.
   Future<LearnCourseCatalogResultDto> learnCourses() =>
       RustLib.instance.api.crateSdkApiClientHandleLearnCourses(
         that: this,
       );
+
+  /// Creates a new Learn course discussion post.
+  Future<LearnWriteReceiptDto> learnCreateDiscussionPost(
+          {required String courseId,
+          String? boardId,
+          required String title,
+          required String content}) =>
+      RustLib.instance.api.crateSdkApiClientHandleLearnCreateDiscussionPost(
+          that: this,
+          courseId: courseId,
+          boardId: boardId,
+          title: title,
+          content: content);
 
   /// Reads the live discussion list for a current course reference.
   Future<LearnCourseDiscussionsResultDto> learnDiscussions(
@@ -15751,6 +20190,25 @@ class ClientHandleImpl extends RustOpaque implements ClientHandle {
       RustLib.instance.api.crateSdkApiClientHandleLearnHomeworkDetail(
           that: this, homeworkReferenceId: homeworkReferenceId);
 
+  /// Marks a Learn course announcement as read.
+  Future<LearnAnnouncementReadReceiptDto> learnMarkAnnouncementRead(
+          {required String courseId, required String announcementId}) =>
+      RustLib.instance.api.crateSdkApiClientHandleLearnMarkAnnouncementRead(
+          that: this, courseId: courseId, announcementId: announcementId);
+
+  /// Replies to an existing Learn course discussion topic.
+  Future<LearnWriteReceiptDto> learnReplyDiscussion(
+          {required String courseId,
+          required String topicId,
+          String? parentReplyId,
+          required String content}) =>
+      RustLib.instance.api.crateSdkApiClientHandleLearnReplyDiscussion(
+          that: this,
+          courseId: courseId,
+          topicId: topicId,
+          parentReplyId: parentReplyId,
+          content: content);
+
   /// Saves a file selected from this Client's latest file read to an
   /// explicitly chosen destination. Rust validates the path and refuses
   /// to overwrite an existing file.
@@ -15760,6 +20218,12 @@ class ClientHandleImpl extends RustOpaque implements ClientHandle {
           that: this,
           fileReferenceId: fileReferenceId,
           destinationPath: destinationPath);
+
+  /// Favorites or unfavorites a Learn course announcement.
+  Future<bool> learnSetAnnouncementFavorite(
+          {required String announcementId, required bool favorited}) =>
+      RustLib.instance.api.crateSdkApiClientHandleLearnSetAnnouncementFavorite(
+          that: this, announcementId: announcementId, favorited: favorited);
 
   /// Cancels one reservation from this Client's latest reservation list.
   ///
@@ -15811,6 +20275,39 @@ class ClientHandleImpl extends RustOpaque implements ClientHandle {
           that: this,
           windowReferenceId: windowReferenceId,
           seatReferenceId: seatReferenceId);
+
+  /// Books a CAB study room.
+  Future<LibraryRoomBookReceiptDto> libraryRoomBook(
+          {required BigInt deviceId,
+          required BigInt applicantAccNo,
+          required Uint64List memberAccNos,
+          required String beginTime,
+          required String endTime,
+          required String topic,
+          String? memo,
+          String? captcha,
+          required int sysKind,
+          required int memberKind,
+          required int resvProperty}) =>
+      RustLib.instance.api.crateSdkApiClientHandleLibraryRoomBook(
+          that: this,
+          deviceId: deviceId,
+          applicantAccNo: applicantAccNo,
+          memberAccNos: memberAccNos,
+          beginTime: beginTime,
+          endTime: endTime,
+          topic: topic,
+          memo: memo,
+          captcha: captcha,
+          sysKind: sysKind,
+          memberKind: memberKind,
+          resvProperty: resvProperty);
+
+  /// Cancels a CAB study-room reservation.
+  Future<LibraryRoomCancelReceiptDto> libraryRoomCancelReservation(
+          {required String uuid, BigInt? resvId}) =>
+      RustLib.instance.api.crateSdkApiClientHandleLibraryRoomCancelReservation(
+          that: this, uuid: uuid, resvId: resvId);
 
   /// Reads the reservable study rooms of the library study-room application.
   ///
@@ -15886,6 +20383,24 @@ class ClientHandleImpl extends RustOpaque implements ClientHandle {
       RustLib.instance.api.crateSdkApiClientHandleLibraryTimeWindows(
           that: this, sectionReferenceId: sectionReferenceId);
 
+  /// Loads current Tsinghua Library inside headcount.
+  Future<int> libraryTrafficInsideCount() =>
+      RustLib.instance.api.crateSdkApiClientHandleLibraryTrafficInsideCount(
+        that: this,
+      );
+
+  /// Loads Tsinghua Library seat overview across buildings as JSON.
+  Future<String> libraryTrafficSeatOverviewJson() => RustLib.instance.api
+          .crateSdkApiClientHandleLibraryTrafficSeatOverviewJson(
+        that: this,
+      );
+
+  /// Loads Tsinghua Library real-time occupancy snapshot as JSON.
+  Future<String> libraryTrafficSnapshotJson() =>
+      RustLib.instance.api.crateSdkApiClientHandleLibraryTrafficSnapshotJson(
+        that: this,
+      );
+
   /// Loads account-scoped dashboard and location preferences. This is a
   /// local read and never contacts a campus service.
   Future<ExperiencePreferencesDto> loadExperiencePreferences() =>
@@ -15908,6 +20423,71 @@ class ClientHandleImpl extends RustOpaque implements ClientHandle {
           stage: stage,
           trustDevice: trustDevice,
           rememberCredentials: rememberCredentials);
+
+  /// Loads 93001 logistics dining order count summary as JSON.
+  Future<String> logisticsDiningOrderNumJson({required String token}) =>
+      RustLib.instance.api.crateSdkApiClientHandleLogisticsDiningOrderNumJson(
+          that: this, token: token);
+
+  /// Lists 93001 logistics dining rules as JSON.
+  Future<String> logisticsDiningRulesJson({required String token}) =>
+      RustLib.instance.api.crateSdkApiClientHandleLogisticsDiningRulesJson(
+          that: this, token: token);
+
+  /// Lists 93001 logistics dining orders as JSON.
+  Future<String> logisticsListDiningOrdersJson({required String token}) =>
+      RustLib.instance.api.crateSdkApiClientHandleLogisticsListDiningOrdersJson(
+          that: this, token: token);
+
+  /// Lists 93001 logistics hotel orders as JSON.
+  Future<String> logisticsListHotelOrdersJson({required String token}) =>
+      RustLib.instance.api.crateSdkApiClientHandleLogisticsListHotelOrdersJson(
+          that: this, token: token);
+
+  /// Lists 93001 logistics hotels as JSON.
+  Future<String> logisticsListHotelsJson({required String token}) => RustLib
+      .instance.api
+      .crateSdkApiClientHandleLogisticsListHotelsJson(that: this, token: token);
+
+  /// Lists 93001 logistics repair orders as JSON.
+  Future<String> logisticsListRepairOrdersJson({required String token}) =>
+      RustLib.instance.api.crateSdkApiClientHandleLogisticsListRepairOrdersJson(
+          that: this, token: token);
+
+  /// Lists paginated 93001 logistics repairs as JSON.
+  Future<String> logisticsListRepairsJson(
+          {required String token, int? pageNum, int? pageSize}) =>
+      RustLib.instance.api.crateSdkApiClientHandleLogisticsListRepairsJson(
+          that: this, token: token, pageNum: pageNum, pageSize: pageSize);
+
+  /// Lists 93001 logistics restaurants as JSON.
+  Future<String> logisticsListRestaurantsJson({required String token}) =>
+      RustLib.instance.api.crateSdkApiClientHandleLogisticsListRestaurantsJson(
+          that: this, token: token);
+
+  /// Logs into 93001 logistics portal and returns session metadata as JSON.
+  Future<String> logisticsLoginJson(
+          {required String phone, required String password}) =>
+      RustLib.instance.api.crateSdkApiClientHandleLogisticsLoginJson(
+          that: this, phone: phone, password: password);
+
+  /// Lists 93001 logistics portal notices as JSON.
+  Future<String> logisticsPortalNoticesJson() =>
+      RustLib.instance.api.crateSdkApiClientHandleLogisticsPortalNoticesJson(
+        that: this,
+      );
+
+  /// Lists 93001 logistics portal links as JSON.
+  Future<String> logisticsPortalUrlsJson() =>
+      RustLib.instance.api.crateSdkApiClientHandleLogisticsPortalUrlsJson(
+        that: this,
+      );
+
+  /// Loads one 93001 logistics repair detail as JSON.
+  Future<String> logisticsRepairDetailJson(
+          {required String token, required String repairId}) =>
+      RustLib.instance.api.crateSdkApiClientHandleLogisticsRepairDetailJson(
+          that: this, token: token, repairId: repairId);
 
   /// Explicitly logs out both account domains. Local connection profiles
   /// are not affected.
@@ -16085,6 +20665,34 @@ class ClientHandleImpl extends RustOpaque implements ClientHandle {
       RustLib.instance.api.crateSdkApiClientHandleOverviewDay(
           that: this, date: date, policy: policy);
 
+  /// Lists 93001 campus phonebook entries for a unit (and optional sub-unit) as JSON.
+  Future<String> phonebookListByUnitJson(
+          {required String oneCompanyName,
+          String? twoCompanyName,
+          String? campusCard}) =>
+      RustLib.instance.api.crateSdkApiClientHandlePhonebookListByUnitJson(
+          that: this,
+          oneCompanyName: oneCompanyName,
+          twoCompanyName: twoCompanyName,
+          campusCard: campusCard);
+
+  /// Searches 93001 campus phonebook entries by alias/keyword as JSON.
+  Future<String> phonebookSearchByAliasJson(
+          {required String query, String? campusCard}) =>
+      RustLib.instance.api.crateSdkApiClientHandlePhonebookSearchByAliasJson(
+          that: this, query: query, campusCard: campusCard);
+
+  /// Lists sub-units under a top-level 93001 phonebook unit as JSON.
+  Future<String> phonebookSubUnitsJson({required String oneCompanyName}) =>
+      RustLib.instance.api.crateSdkApiClientHandlePhonebookSubUnitsJson(
+          that: this, oneCompanyName: oneCompanyName);
+
+  /// Lists top-level 93001 campus phonebook units as JSON.
+  Future<String> phonebookTopUnitsJson() =>
+      RustLib.instance.api.crateSdkApiClientHandlePhonebookTopUnitsJson(
+        that: this,
+      );
+
   /// Reads the validated physical-education test report.  The service's own
   /// "no result" answer is reported as `no_result`, not as an error.
   Future<PhysicalExamResultDto> physicalExamResult() =>
@@ -16110,6 +20718,17 @@ class ClientHandleImpl extends RustOpaque implements ClientHandle {
       RustLib.instance.api.crateSdkApiClientHandleRefreshSelfServiceCaptcha(
         that: this,
       );
+
+  /// Reads examination details for one specific course code/sequence/term.
+  Future<ExamReportResultDto> registrarExamCourse(
+          {required String courseCode,
+          required String courseSequence,
+          required String term}) =>
+      RustLib.instance.api.crateSdkApiClientHandleRegistrarExamCourse(
+          that: this,
+          courseCode: courseCode,
+          courseSequence: courseSequence,
+          term: term);
 
   /// Reads the complete examination report for the authenticated stage.
   Future<ExamReportResultDto> registrarExams() =>
@@ -16156,6 +20775,12 @@ class ClientHandleImpl extends RustOpaque implements ClientHandle {
       RustLib.instance.api.crateSdkApiClientHandleReservesSearchResult(
           that: this, bookName: bookName, page: page);
 
+  /// Resolves an INFO portal app roaming URL or `yyfwId` to its target URL.
+  Future<String> resolveInfoAppRedirectUrl(
+          {required String yyfwIdOrRoamingUrl}) =>
+      RustLib.instance.api.crateSdkApiClientHandleResolveInfoAppRedirectUrl(
+          that: this, yyfwIdOrRoamingUrl: yyfwIdOrRoamingUrl);
+
   /// Saves validated dashboard and location preferences to this Client's
   /// verified Identity account. This is a local write and never sends a
   /// request to a campus service.
@@ -16179,6 +20804,13 @@ class ClientHandleImpl extends RustOpaque implements ClientHandle {
           method: method,
           password: password);
 
+  /// Searches department service guide items by keyword as JSON.
+  Future<String> searchInfoDepartmentServiceItemsJson(
+          {required String keyword}) =>
+      RustLib.instance.api
+          .crateSdkApiClientHandleSearchInfoDepartmentServiceItemsJson(
+              that: this, keyword: keyword);
+
   /// Searches campus events via Elasticsearch as JSON.
   Future<String> searchInfoEventsJson(
           {required String keyword,
@@ -16192,6 +20824,27 @@ class ClientHandleImpl extends RustOpaque implements ClientHandle {
           {required String keyword, required int page}) =>
       RustLib.instance.api.crateSdkApiClientHandleSearchInfoPortalAppsJson(
           that: this, keyword: keyword, page: page);
+
+  /// Searches and filters the THOS online service hall catalogue.
+  Future<ServiceHallDirectoryResultDto> searchThosServices(
+          {String? keyword,
+          String? categoryIds,
+          String? unitId,
+          String? firstCharacter,
+          String? department,
+          String? kind,
+          required bool openOnly,
+          required bool forceRefresh}) =>
+      RustLib.instance.api.crateSdkApiClientHandleSearchThosServices(
+          that: this,
+          keyword: keyword,
+          categoryIds: categoryIds,
+          unitId: unitId,
+          firstCharacter: firstCharacter,
+          department: department,
+          kind: kind,
+          openOnly: openOnly,
+          forceRefresh: forceRefresh);
 
   /// Loads graduate self-print applications (`"transcript"` or `"enrollment"`) as JSON.
   Future<String> selfPrintApplicationsJson({required String kind}) => RustLib
@@ -16273,6 +20926,12 @@ class ClientHandleImpl extends RustOpaque implements ClientHandle {
       RustLib.instance.api.crateSdkApiClientHandleSetInfoEventFavorite(
           that: this, eventId: eventId, favorited: favorited);
 
+  /// Likes or unlikes a campus event.
+  Future<void> setInfoEventLike(
+          {required String eventId, required bool liked}) =>
+      RustLib.instance.api.crateSdkApiClientHandleSetInfoEventLike(
+          that: this, eventId: eventId, liked: liked);
+
   /// Likes or unlikes an INFO news article.
   Future<void> setInfoNewsLike({required String xxid, required bool liked}) =>
       RustLib.instance.api.crateSdkApiClientHandleSetInfoNewsLike(
@@ -16283,6 +20942,12 @@ class ClientHandleImpl extends RustOpaque implements ClientHandle {
           {required String yyfwId, required bool favorited}) =>
       RustLib.instance.api.crateSdkApiClientHandleSetInfoPortalAppFavorite(
           that: this, yyfwId: yyfwId, favorited: favorited);
+
+  /// Likes or unlikes a portal app.
+  Future<void> setInfoPortalAppLike(
+          {required String yyfwId, required bool liked}) =>
+      RustLib.instance.api.crateSdkApiClientHandleSetInfoPortalAppLike(
+          that: this, yyfwId: yyfwId, liked: liked);
 
   /// Withdraws one reservation from this Client's latest reservation read.
   ///
@@ -16373,6 +21038,87 @@ class ClientHandleImpl extends RustOpaque implements ClientHandle {
       RustLib.instance.api.crateSdkApiClientHandleSportsResourcesResult(
           that: this, gymId: gymId, itemId: itemId, date: date);
 
+  /// Updates the contact phone number on the 50.tsinghua.edu.cn sports account.
+  Future<void> sportsUpdatePhone({required String phone}) =>
+      RustLib.instance.api
+          .crateSdkApiClientHandleSportsUpdatePhone(that: this, phone: phone);
+
+  /// Submits a sports venue reservation via the new venue API.
+  Future<VenueAddReserveReceiptDto> sportsVenueAddReserve(
+          {required String sceneUuid,
+          String? sceneUseType,
+          required String siteUuid,
+          String? siteType,
+          required String resvKind,
+          required List<String> resvMember,
+          required List<VenueReserveTimeRangeDto> reserveTime,
+          String? payType,
+          String? purchaseUuid,
+          String? lockKey,
+          int? ignoreError,
+          String? captcha}) =>
+      RustLib.instance.api.crateSdkApiClientHandleSportsVenueAddReserve(
+          that: this,
+          sceneUuid: sceneUuid,
+          sceneUseType: sceneUseType,
+          siteUuid: siteUuid,
+          siteType: siteType,
+          resvKind: resvKind,
+          resvMember: resvMember,
+          reserveTime: reserveTime,
+          payType: payType,
+          purchaseUuid: purchaseUuid,
+          lockKey: lockKey,
+          ignoreError: ignoreError,
+          captcha: captcha);
+
+  /// Cancels a sports venue reservation via the new venue API.
+  Future<VenueCancelReserveReceiptDto> sportsVenueCancelReserve(
+          {required String resvUuid}) =>
+      RustLib.instance.api.crateSdkApiClientHandleSportsVenueCancelReserve(
+          that: this, resvUuid: resvUuid);
+
+  /// Reads sports venue reservation history records as JSON.
+  Future<String> sportsVenueHistoryRecordsJson(
+          {required String year,
+          required String startDate,
+          required String endDate,
+          required int pageNum,
+          required int pageSize}) =>
+      RustLib.instance.api.crateSdkApiClientHandleSportsVenueHistoryRecordsJson(
+          that: this,
+          year: year,
+          startDate: startDate,
+          endDate: endDate,
+          pageNum: pageNum,
+          pageSize: pageSize);
+
+  /// Reads sports venue period availability slots as JSON.
+  Future<String> sportsVenuePeriodAvailabilityJson(
+          {required String sceneUuid,
+          required String siteUuid,
+          required String siteType,
+          required String startDate,
+          required String endDate,
+          required String startTime,
+          required String endTime}) =>
+      RustLib.instance.api
+          .crateSdkApiClientHandleSportsVenuePeriodAvailabilityJson(
+              that: this,
+              sceneUuid: sceneUuid,
+              siteUuid: siteUuid,
+              siteType: siteType,
+              startDate: startDate,
+              endDate: endDate,
+              startTime: startTime,
+              endTime: endTime);
+
+  /// Reads sports venue user credit records as JSON.
+  Future<String> sportsVenueUserCreditJson(
+          {required int pageNum, required int pageSize}) =>
+      RustLib.instance.api.crateSdkApiClientHandleSportsVenueUserCreditJson(
+          that: this, pageNum: pageNum, pageSize: pageSize);
+
   /// Starts the SelfService captcha flow using an explicitly requested
   /// stored credential. Passwords remain inside Rust.
   Future<SelfServiceCaptchaDto> startSavedSelfServiceLogin(
@@ -16410,6 +21156,12 @@ class ClientHandleImpl extends RustOpaque implements ClientHandle {
       RustLib.instance.api.crateSdkApiClientHandleSubmitSelfServiceCaptcha(
           that: this, answer: answer, smsCode: smsCode);
 
+  /// Updates the display order of favorited workbench apps.
+  Future<void> updateInfoWorkbenchFavoriteSort({required List<String> scids}) =>
+      RustLib.instance.api
+          .crateSdkApiClientHandleUpdateInfoWorkbenchFavoriteSort(
+              that: this, scids: scids);
+
   /// Updates one local profile and invalidates earlier prepared references.
   Future<NetworkProfileDto> updateNetworkProfile(
           {required String id,
@@ -16442,6 +21194,42 @@ class ClientHandleImpl extends RustOpaque implements ClientHandle {
   Future<WaterUserDto> waterUser({required String deliveryId}) =>
       RustLib.instance.api
           .crateSdkApiClientHandleWaterUser(that: this, deliveryId: deliveryId);
+
+  /// Loads Yuketang card detail as JSON.
+  Future<String> yuketangCardDetailJson(
+          {required BigInt classroomId, required BigInt cardId}) =>
+      RustLib.instance.api.crateSdkApiClientHandleYuketangCardDetailJson(
+          that: this, classroomId: classroomId, cardId: cardId);
+
+  /// Loads Yuketang enrolled courses as JSON.
+  Future<String> yuketangCoursesJson() =>
+      RustLib.instance.api.crateSdkApiClientHandleYuketangCoursesJson(
+        that: this,
+      );
+
+  /// Loads Yuketang classroom activity logs as JSON.
+  Future<String> yuketangLearnLogsJson(
+          {required BigInt classroomId,
+          required int page,
+          required int offset}) =>
+      RustLib.instance.api.crateSdkApiClientHandleYuketangLearnLogsJson(
+          that: this, classroomId: classroomId, page: page, offset: offset);
+
+  /// Loads Yuketang presentation detail as JSON.
+  Future<String> yuketangPresentationJson({required BigInt presentationId}) =>
+      RustLib.instance.api.crateSdkApiClientHandleYuketangPresentationJson(
+          that: this, presentationId: presentationId);
+
+  /// Loads Yuketang lesson replay info as JSON.
+  Future<String> yuketangReplayInfoJson({required BigInt lessonId}) =>
+      RustLib.instance.api.crateSdkApiClientHandleYuketangReplayInfoJson(
+          that: this, lessonId: lessonId);
+
+  /// Loads Yuketang user info as JSON.
+  Future<String> yuketangUserInfoJson() =>
+      RustLib.instance.api.crateSdkApiClientHandleYuketangUserInfoJson(
+        that: this,
+      );
 }
 
 @sealed

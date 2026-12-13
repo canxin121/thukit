@@ -852,6 +852,376 @@ class GraduateProgressOverview {
 
 /// INFO Portal workbench, campus events, portal apps, department guide,
 /// news enhancements, and graduate `zhjw` read-only facade.
+
+// ---------------------------------------------------------------------------
+// 7. Additional INFO Portal DTOs (Workbench, Events, Apps, Search, Profile)
+// ---------------------------------------------------------------------------
+
+class InfoWorkbenchDoneTodo {
+  const InfoWorkbenchDoneTodo({
+    required this.title,
+    required this.url,
+    required this.createdAt,
+  });
+
+  factory InfoWorkbenchDoneTodo.fromJson(Map<String, dynamic> json) =>
+      InfoWorkbenchDoneTodo(
+        title: json['title'] as String? ?? '',
+        url: json['url'] as String? ?? '',
+        createdAt: json['created_at'] as String? ?? '',
+      );
+
+  final String title;
+  final String url;
+  final String createdAt;
+}
+
+class InfoWorkbenchDonePage {
+  const InfoWorkbenchDonePage({
+    required this.page,
+    required this.totalPages,
+    required this.totalRows,
+    required this.items,
+  });
+
+  factory InfoWorkbenchDonePage.fromJson(Map<String, dynamic> json) =>
+      InfoWorkbenchDonePage(
+        page: (json['page'] as num?)?.toInt() ?? 1,
+        totalPages: (json['total_pages'] as num?)?.toInt() ?? 0,
+        totalRows: (json['total_rows'] as num?)?.toInt() ?? 0,
+        items: _decodeList(json['items'], InfoWorkbenchDoneTodo.fromJson),
+      );
+
+  final int page;
+  final int totalPages;
+  final int totalRows;
+  final List<InfoWorkbenchDoneTodo> items;
+}
+
+class InfoFavoriteDepartment {
+  const InfoFavoriteDepartment({
+    required this.code,
+    required this.name,
+  });
+
+  factory InfoFavoriteDepartment.fromJson(Map<String, dynamic> json) =>
+      InfoFavoriteDepartment(
+        code: json['code'] as String? ?? '',
+        name: json['name'] as String? ?? '',
+      );
+
+  final String code;
+  final String name;
+}
+
+class InfoEventMonthDay {
+  const InfoEventMonthDay({
+    required this.date,
+    required this.count,
+    required this.hasEvents,
+  });
+
+  factory InfoEventMonthDay.fromJson(Map<String, dynamic> json) =>
+      InfoEventMonthDay(
+        date: json['date'] as String? ?? '',
+        count: (json['count'] as num?)?.toInt() ?? 0,
+        hasEvents: json['has_events'] as bool? ?? false,
+      );
+
+  final String date;
+  final int count;
+  final bool hasEvents;
+}
+
+class InfoEventSubscriptionRule {
+  const InfoEventSubscriptionRule({
+    required this.id,
+    required this.categories,
+    required this.departments,
+    this.keyword,
+  });
+
+  factory InfoEventSubscriptionRule.fromJson(Map<String, dynamic> json) =>
+      InfoEventSubscriptionRule(
+        id: json['id'] as String? ?? '',
+        categories: _decodeStringList(json['categories']),
+        departments: _decodeStringList(json['departments']),
+        keyword: json['keyword'] as String?,
+      );
+
+  final String id;
+  final List<String> categories;
+  final List<String> departments;
+  final String? keyword;
+}
+
+class InfoEventWriteResult {
+  const InfoEventWriteResult({
+    required this.accepted,
+    this.message,
+    this.objectId,
+  });
+
+  factory InfoEventWriteResult.fromJson(Map<String, dynamic> json) =>
+      InfoEventWriteResult(
+        accepted: json['accepted'] as bool? ?? false,
+        message: json['message'] as String?,
+        objectId: json['object_id'] as String?,
+      );
+
+  final bool accepted;
+  final String? message;
+  final String? objectId;
+}
+
+class PortalUnifiedSearchCounts {
+  const PortalUnifiedSearchCounts({
+    required this.allTotal,
+    required this.newsTotal,
+    required this.eventsTotal,
+    required this.appsTotal,
+    required this.personalTotal,
+  });
+
+  factory PortalUnifiedSearchCounts.fromJson(Map<String, dynamic> json) =>
+      PortalUnifiedSearchCounts(
+        allTotal: (json['all_total'] as num?)?.toInt() ?? 0,
+        newsTotal: (json['news_total'] as num?)?.toInt() ?? 0,
+        eventsTotal: (json['events_total'] as num?)?.toInt() ?? 0,
+        appsTotal: (json['apps_total'] as num?)?.toInt() ?? 0,
+        personalTotal: (json['personal_total'] as num?)?.toInt() ?? 0,
+      );
+
+  final int allTotal;
+  final int newsTotal;
+  final int eventsTotal;
+  final int appsTotal;
+  final int personalTotal;
+}
+
+class PortalUnifiedSearchItem {
+  const PortalUnifiedSearchItem({
+    required this.id,
+    required this.kind,
+    required this.title,
+    this.department,
+    this.publishedAt,
+    this.summary,
+    this.url,
+    this.category,
+    this.location,
+  });
+
+  factory PortalUnifiedSearchItem.fromJson(Map<String, dynamic> json) =>
+      PortalUnifiedSearchItem(
+        id: json['id'] as String? ?? '',
+        kind: json['kind'] as String? ?? 'unknown',
+        title: json['title'] as String? ?? '',
+        department: json['department'] as String?,
+        publishedAt: json['published_at'] as String?,
+        summary: json['summary'] as String?,
+        url: json['url'] as String?,
+        category: json['category'] as String?,
+        location: json['location'] as String?,
+      );
+
+  final String id;
+  final String kind;
+  final String title;
+  final String? department;
+  final String? publishedAt;
+  final String? summary;
+  final String? url;
+  final String? category;
+  final String? location;
+}
+
+class PortalUnifiedSearchPage {
+  const PortalUnifiedSearchPage({
+    required this.page,
+    required this.pageSize,
+    required this.totalRows,
+    required this.totalPages,
+    required this.hasMore,
+    required this.items,
+  });
+
+  factory PortalUnifiedSearchPage.fromJson(Map<String, dynamic> json) =>
+      PortalUnifiedSearchPage(
+        page: (json['page'] as num?)?.toInt() ?? 1,
+        pageSize: (json['page_size'] as num?)?.toInt() ?? 10,
+        totalRows: (json['total_rows'] as num?)?.toInt() ?? 0,
+        totalPages: (json['total_pages'] as num?)?.toInt() ?? 0,
+        hasMore: json['has_more'] as bool? ?? false,
+        items: _decodeList(json['items'], PortalUnifiedSearchItem.fromJson),
+      );
+
+  final int page;
+  final int pageSize;
+  final int totalRows;
+  final int totalPages;
+  final bool hasMore;
+  final List<PortalUnifiedSearchItem> items;
+}
+
+class DepartmentServiceItem {
+  const DepartmentServiceItem({
+    this.id,
+    required this.title,
+    this.departmentName,
+    this.location,
+    this.phone,
+    this.onlineUrl,
+    this.description,
+  });
+
+  factory DepartmentServiceItem.fromJson(Map<String, dynamic> json) =>
+      DepartmentServiceItem(
+        id: json['id'] as String?,
+        title: json['title'] as String? ?? '',
+        departmentName: json['department_name'] as String?,
+        location: json['location'] as String?,
+        phone: json['phone'] as String?,
+        onlineUrl: json['online_url'] as String?,
+        description: json['description'] as String?,
+      );
+
+  final String? id;
+  final String title;
+  final String? departmentName;
+  final String? location;
+  final String? phone;
+  final String? onlineUrl;
+  final String? description;
+}
+
+class InfoHomeNewsItem {
+  const InfoHomeNewsItem({
+    required this.id,
+    required this.title,
+    required this.publishedAt,
+    required this.department,
+    required this.url,
+    required this.isPinned,
+  });
+
+  factory InfoHomeNewsItem.fromJson(Map<String, dynamic> json) =>
+      InfoHomeNewsItem(
+        id: json['id'] as String? ?? '',
+        title: json['title'] as String? ?? '',
+        publishedAt: json['published_at'] as String? ?? '',
+        department: json['department'] as String? ?? '',
+        url: json['url'] as String? ?? '',
+        isPinned: json['is_pinned'] as bool? ?? false,
+      );
+
+  final String id;
+  final String title;
+  final String publishedAt;
+  final String department;
+  final String url;
+  final bool isPinned;
+}
+
+class InfoDownloadedFile {
+  const InfoDownloadedFile({
+    this.filename,
+    this.contentType,
+    required this.bytes,
+  });
+
+  final String? filename;
+  final String? contentType;
+  final Uint8List bytes;
+}
+
+class GraduateEnglishCourseGrade {
+  const GraduateEnglishCourseGrade({
+    required this.courseName,
+    required this.credit,
+    required this.grade,
+    this.gradePoint,
+    required this.semester,
+  });
+
+  factory GraduateEnglishCourseGrade.fromJson(Map<String, dynamic> json) =>
+      GraduateEnglishCourseGrade(
+        courseName: json['course_name'] as String? ?? '',
+        credit: (json['credit'] as num?)?.toDouble() ?? 0.0,
+        grade: json['grade'] as String? ?? '',
+        gradePoint: (json['grade_point'] as num?)?.toDouble(),
+        semester: json['semester'] as String? ?? '',
+      );
+
+  final String courseName;
+  final double credit;
+  final String grade;
+  final double? gradePoint;
+  final String semester;
+}
+
+class GraduateEnglishTranscript {
+  const GraduateEnglishTranscript({
+    required this.stage,
+    this.undergraduateReport,
+    required this.courses,
+  });
+
+  factory GraduateEnglishTranscript.fromJson(Map<String, dynamic> json) =>
+      GraduateEnglishTranscript(
+        stage: json['stage']?.toString() ?? '',
+        undergraduateReport: json['undergraduate_report']?.toString(),
+        courses:
+            _decodeList(json['courses'], GraduateEnglishCourseGrade.fromJson),
+      );
+
+  final String stage;
+  final String? undergraduateReport;
+  final List<GraduateEnglishCourseGrade> courses;
+}
+
+class InfoUserProfile {
+  const InfoUserProfile({
+    required this.userId,
+    this.name,
+    this.unitCode,
+    this.unitName,
+    this.identityType,
+    this.email,
+    this.phone,
+    required this.rawFields,
+  });
+
+  factory InfoUserProfile.fromJson(Map<String, dynamic> json) {
+    final raw = json['raw_fields'];
+    final map = <String, String>{};
+    if (raw is Map<String, dynamic>) {
+      for (final entry in raw.entries) {
+        map[entry.key] = entry.value?.toString() ?? '';
+      }
+    }
+    return InfoUserProfile(
+      userId: json['user_id'] as String? ?? '',
+      name: json['name'] as String?,
+      unitCode: json['unit_code'] as String?,
+      unitName: json['unit_name'] as String?,
+      identityType: json['identity_type'] as String?,
+      email: json['email'] as String?,
+      phone: json['phone'] as String?,
+      rawFields: Map.unmodifiable(map),
+    );
+  }
+
+  final String userId;
+  final String? name;
+  final String? unitCode;
+  final String? unitName;
+  final String? identityType;
+  final String? email;
+  final String? phone;
+  final Map<String, String> rawFields;
+}
+
 class InfoPortalClient {
   InfoPortalClient._(this._handle);
 
@@ -1062,6 +1432,239 @@ class InfoPortalClient {
     );
     return _decodeList(jsonDecode(raw), SelfPrintApplication.fromJson);
   }
+
+  /// Loads additional pending workbench todo groups.
+  Future<List<InfoWorkbenchTodoGroup>> workbenchTodosMore() async {
+    final raw = await _sdkCall(() => _handle.infoWorkbenchTodosMoreJson());
+    return _decodeList(jsonDecode(raw), InfoWorkbenchTodoGroup.fromJson);
+  }
+
+  /// Loads paginated completed workbench todos.
+  Future<InfoWorkbenchDonePage> workbenchTodosDone({int page = 1}) async {
+    final raw = await _sdkCall(
+      () => _handle.infoWorkbenchTodosDoneJson(page: page),
+    );
+    return InfoWorkbenchDonePage.fromJson(
+      jsonDecode(raw) as Map<String, dynamic>,
+    );
+  }
+
+  /// Loads favorited workbench departments.
+  Future<List<InfoFavoriteDepartment>> workbenchFavoriteDepartments() async {
+    final raw = await _sdkCall(
+      () => _handle.infoWorkbenchFavoriteDepartmentsJson(),
+    );
+    return _decodeList(jsonDecode(raw), InfoFavoriteDepartment.fromJson);
+  }
+
+  /// Clears the server-side INFO workbench todo cache.
+  Future<void> clearWorkbenchTodoCache() =>
+      _sdkCall(() => _handle.clearInfoWorkbenchTodoCache());
+
+  /// Updates the display order of favorited workbench apps.
+  Future<void> updateWorkbenchFavoriteSort(List<String> scids) => _sdkCall(
+        () => _handle.updateInfoWorkbenchFavoriteSort(scids: scids),
+      );
+
+  /// Loads monthly campus events calendar counts.
+  Future<List<InfoEventMonthDay>> eventsMonthCalendar({
+    required int year,
+    required int month,
+  }) async {
+    final raw = await _sdkCall(
+      () => _handle.infoEventsMonthCalendarJson(year: year, month: month),
+    );
+    return _decodeList(jsonDecode(raw), InfoEventMonthDay.fromJson);
+  }
+
+  /// Loads campus events for a specific date (`YYYY-MM-DD`).
+  Future<List<InfoEventItem>> eventsDay(String date) async {
+    final raw = await _sdkCall(() => _handle.infoEventsDayJson(date: date));
+    return _decodeList(jsonDecode(raw), InfoEventItem.fromJson);
+  }
+
+  /// Loads paginated subscribed campus events.
+  Future<InfoEventPage> subscribedEvents({
+    bool past = false,
+    int page = 1,
+  }) async {
+    final raw = await _sdkCall(
+      () => _handle.infoSubscribedEventsJson(past: past, page: page),
+    );
+    return InfoEventPage.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+  }
+
+  /// Loads saved campus event subscription rules.
+  Future<List<InfoEventSubscriptionRule>> eventSubscriptionRules() async {
+    final raw = await _sdkCall(
+      () => _handle.infoEventSubscriptionRulesJson(),
+    );
+    return _decodeList(jsonDecode(raw), InfoEventSubscriptionRule.fromJson);
+  }
+
+  /// Adds a campus event subscription rule.
+  Future<InfoEventWriteResult> addEventSubscription({
+    String? categoryCode,
+    String? departmentCode,
+    String? keyword,
+  }) async {
+    final raw = await _sdkCall(
+      () => _handle.addInfoEventSubscriptionJson(
+        categoryCode: categoryCode,
+        departmentCode: departmentCode,
+        keyword: keyword,
+      ),
+    );
+    return InfoEventWriteResult.fromJson(
+      jsonDecode(raw) as Map<String, dynamic>,
+    );
+  }
+
+  /// Deletes a campus event subscription rule by ID.
+  Future<void> deleteEventSubscription(String ruleId) => _sdkCall(
+        () => _handle.deleteInfoEventSubscription(ruleId: ruleId),
+      );
+
+  /// Likes or unlikes a campus event.
+  Future<void> setEventLike(String eventId, {required bool liked}) => _sdkCall(
+        () => _handle.setInfoEventLike(eventId: eventId, liked: liked),
+      );
+
+  /// Loads filtered and paginated portal apps.
+  Future<List<PortalAppEntry>> portalApps({
+    String? categoryCode,
+    String? departmentCode,
+    String? keyword,
+    int page = 1,
+    int pageSize = 20,
+  }) async {
+    final raw = await _sdkCall(
+      () => _handle.infoPortalAppsJson(
+        categoryCode: categoryCode,
+        departmentCode: departmentCode,
+        keyword: keyword,
+        page: page,
+        pageSize: pageSize,
+      ),
+    );
+    return _decodeList(jsonDecode(raw), PortalAppEntry.fromJson);
+  }
+
+  /// Loads suggested portal apps.
+  Future<List<PortalAppEntry>> portalSuggestedApps() async {
+    final raw = await _sdkCall(() => _handle.infoPortalSuggestedAppsJson());
+    return _decodeList(jsonDecode(raw), PortalAppEntry.fromJson);
+  }
+
+  /// Loads the user's favorited portal app IDs.
+  Future<List<String>> portalSelfFavoriteAppIds() =>
+      _sdkCall(() => _handle.infoPortalSelfFavoriteAppIds());
+
+  /// Likes or unlikes a portal app.
+  Future<void> setPortalAppLike(String yyfwId, {required bool liked}) =>
+      _sdkCall(
+        () => _handle.setInfoPortalAppLike(yyfwId: yyfwId, liked: liked),
+      );
+
+  /// Loads unified portal search result counts across categories.
+  Future<PortalUnifiedSearchCounts> unifiedSearchCounts(String keyword) async {
+    final raw = await _sdkCall(
+      () => _handle.infoUnifiedSearchCountsJson(keyword: keyword),
+    );
+    return PortalUnifiedSearchCounts.fromJson(
+      jsonDecode(raw) as Map<String, dynamic>,
+    );
+  }
+
+  /// Executes unified portal search.
+  Future<PortalUnifiedSearchPage> unifiedSearch({
+    required String keyword,
+    int page = 1,
+    int pageSize = 10,
+  }) async {
+    final raw = await _sdkCall(
+      () => _handle.infoUnifiedSearchJson(
+        keyword: keyword,
+        page: page,
+        pageSize: pageSize,
+      ),
+    );
+    return PortalUnifiedSearchPage.fromJson(
+      jsonDecode(raw) as Map<String, dynamic>,
+    );
+  }
+
+  /// Loads department service guide items for one unit code.
+  Future<List<DepartmentServiceItem>> departmentServiceItems(
+    String unitCode,
+  ) async {
+    final raw = await _sdkCall(
+      () => _handle.infoDepartmentServiceItemsJson(unitCode: unitCode),
+    );
+    return _decodeList(jsonDecode(raw), DepartmentServiceItem.fromJson);
+  }
+
+  /// Searches department service guide items by keyword.
+  Future<List<DepartmentServiceItem>> searchDepartmentServiceItems(
+    String keyword,
+  ) async {
+    final raw = await _sdkCall(
+      () => _handle.searchInfoDepartmentServiceItemsJson(keyword: keyword),
+    );
+    return _decodeList(jsonDecode(raw), DepartmentServiceItem.fromJson);
+  }
+
+  /// Loads INFO home news items for a channel ID.
+  Future<List<InfoHomeNewsItem>> homeNews(String channelId) async {
+    final raw = await _sdkCall(
+      () => _handle.infoHomeNewsJson(channelId: channelId),
+    );
+    return _decodeList(jsonDecode(raw), InfoHomeNewsItem.fromJson);
+  }
+
+  /// Checks whether the current user has liked an INFO news article.
+  Future<bool> newsIsLike(String xxid) =>
+      _sdkCall(() => _handle.infoNewsIsLike(xxid: xxid));
+
+  /// Downloads an INFO news attachment by file ID.
+  Future<InfoDownloadedFile> downloadNewsAttachment(String fileId) =>
+      _sdkCall(() async {
+        final dto =
+            await _handle.downloadInfoNewsAttachment(fileId: fileId);
+        return InfoDownloadedFile(
+          filename: dto.filename,
+          contentType: dto.contentType,
+          bytes: dto.bytes,
+        );
+      });
+
+  /// Downloads a graduate self-print transcript PDF as raw bytes.
+  Future<Uint8List> downloadSelfPrintTranscriptPdf(String sqid) => _sdkCall(
+        () => _handle.downloadSelfPrintTranscriptPdf(sqid: sqid),
+      );
+
+  /// Loads the graduate English transcript (`zhjw`).
+  Future<GraduateEnglishTranscript> graduateEnglishTranscript() async {
+    final raw = await _sdkCall(
+      () => _handle.graduateEnglishTranscriptJson(),
+    );
+    return GraduateEnglishTranscript.fromJson(
+      jsonDecode(raw) as Map<String, dynamic>,
+    );
+  }
+
+  /// Loads the INFO portal user profile (`grjbxx`).
+  Future<InfoUserProfile> userProfile() async {
+    final raw = await _sdkCall(() => _handle.infoUserProfileJson());
+    return InfoUserProfile.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+  }
+
+  /// Resolves an INFO portal app roaming URL or `yyfwId` to its target URL.
+  Future<String> resolveAppRedirectUrl(String yyfwIdOrRoamingUrl) => _sdkCall(
+        () => _handle.resolveInfoAppRedirectUrl(
+          yyfwIdOrRoamingUrl: yyfwIdOrRoamingUrl,
+        ),
+      );
 }
 
 List<T> _decodeList<T>(

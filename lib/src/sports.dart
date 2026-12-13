@@ -285,6 +285,243 @@ class SportsClient {
           reservationReferenceId: reservation._id,
         ),
       );
+
+  /// Updates the contact phone number on the 50.tsinghua.edu.cn sports account.
+  Future<void> updatePhone(String phone) =>
+      _sdkCall(() => _handle.sportsUpdatePhone(phone: phone));
+
+  /// Reads sports venue period availability slots.
+  Future<List<VenuePeriodSlot>> readVenuePeriodAvailability({
+    required String sceneUuid,
+    required String siteUuid,
+    required String siteType,
+    required String startDate,
+    required String endDate,
+    required String startTime,
+    required String endTime,
+  }) async {
+    final raw = await _sdkCall(
+      () => _handle.sportsVenuePeriodAvailabilityJson(
+        sceneUuid: sceneUuid,
+        siteUuid: siteUuid,
+        siteType: siteType,
+        startDate: startDate,
+        endDate: endDate,
+        startTime: startTime,
+        endTime: endTime,
+      ),
+    );
+    return _decodeList(jsonDecode(raw), VenuePeriodSlot.fromJson);
+  }
+
+  /// Reads sports venue user credit records.
+  Future<List<VenueCreditRecord>> readVenueUserCredit({
+    int pageNum = 1,
+    int pageSize = 20,
+  }) async {
+    final raw = await _sdkCall(
+      () => _handle.sportsVenueUserCreditJson(
+        pageNum: pageNum,
+        pageSize: pageSize,
+      ),
+    );
+    return _decodeList(jsonDecode(raw), VenueCreditRecord.fromJson);
+  }
+
+  /// Reads sports venue reservation history records.
+  Future<List<VenueHistoryRecord>> readVenueHistoryRecords({
+    required String year,
+    required String startDate,
+    required String endDate,
+    int pageNum = 1,
+    int pageSize = 20,
+  }) async {
+    final raw = await _sdkCall(
+      () => _handle.sportsVenueHistoryRecordsJson(
+        year: year,
+        startDate: startDate,
+        endDate: endDate,
+        pageNum: pageNum,
+        pageSize: pageSize,
+      ),
+    );
+    return _decodeList(jsonDecode(raw), VenueHistoryRecord.fromJson);
+  }
+
+  /// Submits a sports venue reservation via the venue API.
+  Future<VenueAddReserveReceipt> venueAddReserve({
+    required String sceneUuid,
+    String? sceneUseType,
+    required String siteUuid,
+    String? siteType,
+    required String resvKind,
+    required List<String> resvMember,
+    required List<VenueReserveTimeRange> reserveTime,
+    String? payType,
+    String? purchaseUuid,
+    String? lockKey,
+    int? ignoreError,
+    String? captcha,
+  }) =>
+      _sdkCall(() async {
+        final dto = await _handle.sportsVenueAddReserve(
+          sceneUuid: sceneUuid,
+          sceneUseType: sceneUseType,
+          siteUuid: siteUuid,
+          siteType: siteType,
+          resvKind: resvKind,
+          resvMember: resvMember,
+          reserveTime: reserveTime
+              .map(
+                (r) => native.VenueReserveTimeRangeDto(
+                  startTime: r.startTime,
+                  endTime: r.endTime,
+                ),
+              )
+              .toList(growable: false),
+          payType: payType,
+          purchaseUuid: purchaseUuid,
+          lockKey: lockKey,
+          ignoreError: ignoreError,
+          captcha: captcha,
+        );
+        return VenueAddReserveReceipt(
+          outcome: dto.outcome,
+          resvIds: List.unmodifiable(dto.resvIds),
+          hasPeriodConflict: dto.hasPeriodConflict,
+          code: dto.code == null ? null : _platformInt64ToBigInt(dto.code!),
+        );
+      });
+
+  /// Cancels a sports venue reservation via the venue API.
+  Future<VenueCancelReserveReceipt> venueCancelReserve(String resvUuid) =>
+      _sdkCall(() async {
+        final dto =
+            await _handle.sportsVenueCancelReserve(resvUuid: resvUuid);
+        return VenueCancelReserveReceipt(
+          outcome: dto.outcome,
+          code: dto.code == null ? null : _platformInt64ToBigInt(dto.code!),
+        );
+      });
+}
+
+class VenuePeriodSlot {
+  const VenuePeriodSlot({
+    required this.currentDate,
+    required this.available,
+    required this.openRanges,
+  });
+
+  factory VenuePeriodSlot.fromJson(Map<String, dynamic> json) {
+    final rawRanges = json['open_ranges'];
+    final ranges = <(String, String)>[];
+    if (rawRanges is List<dynamic>) {
+      for (final item in rawRanges) {
+        if (item is List<dynamic> && item.length >= 2) {
+          ranges.add((item[0].toString(), item[1].toString()));
+        }
+      }
+    }
+    return VenuePeriodSlot(
+      currentDate: json['current_date'] as String? ?? '',
+      available: json['available'] as bool? ?? false,
+      openRanges: List.unmodifiable(ranges),
+    );
+  }
+
+  final String currentDate;
+  final bool available;
+  final List<(String, String)> openRanges;
+}
+
+class VenueCreditRecord {
+  const VenueCreditRecord({
+    required this.sceneName,
+    required this.occurDate,
+    required this.score,
+    required this.kindType,
+    required this.active,
+    required this.memo,
+  });
+
+  factory VenueCreditRecord.fromJson(Map<String, dynamic> json) =>
+      VenueCreditRecord(
+        sceneName: json['scene_name'] as String? ?? '',
+        occurDate: json['occur_date'] as String? ?? '',
+        score: (json['score'] as num?)?.toInt() ?? 0,
+        kindType: json['kind_type'] as String? ?? '',
+        active: json['active'] as bool? ?? false,
+        memo: json['memo'] as String? ?? '',
+      );
+
+  final String sceneName;
+  final String occurDate;
+  final int score;
+  final String kindType;
+  final bool active;
+  final String memo;
+}
+
+class VenueHistoryRecord {
+  const VenueHistoryRecord({
+    required this.resvUuid,
+    required this.sceneName,
+    required this.siteNames,
+    required this.title,
+    required this.resvTime,
+    required this.status,
+  });
+
+  factory VenueHistoryRecord.fromJson(Map<String, dynamic> json) =>
+      VenueHistoryRecord(
+        resvUuid: json['resv_uuid'] as String? ?? '',
+        sceneName: json['scene_name'] as String? ?? '',
+        siteNames: _decodeStringList(json['site_names']),
+        title: json['title'] as String? ?? '',
+        resvTime: json['resv_time'] as String? ?? '',
+        status: json['status'] as String? ?? '',
+      );
+
+  final String resvUuid;
+  final String sceneName;
+  final List<String> siteNames;
+  final String title;
+  final String resvTime;
+  final String status;
+}
+
+class VenueReserveTimeRange {
+  const VenueReserveTimeRange({
+    required this.startTime,
+    required this.endTime,
+  });
+
+  final String startTime;
+  final String endTime;
+}
+
+class VenueAddReserveReceipt {
+  const VenueAddReserveReceipt({
+    required this.outcome,
+    required this.resvIds,
+    required this.hasPeriodConflict,
+    this.code,
+  });
+
+  final String outcome;
+  final List<String> resvIds;
+  final bool hasPeriodConflict;
+  final BigInt? code;
+}
+
+class VenueCancelReserveReceipt {
+  const VenueCancelReserveReceipt({
+    required this.outcome,
+    this.code,
+  });
+
+  final String outcome;
+  final BigInt? code;
 }
 
 ReadResult<SportsResources> _sportsResources(
