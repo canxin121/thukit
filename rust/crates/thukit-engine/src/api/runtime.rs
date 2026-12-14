@@ -25427,6 +25427,62 @@ impl CampusRuntime {
     /// opens directly into an authenticated campus page without bouncing to
     /// `id.tsinghua.edu.cn` (which would prompt for 2FA due to missing WebView
     /// device-fingerprint localStorage) or hitting broken legacy deep links.
+    async fn ensure_live_learn_session_for_webview(
+        &mut self,
+        user: &UserIdentity,
+    ) -> Result<(), String> {
+        let transport = self.identity.transport().clone();
+        let was_already_proven = self
+            .coordinator
+            .registry()
+            .snapshot_for(ServiceId::Learn)
+            .state
+            == ServiceSessionState::Authenticated
+            && self.service_session_is_proven(ServiceId::Learn);
+
+        match self.ensure_learn_session(&transport, user).await {
+            Ok((mut learn, _csrf)) => {
+                if !was_already_proven {
+                    return Ok(());
+                }
+                // Learn Tomcat sessions can expire server-side while WebVPN stays
+                // valid. Probe the course home once before handing off to WebView
+                // so a stale JSESSIONID is refreshed instead of showing 登录失效.
+                let still_alive = match learn.execute_reference_course_home(&transport).await {
+                    Ok(home) if home.status == reqwest::StatusCode::OK => learn
+                        .map_http_response(&home)
+                        .map(|mapped| {
+                            matches!(
+                                mapped.classification,
+                                LearnPageClassification::Authenticated
+                            )
+                        })
+                        .unwrap_or(false),
+                    _ => false,
+                };
+                if still_alive {
+                    return Ok(());
+                }
+                self.invalidate_learn_session();
+                match self.ensure_learn_session(&transport, user).await {
+                    Ok(_) => Ok(()),
+                    Err(_) => {
+                        self.invalidate_learn_session();
+                        self.invalidate_service_session(ServiceId::Info);
+                        self.ensure_learn_session(&transport, user).await.map(|_| ())
+                    }
+                }
+            }
+            Err(_) => {
+                // If Info session was stale, additional_roaming("3E401364...") fails.
+                // Invalidate both Learn & Info and retry once cleanly.
+                self.invalidate_learn_session();
+                self.invalidate_service_session(ServiceId::Info);
+                self.ensure_learn_session(&transport, user).await.map(|_| ())
+            }
+        }
+    }
+
     pub async fn prepare_webview_session(
         &mut self,
         target_url: String,
@@ -25464,10 +25520,24 @@ impl CampusRuntime {
                     // roaming URL and wrap it in WebVPN HTTPS.
                     match self.ensure_info_reader_session(&user).await {
                         Ok(()) => {
-                            let roaming_res = match self.info_adapter.as_ref() {
+                            let mut roaming_res = match self.info_adapter.as_ref() {
                                 Some(info) => info.resolve_roaming_url(&yyfwid).await,
                                 None => Err(crate::info_session::InfoSessionError::LoginRequired),
                             };
+                            if matches!(
+                                roaming_res,
+                                Err(crate::info_session::InfoSessionError::LoginRequired)
+                            ) {
+                                self.invalidate_service_session(ServiceId::Info);
+                                if self.ensure_info_reader_session(&user).await.is_ok() {
+                                    roaming_res = match self.info_adapter.as_ref() {
+                                        Some(info) => info.resolve_roaming_url(&yyfwid).await,
+                                        None => Err(
+                                            crate::info_session::InfoSessionError::LoginRequired,
+                                        ),
+                                    };
+                                }
+                            }
                             match roaming_res {
                                 Ok(opaque) => {
                                     match crate::webview_session::validate_tsinghua_roaming_url(
@@ -25512,9 +25582,12 @@ impl CampusRuntime {
                         .map(str::to_ascii_lowercase)
                         .unwrap_or_default();
 
-                    if host == "learn.tsinghua.edu.cn" {
-                        let transport = self.identity.transport().clone();
-                        let _ = self.ensure_learn_session(&transport, &user).await;
+                    if crate::webview_session::is_learn_webview_target(&normalized) {
+                        if self.ensure_live_learn_session_for_webview(&user).await.is_err() {
+                            extra_note = Some(String::from(
+                                "网络学堂会话刷新未完成，若提示登录失效请点击刷新重试",
+                            ));
+                        }
                     } else if host == "thos.tsinghua.edu.cn" {
                         if self.ensure_info_reader_session(&user).await.is_ok() {
                             if let Some(info) = self.info_adapter.as_ref() {

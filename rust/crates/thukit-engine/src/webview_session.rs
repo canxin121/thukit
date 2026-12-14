@@ -24,7 +24,7 @@ const LEARN_WEBVPN_MAPPING: &str =
     "77726476706e69737468656265737421fcf2408e297e7c4377068ea48d546d30ca8cc97bcc";
 const WEBVPN_CIPHER_KEY: &[u8; 16] = b"wrdvpnisthebest!";
 const WEBVPN_CIPHER_IV_HEX: &str = "77726476706e69737468656265737421";
-const WEBVPN_TICKET_COOKIE_NAME: &str = "wengine_vpn_ticketwebvpn_tsinghua_edu_cn";
+const WEBVPN_TICKET_COOKIE_PREFIX: &str = "wengine_vpn_ticket";
 
 /// One non-expired HTTP cookie handed off to a domain-allowlisted WebView.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -277,13 +277,36 @@ pub fn map_tsinghua_url_to_webvpn(url: &Url, webvpn_origin: &Url) -> Result<Url,
     Ok(mapped)
 }
 
+fn is_webvpn_ticket_cookie(name: &str) -> bool {
+    name == WEBVPN_TICKET_COOKIE_PREFIX || name.starts_with(WEBVPN_TICKET_COOKIE_PREFIX)
+}
+
+/// Returns whether `url` targets Web Learning (`learn.tsinghua.edu.cn`) either
+/// directly or via its Tsinghua WebVPN HTTPS mapping prefix.
+pub(crate) fn is_learn_webview_target(url: &Url) -> bool {
+    let Some(host) = url.host_str().map(str::to_ascii_lowercase) else {
+        return false;
+    };
+    if host == LEARN_HOST {
+        return true;
+    }
+    if host == WEBVPN_HOST {
+        let prefix = format!("/https/{LEARN_WEBVPN_MAPPING}");
+        return url.path() == prefix || url.path().starts_with(&format!("{prefix}/"));
+    }
+    false
+}
+
 /// Returns whether the cookie jar currently holds an unexpired WebVPN ticket
-/// cookie on `webvpn.tsinghua.edu.cn`.
+/// cookie (`wengine_vpn_ticket` or host-suffixed `wengine_vpn_ticket*`) on
+/// `webvpn.tsinghua.edu.cn`.
 pub(crate) fn jar_has_webvpn_session(jar: &CampusCookieStore) -> bool {
     let webvpn_url = Url::parse(WEBVPN_ORIGIN).expect("static webvpn origin");
     jar.with_cookie_store(|store| {
         store.iter_unexpired().any(|cookie| {
-            cookie.name() == WEBVPN_TICKET_COOKIE_NAME && cookie.domain.matches(&webvpn_url)
+            is_webvpn_ticket_cookie(cookie.name())
+                && !cookie.value().trim().is_empty()
+                && cookie.domain.matches(&webvpn_url)
         })
     })
     .unwrap_or(false)
@@ -854,5 +877,65 @@ mod tests {
         assert!(names.contains(&"JSESSIONID"));
         assert!(names.contains(&"XSRF-TOKEN"));
         assert!(!names.contains(&"INFO_ONLY"));
+    }
+
+    #[test]
+    fn jar_has_webvpn_session_accepts_live_wengine_vpn_ticket_and_legacy_suffix() {
+        use reqwest::cookie::CookieStore as ReqwestCookieStore;
+        use reqwest::header::HeaderValue;
+
+        let webvpn_url = Url::parse("https://webvpn.tsinghua.edu.cn/").unwrap();
+        let add = |jar: &CampusCookieStore, raw: &str, url: &Url| {
+            let header = HeaderValue::from_str(raw).unwrap();
+            let mut iter = std::iter::once(&header);
+            jar.set_cookies(&mut iter, url);
+        };
+
+        let live_jar = CampusCookieStore::default();
+        add(
+            &live_jar,
+            "wengine_vpn_ticket=wrdvpn1-live123; Path=/; HttpOnly",
+            &webvpn_url,
+        );
+        assert!(jar_has_webvpn_session(&live_jar));
+
+        let legacy_jar = CampusCookieStore::default();
+        add(
+            &legacy_jar,
+            "wengine_vpn_ticketwebvpn_tsinghua_edu_cn=legacy456; Path=/; Secure; HttpOnly",
+            &webvpn_url,
+        );
+        assert!(jar_has_webvpn_session(&legacy_jar));
+
+        let empty_val_jar = CampusCookieStore::default();
+        add(
+            &empty_val_jar,
+            "wengine_vpn_ticket=; Path=/; HttpOnly",
+            &webvpn_url,
+        );
+        assert!(!jar_has_webvpn_session(&empty_val_jar));
+
+        let other_host_jar = CampusCookieStore::default();
+        let learn_url = Url::parse("https://learn.tsinghua.edu.cn/").unwrap();
+        add(
+            &other_host_jar,
+            "wengine_vpn_ticket=wronghost; Path=/; HttpOnly",
+            &learn_url,
+        );
+        assert!(!jar_has_webvpn_session(&other_host_jar));
+    }
+
+    #[test]
+    fn is_learn_webview_target_matches_direct_and_webvpn_mapped_learn_urls() {
+        let direct =
+            Url::parse("https://learn.tsinghua.edu.cn/f/wlxt/index/course/student/").unwrap();
+        let mapped = Url::parse(
+            "https://webvpn.tsinghua.edu.cn/https/77726476706e69737468656265737421fcf2408e297e7c4377068ea48d546d30ca8cc97bcc/f/wlxt/kczy/zy/student/beforePageList?wlkcid=123",
+        )
+        .unwrap();
+        let other = Url::parse("https://info.tsinghua.edu.cn/index.jsp").unwrap();
+        assert!(is_learn_webview_target(&direct));
+        assert!(is_learn_webview_target(&mapped));
+        assert!(!is_learn_webview_target(&other));
     }
 }
