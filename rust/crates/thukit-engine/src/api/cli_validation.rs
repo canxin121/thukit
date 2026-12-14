@@ -1546,7 +1546,12 @@ async fn execute_case(
         }
         "info_news" => {
             let page = runtime.load_info_news(1, 10, None, None).await?;
-            evidence.article = page.items.first().map(|i| i.link.clone());
+            evidence.article = page
+                .items
+                .iter()
+                .find(|i| !i.id.trim().is_empty())
+                .map(|i| i.id.clone())
+                .or_else(|| page.items.first().map(|i| i.link.clone()));
             return Ok(Outcome::Passed(Some(page.items.len())));
         }
         "info_catalog" => {

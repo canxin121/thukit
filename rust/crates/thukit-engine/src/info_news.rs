@@ -1385,7 +1385,26 @@ pub fn parse_news_detail(body: &str) -> Result<NewsDetail, NewsParseError> {
             .and_then(Value::as_object)
             .ok_or_else(|| detail_malformed("object.xxDto", "xxDto must be an object"))?;
         let title = detail_required_string(dto, "bt")?;
-        let content = detail_required_string(dto, "nr")?;
+        let nr_was_null = matches!(dto.get("nr"), Some(Value::Null));
+        let content = match dto.get("nr") {
+            Some(Value::String(value)) => value.as_str(),
+            Some(Value::Null) => dto
+                .get("nr_show")
+                .and_then(Value::as_str)
+                .filter(|v| !v.trim().is_empty())
+                .or_else(|| {
+                    dto.get("nr_en")
+                        .and_then(Value::as_str)
+                        .filter(|v| !v.trim().is_empty())
+                })
+                .or_else(|| {
+                    dto.get("zxurl")
+                        .and_then(Value::as_str)
+                        .filter(|v| !v.trim().is_empty())
+                })
+                .unwrap_or(""),
+            _ => return Err(detail_required_string(dto, "nr").unwrap_err()),
+        };
         // The reference uses HTML entity decoding, not decodeURIComponent.
         // A literal '%' in prose and percent escapes inside embedded URLs must
         // remain untouched; neither field is an encoded request parameter.
@@ -1396,10 +1415,16 @@ pub fn parse_news_detail(body: &str) -> Result<NewsDetail, NewsParseError> {
         if title.is_empty() || title.chars().any(char::is_control) {
             return Err(detail_malformed("object.xxDto.bt", "invalid title"));
         }
-        let content_html = decode_html_entities_only(content)
+        let mut content_html = decode_html_entities_only(content)
             .map_err(|reason| detail_malformed("object.xxDto.nr", &reason))?;
         if content_html.trim().is_empty() {
-            return Err(detail_malformed("object.xxDto.nr", "content is empty"));
+            if nr_was_null {
+                // External-link or attachment-only notices may return `nr: null`
+                // without `nr_show`/`zxurl`; fall back to the already-validated title.
+                content_html = title.clone();
+            } else {
+                return Err(detail_malformed("object.xxDto.nr", "content is empty"));
+            }
         }
         validate_detail_html(&content_html)
             .map_err(|reason| detail_malformed("object.xxDto.nr", &reason))?;

@@ -36,7 +36,7 @@ pub const CLOUD_SERVER_INFO_PATH: &str = "/api2/server-info/";
 /// Libraries list endpoint (`GET`, authenticated).
 pub const CLOUD_REPOS_PATH: &str = "/api2/repos/";
 /// Seafile Pro file search endpoint (`GET`, authenticated).
-pub const CLOUD_SEARCH_FILE_PATH: &str = "/api/v2.1/search-file/";
+pub const CLOUD_SEARCH_FILE_PATH: &str = "/api2/search/";
 /// Share links list endpoint (`GET`, authenticated).
 pub const CLOUD_SHARE_LINKS_PATH: &str = "/api/v2.1/share-links/";
 /// Account info endpoint (`GET`, authenticated).
@@ -308,6 +308,8 @@ impl CloudAdapter {
         let mut params: Vec<(&str, String)> = vec![("q", trimmed.to_owned())];
         if let Some(id) = repo_id {
             params.push(("search_repo", validate_repo_id(id)?.to_owned()));
+        } else {
+            params.push(("search_repo", "all".to_owned()));
         }
         if let Some(p) = page {
             if p == 0 {

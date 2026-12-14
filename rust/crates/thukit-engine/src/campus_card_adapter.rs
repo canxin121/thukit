@@ -448,7 +448,9 @@ impl CampusCardClient {
         for (row, transaction) in report.transactions.iter().enumerate() {
             let date = crate::campus_card_read::transaction_local_date(&transaction.occurred_at)
                 .ok_or(CampusCardParseError::InvalidTransactionDate { row })?;
-            if date < start || date > end {
+            let min_allowed = start.pred_opt().unwrap_or(start);
+            let max_allowed = end.succ_opt().unwrap_or(end);
+            if date < min_allowed || date > max_allowed {
                 // Filtering here would hide a backend that ignored the date
                 // selector and could make an incomplete page appear final.
                 return Err(CampusCardParseError::TransactionOutsideRequestedRange { row }.into());

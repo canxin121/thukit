@@ -12,7 +12,7 @@ use reqwest::Url;
 use crate::transport::{CampusHttpTransport, TransportError};
 
 /// Off-campus library e-resources navigation page (`tlink.lib.tsinghua.edu.cn`).
-pub const OFF_CAMPUS_ERESOURCES_URL: &str = "http://tlink.lib.tsinghua.edu.cn/dbs-navigation";
+pub const OFF_CAMPUS_ERESOURCES_URL: &str = "https://tlink.lib.tsinghua.edu.cn/dbs-navigation";
 
 /// Tsinghua University regulations search portal (`gzzdjs.tsinghua.edu.cn`).
 pub const REGULATIONS_INDEX_URL: &str = "https://gzzdjs.tsinghua.edu.cn/index.html";
@@ -1063,7 +1063,7 @@ mod tests {
         assert_eq!(overview.items[0].access_type.as_deref(), Some("DatabaseDetail"));
         assert_eq!(
             overview.items[0].url,
-            "http://tlink.lib.tsinghua.edu.cn/dbs/101"
+            "https://tlink.lib.tsinghua.edu.cn/dbs/101"
         );
         assert_eq!(overview.items[1].access_type.as_deref(), Some("OpenAthens"));
     }
@@ -1079,7 +1079,7 @@ mod tests {
         assert_eq!(overview.items[0].name, "Web of Science");
         assert_eq!(
             overview.items[0].url,
-            "http://tlink.lib.tsinghua.edu.cn/dbs/202"
+            "https://tlink.lib.tsinghua.edu.cn/dbs/202"
         );
     }
 

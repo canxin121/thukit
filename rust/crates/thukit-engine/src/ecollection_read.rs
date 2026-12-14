@@ -510,22 +510,33 @@ pub fn parse_journal_page_json(
         let Some(obj) = item.as_object() else {
             continue;
         };
-        let Some(title) = pick_string(obj, &["title", "journalTitle", "name", "jname"]) else {
+        let Some(title) = pick_string(
+            obj,
+            &["azTitleDisp", "azTitle", "title", "journalTitle", "name", "jname"],
+        ) else {
             continue;
         };
-        let id = pick_string(obj, &["id", "journalId", "mmsid", "mmsId"]).unwrap_or_default();
+        let id = pick_string(
+            obj,
+            &["azId", "azMmsId", "id", "journalId", "mmsid", "mmsId"],
+        )
+        .unwrap_or_default();
         items.push(EcollectionJournalItem {
             id,
             title,
-            issn: pick_string(obj, &["issn", "ISSN", "pissn"]),
-            eissn: pick_string(obj, &["eissn", "EISSN", "eIssn"]),
+            issn: pick_string(obj, &["azIssn", "issn", "ISSN", "pissn"]),
+            eissn: pick_string(obj, &["azIssn2", "eissn", "EISSN", "eIssn"]),
             publisher: pick_string(obj, &["publisher", "press"]),
-            subject: pick_string(obj, &["subject", "subjectName", "subjects"]),
+            subject: pick_string(
+                obj,
+                &["subjectcategray", "subjectfirstlevel", "subject", "subjectName", "subjects"],
+            ),
             language: pick_string(obj, &["language", "lang"]),
             url: pick_string(obj, &["url", "accessUrl", "link", "journalUrl"]),
             coverage: pick_string(obj, &["coverage", "fullTextCoverage", "years"]),
             open_access: obj
-                .get("openAccess")
+                .get("azIsFree")
+                .or_else(|| obj.get("openAccess"))
                 .or_else(|| obj.get("isOa"))
                 .or_else(|| obj.get("oa"))
                 .and_then(value_as_bool),
@@ -560,8 +571,11 @@ pub fn parse_subjects_json(body: &str) -> Result<Vec<EcollectionSubject>, Ecolle
         out.push(EcollectionSubject {
             id,
             name,
-            name_en: pick_string(obj, &["nameEn", "enName", "englishName", "subjectEnName"]),
-            parent_id: pick_string(obj, &["parentId", "parent_id", "pid"]),
+            name_en: pick_string(
+                obj,
+                &["ename", "nameEn", "enName", "englishName", "subjectEnName"],
+            ),
+            parent_id: pick_string(obj, &["parentid", "parentId", "parent_id", "pid"]),
             count: pick_u64(obj, &["count", "num", "total", "journalCount", "dbCount"]),
         });
     }

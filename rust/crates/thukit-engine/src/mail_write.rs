@@ -380,11 +380,17 @@ impl MailWriteAdapter {
         }
     }
 
+    fn join_path(&self, path: &str) -> Result<Url, MailWriteError> {
+        let mut base = self.base_url.clone();
+        if !base.path().ends_with('/') {
+            base.set_path(&format!("{}/", base.path()));
+        }
+        base.join(path.trim_start_matches('/'))
+            .map_err(|err| MailWriteError::InvalidBaseUrl(err.to_string()))
+    }
+
     fn rpc_url(&self, func: &str) -> Result<Url, MailWriteError> {
-        let mut url = self
-            .base_url
-            .join(MAIL_JSON_RPC_PATH)
-            .map_err(|err| MailWriteError::InvalidBaseUrl(err.to_string()))?;
+        let mut url = self.join_path(MAIL_JSON_RPC_PATH)?;
         url.query_pairs_mut()
             .append_pair("sid", &self.sid)
             .append_pair("func", func);
@@ -397,11 +403,12 @@ impl MailWriteAdapter {
         payload: &Value,
     ) -> Result<reqwest::Request, MailWriteError> {
         let url = self.rpc_url(func)?;
-        let referer = self
-            .base_url
-            .join(MAIL_ENTRY_PATH)
-            .map_err(|err| MailWriteError::InvalidBaseUrl(err.to_string()))?;
+        let mut referer = self.join_path(MAIL_ENTRY_PATH)?;
+        referer.query_pairs_mut().append_pair("sid", &self.sid);
         let referer_header = HeaderValue::from_str(referer.as_str())
+            .map_err(|err| MailWriteError::InvalidBaseUrl(err.to_string()))?;
+        let origin_str = self.base_url.origin().ascii_serialization();
+        let origin_header = HeaderValue::from_str(&origin_str)
             .map_err(|err| MailWriteError::InvalidBaseUrl(err.to_string()))?;
         let serialized = serde_json::to_string(payload)
             .map_err(|err| MailWriteError::Parse(err.to_string()))?;
@@ -411,7 +418,9 @@ impl MailWriteAdapter {
             .post(url)
             .header(ACCEPT, "text/x-json, application/json, */*")
             .header(CONTENT_TYPE, COREMAIL_JSON_CONTENT_TYPE)
+            .header(reqwest::header::ORIGIN, origin_header)
             .header(REFERER, referer_header)
+            .header("X-Requested-With", "XMLHttpRequest")
             .body(serialized)
             .build()
             .map_err(|err| MailWriteError::Transport(TransportError::Request(err)))
@@ -637,8 +646,8 @@ pub fn parse_compose_response(body: &str, action: &str) -> Result<MailComposeRes
             (!trimmed.is_empty()).then(|| trimmed.to_owned())
         }
         Some(Value::Object(obj)) => obj
-            .get("id")
-            .or_else(|| obj.get("mid"))
+            .get("mid")
+            .or_else(|| obj.get("id"))
             .and_then(Value::as_str)
             .map(str::trim)
             .filter(|s| !s.is_empty())
@@ -779,7 +788,7 @@ mod tests {
         );
         assert_eq!(
             req.headers().get(REFERER).and_then(|v| v.to_str().ok()),
-            Some("https://mails.tsinghua.edu.cn/coremail/")
+            Some("https://mails.tsinghua.edu.cn/coremail/?sid=TESTSID12345")
         );
 
         let payload: Value =

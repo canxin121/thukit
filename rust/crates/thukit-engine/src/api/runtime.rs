@@ -4247,6 +4247,9 @@ pub struct CampusRuntime {
     // Account-scoped verified Tsinghua Mail address observed during mail reads.
     cached_mail_email_owner: Option<String>,
     cached_mail_email: Option<String>,
+    mail_base_url: Option<Url>,
+    mail_sid: Option<String>,
+    ereserves_token: Option<String>,
     // The WebVPN/OAuth/Identity origin graph is part of the Rust runtime's
     // authenticated transport boundary. Production uses the current THU
     // deployment; loopback fixtures may inject a fully validated graph so
@@ -5278,6 +5281,9 @@ impl CampusRuntime {
             cached_info_raw_phone: None,
             cached_mail_email_owner: None,
             cached_mail_email: None,
+            mail_base_url: None,
+            mail_sid: None,
+            ereserves_token: None,
             webvpn_identity_config,
         };
 
@@ -11346,6 +11352,18 @@ impl CampusRuntime {
             let replay_fence = self.identity.transport().replay_fence();
             let mut result =
                 Self::fetch_info_news_detail_once(adapter, &self.coordinator, &link).await;
+            if bound_link.is_some()
+                && link != article_id
+                && !article_id.contains("://")
+                && !article_id.starts_with('/')
+                && matches!(
+                    &result,
+                    Err(InfoSessionError::LoginRequired | InfoSessionError::NewsUnexpectedOrigin)
+                )
+            {
+                result =
+                    Self::fetch_info_news_detail_once(adapter, &self.coordinator, &article_id).await;
+            }
             if matches!(&result, Err(InfoSessionError::LoginRequired)) {
                 self.invalidate_service_session(ServiceId::Info);
                 // A typed login response can authorize session reconciliation,
@@ -19553,6 +19571,40 @@ impl CampusRuntime {
                 adapter.search_with_proof(book_name, page).await
             };
             if result.is_err() {
+                // First try upgraded `ereserves.lib.tsinghua.edu.cn` JSON API when
+                // legacy WebVPN `reserves.lib.tsinghua.edu.cn` is unavailable (only on live host).
+                let is_live_webvpn = self
+                    .reserves_adapter
+                    .as_ref()
+                    .and_then(|a| a.transport().client().get("https://ereserves.lib.tsinghua.edu.cn").build().ok())
+                    .is_some()
+                    && self
+                        .webvpn_identity_config
+                        .identity_origin()
+                        .host_str()
+                        .is_some_and(|h| h.ends_with(".tsinghua.edu.cn"));
+                if is_live_webvpn {
+                    if let Some(token) = self.ensure_ereserves_token().await {
+                        if let Some(adapter) = self.reserves_adapter.as_ref() {
+                            let eres = adapter.search_ereserves_with_proof(&token, book_name, page).await;
+                            if eres.is_ok() {
+                                result = eres;
+                            } else if matches!(&eres, Err(e) if e.is_session_expired()) {
+                                self.ereserves_token = None;
+                                if let Some(fresh) = self.ensure_ereserves_token().await {
+                                    if let Some(adapter) = self.reserves_adapter.as_ref() {
+                                        let retry = adapter.search_ereserves_with_proof(&fresh, book_name, page).await;
+                                        if retry.is_ok() {
+                                            result = retry;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if result.is_err() {
                 self.invalidate_reserves_session();
                 self.establish_identity_app_target(&user, ServiceSecondFactorTarget::Reserves)
                     .await?;
@@ -19642,7 +19694,12 @@ impl CampusRuntime {
             let user = self.ensure_identity_user_for_live_read().await?;
             self.ensure_reserves_reader_session(&user).await?;
 
-            let mut result = {
+            let mut result = if let Some(token) = self.ereserves_token.clone() {
+                let Some(adapter) = self.reserves_adapter.as_ref() else {
+                    return self.fail("教参服务会话未建立");
+                };
+                adapter.detail_ereserves_with_proof(&token, reference).await
+            } else {
                 let Some(adapter) = self.reserves_adapter.as_ref() else {
                     return self.fail("教参服务会话未建立");
                 };
@@ -22044,9 +22101,6 @@ impl CampusRuntime {
 
     fn record_error(&mut self, error: impl std::fmt::Display) -> String {
         let raw = error.to_string();
-        if std::env::var_os("THUKIT_CHECK_DEBUG_ERR").is_some() {
-            eprintln!("[RAW_ERR] {}", raw);
-        }
         let message = public_error(raw);
         self.last_error = Some(message.clone());
         message
@@ -22491,6 +22545,8 @@ impl CampusRuntime {
         self.cached_info_raw_phone = None;
         self.cached_mail_email_owner = None;
         self.cached_mail_email = None;
+        self.mail_base_url = None;
+        self.mail_sid = None;
         self.thos = thos_runtime::ThosRuntimeState::default();
         self.invalidate_info_news_links();
         self.info_subscription_selectors.clear();
@@ -25960,25 +26016,35 @@ impl CampusRuntime {
         Err(String::from("缺少有效学期编号，请指定学期（例如 2025-2026-2）"))
     }
 
-    fn build_course_selection_adapter(
-        &self,
+    async fn build_course_selection_adapter(
+        &mut self,
     ) -> Result<(crate::course_selection_read::CourseSelectionAdapter, &'static str), String> {
-        let (config, stage_label) = if self.stage == AcademicStage::Graduate {
+        let (stage, stage_label) = if self.stage == AcademicStage::Graduate {
             (
-                crate::course_selection_read::CourseSelectionAdapterConfig::graduate_default()
-                    .map_err(|e| format!("选课适配器初始化失败: {e}"))?,
+                crate::course_selection_read::CourseSelectionStage::Graduate,
                 "graduate",
             )
         } else {
             (
-                crate::course_selection_read::CourseSelectionAdapterConfig::undergraduate_default()
-                    .map_err(|e| format!("选课适配器初始化失败: {e}"))?,
+                crate::course_selection_read::CourseSelectionStage::Undergraduate,
                 "undergraduate",
             )
         };
+        let base_url = match self.ensure_zhjw_base_url().await {
+            Ok(url) => url,
+            Err(_) => {
+                let config = if self.stage == AcademicStage::Graduate {
+                    crate::course_selection_read::CourseSelectionAdapterConfig::graduate_default()
+                } else {
+                    crate::course_selection_read::CourseSelectionAdapterConfig::undergraduate_default()
+                }
+                .map_err(|e| format!("选课适配器初始化失败: {e}"))?;
+                config.base_url().clone()
+            }
+        };
         let adapter = crate::course_selection_read::CourseSelectionAdapter::with_transport(
-            config.base_url().clone(),
-            config.stage(),
+            base_url,
+            stage,
             self.identity.transport().clone(),
         )
         .map_err(|e| format!("选课适配器初始化失败: {e}"))?;
@@ -25998,7 +26064,7 @@ impl CampusRuntime {
                 .resolve_course_selection_term(term)
                 .map_err(|e| self.record_error(e))?;
             let (adapter, stage_label) = self
-                .build_course_selection_adapter()
+                .build_course_selection_adapter().await
                 .map_err(|e| self.record_error(e))?;
 
             let records = adapter
@@ -26082,7 +26148,7 @@ impl CampusRuntime {
                 .resolve_course_selection_term(term)
                 .map_err(|e| self.record_error(e))?;
             let (adapter, stage_label) = self
-                .build_course_selection_adapter()
+                .build_course_selection_adapter().await
                 .map_err(|e| self.record_error(e))?;
 
             let mut catalog_query =
@@ -26617,20 +26683,42 @@ impl CampusRuntime {
         .map_err(|e| format!("清华云盘写入适配器初始化失败: {e}"))
     }
 
-    async fn try_bootstrap_cloud_sso_session(&self) {
+    async fn try_bootstrap_cloud_sso_session(&mut self) {
         let login_url = format!(
             "{}{}",
             crate::cloud_read::CLOUD_BASE_URL,
             crate::cloud_read::CLOUD_SSO_LOGIN_PATH
         );
-        let Ok(mut current_url) = reqwest::Url::parse(&login_url) else {
-            return;
+        let _ = self.bootstrap_tsinghua_sso_url(&login_url).await;
+        self.ensure_cloud_csrf_cookie().await;
+    }
+
+    pub(crate) async fn bootstrap_tsinghua_sso_url(&mut self, entry_url: &str) -> Option<Url> {
+        self.bootstrap_tsinghua_sso_url_with_body(entry_url)
+            .await
+            .map(|(url, _)| url)
+    }
+
+    pub(crate) async fn bootstrap_tsinghua_sso_url_with_body(
+        &mut self,
+        entry_url: &str,
+    ) -> Option<(Url, String)> {
+        let user = self
+            .coordinator
+            .registry()
+            .snapshot_for(ServiceId::Identity)
+            .user;
+        let Ok(mut current_url) = reqwest::Url::parse(entry_url) else {
+            return None;
         };
-        let cloud_origin = reqwest::Url::parse(crate::cloud_read::CLOUD_BASE_URL).ok();
+        let cloud_origin = Some(current_url.clone());
         let oauth_origin = Some(self.webvpn_identity_config.oauth_origin().clone());
-        let identity_origin = Some(self.webvpn_identity_config.identity_origin().clone());
-        let transport = self.identity.transport();
-        for _ in 0..16 {
+        let identity_origin = self.webvpn_identity_config.identity_origin().clone();
+        let mut submitted_identity_form = false;
+        let mut settled_body = String::new();
+
+        for hop in 0..16 {
+            let transport = self.identity.transport().clone();
             let Ok(request) = transport.client().get(current_url.clone()).build() else {
                 break;
             };
@@ -26645,32 +26733,415 @@ impl CampusRuntime {
                     .and_then(|v| v.to_str().ok())
                     .and_then(|loc| current_url.join(loc).ok())
             } else if status.is_success() {
-                // `id.tsinghua.edu.cn` returns an HTTP 200 HTML handoff page with
-                // a static redirect link (e.g. `window.location` / `<a href>`) back
-                // to `oauth.tsinghua.edu.cn` or `cloud.tsinghua.edu.cn` once the
-                // SSO session cookie is already present.
                 let body = response.text().await.unwrap_or_default();
-                [&oauth_origin, &cloud_origin, &identity_origin]
-                    .into_iter()
-                    .flatten()
-                    .find_map(|origin| {
-                        self.identity
-                            .identity()
-                            .client()
-                            .first_static_redirect_url_for_origin(&current_url, &body, origin)
-                    })
+                settled_body = body.clone();
+                let identity_client = self.identity.identity().client().clone();
+                if same_origin(&current_url, &identity_origin)
+                    && let Some(app_id) = current_url
+                        .path()
+                        .strip_prefix("/do/off/ui/auth/login/form/")
+                        .and_then(|rest| rest.split('/').next())
+                        .filter(|id| !id.is_empty())
+                {
+                    let evidence = identity_client.parse_login_page(&body);
+                    // First try password-free trusted-device `checkSingle` continuation
+                    // if `id.tsinghua.edu.cn` served an SSO auto-submit form.
+                    if let Some(action) = identity_client.service_check_single_action(&current_url, &body)
+                        && !submitted_identity_form
+                    {
+                        submitted_identity_form = true;
+                        if let Ok(single_client) = identity_client.with_login_submit_url(&action) {
+                            let execution = crate::identity_execution::IdentityExecutionClient::with_transport(
+                                single_client,
+                                transport.clone(),
+                            );
+                            let input = crate::identity_client::LoginFormInput::new(
+                                "",
+                                crate::identity_client::PasswordInput::precomputed_wire(""),
+                            )
+                            .with_fingerprint(&self.fingerprint)
+                            .with_generated_fingerprint("");
+                            if let Ok(post_resp) = execution.submit_check_single_multipart(input).await
+                            {
+                                post_resp
+                                    .redirect_location
+                                    .clone()
+                                    .or_else(|| {
+                                        [&oauth_origin, &cloud_origin]
+                                            .into_iter()
+                                            .flatten()
+                                            .find_map(|origin| {
+                                                identity_client
+                                                    .first_static_redirect_url_for_origin(
+                                                        &post_resp.final_url,
+                                                        post_resp.body(),
+                                                        origin,
+                                                    )
+                                            })
+                                    })
+                            } else {
+                                None
+                            }
+                        } else {
+                            None
+                        }
+                    } else if evidence.has_login_form
+                        && !submitted_identity_form
+                        && let Some(public_key) = evidence.sm2_public_key
+                        && let Some(ref user) = user
+                        && let Some(raw_pw) = self.primary_password.clone()
+                    {
+                        submitted_identity_form = true;
+                        let password = zeroize::Zeroizing::new(raw_pw);
+                        if let Ok(wire_pw) = encrypt_password(&password, &public_key.value) {
+                            let wire_pw = zeroize::Zeroizing::new(wire_pw);
+                            let input = portal_roam_login_input(
+                                &user.username,
+                                &wire_pw,
+                                &self.fingerprint,
+                            );
+                            if let Ok(post_resp) = self
+                                .identity
+                                .identity()
+                                .submit_login_for_app_id(app_id, input)
+                                .await
+                            {
+                                post_resp
+                                    .redirect_location
+                                    .clone()
+                                    .or_else(|| {
+                                        [&oauth_origin, &cloud_origin]
+                                            .into_iter()
+                                            .flatten()
+                                            .find_map(|origin| {
+                                                identity_client
+                                                    .first_static_redirect_url_for_origin(
+                                                        &post_resp.final_url,
+                                                        post_resp.body(),
+                                                        origin,
+                                                    )
+                                            })
+                                    })
+                            } else {
+                                None
+                            }
+                        } else {
+                            None
+                        }
+                    } else {
+                        [&oauth_origin, &cloud_origin]
+                            .into_iter()
+                            .flatten()
+                            .find_map(|origin| {
+                                identity_client.first_static_redirect_url_for_origin(
+                                    &current_url,
+                                    &body,
+                                    origin,
+                                )
+                            })
+                    }
+                } else {
+                    [&oauth_origin, &cloud_origin]
+                        .into_iter()
+                        .flatten()
+                        .find_map(|origin| {
+                            identity_client.first_static_redirect_url_for_origin(
+                                &current_url,
+                                &body,
+                                origin,
+                            )
+                        })
+                }
             } else {
                 None
             };
             let Some(next_url) = next_url else {
                 break;
             };
-            if next_url == current_url || !is_allowed_cloud_sso_redirect_url(&next_url) {
+            let is_tsinghua = matches!(next_url.scheme(), "http" | "https")
+                && next_url
+                    .host_str()
+                    .is_some_and(|h| h == "tsinghua.edu.cn" || h.ends_with(".tsinghua.edu.cn"));
+            if next_url == current_url || !is_tsinghua {
                 break;
             }
             current_url = next_url;
         }
-        self.ensure_cloud_csrf_cookie().await;
+        Some((current_url, settled_body))
+    }
+
+    async fn ensure_ereserves_token(&mut self) -> Option<String> {
+        if let Some(tok) = self.ereserves_token.clone() {
+            return Some(tok);
+        }
+        fn extract_jwt(haystack: &str) -> Option<String> {
+            // 1. Standard JWT (eyJ...header.payload.sig)
+            let bytes = haystack.as_bytes();
+            let mut i = 0usize;
+            while i + 4 < bytes.len() {
+                if &bytes[i..i + 3] == b"eyJ" {
+                    let start = i;
+                    let mut end = i + 3;
+                    while end < bytes.len()
+                        && (bytes[end].is_ascii_alphanumeric()
+                            || matches!(bytes[end], b'-' | b'_' | b'.'))
+                    {
+                        end += 1;
+                    }
+                    let cand = &haystack[start..end];
+                    if cand.len() >= 100 && cand.matches('.').count() == 2 {
+                        return Some(cand.to_owned());
+                    }
+                    i = end;
+                } else {
+                    i += 1;
+                }
+            }
+            // 2. localStorage.setItem("License", "<token>") or 'License'
+            for marker in [r#"setItem("License""#, "setItem(\'License\'", r#""License","#, "\'License\',"] {
+                if let Some(pos) = haystack.find(marker) {
+                    let after = &haystack[pos + marker.len()..];
+                    for quote in ['\"', '\''] {
+                        if let Some(q1) = after.find(quote) {
+                            let rest = &after[q1 + 1..];
+                            if let Some(q2) = rest.find(quote) {
+                                let cand = rest[..q2].trim();
+                                if cand.len() >= 64 && !cand.chars().any(char::is_whitespace) {
+                                    return Some(cand.to_owned());
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            // 3. JSON {"token": "..."} or {"data": "..."}
+            if haystack.trim_start().starts_with('{') {
+                if let Ok(v) = serde_json::from_str::<serde_json::Value>(haystack) {
+                    for key in ["token", "Token", "JCClient", "License", "data"] {
+                        if let Some(s) = v.get(key).and_then(|x| x.as_str()) {
+                            if s.len() >= 64 && !s.chars().any(char::is_whitespace) {
+                                return Some(s.to_owned());
+                            }
+                        }
+                    }
+                }
+            }
+            None
+        }
+        fn html_unescape_basic(s: &str) -> String {
+            s.replace("&amp;", "&")
+                .replace("&quot;", "\"")
+                .replace("&#34;", "\"")
+                .replace("&#39;", "'")
+                .replace("&#x27;", "'")
+                .replace("&#x3d;", "=")
+                .replace("&#61;", "=")
+                .replace("&#x2f;", "/")
+                .replace("&#47;", "/")
+                .replace("&#x2b;", "+")
+                .replace("&#43;", "+")
+                .replace("&lt;", "<")
+                .replace("&gt;", ">")
+        }
+        fn extract_saml_post(base_url: &Url, html: &str) -> Option<(Url, Vec<(String, String)>)> {
+            if !html.contains("SAMLResponse") && !html.contains("shib_idp_ls_supported") {
+                return None;
+            }
+            let doc = scraper::Html::parse_document(html);
+            let form_sel = scraper::Selector::parse("form").ok()?;
+            let input_sel = scraper::Selector::parse("input").ok()?;
+            for form in doc.select(&form_sel) {
+                let mut pairs = Vec::new();
+                let mut has_target = false;
+                for inp in form.select(&input_sel) {
+                    if let Some(name) = inp.value().attr("name") {
+                        let val = html_unescape_basic(inp.value().attr("value").unwrap_or(""));
+                        if (name == "SAMLResponse" && !val.is_empty())
+                            || name == "shib_idp_ls_supported"
+                        {
+                            has_target = true;
+                        }
+                        pairs.push((name.to_owned(), val));
+                    }
+                }
+                if has_target {
+                    let action_raw = html_unescape_basic(form.value().attr("action").unwrap_or(""));
+                    let action_url = Url::parse(&action_raw)
+                        .or_else(|_| base_url.join(&action_raw))
+                        .ok()?;
+                    return Some((action_url, pairs));
+                }
+            }
+            None
+        }
+
+        let user = self
+            .coordinator
+            .registry()
+            .snapshot_for(ServiceId::Identity)
+            .user;
+        let identity_origin = self.webvpn_identity_config.identity_origin().clone();
+        let mut current_url =
+            Url::parse("https://ereserves.lib.tsinghua.edu.cn/saml/userapi/AssertionConsumerService")
+                .ok()?;
+        let mut pending_post: Option<Vec<(String, String)>> = None;
+        let mut submitted_identity_form = false;
+
+        for _hop in 0..20 {
+            let transport = self.identity.transport().clone();
+            let sent_post = pending_post.take();
+            let req = if let Some(ref form_pairs) = sent_post {
+                transport
+                    .client()
+                    .post(current_url.clone())
+                    .form(form_pairs)
+                    .build()
+                    .ok()?
+            } else {
+                transport.client().get(current_url.clone()).build().ok()?
+            };
+            let Ok(response) = transport.execute_once(transport.client(), req).await else {
+                break;
+            };
+            let status = response.status();
+            let resp_url = response.url().clone();
+            if let Some(tok) = extract_jwt(resp_url.as_str()) {
+                self.ereserves_token = Some(tok.clone());
+                return Some(tok);
+            }
+            for hdr in response.headers().get_all(reqwest::header::SET_COOKIE) {
+                if let Ok(val) = hdr.to_str() {
+                    if let Some(tok) = extract_jwt(val) {
+                        self.ereserves_token = Some(tok.clone());
+                        return Some(tok);
+                    }
+                }
+            }
+            if matches!(status.as_u16(), 301 | 302 | 303 | 307 | 308) {
+                let Some(loc) = response
+                    .headers()
+                    .get(reqwest::header::LOCATION)
+                    .and_then(|v| v.to_str().ok())
+                else {
+                    break;
+                };
+                if let Some(tok) = extract_jwt(loc) {
+                    self.ereserves_token = Some(tok.clone());
+                    return Some(tok);
+                }
+                let Ok(next) = current_url.join(loc) else {
+                    break;
+                };
+                let is_thu = next
+                    .host_str()
+                    .is_some_and(|h| h == "tsinghua.edu.cn" || h.ends_with(".tsinghua.edu.cn"));
+                if !is_thu {
+                    break;
+                }
+                if matches!(status.as_u16(), 307 | 308) {
+                    pending_post = sent_post;
+                }
+                current_url = next;
+                continue;
+            }
+            if !status.is_success() {
+                break;
+            }
+            let body = response.text().await.unwrap_or_default();
+            if let Some(tok) = extract_jwt(&body) {
+                self.ereserves_token = Some(tok.clone());
+                return Some(tok);
+            }
+            if let Some((action_url, form_pairs)) = extract_saml_post(&resp_url, &body) {
+                current_url = action_url;
+                pending_post = Some(form_pairs);
+                continue;
+            }
+            let identity_client = self.identity.identity().client().clone();
+            if same_origin(&resp_url, &identity_origin) {
+                if let Some(app_id) = resp_url
+                    .path()
+                    .strip_prefix("/do/off/ui/auth/login/form/")
+                    .and_then(|rest| rest.split('/').next())
+                    .filter(|id| !id.is_empty())
+                {
+                    let evidence = identity_client.parse_login_page(&body);
+                    if let Some(action) = identity_client.service_check_single_action(&resp_url, &body) {
+                        if !submitted_identity_form {
+                            submitted_identity_form = true;
+                            if let Ok(single_client) = identity_client.with_login_submit_url(&action) {
+                                let execution = crate::identity_execution::IdentityExecutionClient::with_transport(
+                                    single_client,
+                                    transport.clone(),
+                                );
+                                let input = crate::identity_client::LoginFormInput::new(
+                                    "",
+                                    crate::identity_client::PasswordInput::precomputed_wire(""),
+                                )
+                                .with_fingerprint(&self.fingerprint)
+                                .with_generated_fingerprint("");
+                                if let Ok(post_resp) = execution.submit_check_single_multipart(input).await {
+                                    if let Some(loc) = post_resp.redirect_location.clone().or_else(|| {
+                                        identity_client.first_static_redirect_url_for_origin(
+                                            &post_resp.final_url,
+                                            post_resp.body(),
+                                            &Url::parse("https://idp.tsinghua.edu.cn").unwrap(),
+                                        )
+                                    }) {
+                                        current_url = loc;
+                                        continue;
+                                    }
+                                }
+                            }
+                        }
+                    } else if evidence.has_login_form && !submitted_identity_form {
+                        if let (Some(public_key), Some(user), Some(raw_pw)) = (
+                            evidence.sm2_public_key,
+                            user.as_ref(),
+                            self.primary_password.clone(),
+                        ) {
+                            submitted_identity_form = true;
+                            let password = zeroize::Zeroizing::new(raw_pw);
+                            if let Ok(wire_pw) = encrypt_password(&password, &public_key.value) {
+                                let wire_pw = zeroize::Zeroizing::new(wire_pw);
+                                let input = portal_roam_login_input(
+                                    &user.username,
+                                    &wire_pw,
+                                    &self.fingerprint,
+                                );
+                                if let Ok(post_resp) = self
+                                    .identity
+                                    .identity()
+                                    .submit_login_for_app_id(app_id, input)
+                                    .await
+                                {
+                                    if let Some(loc) = post_resp.redirect_location.clone().or_else(|| {
+                                        identity_client.first_static_redirect_url_for_origin(
+                                            &post_resp.final_url,
+                                            post_resp.body(),
+                                            &Url::parse("https://idp.tsinghua.edu.cn").unwrap(),
+                                        )
+                                    }) {
+                                        current_url = loc;
+                                        continue;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if let Some(next) = identity_client.first_static_redirect_url_for_origin(
+                    &resp_url,
+                    &body,
+                    &Url::parse("https://idp.tsinghua.edu.cn").unwrap(),
+                ) {
+                    current_url = next;
+                    continue;
+                }
+            }
+            break;
+        }
+        None
     }
 
     async fn ensure_cloud_csrf_cookie(&self) {
@@ -26825,7 +27296,28 @@ impl CampusRuntime {
         .await
     }
 
+    pub(crate) fn record_mail_session(&mut self, base_url: Url, sid: String) {
+        let trimmed = sid.trim().to_owned();
+        if !trimmed.is_empty() {
+            self.mail_base_url = Some(base_url);
+            self.mail_sid = Some(trimmed);
+        }
+    }
+
     fn build_mail_read_adapter(&self) -> Result<crate::mail_read::MailAdapter, String> {
+        if let Some(sid) = self.mail_sid.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            let base_url = self
+                .mail_base_url
+                .clone()
+                .unwrap_or_else(|| Url::parse(crate::mail_read::MAIL_BASE_URL).expect("static mail url"));
+            return crate::mail_read::MailAdapter::with_base_url(
+                self.identity.transport().clone(),
+                base_url,
+                sid.to_owned(),
+            )
+            .map_err(|e| format!("清华邮箱适配器初始化失败: {e}"));
+        }
+
         let mail_url = Url::parse(crate::mail_read::MAIL_BASE_URL).expect("static mail url");
         let sid_from_cookie = self
             .identity
@@ -28638,8 +29130,9 @@ impl CampusRuntime {
 
     fn build_mail_write_adapter(&self) -> Result<crate::mail_write::MailWriteAdapter, String> {
         let read_adapter = self.build_mail_read_adapter()?;
-        crate::mail_write::MailWriteAdapter::new(
+        crate::mail_write::MailWriteAdapter::with_base_url(
             self.identity.transport().clone(),
+            read_adapter.base_url().clone(),
             read_adapter.sid().to_owned(),
         )
         .map_err(|e| format!("清华邮箱写操作适配器初始化失败: {e}"))
@@ -29044,7 +29537,7 @@ impl CampusRuntime {
                 .resolve_course_selection_term(term)
                 .map_err(|e| self.record_error(e))?;
             let (adapter, stage_label) = self
-                .build_course_selection_adapter()
+                .build_course_selection_adapter().await
                 .map_err(|e| self.record_error(e))?;
 
             let records = adapter

@@ -666,7 +666,13 @@ pub fn parse_event_categories(body: &str) -> Result<Vec<InfoEventCategoryOption>
     let root = parse_json_envelope(body, CTX)?;
     let container = unwrap_object_container(&root);
 
-    let rows = if let Some(arr) = container.as_array() {
+    let rows = if container.is_null()
+        || root
+            .as_object()
+            .is_some_and(|o| o.get("object").is_some_and(Value::is_null))
+    {
+        return Ok(Vec::new());
+    } else if let Some(arr) = container.as_array() {
         arr
     } else if let Some(obj) = container.as_object() {
         obj.get("resultList")
@@ -733,7 +739,13 @@ pub fn parse_event_departments(
     let root = parse_json_envelope(body, CTX)?;
     let container = unwrap_object_container(&root);
 
-    let rows = if let Some(arr) = container.as_array() {
+    let rows = if container.is_null()
+        || root
+            .as_object()
+            .is_some_and(|o| o.get("object").is_some_and(Value::is_null))
+    {
+        return Ok(Vec::new());
+    } else if let Some(arr) = container.as_array() {
         arr
     } else if let Some(obj) = container.as_object() {
         obj.get("resultList")
@@ -770,7 +782,13 @@ pub fn parse_event_subscription_rules(
     let root = parse_json_envelope(body, CTX)?;
     let container = unwrap_object_container(&root);
 
-    let rows = if let Some(arr) = container.as_array() {
+    let rows = if container.is_null()
+        || root
+            .as_object()
+            .is_some_and(|o| o.get("object").is_some_and(Value::is_null))
+    {
+        return Ok(Vec::new());
+    } else if let Some(arr) = container.as_array() {
         arr
     } else if let Some(obj) = container.as_object() {
         obj.get("resultList")

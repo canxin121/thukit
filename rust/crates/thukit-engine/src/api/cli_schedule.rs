@@ -385,12 +385,6 @@ pub(super) async fn execute(
                     Ok(Outcome::ObservedNetwork(reason)) => (CheckStatus::Passed, reason.to_owned(), None),
                     Ok(Outcome::Skipped(reason)) => (CheckStatus::Unverified, reason.to_owned(), None),
                     Err(error) => {
-                        if std::env::var_os("THUKIT_CHECK_DEBUG_ERR").is_some() {
-                            eprintln!(
-                                "[DIAG][{}] err={} | last_error={:?}",
-                                spec.id, error, runtime.last_error
-                            );
-                        }
                         let mapped = crate::telemetry::diagnostic_reason(&error);
                         let code = if mapped == "other"
                             && !error.is_empty()

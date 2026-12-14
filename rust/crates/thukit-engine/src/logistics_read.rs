@@ -681,23 +681,80 @@ pub fn parse_logistics_notices_json(
     body: &str,
 ) -> Result<Vec<LogisticsNotice>, LogisticsAdapterError> {
     let root: Value = serde_json::from_str(body)?;
-    let (arr, _) = extract_ruoyi_array(&root)?;
-    let mut out = Vec::with_capacity(arr.len());
-    for item in arr {
-        let Some(obj) = item.as_object() else {
-            continue;
-        };
-        let Some(title) = pick_string(obj, &["noticeTitle", "title", "name"]) else {
-            continue;
-        };
-        let id = pick_string(obj, &["noticeId", "id"]).unwrap_or_default();
-        out.push(LogisticsNotice {
-            id,
-            title,
-            content: pick_string(obj, &["noticeContent", "content", "summary", "remark"]),
-            notice_type: pick_string(obj, &["noticeType", "type"]),
-            publish_time: pick_string(obj, &["createTime", "publishTime", "updateTime", "time"]),
-        });
+    check_ruoyi_status(&root)?;
+    let mut out = Vec::new();
+    match extract_ruoyi_array(&root) {
+        Ok((arr, _)) => {
+            for item in arr {
+                let Some(obj) = item.as_object() else {
+                    continue;
+                };
+                let content = pick_string(
+                    obj,
+                    &[
+                        "noticeContent",
+                        "repairNotice",
+                        "content",
+                        "summary",
+                        "remark",
+                    ],
+                );
+                let title = pick_string(obj, &["noticeTitle", "title", "name"])
+                    .or_else(|| content.as_ref().map(|_| "后勤公告".to_owned()));
+                let Some(title) = title else {
+                    continue;
+                };
+                let id = pick_string(obj, &["noticeId", "id"]).unwrap_or_default();
+                out.push(LogisticsNotice {
+                    id,
+                    title,
+                    content,
+                    notice_type: pick_string(obj, &["noticeType", "type"]),
+                    publish_time: pick_string(
+                        obj,
+                        &["createTime", "creDate", "publishTime", "updateTime", "time"],
+                    ),
+                });
+            }
+        }
+        Err(_) => {
+            // Live `/logistics/portal/info/notice/1` returns a single notice object in `data`
+            // (e.g. `{ "id": "...", "repairNotice": "<p>...</p>", "creDate": "..." }`).
+            let data_obj = root
+                .as_object()
+                .and_then(|o| o.get("data"))
+                .and_then(Value::as_object)
+                .ok_or_else(|| {
+                    LogisticsAdapterError::Parse(
+                        "could not locate rows/data list or notice object in RuoYi response"
+                            .to_owned(),
+                    )
+                })?;
+            let content = pick_string(
+                data_obj,
+                &[
+                    "noticeContent",
+                    "repairNotice",
+                    "content",
+                    "summary",
+                    "remark",
+                ],
+            );
+            let title = pick_string(data_obj, &["noticeTitle", "title", "name"])
+                .or_else(|| content.as_ref().map(|_| "后勤公告".to_owned()));
+            if let Some(title) = title {
+                out.push(LogisticsNotice {
+                    id: pick_string(data_obj, &["noticeId", "id"]).unwrap_or_default(),
+                    title,
+                    content,
+                    notice_type: pick_string(data_obj, &["noticeType", "type"]),
+                    publish_time: pick_string(
+                        data_obj,
+                        &["createTime", "creDate", "publishTime", "updateTime", "time"],
+                    ),
+                });
+            }
+        }
     }
     Ok(out)
 }

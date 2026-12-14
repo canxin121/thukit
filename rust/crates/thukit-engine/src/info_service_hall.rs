@@ -807,11 +807,15 @@ fn parse_filter_tree_nodes(
         let row = item
             .as_object()
             .ok_or_else(|| malformed(context, "filter tree node must be a JSON object"))?;
-        let code = first_string_field(row, code_keys)
-            .ok_or_else(|| malformed(context, "filter tree node missing code"))?;
-        let name = first_string_field(row, name_keys)
+        let Some(code) = first_string_field(row, code_keys) else {
+            continue;
+        };
+        let Some(name) = first_string_field(row, name_keys)
             .map(|s| decode_basic_html_entities(&s))
-            .ok_or_else(|| malformed(context, "filter tree node missing name"))?;
+            .filter(|s| !s.trim().is_empty())
+        else {
+            continue;
+        };
         let parent_code = first_string_field(row, &["parentCode", "parentId", "pid", "sjbm", "fjbm"]);
         let children = match first_array_field(row, &["children", "childList", "subList", "nodes"]) {
             Some(child_arr) => parse_filter_tree_nodes(child_arr, is_category, context)?,

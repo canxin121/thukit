@@ -83,6 +83,39 @@ use crate::{
 const MAX_INFO_ATTACHMENT_DOWNLOAD_BYTES: usize = 32 * 1024 * 1024;
 const MAX_ZHJW_PDF_DOWNLOAD_BYTES: usize = 16 * 1024 * 1024;
 
+fn summarize_json_shape(body: &str) -> String {
+    fn shape(v: &serde_json::Value, depth: usize) -> String {
+        if depth > 3 {
+            return "...".to_owned();
+        }
+        match v {
+            serde_json::Value::Null => "null".to_owned(),
+            serde_json::Value::Bool(_) => "bool".to_owned(),
+            serde_json::Value::Number(_) => "num".to_owned(),
+            serde_json::Value::String(s) => format!("str(len={})", s.len()),
+            serde_json::Value::Array(arr) => {
+                if let Some(first) = arr.first() {
+                    format!("[len={}; {}]", arr.len(), shape(first, depth + 1))
+                } else {
+                    "[]".to_owned()
+                }
+            }
+            serde_json::Value::Object(map) => {
+                let parts: Vec<String> = map
+                    .iter()
+                    .take(15)
+                    .map(|(k, val)| format!("{k}:{}", shape(val, depth + 1)))
+                    .collect();
+                format!("{{{}}}", parts.join(", "))
+            }
+        }
+    }
+    match serde_json::from_str::<serde_json::Value>(body) {
+        Ok(v) => shape(&v, 0),
+        Err(_) => format!("non-json(len={})", body.len()),
+    }
+}
+
 fn validate_safe_path_segment(field: &str, value: &str) -> Result<String, String> {
     let trimmed = value.trim();
     if trimmed.is_empty()
@@ -157,10 +190,11 @@ impl CampusRuntime {
         let Some(adapter) = self.info_adapter.as_ref() else {
             return Err(self.record_error("INFO 服务会话尚未建立"));
         };
-        adapter
+        let res = adapter
             .post_portal_form(&self.coordinator, path, form, query)
             .await
-            .map_err(|err| self.map_info_portal_error(operation, err))
+            .map_err(|err| self.map_info_portal_error(operation, err));
+        res
     }
 
     async fn info_post_json(
@@ -515,8 +549,9 @@ impl CampusRuntime {
         let body = self
             .info_get_page("info_login_logs", WORKBENCH_LOGIN_LOG_PATH, &[])
             .await?;
-        parse_login_log_html(&body)
-            .map_err(|err| self.record_error(format!("login logs parse: {err}")))
+        parse_login_log_html(&body).map_err(|err| {
+            self.record_error(format!("login logs parse: {err}"))
+        })
     }
 
     /// Loads the expanded pending todos list (`/b/info/gxfw_fg/common/todo/xtList/more`).
@@ -1129,7 +1164,14 @@ impl CampusRuntime {
             .info_post_form(
                 "info_portal_unified_search_counts",
                 PORTAL_SEARCH_TYPE_SUM_PATH,
-                &[("keyword", kw.as_str())],
+                &[
+                    ("searchParam", kw.as_str()),
+                    ("fbdw", ""),
+                    ("searchType", ""),
+                    ("matchExact", ""),
+                    ("dwnm", ""),
+                    ("esDate_currentDateType", "ALL"),
+                ],
                 &[],
             )
             .await?;
@@ -1200,7 +1242,7 @@ impl CampusRuntime {
     /// Loads campus headline carousel items (`XueXiaoXinWen/json`).
     pub async fn load_campus_headlines(&mut self) -> Result<Vec<CampusHeadlineItem>, String> {
         let body = self
-            .info_get_page("info_campus_headlines", NEWS_CAROUSEL_PATH, &[])
+            .info_post_form("info_campus_headlines", NEWS_CAROUSEL_PATH, &[], &[])
             .await?;
         parse_campus_headlines(&body)
             .map_err(|err| self.record_error(format!("campus headlines: {err}")))
@@ -1579,9 +1621,10 @@ impl CampusRuntime {
     pub async fn load_info_portal_filter_tree(&mut self) -> Result<InfoPortalFilterTree, String> {
         let query = build_filter_tree_query();
         let body = self
-            .info_get_page(
+            .info_post_form(
                 "info_portal_filter_tree",
                 PORTAL_APP_FILTER_TREE_PATH,
+                &[],
                 &query,
             )
             .await?;
@@ -1593,7 +1636,7 @@ impl CampusRuntime {
     // 7. Wave 1 Extended INFO Portal, Department, and ZHJW Extras
     // -----------------------------------------------------------------------
 
-    async fn ensure_zhjw_base_url(&mut self) -> Result<Url, String> {
+    pub(super) async fn ensure_zhjw_base_url(&mut self) -> Result<Url, String> {
         self.allow_live_operation()?;
         let user = self.ensure_identity_user_for_live_read().await?;
         self.ensure_info_reader_session(&user).await?;
@@ -2414,18 +2457,66 @@ impl CampusRuntime {
             .map_err(|err| self.record_error(format!("history evaluations: {err}")))
     }
 
-    async fn ensure_finance_query_transport(&mut self) -> Result<crate::CampusHttpTransport, String> {
+    fn rewrite_finance_url(resolved_base: Option<&Url>, canonical: &str) -> String {
+        let Some(base) = resolved_base else {
+            return canonical.to_owned();
+        };
+        let Ok(orig) = Url::parse(canonical) else {
+            return canonical.to_owned();
+        };
+        let mut out = base.clone();
+        let base_path = out.path().trim_end_matches('/');
+        let orig_path = orig.path();
+        out.set_path(&format!("{base_path}{orig_path}"));
+        out.set_query(orig.query());
+        out.to_string()
+    }
+
+    async fn ensure_finance_query_transport(
+        &mut self,
+    ) -> Result<(crate::CampusHttpTransport, Option<Url>), String> {
         self.allow_live_operation()?;
         let user = self.ensure_identity_user_for_live_read().await?;
         let _ = self.ensure_info_reader_session(&user).await;
-        Ok(self.identity.transport().clone())
+        // Roam to jxxxfw.cic.tsinghua.edu.cn via INFO portal's 交费信息 app so
+        // the WebVPN jxxxfw session cookie is established with a valid ticket.
+        let roam_entry = self
+            .info_adapter
+            .as_ref()
+            .and_then(|adapter| {
+                adapter
+                    .config()
+                    .target_url("/f/info/portal_fg/teacher/roamingToApp?yyfwid=FEB9E1CD3E0E364BC1566E6E179F5748")
+                    .ok()
+            })
+            .map(|u| u.to_string())
+            .unwrap_or_else(|| crate::bank_read::TUITION_PAYMENT_INFO_URL.to_owned());
+        let settled = self
+            .bootstrap_tsinghua_sso_url(&roam_entry)
+            .await
+            .map(|mut u| {
+                u.set_query(None);
+                u.set_fragment(None);
+                if let Some(idx) = u.path().find("/search.do2") {
+                    let prefix = u.path()[..idx].to_owned();
+                    u.set_path(&prefix);
+                } else if let Some(idx) = u.path().find("/admin/") {
+                    let prefix = u.path()[..idx].to_owned();
+                    u.set_path(&prefix);
+                } else {
+                    u.set_path("");
+                }
+                u
+            });
+        Ok((self.identity.transport().clone(), settled))
     }
 
     pub async fn load_tuition_payment_info(
         &mut self,
     ) -> Result<crate::bank_read::TuitionPaymentInfo, String> {
-        let transport = self.ensure_finance_query_transport().await?;
-        crate::bank_read::fetch_tuition_payment_info(&transport)
+        let (transport, base) = self.ensure_finance_query_transport().await?;
+        let url = Self::rewrite_finance_url(base.as_ref(), crate::bank_read::TUITION_PAYMENT_INFO_URL);
+        crate::bank_read::fetch_tuition_payment_info_from_url(&transport, &url)
             .await
             .map_err(|err| self.record_error(format!("tuition payment info: {err}")))
     }
@@ -2433,15 +2524,17 @@ impl CampusRuntime {
     pub async fn load_bank_account_info(
         &mut self,
     ) -> Result<crate::bank_read::BankAccountInfo, String> {
-        let transport = self.ensure_finance_query_transport().await?;
-        crate::bank_read::fetch_bank_account_info(&transport)
+        let (transport, base) = self.ensure_finance_query_transport().await?;
+        let url = Self::rewrite_finance_url(base.as_ref(), crate::bank_read::BANK_ACCOUNT_INFO_URL);
+        crate::bank_read::fetch_bank_account_info_from_url(&transport, &url)
             .await
             .map_err(|err| self.record_error(format!("bank account info: {err}")))
     }
 
     pub async fn load_dorm_fee_info(&mut self) -> Result<crate::bank_read::DormFeeInfo, String> {
-        let transport = self.ensure_finance_query_transport().await?;
-        crate::bank_read::fetch_dorm_fee_info(&transport)
+        let (transport, base) = self.ensure_finance_query_transport().await?;
+        let url = Self::rewrite_finance_url(base.as_ref(), crate::bank_read::DORM_FEE_INFO_URL);
+        crate::bank_read::fetch_dorm_fee_info_from_url(&transport, &url)
             .await
             .map_err(|err| self.record_error(format!("dorm fee info: {err}")))
     }
@@ -2449,8 +2542,9 @@ impl CampusRuntime {
     pub async fn load_stipend_aid_query(
         &mut self,
     ) -> Result<crate::bank_read::StipendAidInfo, String> {
-        let transport = self.ensure_finance_query_transport().await?;
-        crate::bank_read::fetch_stipend_aid_query(&transport)
+        let (transport, base) = self.ensure_finance_query_transport().await?;
+        let url = Self::rewrite_finance_url(base.as_ref(), crate::bank_read::STIPEND_AID_QUERY_URL);
+        crate::bank_read::fetch_stipend_aid_query_from_url(&transport, &url)
             .await
             .map_err(|err| self.record_error(format!("stipend aid query: {err}")))
     }
@@ -2458,8 +2552,9 @@ impl CampusRuntime {
     pub async fn load_graduate_income_summary(
         &mut self,
     ) -> Result<crate::bank_read::GraduateIncomeSummary, String> {
-        let transport = self.ensure_finance_query_transport().await?;
-        crate::bank_read::fetch_graduate_income_summary(&transport)
+        let (transport, base) = self.ensure_finance_query_transport().await?;
+        let url = Self::rewrite_finance_url(base.as_ref(), crate::bank_read::GRADUATE_INCOME_SUMMARY_URL);
+        crate::bank_read::fetch_graduate_income_summary_from_url(&transport, &url)
             .await
             .map_err(|err| self.record_error(format!("graduate income summary: {err}")))
     }
@@ -2467,8 +2562,9 @@ impl CampusRuntime {
     pub async fn load_medical_insurance_info(
         &mut self,
     ) -> Result<crate::bank_read::MedicalInsuranceInfo, String> {
-        let transport = self.ensure_finance_query_transport().await?;
-        crate::bank_read::fetch_medical_insurance_info(&transport)
+        let (transport, base) = self.ensure_finance_query_transport().await?;
+        let url = Self::rewrite_finance_url(base.as_ref(), crate::bank_read::MEDICAL_INSURANCE_INFO_URL);
+        crate::bank_read::fetch_medical_insurance_info_from_url(&transport, &url)
             .await
             .map_err(|err| self.record_error(format!("medical insurance info: {err}")))
     }
@@ -2476,9 +2572,51 @@ impl CampusRuntime {
     pub async fn load_finance_comprehensive_summary(
         &mut self,
     ) -> Result<crate::bank_read::FinanceComprehensiveSummary, String> {
-        let transport = self.ensure_finance_query_transport().await?;
-        crate::bank_read::fetch_finance_comprehensive_summary(&transport)
+        self.allow_live_operation()?;
+        let user = self.ensure_identity_user_for_live_read().await?;
+        let _ = self.ensure_info_reader_session(&user).await;
+        let roam_entry = self
+            .info_adapter
+            .as_ref()
+            .and_then(|adapter| {
+                adapter
+                    .config()
+                    .target_url("/f/info/portal_fg/teacher/roamingToApp")
+                    .ok()
+                    .map(|mut u| {
+                        u.set_query(Some("yyfwid=4E316FC5EDBC7161F39108B20D98588D"));
+                        u
+                    })
+            })
+            .map(|u| u.to_string())
+            .unwrap_or_else(|| crate::bank_read::FINANCE_COMPREHENSIVE_SUMMARY_URL.to_owned());
+        if let Some((settled_url, settled_body)) =
+            self.bootstrap_tsinghua_sso_url_with_body(&roam_entry).await
+        {
+            if !settled_body.trim().is_empty() {
+                if let Ok(summary) = crate::bank_read::parse_finance_comprehensive_summary_body(
+                    &settled_body,
+                    Some(settled_url.as_str()),
+                ) {
+                    return Ok(summary);
+                }
+            }
+            let transport = self.identity.transport().clone();
+            if let Ok(summary) = crate::bank_read::fetch_finance_comprehensive_summary_from_url(
+                &transport,
+                settled_url.as_str(),
+            )
             .await
-            .map_err(|err| self.record_error(format!("finance comprehensive summary: {err}")))
+            {
+                return Ok(summary);
+            }
+        }
+        let transport = self.identity.transport().clone();
+        crate::bank_read::fetch_finance_comprehensive_summary_from_url(
+            &transport,
+            crate::bank_read::FINANCE_COMPREHENSIVE_SUMMARY_URL,
+        )
+        .await
+        .map_err(|err| self.record_error(format!("finance comprehensive summary: {err}")))
     }
 }

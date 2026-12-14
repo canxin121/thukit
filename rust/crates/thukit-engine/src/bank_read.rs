@@ -2084,37 +2084,57 @@ async fn fetch_finance_endpoint_body(
     }
 
     // Strictly HTTP GET only: never issue POST/PUT/DELETE or trigger payments.
-    let request = transport.client().get(parsed_url);
-    let response = transport
-        .send(request)
-        .await
-        .map_err(|error| FinanceQueryError::Transport(TransportError::Request(error)))?;
+    // Follow up to 8 non-login GET redirects (e.g., INFO roam -> one-time token SSO).
+    let mut current_url = parsed_url;
+    let mut hops = 0usize;
+    let (response, final_url, content_type) = loop {
+        let request = transport.client().get(current_url.clone());
+        let response = transport
+            .send(request)
+            .await
+            .map_err(|error| FinanceQueryError::Transport(TransportError::Request(error)))?;
 
-    let status = response.status();
-    let final_url = response.url().clone();
-    let content_type = response
-        .headers()
-        .get(CONTENT_TYPE)
-        .and_then(|value| value.to_str().ok())
-        .map(str::to_owned);
-    let location_looks_like_login = response
-        .headers()
-        .get(LOCATION)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|loc| Url::parse(loc).or_else(|_| final_url.join(loc)).ok())
-        .is_some_and(|target| looks_like_login_url(&target));
+        let status = response.status();
+        let resp_url = response.url().clone();
+        let next_location = response
+            .headers()
+            .get(LOCATION)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|loc| Url::parse(loc).or_else(|_| resp_url.join(loc)).ok());
+        let location_looks_like_login = next_location
+            .as_ref()
+            .is_some_and(|target| looks_like_login_url(target));
 
-    if status == StatusCode::UNAUTHORIZED
-        || status == StatusCode::FORBIDDEN
-        || looks_like_login_url(&final_url)
-        || location_looks_like_login
-    {
-        return Err(FinanceQueryError::SessionExpired);
-    }
+        if status == StatusCode::UNAUTHORIZED
+            || status == StatusCode::FORBIDDEN
+            || looks_like_login_url(&resp_url)
+            || location_looks_like_login
+        {
+            return Err(FinanceQueryError::SessionExpired);
+        }
 
-    if !status.is_success() {
-        return Err(FinanceQueryError::HttpStatus { status });
-    }
+        if status.is_redirection() {
+            if let Some(target) = next_location {
+                if hops < 8 && matches!(target.scheme(), "http" | "https") {
+                    hops += 1;
+                    current_url = target;
+                    continue;
+                }
+            }
+            return Err(FinanceQueryError::HttpStatus { status });
+        }
+
+        if !status.is_success() {
+            return Err(FinanceQueryError::HttpStatus { status });
+        }
+
+        let content_type = response
+            .headers()
+            .get(CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_owned);
+        break (response, resp_url, content_type);
+    };
 
     let fallback_charset = default_finance_charset(content_type.as_deref(), prefer_gbk_fallback);
     let body = response

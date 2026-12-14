@@ -2547,13 +2547,23 @@ impl InfoSessionAdapter {
         path: &str,
         query: &[(&str, &str)],
     ) -> Result<String, InfoSessionError> {
-        self.ensure_info_snapshot(coordinator)?;
+        let csrf_opt = if path.starts_with("/b/") {
+            Some(self.news_csrf(coordinator).await?)
+        } else {
+            self.ensure_info_snapshot(coordinator)?;
+            None
+        };
         let endpoint = self.config.target_url(path)?;
+        let mut all_query: Vec<(&str, &str)> = Vec::with_capacity(query.len() + 1);
+        all_query.extend_from_slice(query);
+        if let Some(ref csrf) = csrf_opt {
+            all_query.push(("_csrf", csrf.as_str()));
+        }
         let request = self
             .transport
             .client()
             .get(endpoint)
-            .query(query)
+            .query(&all_query)
             .build()
             .map_err(|error| {
                 InfoSessionError::InvalidConfig(format!("INFO portal GET request: {error}"))

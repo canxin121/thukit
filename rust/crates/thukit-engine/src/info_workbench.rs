@@ -634,7 +634,13 @@ pub fn parse_workbench_deadlines(
         let url = optional_indexed_string(row, index, "djsurl", CTX)?;
         let raw_content = optional_indexed_string_allow_multiline(row, index, "djsnr", CTX)?;
         let content_text = strip_html_and_unescape(&raw_content);
-        let days_remaining = required_indexed_i32(row, index, "ts", CTX)?;
+        let days_remaining = if row.get("days").is_some_and(|v| !v.is_null()) {
+            required_indexed_i32(row, index, "days", CTX)?
+        } else if row.get("ts").is_some_and(|v| !v.is_null()) {
+            required_indexed_i32(row, index, "ts", CTX)?
+        } else {
+            0
+        };
         let date_prefix = optional_indexed_string(row, index, "jzrqqms", CTX)?;
         let date_suffix = optional_indexed_string(row, index, "jzrqhms", CTX)?;
 
@@ -1042,13 +1048,43 @@ pub fn parse_login_log_html(html: &str) -> Result<Vec<InfoLoginLogEntry>, InfoWo
     let th_sel = static_selector("th");
     let td_sel = static_selector("td");
 
-    let table = document
-        .select(&table_sel)
-        .next()
-        .ok_or_else(|| InfoWorkbenchError::HtmlMalformed {
+    let Some(table) = document.select(&table_sel).next() else {
+        // Newer INFO portal `/f/info/gxfw_fg/common/loginLog` renders rows inside
+        // `<div class="dlrz ..."><dl><dt>于 YYYY-MM-DD HH:MM:SS,从 IP 登录。</dt></dl></div>`.
+        let dlrz_sel = static_selector("div.dlrz");
+        let dt_sel = static_selector("dl dt");
+        if let Some(container) = document.select(&dlrz_sel).next() {
+            let mut entries = Vec::new();
+            for dt in container.select(&dt_sel) {
+                let text = extract_visible_text(dt);
+                if text.is_empty() || is_empty_table_marker(&text) {
+                    continue;
+                }
+                let cleaned = text.trim().trim_start_matches('于').trim();
+                let (time_part, rest) = cleaned
+                    .split_once(',')
+                    .or_else(|| cleaned.split_once('，'))
+                    .unwrap_or((cleaned, ""));
+                let login_time = time_part.trim().to_owned();
+                let after_from = rest.trim().trim_start_matches('从').trim();
+                let mut parts = after_from.split_whitespace();
+                let ip_address = parts.next().unwrap_or("").trim().to_owned();
+                let location_or_note = parts.collect::<Vec<_>>().join(" ");
+                if !login_time.is_empty() && !ip_address.is_empty() {
+                    entries.push(InfoLoginLogEntry {
+                        login_time,
+                        ip_address,
+                        location_or_note,
+                    });
+                }
+            }
+            return Ok(entries);
+        }
+        return Err(InfoWorkbenchError::HtmlMalformed {
             context: CTX,
             reason: "login log table was not found".to_owned(),
-        })?;
+        });
+    };
 
     let mut has_leading_index_col = false;
     let mut entries = Vec::new();
@@ -1654,6 +1690,11 @@ fn parse_i32_value(
     match value {
         Value::Number(num) => num
             .as_i64()
+            .or_else(|| {
+                num.as_f64()
+                    .filter(|f| f.is_finite())
+                    .map(|f| f.round() as i64)
+            })
             .and_then(|v| i32::try_from(v).ok())
             .ok_or_else(|| malformed_payload(context, path, "must be a 32-bit integer")),
         Value::String(s) => s

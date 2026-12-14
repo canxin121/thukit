@@ -281,7 +281,10 @@ pub fn parse_campus_headlines(body: &str) -> Result<Vec<CampusHeadlineItem>, Inf
             "title",
             &["title", "bt_show", "bt", "mc"],
         )?;
-        let url = required_str(obj, "campus headline", "url", &["url", "link", "href", "lj"])?;
+        let url = optional_str(
+            obj,
+            &["url", "link", "href", "lj", "wzlj", "tzlj", "xxlj", "linkUrl"],
+        );
         let image_url = optional_str(
             obj,
             &[
@@ -3619,9 +3622,12 @@ mod tests {
             Err(InfoExtrasError::InvalidJson(_))
         ));
         assert!(matches!(
-            parse_campus_headlines(r#"[{"title":"Missing URL"}]"#),
-            Err(InfoExtrasError::MissingField { field: "url", .. })
+            parse_campus_headlines(r#"[{"url":"/news/1"}]"#),
+            Err(InfoExtrasError::MissingField { field: "title", .. })
         ));
+        let no_url = parse_campus_headlines(r#"[{"title":"Headline Without URL"}]"#).unwrap();
+        assert_eq!(no_url.len(), 1);
+        assert_eq!(no_url[0].url, "");
         assert!(matches!(
             parse_campus_headlines(r#"{"result":"error","msg":"denied"}"#),
             Err(InfoExtrasError::ApiFailure { .. })

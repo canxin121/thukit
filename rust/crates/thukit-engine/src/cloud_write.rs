@@ -627,6 +627,16 @@ impl CloudWriteAdapter {
         if looks_like_login_url(&final_url) || location.as_ref().is_some_and(looks_like_login_url) {
             return Err(CloudWriteError::Unauthorized);
         }
+        if status == StatusCode::MOVED_PERMANENTLY
+            && location
+                .as_ref()
+                .is_some_and(|loc| loc.origin() != self.base_url.origin())
+        {
+            return Err(CloudWriteError::HttpStatus {
+                status,
+                detail: Some(String::from("unexpected cross-origin redirect")),
+            });
+        }
 
         let body = crate::telemetry::timing::read_text(response)
             .await
@@ -863,7 +873,7 @@ pub fn classify_cloud_write_status(status: StatusCode, body: &str) -> Result<(),
     if looks_like_login_html(body) {
         return Err(CloudWriteError::Unauthorized);
     }
-    if status.is_success() {
+    if status.is_success() || status == StatusCode::MOVED_PERMANENTLY {
         return Ok(());
     }
     let detail = extract_error_detail(body);

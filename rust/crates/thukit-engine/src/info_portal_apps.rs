@@ -601,7 +601,15 @@ pub fn parse_portal_apps_grouped(
 /// [`PORTAL_APP_SUGGEST_PATH`], or [`PORTAL_APP_SEARCH_PATH`].
 pub fn parse_portal_apps_list(body: &str) -> Result<Vec<PortalAppEntry>, InfoPortalAppsError> {
     const CONTEXT: &str = "portal_apps_list";
-    let root = parse_info_json_payload(body, CONTEXT)?;
+    let root = match parse_info_json_payload(body, CONTEXT) {
+        Ok(val) => val,
+        Err(InfoPortalAppsError::MalformedPayload { detail, .. })
+            if detail == "envelope object field is null" =>
+        {
+            return Ok(Vec::new());
+        }
+        Err(err) => return Err(err),
+    };
     let arr = extract_array_from_value(&root, CONTEXT, &[
         "dataList",
         "resultList",
@@ -1680,7 +1688,7 @@ fn parse_grouped_array(
         item.as_object().is_some_and(|map| {
             first_array_field(
                 map,
-                &["appList", "yyfwList", "apps", "list", "children", "dataList"],
+                &["appList", "yyfwList", "apps", "list", "children", "dataList", "data"],
             )
             .is_some()
         })
@@ -1700,7 +1708,7 @@ fn parse_grouped_array(
             )?;
             let raw_apps = first_array_field(
                 map,
-                &["appList", "yyfwList", "apps", "list", "children", "dataList"],
+                &["appList", "yyfwList", "apps", "list", "children", "dataList", "data"],
             )
             .ok_or_else(|| malformed(context, "group object missing apps array"))?;
             let mut apps = Vec::with_capacity(raw_apps.len());
@@ -2340,7 +2348,7 @@ pub async fn fetch_hot_apps(
     coordinator: &SessionCoordinator,
 ) -> Result<Vec<PortalAppEntry>, InfoPortalAppsError> {
     let body = session
-        .post_portal_form(coordinator, PORTAL_APP_HOT_LIST_PATH, &[], &[])
+        .get_portal_page(coordinator, PORTAL_APP_HOT_LIST_PATH, &[])
         .await
         .map_err(|err| InfoPortalAppsError::Session {
             message: err.to_string(),

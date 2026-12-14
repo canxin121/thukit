@@ -739,6 +739,278 @@ impl ReservesAdapter {
         })
     }
 
+    /// Searches the upgraded `ereserves.lib.tsinghua.edu.cn` JSON catalogue.
+    pub async fn search_ereserves_with_proof(
+        &self,
+        token: &str,
+        book_name: &str,
+        page: u32,
+    ) -> Result<ReservesSearchRead, ReservesAdapterError> {
+        if page == 0 || page > MAX_RESERVES_PAGE {
+            return Err(ReservesAdapterError::PageOutOfRange);
+        }
+        let _ = encode_book_name(book_name)?;
+        let url = Url::parse("https://ereserves.lib.tsinghua.edu.cn/userapi/Search/getSearchResult")
+            .map_err(|_| ReservesAdapterError::InvalidBaseUrl)?;
+        let payload = serde_json::json!({
+            "PAGENUM": page,
+            "PAGESIZE": 20,
+            "SEARCHNAME": book_name,
+            "SEARCHTYPE": 0,
+            "EDUCATIONIDS": [],
+            "TEACHERIDS": [],
+            "STARTTIMES": [],
+            "PUBLISHERS": [],
+            "LANGUAGE": "zh",
+            "PUBLISHTIMES": [],
+            "TYPE": 1,
+            "form": {}
+        });
+        let request = self
+            .transport
+            .client()
+            .post(url)
+            .header("JCClient", token)
+            .json(&payload);
+        let response = self
+            .transport
+            .send(request)
+            .await
+            .map_err(|e| ReservesAdapterError::Transport(TransportError::Request(e)))?;
+        if !response.status().is_success() {
+            return Err(ReservesAdapterError::HttpStatus {
+                status: response.status(),
+            });
+        }
+        let body = response
+            .text()
+            .await
+            .map_err(|e| ReservesAdapterError::Transport(TransportError::Decode(e)))?;
+        let json: serde_json::Value = serde_json::from_str(&body)
+            .map_err(|_| ReservesAdapterError::Parse(ReservesParseError::Malformed { context: "ereserves_json" }))?;
+        let code = json.get("code").and_then(|v| v.as_i64()).unwrap_or(0);
+        if (-30..=-21).contains(&code) {
+            return Err(ReservesAdapterError::SessionExpired);
+        }
+        if code != 1 {
+            return Err(ReservesAdapterError::Parse(ReservesParseError::MissingResults));
+        }
+        let data = json.get("data").and_then(|v| v.as_object()).ok_or(
+            ReservesAdapterError::Parse(ReservesParseError::MissingResults),
+        )?;
+        let total = data
+            .get("total")
+            .and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())))
+            .unwrap_or(0);
+        let list = data
+            .get("list")
+            .and_then(|v| v.as_array())
+            .ok_or(ReservesAdapterError::Parse(ReservesParseError::MissingResults))?;
+        let mut book_ids = Vec::with_capacity(list.len());
+        let mut rows = Vec::with_capacity(list.len());
+        for item in list {
+            let Some(obj) = item.as_object() else { continue };
+            let book_id = obj
+                .get("EBOOKID")
+                .or_else(|| obj.get("ID"))
+                .or_else(|| obj.get("bookId"))
+                .and_then(|v| v.as_str().map(str::to_owned).or_else(|| v.as_i64().map(|n| n.to_string())))
+                .unwrap_or_default();
+            let title = obj
+                .get("EBOOKNAME")
+                .or_else(|| obj.get("COURSENAME"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_owned();
+            if book_id.is_empty() || title.is_empty() {
+                continue;
+            }
+            let image_url = obj
+                .get("COVER")
+                .and_then(|v| v.as_str())
+                .map(|raw| {
+                    let trimmed = raw.trim();
+                    if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+                        trimmed.to_owned()
+                    } else if trimmed.starts_with('/') {
+                        format!("https://ereserves.lib.tsinghua.edu.cn{trimmed}")
+                    } else {
+                        trimmed.to_owned()
+                    }
+                })
+                .unwrap_or_default();
+            let isbn = obj
+                .get("ISBN")
+                .or_else(|| obj.get("ISBNY"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_owned();
+            let author = obj
+                .get("AUTHOR")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_owned();
+            let publisher = obj
+                .get("PUBLISHER")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_owned();
+            book_ids.push(book_id);
+            rows.push((title, image_url, isbn, author, publisher));
+        }
+        let generation = {
+            let mut catalogue = self.catalogue();
+            catalogue.generation = catalogue.generation.wrapping_add(1);
+            catalogue.book_ids = book_ids;
+            catalogue.generation
+        };
+        let books = rows
+            .into_iter()
+            .enumerate()
+            .map(|(index, (title, image_url, isbn, author, publisher))| ReservesBook {
+                title,
+                image_url,
+                isbn,
+                author,
+                publisher,
+                reference: ReservesRef::new(self.binding, generation, index as u32),
+            })
+            .collect();
+        let page_count = if total == 0 { 0 } else { total.div_ceil(20) };
+        Ok(ReservesSearchRead {
+            value: ReservesSearch {
+                books,
+                total,
+                page_count,
+                page,
+            },
+            proof: ReservesBusinessProof {
+                adapter_binding: self.binding,
+                generation,
+                operation: ReservesOperation::Search,
+            },
+        })
+    }
+
+    /// Reads one book's detail from the upgraded `ereserves.lib.tsinghua.edu.cn` JSON API.
+    pub async fn detail_ereserves_with_proof(
+        &self,
+        token: &str,
+        reference: &ReservesRef,
+    ) -> Result<ReservesDetailRead, ReservesAdapterError> {
+        let book_id = self
+            .book_id(reference)
+            .ok_or(ReservesAdapterError::UnknownReference)?;
+        let mut url = Url::parse("https://ereserves.lib.tsinghua.edu.cn/userapi/MyBook/getBookDetail")
+            .map_err(|_| ReservesAdapterError::InvalidBaseUrl)?;
+        url.query_pairs_mut().append_pair("bookId", &book_id);
+        let request = self
+            .transport
+            .client()
+            .get(url)
+            .header("JCClient", token);
+        let response = self
+            .transport
+            .send(request)
+            .await
+            .map_err(|e| ReservesAdapterError::Transport(TransportError::Request(e)))?;
+        if !response.status().is_success() {
+            return Err(ReservesAdapterError::HttpStatus {
+                status: response.status(),
+            });
+        }
+        let body = response
+            .text()
+            .await
+            .map_err(|e| ReservesAdapterError::Transport(TransportError::Decode(e)))?;
+        let json: serde_json::Value = serde_json::from_str(&body)
+            .map_err(|_| ReservesAdapterError::Parse(ReservesParseError::Malformed { context: "ereserves_detail_json" }))?;
+        let code = json.get("code").and_then(|v| v.as_i64()).unwrap_or(0);
+        if (-30..=-21).contains(&code) {
+            return Err(ReservesAdapterError::SessionExpired);
+        }
+        if code != 1 {
+            return Err(ReservesAdapterError::Parse(ReservesParseError::MissingResults));
+        }
+        let vo = json
+            .get("data")
+            .and_then(|d| d.get("jc_ebook_vo"))
+            .and_then(|v| v.as_object())
+            .ok_or(ReservesAdapterError::Parse(ReservesParseError::MissingResults))?;
+        let str_field = |keys: &[&str]| -> String {
+            keys.iter()
+                .find_map(|k| vo.get(*k).and_then(|v| v.as_str()))
+                .unwrap_or("")
+                .trim()
+                .to_owned()
+        };
+        let title = str_field(&["EBOOKNAME"]);
+        let image_url = {
+            let raw = str_field(&["COVER"]);
+            if raw.starts_with('/') {
+                format!("https://ereserves.lib.tsinghua.edu.cn{raw}")
+            } else {
+                raw
+            }
+        };
+        let author = str_field(&["AUTHOR"]);
+        let publisher = str_field(&["PUBLISHER"]);
+        let isbn = str_field(&["ISBN", "ISBNY"]);
+        let version = str_field(&["EDITION"]);
+        let volume = str_field(&["VOLUME"]);
+        let mut chapters = Vec::new();
+        if let Some(urls) = vo.get("urls").and_then(|v| v.as_array()) {
+            for (idx, entry) in urls.iter().enumerate() {
+                if let Some(obj) = entry.as_object() {
+                    let ch_title = obj
+                        .get("SOURCE_NAME")
+                        .or_else(|| obj.get("TITLE"))
+                        .and_then(|v| v.as_str())
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_owned)
+                        .unwrap_or_else(|| format!("阅读源 {}", idx + 1));
+                    let ch_url = obj
+                        .get("READURL")
+                        .or_else(|| obj.get("URL"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .trim()
+                        .to_owned();
+                    chapters.push(ReservesChapter {
+                        title: ch_title,
+                        url: if ch_url.is_empty() {
+                            format!("https://ereserves.lib.tsinghua.edu.cn/bookDetail/{book_id}")
+                        } else {
+                            ch_url
+                        },
+                    });
+                }
+            }
+        }
+        Ok(ReservesDetailRead {
+            value: ReservesBookDetail {
+                title,
+                image_url,
+                author,
+                publisher,
+                isbn,
+                version,
+                volume,
+                chapters,
+            },
+            proof: ReservesBusinessProof {
+                adapter_binding: self.binding,
+                generation: self.catalogue().generation,
+                operation: ReservesOperation::ReadDetail,
+            },
+        })
+    }
+
     /// Checks that a business proof came from this adapter instance.
     pub fn business_proof_matches(&self, proof: &ReservesBusinessProof) -> bool {
         proof.adapter_binding == self.binding

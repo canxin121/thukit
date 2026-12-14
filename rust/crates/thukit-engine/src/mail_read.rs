@@ -273,13 +273,12 @@ impl MailAdapter {
             )));
         }
         let payload = json!({
-            "mid": mid,
+            "id": mid,
             "mode": "both",
             "markRead": mark_read,
-            "returnHeaders": true,
         });
         let body = self.rpc_post(FUNC_READ_MESSAGE, &payload).await?;
-        parse_message_detail_response(&body)
+        parse_message_detail_response_with_fallback(&body, Some(mid))
     }
 
     /// Fetches authenticated mailbox attributes via `POST /coremail/s/json?sid=...&func=user:getAttrs`.
@@ -291,11 +290,17 @@ impl MailAdapter {
         parse_user_profile_response(&body)
     }
 
+    fn join_path(&self, path: &str) -> Result<Url, MailAdapterError> {
+        let mut base = self.base_url.clone();
+        if !base.path().ends_with('/') {
+            base.set_path(&format!("{}/", base.path()));
+        }
+        base.join(path.trim_start_matches('/'))
+            .map_err(|err| MailAdapterError::InvalidBaseUrl(err.to_string()))
+    }
+
     fn rpc_url(&self, func: &str) -> Result<Url, MailAdapterError> {
-        let mut url = self
-            .base_url
-            .join(MAIL_JSON_RPC_PATH)
-            .map_err(|err| MailAdapterError::InvalidBaseUrl(err.to_string()))?;
+        let mut url = self.join_path(MAIL_JSON_RPC_PATH)?;
         url.query_pairs_mut()
             .append_pair("sid", &self.sid)
             .append_pair("func", func);
@@ -304,11 +309,12 @@ impl MailAdapter {
 
     async fn rpc_post(&self, func: &str, payload: &Value) -> Result<String, MailAdapterError> {
         let url = self.rpc_url(func)?;
-        let referer = self
-            .base_url
-            .join(MAIL_ENTRY_PATH)
-            .map_err(|err| MailAdapterError::InvalidBaseUrl(err.to_string()))?;
+        let mut referer = self.join_path(MAIL_ENTRY_PATH)?;
+        referer.query_pairs_mut().append_pair("sid", &self.sid);
         let referer_header = HeaderValue::from_str(referer.as_str())
+            .map_err(|err| MailAdapterError::InvalidBaseUrl(err.to_string()))?;
+        let origin_str = self.base_url.origin().ascii_serialization();
+        let origin_header = HeaderValue::from_str(&origin_str)
             .map_err(|err| MailAdapterError::InvalidBaseUrl(err.to_string()))?;
         let serialized = serde_json::to_string(payload)
             .map_err(|err| MailAdapterError::Parse(err.to_string()))?;
@@ -319,7 +325,9 @@ impl MailAdapter {
             .post(url)
             .header(ACCEPT, "text/x-json, application/json, */*")
             .header(CONTENT_TYPE, COREMAIL_JSON_CONTENT_TYPE)
+            .header(reqwest::header::ORIGIN, origin_header)
             .header(REFERER, referer_header)
+            .header("X-Requested-With", "XMLHttpRequest")
             .body(serialized)
             .send()
             .await
@@ -496,6 +504,13 @@ pub fn parse_messages_response(
 
 /// Parses a `func=mbox:readMessage` JSON response.
 pub fn parse_message_detail_response(body: &str) -> Result<MailMessageDetail, MailAdapterError> {
+    parse_message_detail_response_with_fallback(body, None)
+}
+
+fn parse_message_detail_response_with_fallback(
+    body: &str,
+    fallback_mid: Option<&str>,
+) -> Result<MailMessageDetail, MailAdapterError> {
     let root = unwrap_coremail_ok(body)?;
     let var = root
         .get("var")
@@ -504,9 +519,11 @@ pub fn parse_message_detail_response(body: &str) -> Result<MailMessageDetail, Ma
             MailAdapterError::Parse(String::from("readMessage response missing var object"))
         })?;
 
-    let id = json_str(var, &["id", "mid"]).ok_or_else(|| {
-        MailAdapterError::Parse(String::from("message detail missing id/mid"))
-    })?;
+    let id = json_str(var, &["id", "mid"])
+        .or_else(|| fallback_mid.map(str::trim).filter(|v| !v.is_empty()).map(str::to_owned))
+        .ok_or_else(|| {
+            MailAdapterError::Parse(String::from("message detail missing id/mid"))
+        })?;
     let folder_id = json_i64(var, &["fid"]);
     let subject = json_str(var, &["subject"]).unwrap_or_default();
     let from = json_str(var, &["from"]).unwrap_or_default();
