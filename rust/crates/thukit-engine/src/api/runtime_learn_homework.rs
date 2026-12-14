@@ -52,6 +52,20 @@ impl HomeworkRuntimeState {
         .then(|| self.selections.get(selector))
         .flatten()
     }
+
+    pub(super) fn resolve_selection(
+        &self,
+        user: &UserIdentity,
+        selector: &str,
+    ) -> Option<(String, String, Option<String>)> {
+        self.selected(user, selector).map(|item| {
+            (
+                item.course_id.clone(),
+                item.student_id.clone(),
+                item.base_id.clone(),
+            )
+        })
+    }
 }
 
 pub(super) async fn prove_source(

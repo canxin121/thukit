@@ -25483,14 +25483,186 @@ impl CampusRuntime {
         }
     }
 
+    /// Follows bounded read-only redirects on a campus WebView target URL
+    /// inside Rust so that any `id.tsinghua.edu.cn` `/checkSingle` trusted-device
+    /// SSO step executes with Rust's persisted `self.fingerprint` instead of
+    /// triggering 2FA inside the WebView.
+    async fn pre_authenticate_webview_url(
+        &mut self,
+        start_url: &reqwest::Url,
+        webvpn_origin: &reqwest::Url,
+    ) -> (reqwest::Url, bool, Option<String>) {
+        let original_fragment = start_url.fragment().map(str::to_owned);
+        let has_webvpn = crate::webview_session::jar_has_webvpn_session(
+            self.identity.transport().cookie_jar(),
+        );
+        let map_if_needed = |url: &reqwest::Url| -> reqwest::Url {
+            if has_webvpn {
+                crate::webview_session::map_tsinghua_url_to_webvpn(url, webvpn_origin)
+                    .unwrap_or_else(|_| url.clone())
+            } else {
+                url.clone()
+            }
+        };
+
+        let mut current_url = map_if_needed(start_url);
+        let mut used_check_single = false;
+        let transport = self.identity.transport().clone();
+
+        for _hop in 0..8 {
+            let Ok(request) = transport.client().get(current_url.clone()).build() else {
+                break;
+            };
+            let Ok(response) = transport.execute_once(transport.client(), request).await else {
+                break;
+            };
+            let status = response.status();
+            let final_url = response.url().clone();
+            let redirect_location = response
+                .headers()
+                .get(reqwest::header::LOCATION)
+                .and_then(|v| v.to_str().ok())
+                .and_then(|loc| final_url.join(loc.trim()).ok());
+
+            if status.is_redirection() {
+                if let Some(next_url) = redirect_location {
+                    if crate::webview_session::validate_tsinghua_roaming_url(next_url.as_str())
+                        .is_ok()
+                    {
+                        current_url = map_if_needed(&next_url);
+                        continue;
+                    }
+                }
+                break;
+            }
+
+            let Ok(body) = crate::telemetry::timing::read_text(response).await else {
+                break;
+            };
+
+            let host = final_url
+                .host_str()
+                .map(str::to_ascii_lowercase)
+                .unwrap_or_default();
+            if host == "id.tsinghua.edu.cn" {
+                let identity_client = self.identity.identity().client();
+                let evidence = identity_client.parse_login_page(&body);
+                if evidence.second_factor_marker.is_some() {
+                    return (
+                        final_url,
+                        true,
+                        Some(String::from("该校园服务要求二次验证，请在页面内完成验证")),
+                    );
+                }
+
+                if !used_check_single {
+                    let page = crate::identity_execution::IdentityHttpResponse::from_service_navigation(
+                        status,
+                        final_url.clone(),
+                        None,
+                        body.clone(),
+                    );
+                    if let Ok(Some(checked)) = self
+                        .identity
+                        .identity()
+                        .continue_service_check_single(&page, &self.fingerprint)
+                        .await
+                    {
+                        used_check_single = true;
+                        let checked_evidence = identity_client.parse_login_page(checked.body());
+                        if checked_evidence.second_factor_marker.is_some() {
+                            return (
+                                checked.final_url,
+                                true,
+                                Some(String::from("该校园服务要求二次验证，请在页面内完成验证")),
+                            );
+                        }
+                        if let Some(ref next_url) = checked.redirect_location {
+                            if crate::webview_session::validate_tsinghua_roaming_url(
+                                next_url.as_str(),
+                            )
+                            .is_ok()
+                            {
+                                current_url = map_if_needed(next_url);
+                                continue;
+                            }
+                        }
+                        if let Some(href) = crate::campus_html::scan(checked.body(), "a")
+                            .ok()
+                            .and_then(|anchors| {
+                                anchors.into_iter().find_map(|a| {
+                                    let href = a.attr("href")?;
+                                    let joined = checked.final_url.join(href).ok()?;
+                                    let joined_host = joined.host_str()?.to_ascii_lowercase();
+                                    if joined_host != "id.tsinghua.edu.cn"
+                                        && crate::webview_session::validate_tsinghua_roaming_url(
+                                            joined.as_str(),
+                                        )
+                                        .is_ok()
+                                    {
+                                        Some(joined)
+                                    } else {
+                                        None
+                                    }
+                                })
+                            })
+                        {
+                            current_url = map_if_needed(&href);
+                            continue;
+                        }
+                        if checked_evidence.has_login_form {
+                            return (
+                                checked.final_url,
+                                true,
+                                Some(String::from("该校园服务需要重新登录，请在页面内完成验证")),
+                            );
+                        }
+                    }
+                }
+
+                if evidence.has_login_form {
+                    return (
+                        final_url,
+                        true,
+                        Some(String::from("该校园服务需要重新登录，请在页面内完成验证")),
+                    );
+                }
+                return (
+                    final_url,
+                    true,
+                    Some(String::from("统一身份认证页面未自动跳转，请在页面内完成验证")),
+                );
+            }
+
+            // Landed cleanly on a non-identity campus page (status 2xx/etc.)
+            let mut result_url = final_url;
+            if result_url.fragment().is_none() {
+                if let Some(ref frag) = original_fragment {
+                    result_url.set_fragment(Some(frag));
+                }
+            }
+            let requires_auth = crate::webview_session::is_identity_or_login_url(&result_url);
+            return (result_url, requires_auth, None);
+        }
+
+        let mut fallback_url = current_url;
+        if fallback_url.fragment().is_none() {
+            if let Some(ref frag) = original_fragment {
+                fallback_url.set_fragment(Some(frag));
+            }
+        }
+        let requires_auth = crate::webview_session::is_identity_or_login_url(&fallback_url);
+        (fallback_url, requires_auth, None)
+    }
+
     pub async fn prepare_webview_session(
         &mut self,
         target_url: String,
     ) -> Result<WebViewSessionHandoffDto, String> {
         crate::telemetry::observe("webview", "prepare_webview_session", async {
-            let validated = crate::webview_session::validate_webview_target_url(&target_url)
+            let validated = crate::webview_session::validate_webview_entry_url(&target_url)
                 .map_err(|err| self.record_error(err))?;
-            let normalized = crate::webview_session::normalize_campus_webview_url(&validated);
+            let mut normalized = crate::webview_session::normalize_campus_webview_url(&validated);
 
             // Attempt live Identity recovery/proof when live operations are allowed.
             // Offline or signed-out callers gracefully fall through with authenticated=false.
@@ -25509,15 +25681,37 @@ impl CampusRuntime {
 
             let mut resolved_url = normalized.clone();
             let mut extra_note: Option<String> = None;
+            let mut requires_auth = false;
 
             if let Some(user) = live_user {
-                if let Some(yyfwid) =
-                    crate::webview_session::extract_info_roaming_yyfwid(&normalized)
-                {
-                    // Info Portal roaming links (`roamingToApp?yyfwid=...`) do NOT
-                    // work directly in WebView; exchange `yyfwid` via INFO's
-                    // `onlineAppRedirect` API to obtain a fresh one-time ticketed
-                    // roaming URL and wrap it in WebVPN HTTPS.
+                // Resolve opaque Learn homework selectors into real xszyid/zyid inside Rust.
+                if crate::webview_session::is_learn_webview_target(&normalized) {
+                    let (hw_resolved, hw_note) =
+                        crate::webview_session::resolve_learn_homework_webview_url(
+                            &normalized,
+                            |sel| self.learn_homework.resolve_selection(&user, sel),
+                        );
+                    normalized = hw_resolved;
+                    resolved_url = normalized.clone();
+                    if hw_note.is_some() {
+                        extra_note = hw_note;
+                    }
+                }
+
+                let effective_yyfwid =
+                    crate::webview_session::extract_info_roaming_yyfwid(&normalized).or_else(
+                        || {
+                            crate::webview_session::canonical_roaming_yyfwid_for_direct_url(
+                                &normalized,
+                            )
+                            .map(str::to_owned)
+                        },
+                    );
+
+                if let Some(yyfwid) = effective_yyfwid {
+                    // Info Portal roaming links (`roamingToApp?yyfwid=...`) and
+                    // ticketed canonical portals exchange `yyfwid` via INFO's
+                    // `onlineAppRedirect` API to obtain a fresh roaming URL.
                     match self.ensure_info_reader_session(&user).await {
                         Ok(()) => {
                             let mut roaming_res = match self.info_adapter.as_ref() {
@@ -25548,6 +25742,9 @@ impl CampusRuntime {
                                                 crate::webview_session::normalize_campus_webview_url(
                                                     &roaming_url,
                                                 );
+                                            let has_ticket = normalized_roaming
+                                                .query_pairs()
+                                                .any(|(k, _)| k.eq_ignore_ascii_case("ticket"));
                                             if let Ok(mapped) =
                                                 crate::webview_session::map_tsinghua_url_to_webvpn(
                                                     &normalized_roaming,
@@ -25555,15 +25752,36 @@ impl CampusRuntime {
                                                 )
                                             {
                                                 resolved_url = mapped;
+                                            } else {
+                                                resolved_url = normalized_roaming.clone();
+                                            }
+                                            // If INFO returned a plain landing URL without a one-time
+                                            // ticket (e.g. 93001.tsinghua.edu.cn, myhome, jxlytj),
+                                            // pre-authenticate server-side with Rust's trusted-device
+                                            // fingerprint so the WebView doesn't bounce to 2FA.
+                                            if !has_ticket {
+                                                let (pre_url, pre_requires_auth, pre_note) = self
+                                                    .pre_authenticate_webview_url(
+                                                        &normalized_roaming,
+                                                        &webvpn_origin,
+                                                    )
+                                                    .await;
+                                                resolved_url = pre_url;
+                                                requires_auth = pre_requires_auth;
+                                                if pre_note.is_some() {
+                                                    extra_note = pre_note;
+                                                }
                                             }
                                         }
                                         Err(err) => {
+                                            requires_auth = true;
                                             extra_note =
                                                 Some(format!("门户漫游链接校验未通过：{err}"));
                                         }
                                     }
                                 }
                                 Err(_) => {
+                                    requires_auth = true;
                                     extra_note = Some(String::from(
                                         "门户单点漫游票据获取失败，已回退到默认地址",
                                     ));
@@ -25571,6 +25789,7 @@ impl CampusRuntime {
                             }
                         }
                         Err(_) => {
+                            requires_auth = true;
                             extra_note = Some(String::from(
                                 "信息门户会话暂未就绪，WebView 可能需要重新验证",
                             ));
@@ -25584,28 +25803,81 @@ impl CampusRuntime {
 
                     if crate::webview_session::is_learn_webview_target(&normalized) {
                         if self.ensure_live_learn_session_for_webview(&user).await.is_err() {
+                            requires_auth = true;
                             extra_note = Some(String::from(
                                 "网络学堂会话刷新未完成，若提示登录失效请点击刷新重试",
                             ));
                         }
+                        if crate::webview_session::jar_has_webvpn_session(
+                            self.identity.transport().cookie_jar(),
+                        ) {
+                            if let Ok(mapped) = crate::webview_session::map_tsinghua_url_to_webvpn(
+                                &normalized,
+                                &webvpn_origin,
+                            ) {
+                                resolved_url = mapped;
+                            }
+                        }
                     } else if host == "thos.tsinghua.edu.cn" {
-                        if self.ensure_info_reader_session(&user).await.is_ok() {
-                            if let Some(info) = self.info_adapter.as_ref() {
-                                let _ = info.additional_roaming(crate::thos::ROAM_ID).await;
+                        let thos_ok = if self.ensure_info_reader_session(&user).await.is_ok() {
+                            match self.info_adapter.as_ref() {
+                                Some(info) => info.additional_roaming(crate::thos::ROAM_ID).await.is_ok(),
+                                None => false,
+                            }
+                        } else {
+                            false
+                        };
+                        if !thos_ok {
+                            let (pre_url, pre_requires_auth, pre_note) = self
+                                .pre_authenticate_webview_url(&normalized, &webvpn_origin)
+                                .await;
+                            resolved_url = pre_url;
+                            requires_auth = pre_requires_auth;
+                            if pre_note.is_some() {
+                                extra_note = pre_note;
+                            }
+                        } else if crate::webview_session::jar_has_webvpn_session(
+                            self.identity.transport().cookie_jar(),
+                        ) {
+                            if let Ok(mapped) = crate::webview_session::map_tsinghua_url_to_webvpn(
+                                &normalized,
+                                &webvpn_origin,
+                            ) {
+                                resolved_url = mapped;
                             }
                         }
                     } else if host == "info.tsinghua.edu.cn" {
-                        let _ = self.ensure_info_reader_session(&user).await;
-                    }
-
-                    if crate::webview_session::jar_has_webvpn_session(
-                        self.identity.transport().cookie_jar(),
-                    ) {
-                        if let Ok(mapped) = crate::webview_session::map_tsinghua_url_to_webvpn(
-                            &normalized,
-                            &webvpn_origin,
+                        if self.ensure_info_reader_session(&user).await.is_err() {
+                            requires_auth = true;
+                            extra_note = Some(String::from(
+                                "信息门户会话暂未就绪，WebView 可能需要重新验证",
+                            ));
+                        }
+                        if crate::webview_session::jar_has_webvpn_session(
+                            self.identity.transport().cookie_jar(),
                         ) {
-                            resolved_url = mapped;
+                            if let Ok(mapped) = crate::webview_session::map_tsinghua_url_to_webvpn(
+                                &normalized,
+                                &webvpn_origin,
+                            ) {
+                                resolved_url = mapped;
+                            }
+                        }
+                    } else if host == "id.tsinghua.edu.cn" {
+                        // Direct Identity portal page (e.g. password change): keep as-is.
+                        resolved_url = normalized.clone();
+                    } else {
+                        // Any other direct campus service URL (e.g. 93001, hospital, myhome,
+                        // cab.lib, jxlytj, sfdt, idata, its, dagdzkf): pre-authenticate
+                        // server-side with Rust's trusted-device fingerprint so checkSingle
+                        // completes without triggering 2FA in the WebView.
+                        let (pre_url, pre_requires_auth, pre_note) = self
+                            .pre_authenticate_webview_url(&normalized, &webvpn_origin)
+                            .await;
+                        resolved_url = pre_url;
+                        requires_auth = pre_requires_auth;
+                        if pre_note.is_some() {
+                            extra_note = pre_note;
                         }
                     }
                 }
@@ -25621,14 +25893,31 @@ impl CampusRuntime {
                 }
             }
 
-            let authenticated = self.service_session_is_proven(ServiceId::Identity);
+            // Ensure legacy HTTP campus URLs are always wrapped into HTTPS WebVPN
+            // before final handoff validation.
+            if resolved_url.scheme() == "http" {
+                if let Ok(mapped) = crate::webview_session::map_tsinghua_url_to_webvpn(
+                    &resolved_url,
+                    &webvpn_origin,
+                ) {
+                    resolved_url = mapped;
+                }
+            }
+
+            let identity_proven = self.service_session_is_proven(ServiceId::Identity);
+            let final_authenticated = identity_proven
+                && !requires_auth
+                && !crate::webview_session::is_identity_or_login_url(&resolved_url);
             let mut handoff = crate::webview_session::build_webview_session_handoff(
                 self.identity.transport().cookie_jar(),
                 resolved_url.as_str(),
-                authenticated,
+                final_authenticated,
             )
             .map_err(|err| self.record_error(err))?;
 
+            if handoff.cookies.is_empty() {
+                handoff.authenticated = false;
+            }
             if handoff.note.is_none() {
                 handoff.note = extra_note;
             }

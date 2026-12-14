@@ -25,6 +25,9 @@ const LEARN_WEBVPN_MAPPING: &str =
 const WEBVPN_CIPHER_KEY: &[u8; 16] = b"wrdvpnisthebest!";
 const WEBVPN_CIPHER_IV_HEX: &str = "77726476706e69737468656265737421";
 const WEBVPN_TICKET_COOKIE_PREFIX: &str = "wengine_vpn_ticket";
+const HOSPITAL_CHECKUP_LEGACY_IP: &str = "166.111.5.254";
+const HOSPITAL_CHECKUP_LEGACY_PORT: u16 = 8080;
+const HOSPITAL_CHECKUP_LEGACY_PATH_PREFIX: &str = "/pdfReport/";
 
 /// One non-expired HTTP cookie handed off to a domain-allowlisted WebView.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -109,6 +112,45 @@ pub fn validate_webview_target_url(raw_url: &str) -> Result<Url, String> {
     Ok(url)
 }
 
+pub(crate) fn is_allowed_legacy_hospital_checkup_url(url: &Url) -> bool {
+    url.scheme() == "http"
+        && url.host_str() == Some(HOSPITAL_CHECKUP_LEGACY_IP)
+        && url.port() == Some(HOSPITAL_CHECKUP_LEGACY_PORT)
+        && url.path().starts_with(HOSPITAL_CHECKUP_LEGACY_PATH_PREFIX)
+        && url.username().is_empty()
+        && url.password().is_none()
+}
+
+pub(crate) fn is_allowed_legacy_http_campus_url(url: &Url) -> bool {
+    if url.scheme() != "http" || !url.username().is_empty() || url.password().is_some() {
+        return false;
+    }
+    if is_allowed_legacy_hospital_checkup_url(url) {
+        return true;
+    }
+    matches!(url.host_str().map(str::to_ascii_lowercase).as_deref(), Some("dagdzkf.tsinghua.edu.cn"))
+}
+
+/// Validates an incoming WebView target URL for `CampusRuntime::prepare_webview_session`.
+/// Accepts standard HTTPS `*.tsinghua.edu.cn` URLs plus the two known legacy
+/// HTTP campus portals (`dagdzkf.tsinghua.edu.cn` and the hospital checkup
+/// server `166.111.5.254:8080/pdfReport/`) which are immediately wrapped into
+/// `https://webvpn.tsinghua.edu.cn/...`.
+pub(crate) fn validate_webview_entry_url(raw_url: &str) -> Result<Url, String> {
+    if let Ok(url) = validate_webview_target_url(raw_url) {
+        return Ok(url);
+    }
+    let trimmed = raw_url.trim();
+    if !trimmed.is_empty() && !trimmed.chars().any(char::is_control) {
+        if let Ok(url) = Url::parse(trimmed) {
+            if is_allowed_legacy_http_campus_url(&url) {
+                return Ok(url);
+            }
+        }
+    }
+    validate_webview_target_url(raw_url)
+}
+
 /// Validates an internal Tsinghua roaming target URL returned by INFO's
 /// `onlineAppRedirect` API. Unlike direct WebView URLs, some legacy campus
 /// backends (e.g. `xfzsf.tsinghua.edu.cn`, `zhjw.cic.tsinghua.edu.cn`,
@@ -120,6 +162,9 @@ pub(crate) fn validate_tsinghua_roaming_url(raw_url: &str) -> Result<Url, String
         return Err(String::from("漫游目标链接无效"));
     }
     let url = Url::parse(trimmed).map_err(|_| String::from("漫游目标链接格式无效"))?;
+    if is_allowed_legacy_hospital_checkup_url(&url) {
+        return Ok(url);
+    }
     if !matches!(url.scheme(), "http" | "https") {
         return Err(String::from("漫游目标链接仅允许 HTTP(S) 协议"));
     }
@@ -137,6 +182,180 @@ pub(crate) fn validate_tsinghua_roaming_url(raw_url: &str) -> Result<Url, String
         return Err(String::from("漫游目标链接仅允许访问 tsinghua.edu.cn 域内页面"));
     }
     Ok(url)
+}
+
+/// Maps well-known direct campus portal landing URLs (e.g. from
+/// `CANONICAL_WEBVIEW_ENTRIES`) to their official INFO `onlineAppRedirect`
+/// `yyfwid` when INFO provides a one-time ticketed SSO entry for that exact
+/// landing page.
+pub(crate) fn canonical_roaming_yyfwid_for_direct_url(url: &Url) -> Option<&'static str> {
+    let host = url.host_str()?.to_ascii_lowercase();
+    let path = url.path();
+    let is_root = path.is_empty() || path == "/";
+    match host.as_str() {
+        "xfzsf.tsinghua.edu.cn" if is_root => Some("FF64DE15F6E17E49236E60789BD789E2"),
+        "50.tsinghua.edu.cn" if is_root => Some("5539ECF8CD815C7D3F5A8EE0A2D72441"),
+        "visit.tsinghua.edu.cn" if path == "/visitor/pc/sso" => {
+            Some("C52889552AA7F89258B3A38DF9DBAF27")
+        }
+        "hkglfw.tsinghua.edu.cn" if path == "/web/login" => {
+            Some("B91DE4BB14A920179EBF6E4784F63298")
+        }
+        "career.cic.tsinghua.edu.cn"
+            if path == "/xsglxt/f/jyxt/dwtz/studentIndex" || is_root =>
+        {
+            Some("C8327B5B856A776D11F3CD0414045143")
+        }
+        "zhjw.cic.tsinghua.edu.cn" if url.query() == Some("m=zyss_index") => {
+            Some("1470F1FCE74B3C17B52F9030FE206E0C")
+        }
+        _ if is_allowed_legacy_hospital_checkup_url(url) => {
+            Some("805533365A32CFB9FE596D36CC35271B")
+        }
+        _ => None,
+    }
+}
+
+/// Returns whether `url` points to a Tsinghua Identity authentication / 2FA
+/// screen or WebVPN login screen rather than an authenticated campus page.
+pub(crate) fn is_identity_or_login_url(url: &Url) -> bool {
+    let Some(host) = url.host_str().map(str::to_ascii_lowercase) else {
+        return false;
+    };
+    let path = url.path().to_ascii_lowercase();
+    if host == IDENTITY_HOST {
+        return path.contains("/auth/")
+            || path.contains("/login")
+            || path.contains("/doubleauth/")
+            || path.contains("/checksingle");
+    }
+    if host == WEBVPN_HOST {
+        return path == "/login" || path.starts_with("/login/");
+    }
+    false
+}
+
+fn looks_like_uuid_v4(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    if bytes.len() != 36 {
+        return false;
+    }
+    for (idx, &b) in bytes.iter().enumerate() {
+        if matches!(idx, 8 | 13 | 18 | 23) {
+            if b != b'-' {
+                return false;
+            }
+        } else if !b.is_ascii_hexdigit() {
+            return false;
+        }
+    }
+    true
+}
+
+/// Resolves an opaque Learn homework selector UUID inside a Learn homework
+/// WebView URL (`/tijiao`, `/viewZy`, `/viewTj`, `/viewCj`) into the real
+/// account-bound `xszyid` (and `zyid` for `viewZy`) without exposing raw Learn
+/// IDs in Flutter DTOs.
+///
+/// If an opaque UUID selector is expired or not found in the active runtime
+/// table, safely falls back to the course homework list (`beforePageList`)
+/// rather than opening a broken Learn page.
+pub(crate) fn resolve_learn_homework_webview_url<F>(
+    url: &Url,
+    lookup: F,
+) -> (Url, Option<String>)
+where
+    F: Fn(&str) -> Option<(String, String, Option<String>)>,
+{
+    let Some(host) = url.host_str().map(str::to_ascii_lowercase) else {
+        return (url.clone(), None);
+    };
+    let learn_prefix = if host == LEARN_HOST {
+        Some(String::new())
+    } else if host == WEBVPN_HOST {
+        let prefix = format!("/https/{LEARN_WEBVPN_MAPPING}");
+        if url.path() == prefix || url.path().starts_with(&format!("{prefix}/")) {
+            Some(prefix)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    let Some(prefix) = learn_prefix else {
+        return (url.clone(), None);
+    };
+
+    let sub_path = url.path().strip_prefix(&prefix).unwrap_or(url.path());
+    let is_hw_action = matches!(
+        sub_path,
+        "/f/wlxt/kczy/zy/student/tijiao"
+            | "/f/wlxt/kczy/zy/student/viewZy"
+            | "/f/wlxt/kczy/zy/student/viewTj"
+            | "/f/wlxt/kczy/zy/student/viewCj"
+    );
+    if !is_hw_action {
+        return (url.clone(), None);
+    }
+
+    let pairs: Vec<(String, String)> = url
+        .query_pairs()
+        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+        .collect();
+    let course_id = pairs
+        .iter()
+        .find(|(k, _)| k == "wlkcid")
+        .map(|(_, v)| v.trim().to_owned())
+        .unwrap_or_default();
+    let candidate = pairs
+        .iter()
+        .find(|(k, _)| k == "xszyid")
+        .or_else(|| pairs.iter().find(|(k, _)| k == "zyid"))
+        .map(|(_, v)| v.trim().to_owned())
+        .unwrap_or_default();
+
+    if candidate.is_empty() {
+        return (url.clone(), None);
+    }
+
+    if let Some((sel_course_id, student_id, base_id)) = lookup(&candidate) {
+        let effective_course_id = if course_id.is_empty() {
+            sel_course_id
+        } else {
+            course_id
+        };
+        let mut resolved = url.clone();
+        {
+            let mut qp = resolved.query_pairs_mut();
+            qp.clear();
+            qp.append_pair("wlkcid", &effective_course_id);
+            if sub_path == "/f/wlxt/kczy/zy/student/viewZy" {
+                qp.append_pair("sfgq", "0");
+                if let Some(ref zyid) = base_id {
+                    qp.append_pair("zyid", zyid);
+                }
+                qp.append_pair("xszyid", &student_id);
+            } else {
+                qp.append_pair("xszyid", &student_id);
+            }
+        }
+        return (resolved, None);
+    }
+
+    if looks_like_uuid_v4(&candidate) && !course_id.is_empty() {
+        let mut fallback = url.clone();
+        fallback.set_path(&format!("{prefix}/f/wlxt/kczy/zy/student/beforePageList"));
+        fallback
+            .query_pairs_mut()
+            .clear()
+            .append_pair("wlkcid", &course_id);
+        return (
+            fallback,
+            Some(String::from("作业临时标识已过期，已自动跳转到课程作业列表")),
+        );
+    }
+
+    (url.clone(), None)
 }
 
 /// Extracts `yyfwid` from an Info Portal roaming URL such as
@@ -250,7 +469,9 @@ pub fn map_tsinghua_url_to_webvpn(url: &Url, webvpn_origin: &Url) -> Result<Url,
     if lower_host == webvpn_host || lower_host == IDENTITY_HOST {
         return Ok(url.clone());
     }
-    if !host_is_allowed_tsinghua_domain(&lower_host) {
+    if !host_is_allowed_tsinghua_domain(&lower_host)
+        && !is_allowed_legacy_hospital_checkup_url(url)
+    {
         return Err(String::from("WebVPN 映射仅允许 tsinghua.edu.cn 域内页面"));
     }
 
@@ -937,5 +1158,107 @@ mod tests {
         assert!(is_learn_webview_target(&direct));
         assert!(is_learn_webview_target(&mapped));
         assert!(!is_learn_webview_target(&other));
+    }
+
+    #[test]
+    fn resolve_learn_homework_webview_url_maps_opaque_selector_and_falls_back_on_expired() {
+        let submit_url = Url::parse(
+            "https://learn.tsinghua.edu.cn/f/wlxt/kczy/zy/student/tijiao?wlkcid=course-1&xszyid=550e8400-e29b-41d4-a716-446655440000",
+        )
+        .unwrap();
+        let (resolved, note) = resolve_learn_homework_webview_url(&submit_url, |sel| {
+            if sel == "550e8400-e29b-41d4-a716-446655440000" {
+                Some((
+                    String::from("course-1"),
+                    String::from("xszy-real-123"),
+                    Some(String::from("zy-base-456")),
+                ))
+            } else {
+                None
+            }
+        });
+        assert!(note.is_none());
+        assert_eq!(
+            resolved.as_str(),
+            "https://learn.tsinghua.edu.cn/f/wlxt/kczy/zy/student/tijiao?wlkcid=course-1&xszyid=xszy-real-123"
+        );
+
+        let view_zy = Url::parse(
+            "https://learn.tsinghua.edu.cn/f/wlxt/kczy/zy/student/viewZy?wlkcid=course-1&xszyid=550e8400-e29b-41d4-a716-446655440000",
+        )
+        .unwrap();
+        let (resolved_zy, note_zy) = resolve_learn_homework_webview_url(&view_zy, |_| {
+            Some((
+                String::from("course-1"),
+                String::from("xszy-real-123"),
+                Some(String::from("zy-base-456")),
+            ))
+        });
+        assert!(note_zy.is_none());
+        assert_eq!(
+            resolved_zy.as_str(),
+            "https://learn.tsinghua.edu.cn/f/wlxt/kczy/zy/student/viewZy?wlkcid=course-1&sfgq=0&zyid=zy-base-456&xszyid=xszy-real-123"
+        );
+
+        let (fallback, fallback_note) =
+            resolve_learn_homework_webview_url(&submit_url, |_| None);
+        assert!(fallback_note.is_some());
+        assert_eq!(
+            fallback.as_str(),
+            "https://learn.tsinghua.edu.cn/f/wlxt/kczy/zy/student/beforePageList?wlkcid=course-1"
+        );
+    }
+
+    #[test]
+    fn validate_webview_entry_url_allows_pinned_legacy_http_only() {
+        let checkup = validate_webview_entry_url("http://166.111.5.254:8080/pdfReport/login?ticket=abc");
+        assert!(checkup.is_ok());
+        let webvpn = Url::parse("https://webvpn.tsinghua.edu.cn/").unwrap();
+        let mapped = map_tsinghua_url_to_webvpn(&checkup.unwrap(), &webvpn).unwrap();
+        assert!(mapped.as_str().starts_with("https://webvpn.tsinghua.edu.cn/http-8080/"));
+        assert!(mapped.as_str().contains("/pdfReport/login?ticket=abc"));
+
+        let archive = validate_webview_entry_url("http://dagdzkf.tsinghua.edu.cn/site/index");
+        assert!(archive.is_ok());
+
+        // Arbitrary IP or arbitrary HTTP host must remain rejected.
+        assert!(validate_webview_entry_url("http://166.111.5.254:8080/admin").is_err());
+        assert!(validate_webview_entry_url("http://166.111.4.100/").is_err());
+        assert!(validate_webview_entry_url("http://info.tsinghua.edu.cn/").is_err());
+    }
+
+    #[test]
+    fn is_identity_or_login_url_detects_auth_2fa_and_webvpn_login() {
+        assert!(is_identity_or_login_url(
+            &Url::parse("https://id.tsinghua.edu.cn/do/off/ui/auth/login/form/abc/0").unwrap()
+        ));
+        assert!(is_identity_or_login_url(
+            &Url::parse("https://id.tsinghua.edu.cn/do/off/ui/auth/doubleauth/index").unwrap()
+        ));
+        assert!(is_identity_or_login_url(
+            &Url::parse("https://webvpn.tsinghua.edu.cn/login").unwrap()
+        ));
+        assert!(!is_identity_or_login_url(
+            &Url::parse("https://93001.tsinghua.edu.cn/").unwrap()
+        ));
+        assert!(!is_identity_or_login_url(
+            &Url::parse("https://id.tsinghua.edu.cn/do/off/ui/pwd/change").unwrap()
+        ));
+    }
+
+    #[test]
+    fn canonical_roaming_yyfwid_maps_known_ticketed_direct_portals() {
+        let pay = Url::parse("https://xfzsf.tsinghua.edu.cn/").unwrap();
+        assert_eq!(
+            canonical_roaming_yyfwid_for_direct_url(&pay),
+            Some("FF64DE15F6E17E49236E60789BD789E2")
+        );
+        let sports = Url::parse("https://50.tsinghua.edu.cn/").unwrap();
+        assert_eq!(
+            canonical_roaming_yyfwid_for_direct_url(&sports),
+            Some("5539ECF8CD815C7D3F5A8EE0A2D72441")
+        );
+        let repair = Url::parse("https://93001.tsinghua.edu.cn/").unwrap();
+        assert_eq!(canonical_roaming_yyfwid_for_direct_url(&repair), None);
     }
 }
