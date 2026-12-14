@@ -25,7 +25,9 @@ use std::{fmt, time::Duration};
 use reqwest::{
     StatusCode, Url,
     cookie::CookieStore as _,
-    header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, HeaderName, HeaderValue, LOCATION, REFERER},
+    header::{
+        ACCEPT, AUTHORIZATION, CONTENT_TYPE, HeaderName, HeaderValue, LOCATION, ORIGIN, REFERER,
+    },
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -41,8 +43,10 @@ use crate::{
 
 /// CSRF header name required by Seafile / Django when authenticating via session cookie.
 pub const CLOUD_CSRF_HEADER: &str = "X-CSRFToken";
-/// Default CSRF cookie name set by Seafile Web UI.
-pub const CLOUD_CSRF_COOKIE_NAME: &str = "csrftoken";
+/// Default CSRF cookie name set by Seafile / Seahub Web UI (`CSRF_COOKIE_NAME = 'sfcsrftoken'`).
+pub const CLOUD_CSRF_COOKIE_NAME: &str = "sfcsrftoken";
+/// Legacy Django default CSRF cookie name supported as a fallback.
+const LEGACY_CSRF_COOKIE_NAME: &str = "csrftoken";
 
 const DEFAULT_USER_AGENT: &str =
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -442,7 +446,10 @@ impl CloudWriteAdapter {
         replace: bool,
         boundary: &str,
     ) -> Result<reqwest::Request, CloudWriteError> {
-        let url = validate_upload_link(upload_link)?;
+        let mut url = validate_upload_link(upload_link)?;
+        if !url.query_pairs().any(|(k, _)| k == "ret-json") {
+            url.query_pairs_mut().append_pair("ret-json", "1");
+        }
         let normalized_dir = validate_dir_or_root_path(parent_dir)?;
         let filename = validate_entry_name(filename)?;
         validate_boundary(boundary)?;
@@ -547,6 +554,7 @@ impl CloudWriteAdapter {
         let header = self.transport.cookie_jar().cookies(&self.base_url)?;
         let raw = header.to_str().ok()?;
         extract_cookie_value(raw, CLOUD_CSRF_COOKIE_NAME)
+            .or_else(|| extract_cookie_value(raw, LEGACY_CSRF_COOKIE_NAME))
     }
 
     fn apply_auth_and_csrf(
@@ -582,6 +590,12 @@ impl CloudWriteAdapter {
                             CloudWriteError::InvalidInput("invalid csrf token characters")
                         })?;
                         builder = builder.header(csrf_name, csrf_val);
+                    }
+                    let origin_str = self.base_url.origin().ascii_serialization();
+                    if origin_str != "null" {
+                        let origin_val = HeaderValue::from_str(&origin_str)
+                            .map_err(|err| CloudWriteError::InvalidBaseUrl(err.to_string()))?;
+                        builder = builder.header(ORIGIN, origin_val);
                     }
                     let referer_url = self.endpoint("/")?;
                     let referer_val = HeaderValue::from_str(referer_url.as_str())
@@ -1197,8 +1211,38 @@ mod tests {
             Some("csrf-xyz-789")
         );
         assert_eq!(
+            req.headers().get(ORIGIN).and_then(|v| v.to_str().ok()),
+            Some("https://cloud.tsinghua.edu.cn")
+        );
+        assert_eq!(
             req.headers().get(REFERER).and_then(|v| v.to_str().ok()),
             Some("https://cloud.tsinghua.edu.cn/")
+        );
+    }
+
+    #[test]
+    fn session_cookie_prefers_seafile_sfcsrftoken_over_legacy_csrftoken() {
+        let transport =
+            CampusHttpTransport::with_timeout(DEFAULT_USER_AGENT, DEFAULT_TIMEOUT).expect("transport");
+        let base = Url::parse(CLOUD_BASE_URL).expect("base url");
+        transport
+            .cookie_jar()
+            .add_cookie_str("sessionid=sess-abc; Path=/; Secure", &base);
+        transport
+            .cookie_jar()
+            .add_cookie_str("csrftoken=legacy-csrf; Path=/; Secure", &base);
+        transport
+            .cookie_jar()
+            .add_cookie_str("sfcsrftoken=seafile-csrf-real; Path=/; Secure", &base);
+        let adapter =
+            CloudWriteAdapter::with_transport(transport, CLOUD_BASE_URL, CloudAuth::SessionCookie)
+                .expect("adapter");
+        let req = adapter
+            .build_create_dir_request("repo-01", "/THUdo")
+            .expect("create_dir");
+        assert_eq!(
+            req.headers().get("x-csrftoken").and_then(|v| v.to_str().ok()),
+            Some("seafile-csrf-real")
         );
     }
 
@@ -1240,7 +1284,10 @@ mod tests {
             .build_upload_file_request(link, "/docs", "hello.txt", b"hello world", true, "TESTBOUNDARY")
             .expect("upload request");
         assert_eq!(req.method(), reqwest::Method::POST);
-        assert_eq!(req.url().as_str(), link);
+        assert_eq!(
+            req.url().as_str(),
+            "https://cloud.tsinghua.edu.cn/seafhttp/upload-api/upload-token-1?ret-json=1"
+        );
         assert_eq!(
             req.headers().get(CONTENT_TYPE).and_then(|v| v.to_str().ok()),
             Some("multipart/form-data; boundary=TESTBOUNDARY")
@@ -1250,6 +1297,21 @@ mod tests {
         assert!(body.contains("name=\"replace\"\r\n\r\n1\r\n"));
         assert!(body.contains("name=\"file\"; filename=\"hello.txt\""));
         assert!(body.contains("\r\n\r\nhello world\r\n--TESTBOUNDARY--\r\n"));
+
+        // Existing ret-json query parameter must not be duplicated.
+        let link_with_ret =
+            "https://cloud.tsinghua.edu.cn/seafhttp/upload-api/upload-token-1?ret-json=1";
+        let req2 = adapter
+            .build_upload_file_request(
+                link_with_ret,
+                "/",
+                "hello.txt",
+                b"hi",
+                false,
+                "TESTBOUNDARY",
+            )
+            .expect("upload request with existing ret-json");
+        assert_eq!(req2.url().as_str(), link_with_ret);
     }
 
     #[test]

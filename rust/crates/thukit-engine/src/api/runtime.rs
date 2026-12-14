@@ -26247,7 +26247,63 @@ impl CampusRuntime {
             crate::cloud_read::CLOUD_BASE_URL,
             crate::cloud_read::CLOUD_SSO_LOGIN_PATH
         );
-        let _ = self.identity.transport().get_text(&login_url).await;
+        let Ok(mut current_url) = reqwest::Url::parse(&login_url) else {
+            return;
+        };
+        let transport = self.identity.transport();
+        for _ in 0..12 {
+            let Ok(request) = transport.client().get(current_url.clone()).build() else {
+                break;
+            };
+            let Ok(response) = transport.execute_once(transport.client(), request).await else {
+                break;
+            };
+            let status = response.status();
+            if !matches!(status.as_u16(), 301 | 302 | 303 | 307 | 308) {
+                break;
+            }
+            let Some(next_url) = response
+                .headers()
+                .get(reqwest::header::LOCATION)
+                .and_then(|v| v.to_str().ok())
+                .and_then(|loc| current_url.join(loc).ok())
+            else {
+                break;
+            };
+            if !is_allowed_cloud_sso_redirect_url(&next_url) {
+                break;
+            }
+            current_url = next_url;
+        }
+        self.ensure_cloud_csrf_cookie().await;
+    }
+
+    async fn ensure_cloud_csrf_cookie(&self) {
+        let Ok(base_url) = reqwest::Url::parse(crate::cloud_read::CLOUD_BASE_URL) else {
+            return;
+        };
+        let has_csrf = reqwest::cookie::CookieStore::cookies(
+            self.identity.transport().cookie_jar().as_ref(),
+            &base_url,
+        )
+        .and_then(|hdr| hdr.to_str().ok().map(str::to_owned))
+        .is_some_and(|raw| {
+            raw.split(';').any(|pair| {
+                let name = pair.split('=').next().map(str::trim).unwrap_or("");
+                name == crate::cloud_write::CLOUD_CSRF_COOKIE_NAME || name == "csrftoken"
+            })
+        });
+        if has_csrf {
+            return;
+        }
+        let home_url = format!("{}/", crate::cloud_read::CLOUD_BASE_URL);
+        if let Ok(req) = self.identity.transport().client().get(&home_url).build() {
+            let _ = self
+                .identity
+                .transport()
+                .execute_once(self.identity.transport().client(), req)
+                .await;
+        }
     }
 
     /// Lists accessible libraries in Tsinghua Cloud Drive (`cloud.tsinghua.edu.cn`, read-only).
@@ -27588,17 +27644,10 @@ impl CampusRuntime {
             let parsed_url = validate_cloud_download_url(&download_url)
                 .map_err(|e| self.record_error(e))?;
 
-            let request = self
-                .identity
-                .transport()
-                .client()
-                .get(parsed_url)
-                .build()
-                .map_err(|e| self.record_error(format!("构造云盘下载请求失败: {e}")))?;
             let response = self
                 .identity
                 .transport()
-                .execute_once(self.identity.transport().client(), request)
+                .send(self.identity.transport().client().get(parsed_url))
                 .await
                 .map_err(|e| self.record_error(format!("下载清华云盘文件失败: {e}")))?;
 
@@ -28047,6 +28096,7 @@ impl CampusRuntime {
             };
 
             let user = self.ensure_identity_user_for_live_read().await?;
+            self.ensure_cloud_csrf_cookie().await;
             let read_adapter = self
                 .build_cloud_read_adapter()
                 .map_err(|e| self.record_error(e))?;
@@ -28772,6 +28822,16 @@ mod persistent_storage_boundary_tests {
     }
 }
 
+fn is_allowed_cloud_sso_redirect_url(url: &reqwest::Url) -> bool {
+    if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some() {
+        return false;
+    }
+    matches!(
+        url.host_str().map(str::to_ascii_lowercase).as_deref(),
+        Some("cloud.tsinghua.edu.cn" | "oauth.tsinghua.edu.cn" | "id.tsinghua.edu.cn")
+    )
+}
+
 fn validate_cloud_download_url(raw: &str) -> Result<reqwest::Url, String> {
     let parsed = reqwest::Url::parse(raw.trim())
         .map_err(|e| format!("清华云盘下载链接格式无效: {e}"))?;
@@ -28813,8 +28873,31 @@ fn resolve_cloud_upload_filename(
 
 #[cfg(test)]
 mod cloud_transfer_tests {
-    use super::{resolve_cloud_upload_filename, validate_cloud_download_url};
+    use super::{
+        is_allowed_cloud_sso_redirect_url, resolve_cloud_upload_filename,
+        validate_cloud_download_url,
+    };
     use std::path::Path;
+
+    #[test]
+    fn cloud_sso_redirect_allowlist_permits_only_tsinghua_https_hosts() {
+        assert!(is_allowed_cloud_sso_redirect_url(
+            &reqwest::Url::parse("https://cloud.tsinghua.edu.cn/oauth/callback/?code=1").unwrap()
+        ));
+        assert!(is_allowed_cloud_sso_redirect_url(
+            &reqwest::Url::parse("https://oauth.tsinghua.edu.cn/thu-oauth/auth?client_id=YPXT")
+                .unwrap()
+        ));
+        assert!(is_allowed_cloud_sso_redirect_url(
+            &reqwest::Url::parse("https://id.tsinghua.edu.cn/do/off/ui/auth/login/form/1").unwrap()
+        ));
+        assert!(!is_allowed_cloud_sso_redirect_url(
+            &reqwest::Url::parse("http://cloud.tsinghua.edu.cn/sso").unwrap()
+        ));
+        assert!(!is_allowed_cloud_sso_redirect_url(
+            &reqwest::Url::parse("https://evil.example.com/oauth/callback/").unwrap()
+        ));
+    }
 
     #[test]
     fn validate_cloud_download_url_accepts_https_tsinghua_cloud() {
