@@ -75,7 +75,7 @@ pub(crate) fn extra_case_specs() -> &'static [CheckSpec] {
 /// Executes an extra validation case by `id`, returning `None` if `id` is not
 /// owned by this module so `cli_validation::execute_case` can fall through.
 pub(super) async fn run_extra_case(
-    runtime: &CampusRuntime,
+    runtime: &mut CampusRuntime,
     id: &str,
 ) -> Option<Result<Outcome, String>> {
     match id {

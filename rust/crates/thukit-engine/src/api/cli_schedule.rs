@@ -381,10 +381,30 @@ pub(super) async fn execute(
                     prompt.device_trust_status(status); *last_trust = Some(status.to_owned());
                 }
                 let (status, reason, count) = match result {
-                    Ok(Outcome::Passed(count)) => (CheckStatus::Passed, "verified", count),
-                    Ok(Outcome::ObservedNetwork(reason)) => (CheckStatus::Passed, reason, None),
-                    Ok(Outcome::Skipped(reason)) => (CheckStatus::Unverified, reason, None),
-                    Err(error) => (CheckStatus::Failed, crate::telemetry::diagnostic_reason(&error), None),
+                    Ok(Outcome::Passed(count)) => (CheckStatus::Passed, "verified".to_owned(), count),
+                    Ok(Outcome::ObservedNetwork(reason)) => (CheckStatus::Passed, reason.to_owned(), None),
+                    Ok(Outcome::Skipped(reason)) => (CheckStatus::Unverified, reason.to_owned(), None),
+                    Err(error) => {
+                        if std::env::var_os("THUKIT_CHECK_DEBUG_ERR").is_some() {
+                            eprintln!(
+                                "[DIAG][{}] err={} | last_error={:?}",
+                                spec.id, error, runtime.last_error
+                            );
+                        }
+                        let mapped = crate::telemetry::diagnostic_reason(&error);
+                        let code = if mapped == "other"
+                            && !error.is_empty()
+                            && error.len() <= 64
+                            && error
+                                .bytes()
+                                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+                        {
+                            error
+                        } else {
+                            mapped.to_owned()
+                        };
+                        (CheckStatus::Failed, code, None)
+                    }
                 };
                 if let Some(stage) = runtime.resolved_academic_stage() { report.set_graduate(stage == AcademicStage::Graduate)?; }
                 let finish_offset = timing::micros(report.clock.elapsed());
@@ -398,10 +418,10 @@ pub(super) async fn execute(
                 let requests = metrics.requests;
                 timing.detail = metrics;
                 let queue_wait_us = timing.queue_wait_us;
-                report.end(spec.id, status, reason, count, execution_us / 1000, requests)?;
+                report.end(spec.id, status, &reason, count, execution_us / 1000, requests)?;
                 tracing::info!(target:"thukit::validation",event="case_finished",case=spec.id,
-                    service=spec.service,outcome=status.key(),reason,execution_us,queue_wait_us,request_count=requests);
-                prompt.progress(spec, status, reason);
+                    service=spec.service,outcome=status.key(),reason=%reason,execution_us,queue_wait_us,request_count=requests);
+                prompt.progress(spec, status, &reason);
                 if let Some(timing) = report.report.cases.get(spec.id).and_then(|row| row.timing.as_ref()) {
                     prompt.timing(spec, timing);
                 }

@@ -23,15 +23,34 @@ struct Options {
     log: String,
     graduate: bool,
     cases: Vec<String>,
+    groups: Vec<String>,
+    read_only: bool,
     retry_report: Option<PathBuf>,
     network: cli_validation::NetworkEnvironment,
     execution: cli_validation::ExecutionOptions,
 }
 
+fn print_cases() {
+    println!(
+        "可用分组（--group）：{}\n",
+        cli_validation::VALIDATION_GROUPS.join(", ")
+    );
+    let specs = cli_validation::all_check_specs();
+    println!("全部验收项（共 {} 项，默认包含隔离自清理写操作）：", specs.len());
+    for spec in specs {
+        let tag = if cli_validation::is_safe_write_case(spec.id) {
+            " [隔离写+自动清理]"
+        } else {
+            ""
+        };
+        println!("  {:<32} [{:<14}] {}{}", spec.id, spec.service, spec.label, tag);
+    }
+}
+
 fn usage() {
     println!(
-        "ThuKit 后端真实只读验收\n\n\
-         环境变量（必填）：\n  \
+        "ThuKit 后端全量真实验收（含隔离自清理写操作验证）\n\n\
+         环境变量（必填，跑纯公开分组 --group public 时可省）：\n  \
            THUKIT_USERNAME          校园统一认证账号（兼容 THYOU_USERNAME）\n  \
            THUKIT_PASSWORD          校园统一认证密码（兼容 THYOU_PASSWORD）\n\
          环境变量（可选，默认复用上方账号密码）：\n  \
@@ -39,6 +58,9 @@ fn usage() {
            THUKIT_USEREG_PASSWORD   网络自助密码\n\n\
          用法：./backend-check.command [选项]\n  \
            --case NAME              仅测试指定项（可重复，自动包含依赖）\n  \
+           --group NAME             按业务域分组测试（可重复，如 cloud/mail/info/public/safe_writes）\n  \
+           --read-only              仅跑只读项（跳过隔离自清理写闭环）\n  \
+           --list-cases             列出全部分组与验收项后退出\n  \
            --graduate               学号无法判断时优先按研究生处理\n  \
            --off-campus             校外网络模式（跳过校园网出口检查）\n  \
            --retry-failed FILE      读取旧 report.json，仅复验未通过项\n  \
@@ -46,7 +68,8 @@ fn usage() {
            --concurrency N          并发入队上限 1–8（默认 4）\n  \
            --log FILTER             日志过滤（默认 info）\n  \
            --output DIR             日志/报告根目录（默认 .local/backend-check）\n\n\
-         账号密码直接从环境变量读取；仅在触发二次验证或图片验证码时在终端交互输入。"
+         账号密码直接从环境变量读取；仅在触发二次验证或图片验证码时在终端交互输入。\n\
+         云盘 CRUD、邮箱草稿/自发测试信、INFO 点赞切换等写验收均使用隔离临时对象并自动清理，不修改原有数据。"
     );
 }
 
@@ -56,6 +79,8 @@ fn parse() -> Result<Option<Options>, &'static str> {
         log: "info".into(),
         graduate: false,
         cases: vec![],
+        groups: vec![],
+        read_only: false,
         retry_report: None,
         network: cli_validation::NetworkEnvironment::Unspecified,
         execution: cli_validation::ExecutionOptions::default(),
@@ -68,7 +93,12 @@ fn parse() -> Result<Option<Options>, &'static str> {
                 usage();
                 return Ok(None);
             }
+            "--list-cases" => {
+                print_cases();
+                return Ok(None);
+            }
             "--graduate" => o.graduate = true,
+            "--read-only" => o.read_only = true,
             "--off-campus" => o.network = cli_validation::NetworkEnvironment::OffCampus,
             "--mode" => {
                 o.execution.mode = match args.next().as_deref() {
@@ -88,6 +118,7 @@ fn parse() -> Result<Option<Options>, &'static str> {
             "--output" => o.output = PathBuf::from(args.next().ok_or("missing_output")?),
             "--log" => o.log = args.next().ok_or("missing_log_filter")?,
             "--case" => o.cases.push(args.next().ok_or("missing_case")?),
+            "--group" => o.groups.push(args.next().ok_or("missing_group")?),
             "--retry-failed" => {
                 o.retry_report = Some(PathBuf::from(args.next().ok_or("missing_retry_report")?))
             }
@@ -100,7 +131,7 @@ fn parse() -> Result<Option<Options>, &'static str> {
     o.execution
         .validate()
         .map_err(|_| "invalid_execution_concurrency")?;
-    if o.retry_report.is_some() && !o.cases.is_empty() {
+    if o.retry_report.is_some() && (!o.cases.is_empty() || !o.groups.is_empty()) {
         return Err("conflicting_retry_mode");
     }
     if o.network == cli_validation::NetworkEnvironment::OffCampus
@@ -116,7 +147,8 @@ fn parse() -> Result<Option<Options>, &'static str> {
             .join(o.output);
     }
     LogConfig::parse(&o.log, false).map_err(|_| "invalid_log_filter")?;
-    cli_validation::select_cases(&o.cases).map_err(|_| "unknown_case")?;
+    cli_validation::select_cases_with_options(&o.cases, &o.groups, o.read_only)
+        .map_err(|_| "unknown_case_or_group")?;
     Ok(Some(o))
 }
 
@@ -365,12 +397,17 @@ fn entry() -> Result<u8, String> {
         println!("失败复验：只选取未通过项及本轮必要依赖。");
         selected
     } else {
-        cli_validation::select_cases(&o.cases)?
+        cli_validation::select_cases_with_options(&o.cases, &o.groups, o.read_only)?
     };
 
     // SAFETY: synchronous entry before logger and Tokio runtime threads exist.
-    let credentials =
-        unsafe { EnvironmentCredentials::take_from_process() }.map_err(str::to_owned)?;
+    let requires_auth = selected.contains("identity_session") || selected.contains("usereg_session");
+    let credentials = if requires_auth {
+        unsafe { EnvironmentCredentials::take_from_process() }.map_err(str::to_owned)?
+    } else {
+        let _ = unsafe { EnvironmentCredentials::take_from_process() };
+        EnvironmentCredentials::empty()
+    };
 
     telemetry::private_dir(&o.output).map_err(|_| "output_directory_not_private")?;
     let executable = std::env::current_exe().map_err(|_| "executable_path_unavailable")?;

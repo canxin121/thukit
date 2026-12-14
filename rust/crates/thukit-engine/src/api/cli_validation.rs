@@ -21,9 +21,138 @@ pub struct CheckSpec {
 mod schedule;
 #[path = "cli_validation_extra.rs"]
 mod cli_validation_extra;
+#[path = "cli_validation_sandbox.rs"]
+mod cli_validation_sandbox;
 
 pub(super) fn all_checks() -> impl Iterator<Item = &'static CheckSpec> {
-    CHECKS.iter().chain(cli_validation_extra::extra_case_specs().iter())
+    CHECKS
+        .iter()
+        .chain(cli_validation_extra::extra_case_specs().iter())
+        .chain(cli_validation_sandbox::EXTENDED_CHECKS.iter())
+}
+
+/// Returns all registered validation case specifications in catalog order.
+pub fn all_check_specs() -> Vec<&'static CheckSpec> {
+    all_checks().collect()
+}
+
+/// Returns `true` for safe, isolated, self-cleaning write verification cases.
+pub fn is_safe_write_case(id: &str) -> bool {
+    cli_validation_sandbox::is_safe_write_case(id)
+}
+
+/// Available logical groups accepted by `--group`.
+pub const VALIDATION_GROUPS: &[&str] = &[
+    "public",
+    "cloud",
+    "mail",
+    "info",
+    "learn",
+    "registrar",
+    "academic",
+    "library",
+    "finance",
+    "campus",
+    "sports",
+    "network",
+    "yuketang",
+    "safe_writes",
+];
+
+/// Selects validation cases by explicit `--case` IDs, `--group` names, and optional `read_only` filter.
+/// By default (`requested` and `groups` empty, `read_only = false`), all cases including safe
+/// isolated self-cleaning write checks are selected.
+pub fn select_cases_with_options(
+    requested: &[String],
+    groups: &[String],
+    read_only: bool,
+) -> Result<BTreeSet<String>, String> {
+    let mut initial: BTreeSet<String> = BTreeSet::new();
+    if requested.is_empty() && groups.is_empty() {
+        for spec in all_checks() {
+            if read_only && is_safe_write_case(spec.id) {
+                continue;
+            }
+            initial.insert(spec.id.to_owned());
+        }
+    } else {
+        for id in requested {
+            if !all_checks().any(|s| s.id == id) {
+                return Err("unknown_case_selection".into());
+            }
+            initial.insert(id.clone());
+        }
+        for group in groups {
+            let matched: Vec<&'static str> = match group.as_str() {
+                "public" => all_checks()
+                    .filter(|s| s.dependencies.is_empty() && !matches!(s.id, "identity_session" | "tunet_status" | "tunet_local_status"))
+                    .map(|s| s.id)
+                    .collect(),
+                "cloud" => all_checks().filter(|s| s.service == "cloud").map(|s| s.id).collect(),
+                "mail" => all_checks().filter(|s| s.service == "mail").map(|s| s.id).collect(),
+                "info" => all_checks().filter(|s| s.service == "info").map(|s| s.id).collect(),
+                "learn" => all_checks().filter(|s| s.service == "learn").map(|s| s.id).collect(),
+                "registrar" | "academic" => all_checks()
+                    .filter(|s| {
+                        matches!(
+                            s.service,
+                            "registrar" | "program" | "course_score" | "assessment" | "physical_exam"
+                        )
+                    })
+                    .map(|s| s.id)
+                    .collect(),
+                "library" => all_checks()
+                    .filter(|s| matches!(s.service, "library" | "library_room" | "reserves"))
+                    .map(|s| s.id)
+                    .collect(),
+                "finance" => all_checks()
+                    .filter(|s| {
+                        matches!(
+                            s.service,
+                            "finance"
+                                | "bank"
+                                | "invoice"
+                                | "graduate_income"
+                                | "campus_card"
+                                | "electricity"
+                        )
+                    })
+                    .map(|s| s.id)
+                    .collect(),
+                "campus" => all_checks()
+                    .filter(|s| {
+                        matches!(
+                            s.service,
+                            "campus" | "classroom" | "hall" | "career" | "laundry" | "water"
+                        )
+                    })
+                    .map(|s| s.id)
+                    .collect(),
+                "sports" => all_checks().filter(|s| s.service == "sports").map(|s| s.id).collect(),
+                "network" => all_checks()
+                    .filter(|s| matches!(s.service, "usereg" | "tunet"))
+                    .map(|s| s.id)
+                    .collect(),
+                "yuketang" => all_checks().filter(|s| s.service == "yuketang").map(|s| s.id).collect(),
+                "safe_writes" | "writes" => all_checks()
+                    .filter(|s| is_safe_write_case(s.id))
+                    .map(|s| s.id)
+                    .collect(),
+                _ => return Err("unknown_group_selection".into()),
+            };
+            for id in matched {
+                if read_only && is_safe_write_case(id) {
+                    continue;
+                }
+                initial.insert(id.to_owned());
+            }
+        }
+    }
+    if initial.is_empty() {
+        return Err("empty_case_selection".into());
+    }
+    let req_vec: Vec<String> = initial.into_iter().collect();
+    select_cases(&req_vec)
 }
 pub use schedule::{CaseTiming, ExecutionMode, ExecutionOptions, ExecutionSummary};
 macro_rules! check {($id:literal,$service:literal,$label:literal,[$($dep:literal),*])=>{CheckSpec{id:$id,service:$service,label:$label,dependencies:&[$($dep),*]}};}
@@ -1897,6 +2026,9 @@ async fn execute_case(
             if let Some(outcome) = cli_validation_extra::run_extra_case(runtime, id).await {
                 return outcome;
             }
+            if let Some(outcome) = cli_validation_sandbox::run_extended_case(runtime, id).await {
+                return outcome;
+            }
             return Err("unknown_case_selection".into());
         }
     }
@@ -2034,7 +2166,7 @@ pub async fn run_with_options(
 
 pub fn write_markdown(report: &CheckReport, path: &Path) -> Result<(), String> {
     let mut text = format!(
-        "# THYou 真实只读验收\n\n运行 ID：`{}`\n\n范围：每个接口族的有限真实样本，不等于所有账户记录全量测试。\n\n| 检查 | 状态 | 原因 | 耗时 ms | HTTP 请求 |\n|---|---|---|---:|---:|\n",
+        "# ThuKit 后端全量真实验收\n\n运行 ID：`{}`\n\n范围：全部只读业务接口 + 隔离自清理安全写操作（云盘 CRUD、邮箱草稿/自发信、INFO 点赞可逆切换）；高风险不可逆写操作保持禁跑。\n\n| 检查 | 状态 | 原因 | 耗时 ms | HTTP 请求 |\n|---|---|---|---:|---:|\n",
         report.run_id
     );
     for spec in all_checks() {
@@ -2178,4 +2310,66 @@ pub fn write_timings_csv(report: &CheckReport, path: &Path) -> Result<(), String
     }
     file.sync_all()
         .map_err(|_| "timing_csv_write_failed".into())
+}
+
+#[cfg(test)]
+mod validation_catalog_tests {
+    use super::*;
+
+    #[test]
+    fn catalog_has_unique_ids_and_valid_dependencies() {
+        let specs = all_check_specs();
+        assert!(specs.len() >= 130, "expected >= 130 cases, got {}", specs.len());
+        let mut seen = BTreeSet::new();
+        for spec in &specs {
+            assert!(
+                seen.insert(spec.id),
+                "duplicate validation case id: {}",
+                spec.id
+            );
+        }
+        for spec in &specs {
+            for dep in spec.dependencies {
+                assert!(
+                    seen.contains(dep),
+                    "case {} references unknown dependency {}",
+                    spec.id,
+                    dep
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn default_selection_includes_safe_writes_and_read_only_excludes_them() {
+        let all = select_cases_with_options(&[], &[], false).expect("default selection");
+        assert!(all.contains("cloud_crud_sandbox"));
+        assert!(all.contains("mail_write_sandbox"));
+        assert!(all.contains("info_like_toggle_sandbox"));
+
+        let ro = select_cases_with_options(&[], &[], true).expect("read-only selection");
+        assert!(!ro.contains("cloud_crud_sandbox"));
+        assert!(!ro.contains("mail_write_sandbox"));
+        assert!(!ro.contains("info_like_toggle_sandbox"));
+        assert!(ro.contains("cloud_libraries"));
+        assert!(ro.contains("info_workbench_summary"));
+    }
+
+    #[test]
+    fn all_groups_resolve_cleanly_with_dependencies() {
+        for group in VALIDATION_GROUPS {
+            let selected = select_cases_with_options(&[], &[(*group).to_owned()], false)
+                .unwrap_or_else(|e| panic!("group {group} failed: {e}"));
+            assert!(!selected.is_empty(), "group {group} should not be empty");
+        }
+        let public = select_cases_with_options(&[], &["public".into()], false).unwrap();
+        assert!(!public.contains("identity_session"));
+        assert!(public.contains("phonebook_top_units"));
+        assert!(public.contains("cloud_server_info"));
+
+        let cloud = select_cases_with_options(&[], &["cloud".into()], false).unwrap();
+        assert!(cloud.contains("cloud_crud_sandbox"));
+        assert!(cloud.contains("cloud_libraries"));
+        assert!(cloud.contains("identity_session"));
+    }
 }

@@ -55,6 +55,15 @@ impl EnvironmentCredentials {
         })
     }
 
+    pub(super) fn empty() -> Self {
+        Self {
+            username: Zeroizing::new(String::new()),
+            password: Zeroizing::new(String::new()),
+            usereg_username: Zeroizing::new(String::new()),
+            usereg_password: Zeroizing::new(String::new()),
+        }
+    }
+
     /// The caller must be the synchronous entry point, before runtime/logger
     /// threads or other environment readers exist. Never call from a test thread.
     pub(super) unsafe fn take_from_process() -> Result<Self, &'static str> {

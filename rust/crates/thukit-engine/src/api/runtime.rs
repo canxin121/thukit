@@ -22043,7 +22043,11 @@ impl CampusRuntime {
     }
 
     fn record_error(&mut self, error: impl std::fmt::Display) -> String {
-        let message = public_error(error.to_string());
+        let raw = error.to_string();
+        if std::env::var_os("THUKIT_CHECK_DEBUG_ERR").is_some() {
+            eprintln!("[RAW_ERR] {}", raw);
+        }
+        let message = public_error(raw);
         self.last_error = Some(message.clone());
         message
     }
@@ -26622,8 +26626,11 @@ impl CampusRuntime {
         let Ok(mut current_url) = reqwest::Url::parse(&login_url) else {
             return;
         };
+        let cloud_origin = reqwest::Url::parse(crate::cloud_read::CLOUD_BASE_URL).ok();
+        let oauth_origin = Some(self.webvpn_identity_config.oauth_origin().clone());
+        let identity_origin = Some(self.webvpn_identity_config.identity_origin().clone());
         let transport = self.identity.transport();
-        for _ in 0..12 {
+        for _ in 0..16 {
             let Ok(request) = transport.client().get(current_url.clone()).build() else {
                 break;
             };
@@ -26631,18 +26638,34 @@ impl CampusRuntime {
                 break;
             };
             let status = response.status();
-            if !matches!(status.as_u16(), 301 | 302 | 303 | 307 | 308) {
-                break;
-            }
-            let Some(next_url) = response
-                .headers()
-                .get(reqwest::header::LOCATION)
-                .and_then(|v| v.to_str().ok())
-                .and_then(|loc| current_url.join(loc).ok())
-            else {
+            let next_url = if matches!(status.as_u16(), 301 | 302 | 303 | 307 | 308) {
+                response
+                    .headers()
+                    .get(reqwest::header::LOCATION)
+                    .and_then(|v| v.to_str().ok())
+                    .and_then(|loc| current_url.join(loc).ok())
+            } else if status.is_success() {
+                // `id.tsinghua.edu.cn` returns an HTTP 200 HTML handoff page with
+                // a static redirect link (e.g. `window.location` / `<a href>`) back
+                // to `oauth.tsinghua.edu.cn` or `cloud.tsinghua.edu.cn` once the
+                // SSO session cookie is already present.
+                let body = response.text().await.unwrap_or_default();
+                [&oauth_origin, &cloud_origin, &identity_origin]
+                    .into_iter()
+                    .flatten()
+                    .find_map(|origin| {
+                        self.identity
+                            .identity()
+                            .client()
+                            .first_static_redirect_url_for_origin(&current_url, &body, origin)
+                    })
+            } else {
+                None
+            };
+            let Some(next_url) = next_url else {
                 break;
             };
-            if !is_allowed_cloud_sso_redirect_url(&next_url) {
+            if next_url == current_url || !is_allowed_cloud_sso_redirect_url(&next_url) {
                 break;
             }
             current_url = next_url;

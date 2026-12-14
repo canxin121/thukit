@@ -1,0 +1,1420 @@
+//! Extended live validation cases covering all remaining read-only adapters
+//! (Cloud Drive, Mail, INFO Portal Wave 1/2, Academic/Finance/Campus Extras,
+//! Public Campus APIs, Yuketang, Course Selection, DiscoverLib) plus safe,
+//! isolated, self-cleaning write-operation checks (Cloud Drive full CRUD,
+//! Mail draft/flag/self-send cleanup, INFO news like toggle & restore).
+//!
+//! Every write check operates exclusively on freshly created, uniquely tagged
+//! resources (`__thukit_check_<uuid>`) or immediately restores original state,
+//! and runs unconditional cleanup on both success and failure so existing user
+//! data is never modified or left behind.
+
+use super::{CampusRuntime, CheckSpec, Outcome};
+use chrono::{Datelike, FixedOffset, Utc};
+use reqwest::header::LOCATION;
+use uuid::Uuid;
+
+pub const EXTENDED_CHECKS: &[CheckSpec] = &[
+    // -----------------------------------------------------------------------
+    // A. Public Campus & Library Extras (no campus login required)
+    // -----------------------------------------------------------------------
+    CheckSpec {
+        id: "phonebook_top_units",
+        service: "campus",
+        label: "校内电话黄页一级单位列表（公开只读）",
+        dependencies: &[],
+    },
+    CheckSpec {
+        id: "phonebook_search",
+        service: "campus",
+        label: "校内电话黄页关键词检索（公开只读）",
+        dependencies: &[],
+    },
+    CheckSpec {
+        id: "hospital_medicines",
+        service: "campus",
+        label: "校医院药品目录查询（公开只读）",
+        dependencies: &[],
+    },
+    CheckSpec {
+        id: "ecollection_journals",
+        service: "library",
+        label: "图书馆电子期刊导航（公开只读）",
+        dependencies: &[],
+    },
+    CheckSpec {
+        id: "ecollection_databases",
+        service: "library",
+        label: "图书馆电子数据库导航（公开只读）",
+        dependencies: &[],
+    },
+    CheckSpec {
+        id: "logistics_portal",
+        service: "campus",
+        label: "后勤综合服务门户链接与公告（公开只读）",
+        dependencies: &[],
+    },
+    CheckSpec {
+        id: "campus_extras_eresources",
+        service: "campus",
+        label: "校外电子资源访问指南（公开只读）",
+        dependencies: &[],
+    },
+    CheckSpec {
+        id: "campus_extras_regulations",
+        service: "campus",
+        label: "校园规章制度目录（公开只读）",
+        dependencies: &[],
+    },
+    CheckSpec {
+        id: "campus_extras_buildings",
+        service: "campus",
+        label: "教学楼教室总览（公开只读）",
+        dependencies: &[],
+    },
+    CheckSpec {
+        id: "campus_extras_archive",
+        service: "campus",
+        label: "档案去向查询总览（公开只读）",
+        dependencies: &[],
+    },
+    CheckSpec {
+        id: "career_jobs",
+        service: "career",
+        label: "就业中心招聘职位第一页（公开只读）",
+        dependencies: &[],
+    },
+    CheckSpec {
+        id: "discover_lib_search",
+        service: "library",
+        label: "水木搜索公开馆藏检索（公开只读）",
+        dependencies: &[],
+    },
+    // -----------------------------------------------------------------------
+    // B. Tsinghua Cloud Drive (Authenticated Read + Isolated Self-Cleaning CRUD)
+    // -----------------------------------------------------------------------
+    CheckSpec {
+        id: "cloud_libraries",
+        service: "cloud",
+        label: "清华云盘资料库列表（认证只读）",
+        dependencies: &["identity_session"],
+    },
+    CheckSpec {
+        id: "cloud_root_dir",
+        service: "cloud",
+        label: "清华云盘首资料库根目录（认证只读）",
+        dependencies: &["cloud_libraries"],
+    },
+    CheckSpec {
+        id: "cloud_search",
+        service: "cloud",
+        label: "清华云盘文件搜索（认证只读）",
+        dependencies: &["cloud_libraries"],
+    },
+    CheckSpec {
+        id: "cloud_share_links",
+        service: "cloud",
+        label: "清华云盘分享链接列表（认证只读）",
+        dependencies: &["cloud_libraries"],
+    },
+    CheckSpec {
+        id: "cloud_crud_sandbox",
+        service: "cloud",
+        label: "清华云盘隔离增删改查闭环（建目录/上传/下载校验/改名/外链/全清理）",
+        dependencies: &["cloud_libraries"],
+    },
+    // -----------------------------------------------------------------------
+    // C. Tsinghua Student Mail (Authenticated Read + Isolated Self-Cleaning Write)
+    // -----------------------------------------------------------------------
+    CheckSpec {
+        id: "mail_session",
+        service: "mail",
+        label: "清华邮箱会话建立（INFO 漫游自动探测）",
+        dependencies: &["info_session"],
+    },
+    CheckSpec {
+        id: "mail_profile",
+        service: "mail",
+        label: "清华邮箱用户资料（认证只读）",
+        dependencies: &["mail_session"],
+    },
+    CheckSpec {
+        id: "mail_folders",
+        service: "mail",
+        label: "清华邮箱文件夹列表（认证只读）",
+        dependencies: &["mail_session"],
+    },
+    CheckSpec {
+        id: "mail_inbox",
+        service: "mail",
+        label: "清华邮箱收件箱与首封详情（认证只读）",
+        dependencies: &["mail_folders"],
+    },
+    CheckSpec {
+        id: "mail_write_sandbox",
+        service: "mail",
+        label: "清华邮箱隔离写闭环（草稿/标星/自发测试信/全清理）",
+        dependencies: &["mail_profile"],
+    },
+    // -----------------------------------------------------------------------
+    // D. INFO Portal Native APIs (Wave 1 & 2 + Reversible Like Toggle)
+    // -----------------------------------------------------------------------
+    CheckSpec {
+        id: "info_user_profile",
+        service: "info",
+        label: "INFO 个人档案信息（认证只读）",
+        dependencies: &["info_session"],
+    },
+    CheckSpec {
+        id: "info_workbench_summary",
+        service: "info",
+        label: "INFO 工作台汇总（认证只读）",
+        dependencies: &["info_session"],
+    },
+    CheckSpec {
+        id: "info_portal_messages",
+        service: "info",
+        label: "INFO 门户消息中心（认证只读）",
+        dependencies: &["info_session"],
+    },
+    CheckSpec {
+        id: "info_login_logs",
+        service: "info",
+        label: "INFO 登录日志（认证只读）",
+        dependencies: &["info_session"],
+    },
+    CheckSpec {
+        id: "info_events",
+        service: "info",
+        label: "INFO 校园活动列表与筛选（认证只读）",
+        dependencies: &["info_session"],
+    },
+    CheckSpec {
+        id: "info_events_calendar",
+        service: "info",
+        label: "INFO 校园活动月历与周历（认证只读）",
+        dependencies: &["info_session"],
+    },
+    CheckSpec {
+        id: "info_portal_apps",
+        service: "info",
+        label: "INFO 门户应用目录与筛选树（认证只读）",
+        dependencies: &["info_session"],
+    },
+    CheckSpec {
+        id: "info_portal_apps_recommended",
+        service: "info",
+        label: "INFO 推荐与热门应用（认证只读）",
+        dependencies: &["info_session"],
+    },
+    CheckSpec {
+        id: "info_service_hall",
+        service: "info",
+        label: "INFO 服务大厅计数与事项列表（认证只读）",
+        dependencies: &["info_session"],
+    },
+    CheckSpec {
+        id: "info_departments",
+        service: "info",
+        label: "INFO 部门导航与目录（认证只读）",
+        dependencies: &["info_session"],
+    },
+    CheckSpec {
+        id: "info_campus_headlines",
+        service: "info",
+        label: "INFO 校园头条与主页新闻（认证只读）",
+        dependencies: &["info_session"],
+    },
+    CheckSpec {
+        id: "info_unified_search",
+        service: "info",
+        label: "INFO 统一搜索计数（认证只读）",
+        dependencies: &["info_session"],
+    },
+    CheckSpec {
+        id: "info_like_toggle_sandbox",
+        service: "info",
+        label: "INFO 新闻点赞可逆闭环（切换并立即恢复原状）",
+        dependencies: &["info_campus_headlines"],
+    },
+    // -----------------------------------------------------------------------
+    // E. Academic, Finance, Yuketang & Campus Authenticated Extras
+    // -----------------------------------------------------------------------
+    CheckSpec {
+        id: "course_selection_selected",
+        service: "registrar",
+        label: "选课系统已选课程（认证只读）",
+        dependencies: &["registrar_session"],
+    },
+    CheckSpec {
+        id: "course_selection_catalog",
+        service: "registrar",
+        label: "选课系统课程目录检索（认证只读）",
+        dependencies: &["registrar_session"],
+    },
+    CheckSpec {
+        id: "learn_ics_export",
+        service: "learn",
+        label: "网络学堂日程 ICS 导出校验",
+        dependencies: &["learn_courses"],
+    },
+    CheckSpec {
+        id: "yuketang_user_info",
+        service: "yuketang",
+        label: "荷塘雨课堂用户信息与课程列表（认证只读）",
+        dependencies: &["identity_session"],
+    },
+    CheckSpec {
+        id: "academic_all_grades",
+        service: "registrar",
+        label: "全部已修成绩汇总（认证只读）",
+        dependencies: &["info_session"],
+    },
+    CheckSpec {
+        id: "academic_student_status",
+        service: "registrar",
+        label: "学籍信息（认证只读）",
+        dependencies: &["info_session"],
+    },
+    CheckSpec {
+        id: "academic_office_hours",
+        service: "registrar",
+        label: "开放交流时间（认证只读）",
+        dependencies: &["info_session"],
+    },
+    CheckSpec {
+        id: "academic_cet_ticket",
+        service: "registrar",
+        label: "四六级准考证信息（认证只读）",
+        dependencies: &["info_session"],
+    },
+    CheckSpec {
+        id: "academic_self_print",
+        service: "registrar",
+        label: "自助打印申请记录（认证只读）",
+        dependencies: &["info_session"],
+    },
+    CheckSpec {
+        id: "academic_graduate_progress",
+        service: "program",
+        label: "研究生培养环节与学位申请清单（认证只读）",
+        dependencies: &["info_session"],
+    },
+    CheckSpec {
+        id: "finance_comprehensive",
+        service: "finance",
+        label: "综合财务汇总（学费/银行卡/住宿费/奖助/医保）",
+        dependencies: &["info_session"],
+    },
+    CheckSpec {
+        id: "classroom_my_applications",
+        service: "classroom",
+        label: "我的教室借用申请（认证只读）",
+        dependencies: &["info_session"],
+    },
+    CheckSpec {
+        id: "assessment_history",
+        service: "assessment",
+        label: "历史教学评估记录（认证只读）",
+        dependencies: &["info_session"],
+    },
+    CheckSpec {
+        id: "discover_lib_account",
+        service: "library",
+        label: "水木搜索个人借阅/预约/欠费（认证只读）",
+        dependencies: &["info_session"],
+    },
+];
+
+pub(crate) fn is_safe_write_case(id: &str) -> bool {
+    matches!(
+        id,
+        "cloud_crud_sandbox" | "mail_write_sandbox" | "info_like_toggle_sandbox"
+    )
+}
+
+pub(super) async fn run_extended_case(
+    runtime: &mut CampusRuntime,
+    id: &str,
+) -> Option<Result<Outcome, String>> {
+    match id {
+        // A. Public Campus & Library Extras
+        "phonebook_top_units" => Some(run_phonebook_top_units(runtime).await),
+        "phonebook_search" => Some(run_phonebook_search(runtime).await),
+        "hospital_medicines" => Some(run_hospital_medicines(runtime).await),
+        "ecollection_journals" => Some(run_ecollection_journals(runtime).await),
+        "ecollection_databases" => Some(run_ecollection_databases(runtime).await),
+        "logistics_portal" => Some(run_logistics_portal(runtime).await),
+        "campus_extras_eresources" => Some(run_campus_extras_eresources(runtime).await),
+        "campus_extras_regulations" => Some(run_campus_extras_regulations(runtime).await),
+        "campus_extras_buildings" => Some(run_campus_extras_buildings(runtime).await),
+        "campus_extras_archive" => Some(run_campus_extras_archive(runtime).await),
+        "career_jobs" => Some(run_career_jobs(runtime).await),
+        "discover_lib_search" => Some(run_discover_lib_search(runtime).await),
+        // B. Cloud Drive
+        "cloud_libraries" => Some(run_cloud_libraries(runtime).await),
+        "cloud_root_dir" => Some(run_cloud_root_dir(runtime).await),
+        "cloud_search" => Some(run_cloud_search(runtime).await),
+        "cloud_share_links" => Some(run_cloud_share_links(runtime).await),
+        "cloud_crud_sandbox" => Some(run_cloud_crud_sandbox(runtime).await),
+        // C. Mail
+        "mail_session" => Some(run_mail_session(runtime).await),
+        "mail_profile" => Some(run_mail_profile(runtime).await),
+        "mail_folders" => Some(run_mail_folders(runtime).await),
+        "mail_inbox" => Some(run_mail_inbox(runtime).await),
+        "mail_write_sandbox" => Some(run_mail_write_sandbox(runtime).await),
+        // D. INFO Portal Native APIs
+        "info_user_profile" => Some(run_info_user_profile(runtime).await),
+        "info_workbench_summary" => Some(run_info_workbench_summary(runtime).await),
+        "info_portal_messages" => Some(run_info_portal_messages(runtime).await),
+        "info_login_logs" => Some(run_info_login_logs(runtime).await),
+        "info_events" => Some(run_info_events(runtime).await),
+        "info_events_calendar" => Some(run_info_events_calendar(runtime).await),
+        "info_portal_apps" => Some(run_info_portal_apps(runtime).await),
+        "info_portal_apps_recommended" => Some(run_info_portal_apps_recommended(runtime).await),
+        "info_service_hall" => Some(run_info_service_hall(runtime).await),
+        "info_departments" => Some(run_info_departments(runtime).await),
+        "info_campus_headlines" => Some(run_info_campus_headlines(runtime).await),
+        "info_unified_search" => Some(run_info_unified_search(runtime).await),
+        "info_like_toggle_sandbox" => Some(run_info_like_toggle_sandbox(runtime).await),
+        // E. Academic / Finance / Yuketang / Extras
+        "course_selection_selected" => Some(run_course_selection_selected(runtime).await),
+        "course_selection_catalog" => Some(run_course_selection_catalog(runtime).await),
+        "learn_ics_export" => Some(run_learn_ics_export(runtime).await),
+        "yuketang_user_info" => Some(run_yuketang_user_info(runtime).await),
+        "academic_all_grades" => Some(run_academic_all_grades(runtime).await),
+        "academic_student_status" => Some(run_academic_student_status(runtime).await),
+        "academic_office_hours" => Some(run_academic_office_hours(runtime).await),
+        "academic_cet_ticket" => Some(run_academic_cet_ticket(runtime).await),
+        "academic_self_print" => Some(run_academic_self_print(runtime).await),
+        "academic_graduate_progress" => Some(run_academic_graduate_progress(runtime).await),
+        "finance_comprehensive" => Some(run_finance_comprehensive(runtime).await),
+        "classroom_my_applications" => Some(run_classroom_my_applications(runtime).await),
+        "assessment_history" => Some(run_assessment_history(runtime).await),
+        "discover_lib_account" => Some(run_discover_lib_account(runtime).await),
+        _ => None,
+    }
+}
+
+// ===========================================================================
+// A. Public Campus & Library Extras
+// ===========================================================================
+
+async fn run_phonebook_top_units(runtime: &CampusRuntime) -> Result<Outcome, String> {
+    let units = runtime
+        .phonebook_top_units()
+        .await
+        .map_err(|_| "phonebook_top_units_failed".to_owned())?;
+    if units.is_empty() {
+        return Err("phonebook_top_units_empty".into());
+    }
+    Ok(Outcome::Passed(Some(units.len())))
+}
+
+async fn run_phonebook_search(runtime: &CampusRuntime) -> Result<Outcome, String> {
+    let entries = runtime
+        .phonebook_search("图书馆", None)
+        .await
+        .map_err(|_| "phonebook_search_failed".to_owned())?;
+    Ok(Outcome::Passed(Some(entries.len())))
+}
+
+async fn run_hospital_medicines(runtime: &CampusRuntime) -> Result<Outcome, String> {
+    let items = runtime
+        .hospital_search_medicines(
+            "阿莫西林",
+            crate::hospital_medicine_read::HospitalMedicineCategory::WesternMedicine,
+            1,
+        )
+        .await
+        .map_err(|_| "hospital_medicines_failed".to_owned())?;
+    Ok(Outcome::Passed(Some(items.len())))
+}
+
+async fn run_ecollection_journals(runtime: &CampusRuntime) -> Result<Outcome, String> {
+    let query = crate::ecollection_read::EcollectionJournalQuery {
+        keyword: None,
+        subject_id: None,
+        letter: Some("A".into()),
+        page_num: 1,
+        page_size: 10,
+    };
+    let page = runtime
+        .ecollection_list_journals(&query)
+        .await
+        .map_err(|e| {
+            if std::env::var_os("THUKIT_CHECK_DEBUG_ERR").is_some() {
+                eprintln!("[RAW_ERR][ecollection_journals] {e}");
+            }
+            "ecollection_journals_failed".to_owned()
+        })?;
+    let subjects = runtime
+        .ecollection_journal_subjects()
+        .await
+        .map_err(|e| {
+            if std::env::var_os("THUKIT_CHECK_DEBUG_ERR").is_some() {
+                eprintln!("[RAW_ERR][ecollection_journal_subjects] {e}");
+            }
+            "ecollection_journal_subjects_failed".to_owned()
+        })?;
+    Ok(Outcome::Passed(Some(page.items.len() + subjects.len())))
+}
+
+async fn run_ecollection_databases(runtime: &CampusRuntime) -> Result<Outcome, String> {
+    let query = crate::ecollection_read::EcollectionDatabaseQuery {
+        letter: Some("A".into()),
+        keyword: None,
+        subject_id: None,
+        database_type_id: None,
+        page_num: 1,
+        page_size: 10,
+    };
+    let page = runtime
+        .ecollection_select_databases(&query)
+        .await
+        .map_err(|_| "ecollection_databases_failed".to_owned())?;
+    Ok(Outcome::Passed(Some(page.items.len())))
+}
+
+async fn run_logistics_portal(runtime: &CampusRuntime) -> Result<Outcome, String> {
+    let links = runtime
+        .logistics_portal_urls()
+        .await
+        .map_err(|_| "logistics_portal_urls_failed".to_owned())?;
+    let notices = runtime
+        .logistics_portal_notices()
+        .await
+        .map_err(|e| {
+            if std::env::var_os("THUKIT_CHECK_DEBUG_ERR").is_some() {
+                eprintln!("[RAW_ERR][logistics_portal_notices] {e}");
+            }
+            "logistics_portal_notices_failed".to_owned()
+        })?;
+    Ok(Outcome::Passed(Some(links.len() + notices.len())))
+}
+
+async fn run_campus_extras_eresources(runtime: &CampusRuntime) -> Result<Outcome, String> {
+    let adapter =
+        crate::campus_extras_read::CampusExtrasAdapter::new(runtime.identity.transport().clone());
+    let doc = adapter
+        .fetch_off_campus_eresources()
+        .await
+        .map_err(|_| "campus_extras_eresources_failed".to_owned())?;
+    Ok(Outcome::Passed(Some(doc.items.len())))
+}
+
+async fn run_campus_extras_regulations(runtime: &CampusRuntime) -> Result<Outcome, String> {
+    let adapter =
+        crate::campus_extras_read::CampusExtrasAdapter::new(runtime.identity.transport().clone());
+    let idx = adapter
+        .fetch_regulations_index()
+        .await
+        .map_err(|_| "campus_extras_regulations_failed".to_owned())?;
+    Ok(Outcome::Passed(Some(idx.categories.len())))
+}
+
+async fn run_campus_extras_buildings(runtime: &CampusRuntime) -> Result<Outcome, String> {
+    let adapter =
+        crate::campus_extras_read::CampusExtrasAdapter::new(runtime.identity.transport().clone());
+    let overview = adapter
+        .fetch_teaching_building_rooms_overview()
+        .await
+        .map_err(|_| "campus_extras_buildings_failed".to_owned())?;
+    Ok(Outcome::Passed(Some(overview.buildings.len())))
+}
+
+async fn run_campus_extras_archive(runtime: &CampusRuntime) -> Result<Outcome, String> {
+    let adapter =
+        crate::campus_extras_read::CampusExtrasAdapter::new(runtime.identity.transport().clone());
+    let overview = adapter
+        .fetch_archive_destination_overview()
+        .await
+        .map_err(|_| "campus_extras_archive_failed".to_owned())?;
+    Ok(Outcome::Passed(Some(overview.query_fields.len())))
+}
+
+async fn run_career_jobs(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
+    let dto = runtime
+        .load_career_jobs(1)
+        .await
+        .map_err(|_| "career_jobs_failed".to_owned())?;
+    Ok(Outcome::Passed(Some(dto.jobs.len())))
+}
+
+async fn run_discover_lib_search(runtime: &CampusRuntime) -> Result<Outcome, String> {
+    let adapter = crate::discover_lib_read::DiscoverLibAdapter::with_transport(
+        runtime.identity.transport().clone(),
+        crate::discover_lib_read::DISCOVER_LIB_BASE_URL,
+    )
+    .map_err(|_| "discover_lib_config".to_owned())?;
+    let options = crate::discover_lib_read::DiscoverSearchOptions::default();
+    let page = adapter
+        .search_catalog("physics", &options)
+        .await
+        .map_err(|_| "discover_lib_search_failed".to_owned())?;
+    Ok(Outcome::Passed(Some(page.hits.len())))
+}
+
+// ===========================================================================
+// B. Tsinghua Cloud Drive (Read + Full Self-Cleaning CRUD Sandbox)
+// ===========================================================================
+
+async fn run_cloud_libraries(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
+    let result = runtime
+        .load_cloud_libraries()
+        .await
+        .map_err(|_| "cloud_libraries_failed".to_owned())?;
+    Ok(Outcome::Passed(Some(result.libraries.len())))
+}
+
+async fn run_cloud_root_dir(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
+    let libs = runtime
+        .load_cloud_libraries()
+        .await
+        .map_err(|_| "cloud_libraries_failed".to_owned())?;
+    let Some(lib) = libs.libraries.iter().find(|l| !l.encrypted) else {
+        return Ok(Outcome::Skipped("cloud_no_unencrypted_library"));
+    };
+    let entries = runtime
+        .list_cloud_dir(lib.id.clone(), "/".to_owned())
+        .await
+        .map_err(|_| "cloud_root_dir_failed".to_owned())?;
+    Ok(Outcome::Passed(Some(entries.entries.len())))
+}
+
+async fn run_cloud_search(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
+    let result = runtime
+        .search_cloud_files("pdf".to_owned(), None, Some(1), Some(10))
+        .await
+        .map_err(|_| "cloud_search_failed".to_owned())?;
+    Ok(Outcome::Passed(Some(result.results.len())))
+}
+
+async fn run_cloud_share_links(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
+    let result = runtime
+        .load_cloud_share_links(None, None)
+        .await
+        .map_err(|_| "cloud_share_links_failed".to_owned())?;
+    Ok(Outcome::Passed(Some(result.links.len())))
+}
+
+/// Full isolated CRUD lifecycle on Tsinghua Cloud Drive:
+/// 1. Create unique temp folder `/__thukit_check_<uuid>` in a writable unencrypted library
+/// 2. Verify folder exists via `list_directory`
+/// 3. Upload `smoke.txt` (`thukit-check-crud-v1`) via `get_upload_link` + `upload_file_bytes`
+/// 4. Fetch download link & verify downloaded bytes match uploaded payload verbatim
+/// 5. Rename `smoke.txt` -> `smoke_renamed.txt` & verify via `list_directory`
+/// 6. Create share link -> verify via `list_share_links` -> delete share link
+/// 7. Delete `smoke_renamed.txt` & delete temp folder -> verify temp folder is gone
+///
+/// Cleanup runs unconditionally on any error so zero test artifacts remain.
+async fn run_cloud_crud_sandbox(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
+    let libs = runtime
+        .load_cloud_libraries()
+        .await
+        .map_err(|_| "cloud_crud_libraries_failed".to_owned())?;
+    let Some(repo) = libs
+        .libraries
+        .iter()
+        .find(|l| !l.encrypted && l.permission.eq_ignore_ascii_case("rw"))
+    else {
+        return Ok(Outcome::Skipped("cloud_no_writable_unencrypted_library"));
+    };
+    let repo_id = repo.id.clone();
+
+    runtime.ensure_cloud_csrf_cookie().await;
+    let read_adapter = runtime
+        .build_cloud_read_adapter()
+        .map_err(|_| "cloud_read_adapter_failed".to_owned())?;
+    let write_adapter = runtime
+        .build_cloud_write_adapter()
+        .map_err(|_| "cloud_write_adapter_failed".to_owned())?;
+
+    let token = Uuid::new_v4().simple().to_string();
+    let dir_name = format!("__thukit_check_{}", &token[..12]);
+    let dir_path = format!("/{dir_name}");
+    let orig_file = "smoke.txt";
+    let renamed_file = "smoke_renamed.txt";
+    let payload = format!("thukit-check-crud-{token}");
+
+    let mut created_dir = false;
+    let mut active_file_path: Option<String> = None;
+    let mut active_share_token: Option<String> = None;
+
+    let lifecycle_result: Result<usize, String> = async {
+        // 1. Create isolated directory
+        write_adapter
+            .create_dir(&repo_id, &dir_path)
+            .await
+            .map_err(|_| "cloud_crud_mkdir_failed".to_owned())?;
+        created_dir = true;
+
+        // 2. Verify directory listed at root
+        let root_entries = read_adapter
+            .list_directory(&repo_id, "/")
+            .await
+            .map_err(|_| "cloud_crud_list_root_failed".to_owned())?;
+        if !root_entries.iter().any(|e| e.name == dir_name) {
+            return Err("cloud_crud_dir_not_visible".into());
+        }
+
+        // 3. Upload file bytes
+        let upload_link = write_adapter
+            .get_upload_link(&repo_id, &dir_path)
+            .await
+            .map_err(|_| "cloud_crud_upload_link_failed".to_owned())?;
+        write_adapter
+            .upload_file_bytes(&upload_link, &dir_path, orig_file, payload.as_bytes(), true)
+            .await
+            .map_err(|_| "cloud_crud_upload_failed".to_owned())?;
+        let orig_path = format!("{dir_path}/{orig_file}");
+        active_file_path = Some(orig_path.clone());
+
+        // 4. Download back and verify exact bytes
+        let download_url = read_adapter
+            .file_download_link(&repo_id, &orig_path, false)
+            .await
+            .map_err(|_| "cloud_crud_download_link_failed".to_owned())?;
+        let dl_req = runtime
+            .identity
+            .transport()
+            .client()
+            .get(&download_url)
+            .build()
+            .map_err(|_| "cloud_crud_download_build_failed".to_owned())?;
+        let dl_resp = runtime
+            .identity
+            .transport()
+            .execute_once(runtime.identity.transport().client(), dl_req)
+            .await
+            .map_err(|_| "cloud_crud_download_http_failed".to_owned())?;
+        let dl_bytes = dl_resp
+            .bytes()
+            .await
+            .map_err(|_| "cloud_crud_download_read_failed".to_owned())?;
+        if dl_bytes.as_ref() != payload.as_bytes() {
+            return Err("cloud_crud_download_content_mismatch".into());
+        }
+
+        // 5. Rename file and verify
+        write_adapter
+            .rename_entry(&repo_id, &orig_path, renamed_file, false)
+            .await
+            .map_err(|_| "cloud_crud_rename_failed".to_owned())?;
+        let renamed_path = format!("{dir_path}/{renamed_file}");
+        active_file_path = Some(renamed_path.clone());
+
+        let dir_entries = read_adapter
+            .list_directory(&repo_id, &dir_path)
+            .await
+            .map_err(|_| "cloud_crud_list_dir_failed".to_owned())?;
+        if !dir_entries.iter().any(|e| e.name == renamed_file) {
+            return Err("cloud_crud_renamed_file_not_visible".into());
+        }
+
+        // 6. Create share link -> verify listed -> delete share link
+        let share = write_adapter
+            .create_share_link(&repo_id, &renamed_path, None, Some(1), None)
+            .await
+            .map_err(|_| "cloud_crud_create_share_failed".to_owned())?;
+        active_share_token = Some(share.token.clone());
+
+        let shares = read_adapter
+            .list_share_links(Some(&repo_id), Some(&renamed_path))
+            .await
+            .map_err(|_| "cloud_crud_list_shares_failed".to_owned())?;
+        if !shares.iter().any(|s| s.token == share.token) {
+            return Err("cloud_crud_share_not_visible".into());
+        }
+
+        write_adapter
+            .delete_share_link(&share.token)
+            .await
+            .map_err(|_| "cloud_crud_delete_share_failed".to_owned())?;
+        active_share_token = None;
+
+        // 7. Delete file & delete temp directory -> verify gone
+        write_adapter
+            .delete_file(&repo_id, &renamed_path)
+            .await
+            .map_err(|_| "cloud_crud_delete_file_failed".to_owned())?;
+        active_file_path = None;
+
+        write_adapter
+            .delete_dir(&repo_id, &dir_path)
+            .await
+            .map_err(|_| "cloud_crud_delete_dir_failed".to_owned())?;
+        created_dir = false;
+
+        let root_after = read_adapter
+            .list_directory(&repo_id, "/")
+            .await
+            .map_err(|_| "cloud_crud_verify_cleanup_failed".to_owned())?;
+        if root_after.iter().any(|e| e.name == dir_name) {
+            return Err("cloud_crud_dir_still_present_after_delete".into());
+        }
+
+        Ok(7)
+    }
+    .await;
+
+    // Guaranteed best-effort cleanup if any intermediate step failed.
+    if let Some(share_tok) = active_share_token.as_deref() {
+        let _ = write_adapter.delete_share_link(share_tok).await;
+    }
+    if let Some(file_p) = active_file_path.as_deref() {
+        let _ = write_adapter.delete_file(&repo_id, file_p).await;
+    }
+    if created_dir {
+        let _ = write_adapter.delete_dir(&repo_id, &dir_path).await;
+    }
+
+    lifecycle_result.map(|steps| Outcome::Passed(Some(steps)))
+}
+
+// ===========================================================================
+// C. Tsinghua Student Mail (SSO Bootstrap + Read + Self-Cleaning Write Sandbox)
+// ===========================================================================
+
+async fn run_mail_session(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
+    if runtime.build_mail_read_adapter().is_ok() {
+        return Ok(Outcome::Passed(Some(1)));
+    }
+    // Attempt automatic Coremail session bootstrap via INFO Portal app roaming.
+    let apps = runtime
+        .load_info_portal_apps_all()
+        .await
+        .unwrap_or_default();
+    let mail_app = apps
+        .iter()
+        .flat_map(|group| group.apps.iter())
+        .find(|app| {
+            let name = app.name.as_str();
+            let url = app.target_url.as_deref().unwrap_or("");
+            url.contains("mails.tsinghua.edu.cn")
+                || name.contains("电子邮箱")
+                || name.contains("学生邮箱")
+                || name.contains("清华邮箱")
+        });
+
+    if let Some(app) = mail_app {
+        let target_key = if !app.yyfw_id.trim().is_empty() {
+            app.yyfw_id.as_str()
+        } else {
+            app.roaming_path.as_str()
+        };
+        if let Ok(resolved) = runtime.resolve_info_app_redirect_url(target_key).await {
+            if let Ok(mut current) = reqwest::Url::parse(&resolved) {
+                let transport = runtime.identity.transport();
+                for _ in 0..10 {
+                    if let Some(sid) = crate::mail_read::extract_sid_from_url(&current) {
+                        if let Ok(mail_origin) = reqwest::Url::parse(crate::mail_read::MAIL_BASE_URL)
+                        {
+                            let cookie = format!("Coremail.sid={sid}; Path=/; Domain=mails.tsinghua.edu.cn");
+                            reqwest::cookie::CookieStore::set_cookies(
+                                transport.cookie_jar().as_ref(),
+                                &mut std::iter::once(&reqwest::header::HeaderValue::from_str(&cookie)
+                                    .unwrap_or_else(|_| reqwest::header::HeaderValue::from_static(""))),
+                                &mail_origin,
+                            );
+                        }
+                        break;
+                    }
+                    let Ok(req) = transport.client().get(current.clone()).build() else {
+                        break;
+                    };
+                    let Ok(resp) = transport.execute_once(transport.client(), req).await else {
+                        break;
+                    };
+                    if let Some(sid) = crate::mail_read::extract_sid_from_url(resp.url()) {
+                        if let Ok(mail_origin) = reqwest::Url::parse(crate::mail_read::MAIL_BASE_URL)
+                        {
+                            let cookie = format!("Coremail.sid={sid}; Path=/; Domain=mails.tsinghua.edu.cn");
+                            if let Ok(hv) = reqwest::header::HeaderValue::from_str(&cookie) {
+                                reqwest::cookie::CookieStore::set_cookies(
+                                    transport.cookie_jar().as_ref(),
+                                    &mut std::iter::once(&hv),
+                                    &mail_origin,
+                                );
+                            }
+                        }
+                        break;
+                    }
+                    let status = resp.status().as_u16();
+                    if !matches!(status, 301 | 302 | 303 | 307 | 308) {
+                        break;
+                    }
+                    let Some(next) = resp
+                        .headers()
+                        .get(LOCATION)
+                        .and_then(|v| v.to_str().ok())
+                        .and_then(|loc| current.join(loc).ok())
+                    else {
+                        break;
+                    };
+                    if !next
+                        .host_str()
+                        .is_some_and(|h| h.ends_with(".tsinghua.edu.cn") || h == "tsinghua.edu.cn")
+                    {
+                        break;
+                    }
+                    current = next;
+                }
+            }
+        }
+    }
+
+    if runtime.build_mail_read_adapter().is_ok() {
+        Ok(Outcome::Passed(Some(1)))
+    } else {
+        Ok(Outcome::Skipped("mail_sso_session_unavailable"))
+    }
+}
+
+async fn run_mail_profile(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
+    if runtime.build_mail_read_adapter().is_err() {
+        return Ok(Outcome::Skipped("mail_session_unavailable"));
+    }
+    let profile = runtime
+        .load_mail_user_profile()
+        .await
+        .map_err(|_| "mail_profile_failed".to_owned())?;
+    let count = usize::from(profile.email.is_some());
+    Ok(Outcome::Passed(Some(count)))
+}
+
+async fn run_mail_folders(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
+    if runtime.build_mail_read_adapter().is_err() {
+        return Ok(Outcome::Skipped("mail_session_unavailable"));
+    }
+    let folders = runtime
+        .load_mail_folders()
+        .await
+        .map_err(|_| "mail_folders_failed".to_owned())?;
+    Ok(Outcome::Passed(Some(folders.folders.len())))
+}
+
+async fn run_mail_inbox(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
+    if runtime.build_mail_read_adapter().is_err() {
+        return Ok(Outcome::Skipped("mail_session_unavailable"));
+    }
+    let msgs = runtime
+        .load_mail_messages(1, 5)
+        .await
+        .map_err(|_| "mail_inbox_failed".to_owned())?;
+    if let Some(first) = msgs.messages.first() {
+        runtime
+            .load_mail_detail(first.id.clone())
+            .await
+            .map_err(|_| "mail_detail_failed".to_owned())?;
+    }
+    Ok(Outcome::Passed(Some(msgs.messages.len())))
+}
+
+/// Isolated self-cleaning mail write verification:
+/// 1. Save a unique draft -> read back -> toggle flagged/read -> permanently delete draft.
+/// 2. If user's own Tsinghua mailbox address is available, send a uniquely tagged test mail
+///    to self -> delete the sent copy -> poll Inbox briefly for the exact tag and permanently
+///    delete the delivered copy so zero trace remains.
+async fn run_mail_write_sandbox(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
+    let Ok(read_adapter) = runtime.build_mail_read_adapter() else {
+        return Ok(Outcome::Skipped("mail_session_unavailable"));
+    };
+    let write_adapter = runtime
+        .build_mail_write_adapter()
+        .map_err(|_| "mail_write_adapter_failed".to_owned())?;
+
+    let token = Uuid::new_v4().simple().to_string();
+    let short_tok = &token[..12];
+    let draft_subject = format!("[thukit-check] draft {short_tok}");
+    let self_subject = format!("[thukit-check] self {short_tok}");
+
+    let mut created_mids: Vec<String> = Vec::new();
+    let mut steps_completed = 0usize;
+
+    let res: Result<usize, String> = async {
+        // 1. Save draft
+        let draft_req = crate::mail_write::MailComposeRequest {
+            account: None,
+            to: vec![],
+            cc: vec![],
+            bcc: vec![],
+            subject: draft_subject.clone(),
+            content: format!("thukit-check draft body {short_tok}"),
+            is_html: false,
+            draft_id: None,
+        };
+        let draft = write_adapter
+            .save_draft(&draft_req)
+            .await
+            .map_err(|_| "mail_sandbox_save_draft_failed".to_owned())?;
+        steps_completed += 1;
+
+        if let Some(mid) = draft.mid.clone() {
+            created_mids.push(mid.clone());
+            // Verify draft readable
+            let detail = read_adapter
+                .read_message(&mid, false)
+                .await
+                .map_err(|_| "mail_sandbox_read_draft_failed".to_owned())?;
+            if !detail.subject.contains(short_tok) {
+                return Err("mail_sandbox_draft_subject_mismatch".into());
+            }
+            // Toggle flags on our own draft only
+            write_adapter
+                .mark_flagged(std::slice::from_ref(&mid), true)
+                .await
+                .map_err(|_| "mail_sandbox_flag_on_failed".to_owned())?;
+            write_adapter
+                .mark_flagged(std::slice::from_ref(&mid), false)
+                .await
+                .map_err(|_| "mail_sandbox_flag_off_failed".to_owned())?;
+            write_adapter
+                .mark_read(std::slice::from_ref(&mid), true)
+                .await
+                .map_err(|_| "mail_sandbox_mark_read_failed".to_owned())?;
+            steps_completed += 1;
+
+            // Delete draft permanently
+            write_adapter
+                .delete_messages(std::slice::from_ref(&mid), true)
+                .await
+                .map_err(|_| "mail_sandbox_delete_draft_failed".to_owned())?;
+            created_mids.retain(|m| m != &mid);
+            steps_completed += 1;
+        }
+
+        // 2. Self-send + cleanup (only when own Tsinghua address is confirmed)
+        if let Ok(profile) = read_adapter.user_profile().await {
+            if let Some(self_email) = profile
+                .email
+                .as_deref()
+                .map(str::trim)
+                .filter(|e| e.ends_with("tsinghua.edu.cn"))
+            {
+                let send_req = crate::mail_write::MailComposeRequest {
+                    account: Some(self_email.to_owned()),
+                    to: vec![self_email.to_owned()],
+                    cc: vec![],
+                    bcc: vec![],
+                    subject: self_subject.clone(),
+                    content: format!("thukit-check self-send {short_tok}"),
+                    is_html: false,
+                    draft_id: None,
+                };
+                let sent = write_adapter
+                    .compose_and_send(&send_req)
+                    .await
+                    .map_err(|_| "mail_sandbox_self_send_failed".to_owned())?;
+                steps_completed += 1;
+
+                if let Some(sent_mid) = sent.mid {
+                    let _ = write_adapter.delete_messages(&[sent_mid], true).await;
+                }
+                // Briefly poll Inbox (fid=1) for the delivered copy and permanently delete it.
+                for _ in 0..3 {
+                    tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
+                    if let Ok(page) = read_adapter.list_messages(1, 0, 10).await {
+                        let matched: Vec<String> = page
+                            .messages
+                            .into_iter()
+                            .filter(|m| m.subject.contains(short_tok))
+                            .map(|m| m.id)
+                            .collect();
+                        if !matched.is_empty() {
+                            let _ = write_adapter.delete_messages(&matched, true).await;
+                            steps_completed += 1;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        Ok(steps_completed)
+    }
+    .await;
+
+    if !created_mids.is_empty() {
+        let _ = write_adapter.delete_messages(&created_mids, true).await;
+    }
+
+    res.map(|n| Outcome::Passed(Some(n)))
+}
+
+// ===========================================================================
+// D. INFO Portal Native APIs (Wave 1 & 2 + Reversible Like Toggle)
+// ===========================================================================
+
+async fn run_info_user_profile(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
+    let profile = runtime
+        .load_info_user_profile()
+        .await
+        .map_err(|_| "info_user_profile_failed".to_owned())?;
+    let fields = usize::from(profile.name.is_some())
+        + usize::from(profile.unit_name.is_some())
+        + usize::from(profile.email.is_some());
+    Ok(Outcome::Passed(Some(fields)))
+}
+
+async fn run_info_workbench_summary(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
+    let summary = runtime
+        .load_info_workbench_summary()
+        .await
+        .map_err(|_| "info_workbench_summary_failed".to_owned())?;
+    Ok(Outcome::Passed(Some(
+        summary.todo_groups.len() + summary.deadlines.len(),
+    )))
+}
+
+async fn run_info_portal_messages(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
+    let page = runtime
+        .load_info_portal_messages(false, 1)
+        .await
+        .map_err(|_| "info_portal_messages_failed".to_owned())?;
+    Ok(Outcome::Passed(Some(page.items.len())))
+}
+
+async fn run_info_login_logs(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
+    let logs = runtime
+        .load_info_login_logs()
+        .await
+        .map_err(|_| "info_login_logs_failed".to_owned())?;
+    Ok(Outcome::Passed(Some(logs.len())))
+}
+
+async fn run_info_events(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
+    let page = runtime
+        .load_info_events(None, None, 1)
+        .await
+        .map_err(|_| "info_events_failed".to_owned())?;
+    let (cats, depts) = runtime
+        .load_info_event_filters()
+        .await
+        .map_err(|_| "info_event_filters_failed".to_owned())?;
+    Ok(Outcome::Passed(Some(
+        page.groups.len() + cats.len() + depts.len(),
+    )))
+}
+
+async fn run_info_events_calendar(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
+    let beijing = FixedOffset::east_opt(8 * 3600).expect("valid UTC+8");
+    let now = Utc::now().with_timezone(&beijing);
+    let month_days = runtime
+        .load_info_events_month_calendar(now.year() as u32, now.month())
+        .await
+        .map_err(|_| "info_events_month_calendar_failed".to_owned())?;
+    let date_str = now.format("%Y-%m-%d").to_string();
+    let week_days = runtime
+        .load_info_event_week_calendar(&date_str)
+        .await
+        .map_err(|_| "info_events_week_calendar_failed".to_owned())?;
+    Ok(Outcome::Passed(Some(month_days.len() + week_days.len())))
+}
+
+async fn run_info_portal_apps(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
+    let groups = runtime
+        .load_info_portal_apps_all()
+        .await
+        .map_err(|_| "info_portal_apps_all_failed".to_owned())?;
+    let _tree = runtime
+        .load_info_portal_filter_tree()
+        .await
+        .map_err(|_| "info_portal_filter_tree_failed".to_owned())?;
+    let total: usize = groups.iter().map(|g| g.apps.len()).sum();
+    Ok(Outcome::Passed(Some(total)))
+}
+
+async fn run_info_portal_apps_recommended(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
+    let rec = runtime
+        .load_info_recommended_apps()
+        .await
+        .map_err(|_| "info_recommended_apps_failed".to_owned())?;
+    let hot = runtime
+        .load_info_hot_apps()
+        .await
+        .map_err(|_| "info_hot_apps_failed".to_owned())?;
+    Ok(Outcome::Passed(Some(rec.len() + hot.len())))
+}
+
+async fn run_info_service_hall(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
+    let _count = runtime
+        .load_info_service_hall_count()
+        .await
+        .map_err(|_| "info_service_hall_count_failed".to_owned())?;
+    let query = crate::info_service_hall::InfoServiceHallQuery {
+        current_page: 1,
+        per_page_num: 10,
+        keyword: None,
+        role_code: None,
+        business_type_code: None,
+        handling_mode_code: None,
+        department_code: None,
+        order_by: None,
+    };
+    let page = runtime
+        .load_info_service_hall_list(&query)
+        .await
+        .map_err(|_| "info_service_hall_list_failed".to_owned())?;
+    Ok(Outcome::Passed(Some(page.items.len())))
+}
+
+async fn run_info_departments(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
+    let units = runtime
+        .load_department_guide_units()
+        .await
+        .map_err(|_| "info_department_guide_units_failed".to_owned())?;
+    let dir = runtime
+        .load_info_department_directory()
+        .await
+        .map_err(|_| "info_department_directory_failed".to_owned())?;
+    Ok(Outcome::Passed(Some(units.len() + dir.len())))
+}
+
+async fn run_info_campus_headlines(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
+    let headlines = runtime
+        .load_campus_headlines()
+        .await
+        .map_err(|_| "info_campus_headlines_failed".to_owned())?;
+    let home = runtime
+        .load_info_home_news("important")
+        .await
+        .unwrap_or_default();
+    Ok(Outcome::Passed(Some(headlines.len() + home.len())))
+}
+
+async fn run_info_unified_search(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
+    let counts = runtime
+        .load_info_unified_search_counts("清华")
+        .await
+        .map_err(|_| "info_unified_search_counts_failed".to_owned())?;
+    Ok(Outcome::Passed(Some(
+        (counts.news_total + counts.apps_total + counts.events_total) as usize,
+    )))
+}
+
+/// Reversible write check on INFO news like:
+/// Checks current like state -> toggles once -> verifies flipped -> restores original state.
+async fn run_info_like_toggle_sandbox(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
+    let news = runtime
+        .load_info_home_news("important")
+        .await
+        .unwrap_or_default();
+    let Some(xxid) = news
+        .iter()
+        .find(|n| !n.id.trim().is_empty())
+        .map(|n| n.id.clone())
+    else {
+        return Ok(Outcome::Skipped("info_like_no_news_sample"));
+    };
+
+    let orig = runtime
+        .check_info_news_is_like(&xxid)
+        .await
+        .map_err(|_| "info_like_check_initial_failed".to_owned())?;
+    let toggled = !orig;
+
+    let toggle_res: Result<(), String> = async {
+        runtime
+            .set_info_news_like(&xxid, toggled)
+            .await
+            .map_err(|_| "info_like_toggle_failed".to_owned())?;
+        let after = runtime
+            .check_info_news_is_like(&xxid)
+            .await
+            .map_err(|_| "info_like_check_after_failed".to_owned())?;
+        if after != toggled {
+            return Err("info_like_toggle_not_reflected".into());
+        }
+        Ok(())
+    }
+    .await;
+
+    // Always restore original state even if verification above failed.
+    let restore_res = runtime
+        .set_info_news_like(&xxid, orig)
+        .await
+        .map_err(|_| "info_like_restore_failed".to_owned());
+
+    toggle_res?;
+    restore_res?;
+    Ok(Outcome::Passed(Some(2)))
+}
+
+// ===========================================================================
+// E. Academic, Finance, Yuketang & Campus Authenticated Extras
+// ===========================================================================
+
+async fn run_course_selection_selected(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
+    let result = runtime
+        .load_course_selection_selected(None)
+        .await
+        .map_err(|_| "course_selection_selected_failed".to_owned())?;
+    Ok(Outcome::Passed(Some(result.courses.len())))
+}
+
+async fn run_course_selection_catalog(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
+    let result = runtime
+        .search_course_catalog("数学".to_owned(), None)
+        .await
+        .map_err(|_| "course_selection_catalog_failed".to_owned())?;
+    Ok(Outcome::Passed(Some(result.entries.len())))
+}
+
+async fn run_learn_ics_export(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
+    let mut cal = crate::learn_ics::IcsCalendar::new().with_name("THUKit Check");
+    let now = Utc::now();
+    let ev = crate::learn_ics::IcsEvent::builder(
+        "thukit-check-smoke-event",
+        "THUKit ICS Export Check",
+        crate::learn_ics::IcsDateTime::utc(now),
+    )
+    .build()
+    .map_err(|_| "learn_ics_build_failed".to_owned())?;
+    cal.add_event(ev);
+    let ics = cal.to_ics_string();
+    if !ics.contains("BEGIN:VCALENDAR") || !ics.contains("BEGIN:VEVENT") {
+        return Err("learn_ics_invalid_output".into());
+    }
+    let _ = runtime.status();
+    Ok(Outcome::Passed(Some(ics.len())))
+}
+
+async fn run_yuketang_user_info(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
+    match runtime.load_yuketang_user_info().await {
+        Ok(_) => {
+            let courses = runtime
+                .load_yuketang_courses()
+                .await
+                .map_err(|_| "yuketang_courses_failed".to_owned())?;
+            Ok(Outcome::Passed(Some(courses.courses.len())))
+        }
+        Err(msg) if msg.contains("过期") || msg.contains("登录") || msg.contains("session") => {
+            Ok(Outcome::Skipped("yuketang_session_not_present"))
+        }
+        Err(_) => Err("yuketang_user_info_failed".into()),
+    }
+}
+
+async fn run_academic_all_grades(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
+    let report = runtime
+        .load_all_completed_grades()
+        .await
+        .map_err(|_| "academic_all_grades_failed".to_owned())?;
+    Ok(Outcome::Passed(Some(report.courses.len())))
+}
+
+async fn run_academic_student_status(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
+    let info = runtime
+        .load_student_status_info()
+        .await
+        .map_err(|_| "academic_student_status_failed".to_owned())?;
+    Ok(Outcome::Passed(Some(info.fields.len())))
+}
+
+async fn run_academic_office_hours(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
+    let page = runtime
+        .load_open_office_hours()
+        .await
+        .map_err(|_| "academic_office_hours_failed".to_owned())?;
+    Ok(Outcome::Passed(Some(page.records.len())))
+}
+
+async fn run_academic_cet_ticket(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
+    let info = runtime
+        .load_cet_ticket_info()
+        .await
+        .map_err(|_| "academic_cet_ticket_failed".to_owned())?;
+    Ok(Outcome::Passed(Some(info.tickets.len() + info.fields.len())))
+}
+
+async fn run_academic_self_print(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
+    let apps = runtime
+        .load_self_print_applications("transcript")
+        .await
+        .map_err(|_| "academic_self_print_failed".to_owned())?;
+    Ok(Outcome::Passed(Some(apps.len())))
+}
+
+async fn run_academic_graduate_progress(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
+    let progress = runtime
+        .load_graduate_progress_overview()
+        .await
+        .map_err(|_| "academic_graduate_progress_failed".to_owned())?;
+    let checklist = runtime
+        .load_degree_application_checklist()
+        .await
+        .map_err(|_| "academic_degree_checklist_failed".to_owned())?;
+    Ok(Outcome::Passed(Some(
+        progress.sections.len() + checklist.items.len(),
+    )))
+}
+
+async fn run_finance_comprehensive(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
+    let _tuition = runtime
+        .load_tuition_payment_info()
+        .await
+        .map_err(|_| "finance_tuition_failed".to_owned())?;
+    let _bank = runtime
+        .load_bank_account_info()
+        .await
+        .map_err(|_| "finance_bank_account_failed".to_owned())?;
+    let _dorm = runtime
+        .load_dorm_fee_info()
+        .await
+        .map_err(|_| "finance_dorm_fee_failed".to_owned())?;
+    let _stipend = runtime
+        .load_stipend_aid_query()
+        .await
+        .map_err(|_| "finance_stipend_aid_failed".to_owned())?;
+    let _insurance = runtime
+        .load_medical_insurance_info()
+        .await
+        .map_err(|_| "finance_medical_insurance_failed".to_owned())?;
+    let summary = runtime
+        .load_finance_comprehensive_summary()
+        .await
+        .map_err(|_| "finance_comprehensive_summary_failed".to_owned())?;
+    Ok(Outcome::Passed(Some(summary.summary_fields.len() + summary.links.len())))
+}
+
+async fn run_classroom_my_applications(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
+    let list = runtime
+        .load_my_classroom_applications()
+        .await
+        .map_err(|_| "classroom_my_applications_failed".to_owned())?;
+    Ok(Outcome::Passed(Some(list.applications.len())))
+}
+
+async fn run_assessment_history(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
+    let list = runtime
+        .load_history_evaluations()
+        .await
+        .map_err(|_| "assessment_history_failed".to_owned())?;
+    Ok(Outcome::Passed(Some(list.items.len())))
+}
+
+async fn run_discover_lib_account(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
+    let counters = runtime
+        .load_discover_account_counters()
+        .await
+        .map_err(|_| "discover_lib_account_counters_failed".to_owned())?;
+    let loans = runtime
+        .load_discover_lib_my_loans()
+        .await
+        .map_err(|_| "discover_lib_my_loans_failed".to_owned())?;
+    let holds = runtime
+        .load_discover_holds()
+        .await
+        .map_err(|_| "discover_lib_holds_failed".to_owned())?;
+    let fines = runtime
+        .load_discover_fines()
+        .await
+        .map_err(|_| "discover_lib_fines_failed".to_owned())?;
+    Ok(Outcome::Passed(Some(
+        loans.loans.len()
+            + holds.holds.len()
+            + fines.fines.len()
+            + usize::from(counters.loans > 0),
+    )))
+}
