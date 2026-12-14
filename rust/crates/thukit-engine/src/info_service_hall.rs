@@ -36,8 +36,26 @@ pub const SERVICE_HALL_COMMON_LIST_PATH: &str = "/b/service/yzs_sxb/queryCommonS
 /// User's favorited service hall items.
 pub const SERVICE_HALL_FAVORITES_LIST_PATH: &str = "/b/service/yzs_sxb/queryFavoritesServiceList";
 
-/// Service hall search autocomplete tips endpoint (`GET/POST ?q={query}`).
+/// Service hall search autocomplete tips endpoint (`POST wd={query}`).
 pub const SERVICE_HALL_SEARCH_TIP_PATH: &str = "/b/service/searchtip";
+
+/// Service hall full-text search endpoint (`POST ?wd={keyword}`).
+pub const SERVICE_HALL_SEARCH_PATH: &str = "/b/service/search";
+
+/// Service hall structured guide detail endpoint (`POST sxid={sxid}`).
+pub const SERVICE_HALL_DETAIL_API_PATH: &str = "/b/service/yzs_sxb/getYfbDetail";
+
+/// Add a service hall item to favorites (`POST /{sxid}`).
+pub const SERVICE_HALL_ADD_FAVORITE_PREFIX: &str = "/b/service/yzs_sxb/addFavorite";
+
+/// Remove a service hall item from favorites (`POST /{sxid}`).
+pub const SERVICE_HALL_DEL_FAVORITE_PREFIX: &str = "/b/service/yzs_sxb/delFavorite";
+
+/// Download an INFO portal file attachment (`GET /{wjid}`).
+pub const SERVICE_HALL_FILE_DOWNLOAD_PREFIX: &str = "/b/info/wj/download";
+
+/// Resolve department short/full name by unit code (`POST /{dwh}`).
+pub const SERVICE_HALL_DEPT_NAME_PREFIX: &str = "/b/service/yzs_sxb/queryDwmc";
 
 /// Service hall responsible department list endpoint.
 pub const SERVICE_HALL_DEP_LIST_PATH: &str = "/b/service/yzs_sxb/queryServiceDepList";
@@ -289,6 +307,10 @@ pub fn build_filter_tree_query() -> Vec<(&'static str, &'static str)> {
 }
 
 /// Validates and builds form parameters for `/b/service/yzs_sxb/queryServiceList`.
+///
+/// Live upstream `queryServiceList` expects `page`, `rows`, `yhlbm`, `ywlbm`,
+/// `blxsm`, `fzdwm`, and `sidx` (`"sxbh"` default or `"fwl"` for hot sort).
+/// Keyword searches must use [`search_service_hall`] (`/b/service/search?wd=...`).
 pub fn build_service_list_form(
     query: &InfoServiceHallQuery,
 ) -> Result<Vec<(String, String)>, InfoServiceHallError> {
@@ -306,13 +328,10 @@ pub fn build_service_list_form(
     }
 
     let mut form = vec![
-        ("currentPage".to_owned(), query.current_page.to_string()),
-        ("perPageNum".to_owned(), query.per_page_num.to_string()),
+        ("page".to_owned(), query.current_page.to_string()),
+        ("rows".to_owned(), query.per_page_num.to_string()),
     ];
 
-    if let Some(kw) = validate_optional_text(query.keyword.as_deref(), "sxmc")? {
-        form.push(("sxmc".to_owned(), kw));
-    }
     if let Some(role) = validate_optional_code(query.role_code.as_deref(), "yhlbm")? {
         form.push(("yhlbm".to_owned(), role));
     }
@@ -325,9 +344,15 @@ pub fn build_service_list_form(
     if let Some(dept) = validate_optional_code(query.department_code.as_deref(), "fzdwm")? {
         form.push(("fzdwm".to_owned(), dept));
     }
-    if let Some(order) = validate_optional_code(query.order_by.as_deref(), "orderBy")? {
-        form.push(("orderBy".to_owned(), order));
-    }
+    let sidx = match validate_optional_code(query.order_by.as_deref(), "sidx")? {
+        Some(raw) => match raw.to_ascii_lowercase().as_str() {
+            "fwl" | "hot" | "views" | "fwl_desc" => "fwl".to_owned(),
+            "sxbh" | "default" | "preset" => "sxbh".to_owned(),
+            _ => raw,
+        },
+        None => "sxbh".to_owned(),
+    };
+    form.push(("sidx".to_owned(), sidx));
 
     Ok(form)
 }
@@ -468,6 +493,7 @@ pub fn parse_service_init_codes(
     let raw_handling_modes = first_array_field(
         obj,
         &[
+            "xsList",
             "blxsList",
             "blxs",
             "blxsmList",
@@ -1156,12 +1182,107 @@ pub struct InfoServiceHallNotice {
     pub topped: bool,
 }
 
+/// One handling step inside a structured service hall guide (`getYfbDetail`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InfoServiceHallDetailStep {
+    pub title: String,
+    pub description: Option<String>,
+}
+
+/// One downloadable attachment inside a service hall guide (`getYfbDetail`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InfoServiceHallAttachment {
+    pub file_id: String,
+    pub name: String,
+    pub download_url: String,
+}
+
+/// Structured service guide returned by `POST /b/service/yzs_sxb/getYfbDetail`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InfoServiceHallDetail {
+    pub sxid: String,
+    pub code: Option<String>,
+    pub name: String,
+    pub english_name: Option<String>,
+    pub department: Option<String>,
+    pub handling_mode: Option<String>,
+    pub window_location: Option<String>,
+    pub phone: Option<String>,
+    pub online_url: Option<String>,
+    pub app_id: Option<String>,
+    pub summary: Option<String>,
+    pub conditions: Option<String>,
+    pub materials: Option<String>,
+    pub process_steps: Vec<InfoServiceHallDetailStep>,
+    pub attachments: Vec<InfoServiceHallAttachment>,
+    pub is_favorited: bool,
+    pub views: u64,
+    pub detail_url: String,
+}
+
 /// Parses search autocomplete tips from [`SERVICE_HALL_SEARCH_TIP_PATH`].
+///
+/// Supports both the live grouped object shape (`{zjss: [...], djcs: [...], cyfw: [{sxid, sxmc}]}`)
+/// and legacy flat array / `{tips: [...]}` shapes.
 pub fn parse_service_search_tips(
     body: &str,
 ) -> Result<Vec<InfoServiceSearchTip>, InfoServiceHallError> {
     const CTX: &str = "service_search_tips";
     let payload = parse_info_json_payload(body, CTX)?;
+
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+
+    if let Some(obj) = payload.as_object() {
+        let has_live_groups =
+            obj.contains_key("cyfw") || obj.contains_key("zjss") || obj.contains_key("djcs");
+        if has_live_groups {
+            if let Some(cyfw) = first_array_field(obj, &["cyfw"]) {
+                for entry in cyfw {
+                    if let Some(row) = entry.as_object() {
+                        if let Some(text) =
+                            first_string_field(row, &["sxmc", "title", "name", "mc"])
+                                .map(|s| decode_basic_html_entities(&s))
+                        {
+                            let id = first_string_field(row, &["sxid", "id", "yyfwid"]);
+                            if seen.insert(format!("cyfw:{text}")) {
+                                out.push(InfoServiceSearchTip {
+                                    text,
+                                    id,
+                                    category: Some("cyfw".to_owned()),
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+            for (group_key, group_cat) in [("zjss", "zjss"), ("djcs", "djcs")] {
+                if let Some(arr) = first_array_field(obj, &[group_key]) {
+                    for entry in arr {
+                        let maybe_text = match entry {
+                            Value::String(s) => Some(decode_basic_html_entities(s.trim())),
+                            Value::Object(row) => first_string_field(
+                                row,
+                                &["ssnr", "keyword", "title", "sxmc", "name", "text", "value"],
+                            )
+                            .map(|s| decode_basic_html_entities(&s)),
+                            _ => None,
+                        };
+                        if let Some(text) = maybe_text {
+                            if !text.is_empty() && seen.insert(format!("{group_cat}:{text}")) {
+                                out.push(InfoServiceSearchTip {
+                                    text,
+                                    id: None,
+                                    category: Some(group_cat.to_owned()),
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+            return Ok(out);
+        }
+    }
 
     let items: &[Value] = if let Some(arr) = payload.as_array() {
         arr.as_slice()
@@ -1175,8 +1296,6 @@ pub fn parse_service_search_tips(
         return Err(malformed(CTX, "expected array or object for search tips"));
     };
 
-    let mut out = Vec::with_capacity(items.len());
-    let mut seen = HashSet::new();
     for entry in items {
         match entry {
             Value::String(raw) => {
@@ -1209,6 +1328,8 @@ pub fn parse_service_search_tips(
 }
 
 /// Parses service departments from [`SERVICE_HALL_DEP_LIST_PATH`].
+///
+/// Live upstream returns `dwmc: ""` and stores the display name in `dwjc` or `dwmc_show`.
 pub fn parse_service_departments(
     body: &str,
 ) -> Result<Vec<InfoServiceDepartment>, InfoServiceHallError> {
@@ -1232,10 +1353,14 @@ pub fn parse_service_departments(
         let obj = entry
             .as_object()
             .ok_or_else(|| malformed(CTX, "department entry must be an object"))?;
-        let code = first_string_field(obj, &["dwnm", "dwh", "bmDm", "bmdm", "code", "id", "dm"])
+        let code = first_string_field(obj, &["dwnm", "dwh", "fzdwm", "bmDm", "bmdm", "code", "id", "dm"])
             .ok_or_else(|| malformed(CTX, "department entry missing code"))?;
-        let name = first_string_field(obj, &["dwmc", "bmMc", "bmmc", "mc", "name", "label"])
-            .unwrap_or_else(|| code.clone());
+        let name = first_string_field(
+            obj,
+            &["dwjc", "dwmc_show", "dwmcShow", "dwmc", "bmMc", "bmmc", "mc", "name", "label"],
+        )
+        .map(|s| decode_basic_html_entities(&s))
+        .unwrap_or_else(|| code.clone());
         let service_count = first_u64_field(obj, &["count", "sxCount", "fwCount", "num", "total"]);
         out.push(InfoServiceDepartment {
             code,
@@ -1244,6 +1369,145 @@ pub fn parse_service_departments(
         });
     }
     Ok(out)
+}
+
+/// Parses structured service hall guide detail from [`SERVICE_HALL_DETAIL_API_PATH`].
+pub fn parse_service_hall_detail(
+    sxid: &str,
+    body: &str,
+) -> Result<InfoServiceHallDetail, InfoServiceHallError> {
+    const CTX: &str = "service_hall_detail";
+    let clean_sxid = validate_identifier(sxid, "sxid")?;
+    let payload = parse_info_json_payload(body, CTX)?;
+    let root = payload
+        .as_object()
+        .ok_or_else(|| malformed(CTX, "expected JSON object for service detail"))?;
+    let obj = root
+        .get("sxb")
+        .or_else(|| root.get("sx"))
+        .or_else(|| root.get("detail"))
+        .and_then(Value::as_object)
+        .unwrap_or(root);
+
+    let resolved_sxid = first_string_field(obj, &["sxid", "id"]).unwrap_or(clean_sxid);
+    let name = first_string_field(obj, &["sxmc", "name", "title"])
+        .map(|s| decode_basic_html_entities(&s))
+        .ok_or_else(|| malformed(CTX, "service detail missing sxmc"))?;
+
+    let mut process_steps = Vec::new();
+    if let Some(arr) = first_array_field(
+        root,
+        &["blbzList", "lcList", "steps", "processSteps", "hjList"],
+    )
+    .or_else(|| first_array_field(obj, &["blbzList", "lcList", "steps", "processSteps"]))
+    {
+        for step in arr {
+            if let Some(s) = step.as_str() {
+                let t = decode_basic_html_entities(s.trim());
+                if !t.is_empty() {
+                    process_steps.push(InfoServiceHallDetailStep {
+                        title: t,
+                        description: None,
+                    });
+                }
+            } else if let Some(s_obj) = step.as_object() {
+                if let Some(t) = first_string_field(s_obj, &["bzmc", "hjmc", "mc", "title", "name"])
+                    .map(|s| decode_basic_html_entities(&s))
+                {
+                    let desc = first_string_field(s_obj, &["bzsm", "sm", "nr", "description", "desc"])
+                        .map(|s| decode_basic_html_entities(&s));
+                    process_steps.push(InfoServiceHallDetailStep {
+                        title: t,
+                        description: desc,
+                    });
+                }
+            }
+        }
+    }
+
+    let mut attachments = Vec::new();
+    if let Some(arr) = first_array_field(
+        root,
+        &["fjList", "wjList", "files", "attachments", "clList"],
+    )
+    .or_else(|| first_array_field(obj, &["fjList", "wjList", "files", "attachments"]))
+    {
+        for file in arr {
+            if let Some(f_obj) = file.as_object() {
+                if let Some(fid) = first_string_field(f_obj, &["wjid", "fjid", "fileId", "id"]) {
+                    let fname = first_string_field(f_obj, &["wjmc", "fjmc", "fileName", "name", "mc"])
+                        .map(|s| decode_basic_html_entities(&s))
+                        .unwrap_or_else(|| fid.clone());
+                    let download_url = format!(
+                        "https://info.tsinghua.edu.cn{SERVICE_HALL_FILE_DOWNLOAD_PREFIX}/{fid}"
+                    );
+                    attachments.push(InfoServiceHallAttachment {
+                        file_id: fid,
+                        name: fname,
+                        download_url,
+                    });
+                }
+            }
+        }
+    }
+
+    let is_favorited = match root.get("sfsc").or_else(|| obj.get("sfsc")).or_else(|| obj.get("isFavorite")) {
+        Some(Value::Bool(b)) => *b,
+        Some(Value::Number(n)) => n.as_i64().unwrap_or(0) != 0,
+        Some(Value::String(s)) => matches!(s.trim().to_ascii_lowercase().as_str(), "1" | "true" | "y" | "yes" | "是"),
+        _ => false,
+    };
+
+    let detail_url = info_service_hall_detail_url(&resolved_sxid)
+        .unwrap_or_else(|_| format!("{SERVICE_HALL_DETAIL_URL_PREFIX}{resolved_sxid}"));
+
+    Ok(InfoServiceHallDetail {
+        sxid: resolved_sxid,
+        code: first_string_field(obj, &["sxbh", "code"]),
+        name,
+        english_name: first_string_field(obj, &["sxywmc", "englishName"])
+            .map(|s| decode_basic_html_entities(&s)),
+        department: first_string_field(obj, &["dwjc", "fzdwmc", "dwmc", "department"])
+            .map(|s| decode_basic_html_entities(&s)),
+        handling_mode: first_string_field(obj, &["blxsmc", "handlingMode"])
+            .map(|s| decode_basic_html_entities(&s)),
+        window_location: first_string_field(obj, &["ckmc", "bldd", "windowLocation"])
+            .map(|s| decode_basic_html_entities(&s)),
+        phone: first_string_field(obj, &["lxdh", "zxdh", "phone", "tel"]),
+        online_url: first_string_field(obj, &["blurl", "wsblurl", "url", "onlineUrl"]),
+        app_id: first_string_field(obj, &["yyfwid", "yyfwId", "appId"]),
+        summary: first_string_field(obj, &["sxjj", "fwjj", "jj", "summary", "description"])
+            .map(|s| decode_basic_html_entities(&s)),
+        conditions: first_string_field(obj, &["bltj", "sqtj", "conditions"])
+            .map(|s| decode_basic_html_entities(&s)),
+        materials: first_string_field(obj, &["blcl", "sqcl", "materials"])
+            .map(|s| decode_basic_html_entities(&s)),
+        process_steps,
+        attachments,
+        is_favorited,
+        views: first_u64_field(obj, &["fwl", "views", "viewCount"]).unwrap_or(0),
+        detail_url,
+    })
+}
+
+/// Parses department name from [`SERVICE_HALL_DEPT_NAME_PREFIX`] (`queryDwmc/{dwh}`).
+pub fn parse_service_department_name(body: &str) -> Result<String, InfoServiceHallError> {
+    const CTX: &str = "service_department_name";
+    let payload = parse_info_json_payload(body, CTX)?;
+    match payload {
+        Value::String(s) => {
+            let clean = decode_basic_html_entities(s.trim());
+            if clean.is_empty() {
+                Err(malformed(CTX, "department name is empty"))
+            } else {
+                Ok(clean)
+            }
+        }
+        Value::Object(obj) => first_string_field(&obj, &["dwjc", "dwmc_show", "dwmc", "mc", "name"])
+            .map(|s| decode_basic_html_entities(&s))
+            .ok_or_else(|| malformed(CTX, "department name object missing dwjc/dwmc")),
+        _ => Err(malformed(CTX, "expected string or object for department name")),
+    }
 }
 
 /// Parses service hall notices from [`SERVICE_HALL_NOTICES_PATH`].
@@ -1298,7 +1562,7 @@ pub fn parse_service_hall_notices(
     Ok(out)
 }
 
-/// Fetches service hall search autocomplete tips via `/b/service/searchtip`.
+/// Fetches service hall search autocomplete tips via `POST /b/service/searchtip`.
 pub async fn fetch_service_search_tips(
     session: &InfoSessionAdapter,
     coordinator: &SessionCoordinator,
@@ -1324,10 +1588,11 @@ pub async fn fetch_service_search_tips(
         });
     }
     let body = session
-        .get_portal_page(
+        .post_portal_form(
             coordinator,
             SERVICE_HALL_SEARCH_TIP_PATH,
-            &[("q", trimmed), ("keyword", trimmed)],
+            &[],
+            &[("wd", trimmed)],
         )
         .await
         .map_err(|err| InfoServiceHallError::Session {
@@ -1336,14 +1601,170 @@ pub async fn fetch_service_search_tips(
     parse_service_search_tips(&body)
 }
 
+/// Searches service hall items by keyword via `POST /b/service/search?wd={keyword}`.
+pub async fn search_service_hall(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    keyword: &str,
+    page: u32,
+    per_page: u32,
+) -> Result<InfoServiceHallPage, InfoServiceHallError> {
+    let trimmed = validate_optional_text(Some(keyword), "keyword")?.ok_or(
+        InfoServiceHallError::InvalidInput {
+            field: "keyword",
+            detail: "must not be empty",
+        },
+    )?;
+    if page == 0 {
+        return Err(InfoServiceHallError::InvalidInput {
+            field: "page",
+            detail: "must be at least 1",
+        });
+    }
+    let rows = per_page.clamp(1, MAX_PAGE_SIZE);
+    let page_s = page.to_string();
+    let rows_s = rows.to_string();
+    let body = session
+        .post_portal_form(
+            coordinator,
+            SERVICE_HALL_SEARCH_PATH,
+            &[("wd", trimmed.as_str())],
+            &[("page", page_s.as_str()), ("rows", rows_s.as_str())],
+        )
+        .await
+        .map_err(|err| InfoServiceHallError::Session {
+            message: err.to_string(),
+        })?;
+    match parse_service_list(&body) {
+        Ok(parsed) => Ok(parsed),
+        Err(_) => {
+            let items = parse_service_items_list(&body)?;
+            let total_rows = items.len() as u64;
+            Ok(InfoServiceHallPage {
+                current_page: page,
+                per_page: rows,
+                total_rows,
+                total_pages: if total_rows == 0 { 0 } else { 1 },
+                items,
+            })
+        }
+    }
+}
+
+/// Fetches structured service guide detail via `POST /b/service/yzs_sxb/getYfbDetail`.
+pub async fn fetch_service_hall_detail(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    sxid: &str,
+) -> Result<InfoServiceHallDetail, InfoServiceHallError> {
+    let clean = validate_identifier(sxid, "sxid")?;
+    let body = session
+        .post_portal_form(
+            coordinator,
+            SERVICE_HALL_DETAIL_API_PATH,
+            &[],
+            &[("sxid", clean.as_str())],
+        )
+        .await
+        .map_err(|err| InfoServiceHallError::Session {
+            message: err.to_string(),
+        })?;
+    parse_service_hall_detail(&clean, &body)
+}
+
+/// Adds or removes a service hall item from the user's favorites via
+/// `POST /b/service/yzs_sxb/{addFavorite|delFavorite}/{sxid}`.
+pub async fn set_service_hall_favorite(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    sxid: &str,
+    favorite: bool,
+) -> Result<(), InfoServiceHallError> {
+    let clean = validate_identifier(sxid, "sxid")?;
+    let prefix = if favorite {
+        SERVICE_HALL_ADD_FAVORITE_PREFIX
+    } else {
+        SERVICE_HALL_DEL_FAVORITE_PREFIX
+    };
+    let path = format!("{prefix}/{clean}");
+    let body = session
+        .post_portal_write(coordinator, &path, &[], &[])
+        .await
+        .map_err(|err| InfoServiceHallError::Session {
+            message: err.to_string(),
+        })?;
+    let _ = parse_info_json_payload(&body, "service_hall_favorite")?;
+    Ok(())
+}
+
+/// Downloads an INFO portal file attachment via `GET /b/info/wj/download/{wjid}`.
+pub async fn download_service_hall_file(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    wjid: &str,
+) -> Result<Vec<u8>, InfoServiceHallError> {
+    let clean = validate_identifier(wjid, "wjid")?;
+    let path = format!("{SERVICE_HALL_FILE_DOWNLOAD_PREFIX}/{clean}");
+    let downloaded = session
+        .get_portal_bytes(coordinator, &path, &[], 16 * 1024 * 1024)
+        .await
+        .map_err(|err| InfoServiceHallError::Session {
+            message: err.to_string(),
+        })?;
+    if downloaded.bytes.is_empty() {
+        return Err(InfoServiceHallError::EmptyBody);
+    }
+    Ok(downloaded.bytes)
+}
+
+/// Resolves a department short/full name via `POST /b/service/yzs_sxb/queryDwmc/{dwh}`.
+pub async fn fetch_service_department_name(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    dwh: &str,
+) -> Result<String, InfoServiceHallError> {
+    let clean = validate_identifier(dwh, "dwh")?;
+    let path = format!("{SERVICE_HALL_DEPT_NAME_PREFIX}/{clean}");
+    let body = session
+        .post_portal_form(coordinator, &path, &[], &[])
+        .await
+        .map_err(|err| InfoServiceHallError::Session {
+            message: err.to_string(),
+        })?;
+    parse_service_department_name(&body)
+}
+
 /// Fetches service hall responsible departments via
 /// `/b/service/yzs_sxb/queryServiceDepList`.
 pub async fn fetch_service_departments(
     session: &InfoSessionAdapter,
     coordinator: &SessionCoordinator,
 ) -> Result<Vec<InfoServiceDepartment>, InfoServiceHallError> {
+    fetch_service_departments_filtered(session, coordinator, &InfoServiceHallQuery::default()).await
+}
+
+/// Fetches service hall responsible departments filtered by role/business/mode/dept.
+pub async fn fetch_service_departments_filtered(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    query: &InfoServiceHallQuery,
+) -> Result<Vec<InfoServiceDepartment>, InfoServiceHallError> {
+    let mut form: Vec<(String, String)> = Vec::new();
+    if let Some(role) = validate_optional_code(query.role_code.as_deref(), "yhlbm")? {
+        form.push(("yhlbm".to_owned(), role));
+    }
+    if let Some(biz) = validate_optional_code(query.business_type_code.as_deref(), "ywlbm")? {
+        form.push(("ywlbm".to_owned(), biz));
+    }
+    if let Some(mode) = validate_optional_code(query.handling_mode_code.as_deref(), "blxsm")? {
+        form.push(("blxsm".to_owned(), mode));
+    }
+    if let Some(dept) = validate_optional_code(query.department_code.as_deref(), "fzdwm")? {
+        form.push(("fzdwm".to_owned(), dept));
+    }
+    let form_refs: Vec<(&str, &str)> = form.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
     let body = session
-        .post_portal_form(coordinator, SERVICE_HALL_DEP_LIST_PATH, &[], &[])
+        .post_portal_form(coordinator, SERVICE_HALL_DEP_LIST_PATH, &[], &form_refs)
         .await
         .map_err(|err| InfoServiceHallError::Session {
             message: err.to_string(),
@@ -1595,14 +2016,13 @@ mod tests {
         assert_eq!(
             form,
             vec![
-                ("currentPage".to_owned(), "2".to_owned()),
-                ("perPageNum".to_owned(), "20".to_owned()),
-                ("sxmc".to_owned(), "证明".to_owned()),
+                ("page".to_owned(), "2".to_owned()),
+                ("rows".to_owned(), "20".to_owned()),
                 ("yhlbm".to_owned(), "01".to_owned()),
                 ("ywlbm".to_owned(), "YW01".to_owned()),
                 ("blxsm".to_owned(), "1".to_owned()),
                 ("fzdwm".to_owned(), "D01".to_owned()),
-                ("orderBy".to_owned(), "fwl".to_owned()),
+                ("sidx".to_owned(), "fwl".to_owned()),
             ]
         );
 

@@ -106,6 +106,26 @@ pub const DEPT_GUIDE_SEARCH_PATH: &str = "/b/xjgfwcx/index/query_sx";
 /// Relative roaming path prefix for launching a portal app by `yyfwid`.
 pub const PORTAL_APP_ROAMING_PATH_PREFIX: &str = "/f/info/portal_fg/common/roamingToApp";
 
+/// Secondary app subcategories for a business category (`POST ?ywlbm={code}`).
+pub const PORTAL_APP_SUBCATEGORIES_PATH: &str = "/b/yyfw/vyyfwxx/info/portal_fg/common/getEjfl";
+
+/// Responsible departments scoped by business category (`POST ?ywlbm={code}`).
+pub const PORTAL_APP_DEPTS_BY_CATEGORY_PATH: &str =
+    "/b/yyfw/vyyfwxx/info/portal_fg/common/getFzbmListByYwlb";
+
+/// App menu list for a category/department (`POST`).
+pub const PORTAL_APP_MENU_LIST_PATH: &str =
+    "/b/yyfw/vyyfwxx/info/portal_fg/common/getAppMenuList";
+
+/// Personal search paginated items (`POST`).
+pub const PORTAL_PERSONAL_SEARCH_PATH: &str = "/b/search/personal/getMobilePageList";
+
+/// Personal search matching apps (`POST`).
+pub const PORTAL_PERSONAL_APPS_SEARCH_PATH: &str = "/b/search/personal/getYyfw";
+
+/// Personal search matching favorite departments (`POST`).
+pub const PORTAL_PERSONAL_FAV_DEPS_SEARCH_PATH: &str = "/b/search/personal/getFavoriteDw";
+
 const MAX_RESPONSE_BODY_BYTES: usize = 4 * 1024 * 1024;
 const MAX_PAGE_SIZE: u32 = 200;
 const MAX_KEYWORD_CHARS: usize = 256;
@@ -2390,9 +2410,214 @@ pub async fn record_search_history(
     parse_portal_write_result(&body)
 }
 
+fn first_str_opt(obj: &Map<String, Value>, keys: &[&str]) -> Option<String> {
+    keys.iter()
+        .find_map(|k| obj.get(*k).and_then(value_to_nonempty_string))
+}
+
+/// Parses a list of category/subcategory options returned by `getEjfl`.
+pub fn parse_portal_app_subcategories(
+    body: &str,
+) -> Result<Vec<PortalAppCategoryOption>, InfoPortalAppsError> {
+    let payload = parse_info_json_payload(body, "portal app subcategories")?;
+    let Some(items) = payload.as_array() else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::with_capacity(items.len());
+    for item in items {
+        let Some(obj) = item.as_object() else {
+            continue;
+        };
+        let code = first_str_opt(obj, &["ejflm", "ywlbm", "code", "id", "dm"])
+            .unwrap_or_default();
+        let name = first_str_opt(obj, &["ejflmc", "ywlbmc", "name", "mc", "label"])
+            .unwrap_or_default();
+        if !code.is_empty() && !name.is_empty() {
+            out.push(PortalAppCategoryOption { code, name });
+        }
+    }
+    Ok(out)
+}
+
+/// Parses a list of responsible departments returned by `getFzbmListByYwlb` or `getFavoriteDw`.
+pub fn parse_portal_app_departments(
+    body: &str,
+) -> Result<Vec<PortalAppDepartmentOption>, InfoPortalAppsError> {
+    let payload = parse_info_json_payload(body, "portal app departments")?;
+    let items = if let Some(arr) = payload.as_array() {
+        arr
+    } else if let Some(arr) = payload
+        .as_object()
+        .and_then(|o| o.get("rows").or_else(|| o.get("list")).or_else(|| o.get("dataList")))
+        .and_then(Value::as_array)
+    {
+        arr
+    } else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::with_capacity(items.len());
+    for item in items {
+        let Some(obj) = item.as_object() else {
+            continue;
+        };
+        let code = first_str_opt(obj, &["fzbmm", "dwnm", "dwh", "departmentCode", "code", "id"])
+            .unwrap_or_default();
+        let name = first_str_opt(obj, &["fzbm", "dwjc", "dwmc", "departmentName", "name", "mc"])
+            .unwrap_or_default();
+        if !code.is_empty() && !name.is_empty() {
+            out.push(PortalAppDepartmentOption { code, name });
+        }
+    }
+    Ok(out)
+}
+
+/// Fetches secondary subcategories for a primary category via
+/// `/b/yyfw/vyyfwxx/info/portal_fg/common/getEjfl?ywlbm={category_code}`.
+pub async fn fetch_portal_app_subcategories(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    category_code: &str,
+) -> Result<Vec<PortalAppCategoryOption>, InfoPortalAppsError> {
+    let code = category_code.trim();
+    if code.is_empty() {
+        return Err(InfoPortalAppsError::InvalidInput {
+            field: "category_code",
+            detail: "must not be empty",
+        });
+    }
+    let body = session
+        .post_portal_form(
+            coordinator,
+            PORTAL_APP_SUBCATEGORIES_PATH,
+            &[("ywlbm", code)],
+            &[("ywlbm", code)],
+        )
+        .await
+        .map_err(|err| InfoPortalAppsError::Session {
+            message: err.to_string(),
+        })?;
+    parse_portal_app_subcategories(&body)
+}
+
+/// Fetches responsible departments filtered by primary category via
+/// `/b/yyfw/vyyfwxx/info/portal_fg/common/getFzbmListByYwlb?ywlbm={category_code}`.
+pub async fn fetch_portal_app_departments_by_category(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    category_code: &str,
+) -> Result<Vec<PortalAppDepartmentOption>, InfoPortalAppsError> {
+    let code = category_code.trim();
+    if code.is_empty() {
+        return Err(InfoPortalAppsError::InvalidInput {
+            field: "category_code",
+            detail: "must not be empty",
+        });
+    }
+    let body = session
+        .post_portal_form(
+            coordinator,
+            PORTAL_APP_DEPTS_BY_CATEGORY_PATH,
+            &[("ywlbm", code)],
+            &[("ywlbm", code)],
+        )
+        .await
+        .map_err(|err| InfoPortalAppsError::Session {
+            message: err.to_string(),
+        })?;
+    parse_portal_app_departments(&body)
+}
+
+/// Fetches the portal application menu list via
+/// `/b/yyfw/vyyfwxx/info/portal_fg/common/getAppMenuList`.
+pub async fn fetch_portal_app_menu_list(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+) -> Result<Vec<PortalAppCategoryGroup>, InfoPortalAppsError> {
+    let body = session
+        .post_portal_form(coordinator, PORTAL_APP_MENU_LIST_PATH, &[], &[])
+        .await
+        .map_err(|err| InfoPortalAppsError::Session {
+            message: err.to_string(),
+        })?;
+    if let Ok(groups) = parse_portal_apps_grouped(&body) {
+        if !groups.is_empty() {
+            return Ok(groups);
+        }
+    }
+    let apps = parse_portal_apps_list(&body)?;
+    if apps.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(vec![PortalAppCategoryGroup {
+        category_name: "常用应用".to_owned(),
+        apps,
+    }])
+}
+
+/// Searches the authenticated user's personal applications via
+/// `/b/search/personal/getYyfw`.
+pub async fn search_personal_apps(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    keyword: &str,
+) -> Result<Vec<PortalAppEntry>, InfoPortalAppsError> {
+    let kw = keyword.trim();
+    let body = session
+        .post_portal_form(
+            coordinator,
+            PORTAL_PERSONAL_APPS_SEARCH_PATH,
+            &[("keyword", kw), ("searchKey", kw)],
+            &[("keyword", kw)],
+        )
+        .await
+        .map_err(|err| InfoPortalAppsError::Session {
+            message: err.to_string(),
+        })?;
+    parse_portal_apps_list(&body)
+}
+
+/// Searches the authenticated user's favorited departments via
+/// `/b/search/personal/getFavoriteDw`.
+pub async fn search_personal_favorite_departments(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    keyword: &str,
+) -> Result<Vec<PortalAppDepartmentOption>, InfoPortalAppsError> {
+    let kw = keyword.trim();
+    let body = session
+        .post_portal_form(
+            coordinator,
+            PORTAL_PERSONAL_FAV_DEPS_SEARCH_PATH,
+            &[("keyword", kw), ("searchKey", kw)],
+            &[("keyword", kw)],
+        )
+        .await
+        .map_err(|err| InfoPortalAppsError::Session {
+            message: err.to_string(),
+        })?;
+    parse_portal_app_departments(&body)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parses_portal_app_subcategories_and_departments() {
+        let sub_json = r#"{"result":"success","object":[{"ejflm":"0101","ejflmc":"本科教务"},{"ejflm":"0102","ejflmc":"研究生教务"}]}"#;
+        let subs = parse_portal_app_subcategories(sub_json).expect("subcategories");
+        assert_eq!(subs.len(), 2);
+        assert_eq!(subs[0].code, "0101");
+        assert_eq!(subs[0].name, "本科教务");
+
+        let dept_json = r#"{"result":"success","object":[{"fzbmm":"0001","fzbm":"教务处"},{"dwnm":"0002","dwmc":"研究生院"}]}"#;
+        let depts = parse_portal_app_departments(dept_json).expect("departments");
+        assert_eq!(depts.len(), 2);
+        assert_eq!(depts[0].code, "0001");
+        assert_eq!(depts[0].name, "教务处");
+        assert_eq!(depts[1].code, "0002");
+        assert_eq!(depts[1].name, "研究生院");
+    }
 
     #[test]
     fn endpoint_constants_match_contract() {

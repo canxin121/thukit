@@ -327,7 +327,8 @@ pub struct InfoSessionResult {
 }
 
 /// Public user profile returned by INFO's `/b/info/gxfw_fg/common/grjbxx`
-/// account endpoint.
+/// account endpoint, optionally enriched with INFO roaming sources
+/// (`icCardPicture`, `AUTHWEB` account settings, Coremail email).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InfoUserProfile {
     pub user_id: String,
@@ -337,6 +338,24 @@ pub struct InfoUserProfile {
     pub identity_type: Option<String>,
     pub email: Option<String>,
     pub phone: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar_base64: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar_content_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub academic_stage: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub masked_phone: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub en_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub major: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enrollment_ym: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub campus: Option<String>,
     pub raw_fields: BTreeMap<String, String>,
 }
 
@@ -2601,6 +2620,139 @@ impl InfoSessionAdapter {
         parse_portal_user_profile(&body)
     }
 
+    /// Fetches the authenticated user's campus card portrait image via INFO's
+    /// `/f/info/gxfw_fg/common/cardRoaming/icCardPicture` roaming endpoint.
+    pub async fn fetch_ic_card_picture(
+        &self,
+        coordinator: &SessionCoordinator,
+    ) -> Result<crate::info_profile_enrichment::IcCardAvatar, InfoSessionError> {
+        let downloaded = self
+            .get_portal_bytes(
+                coordinator,
+                crate::info_profile_enrichment::IC_CARD_PICTURE_PATH,
+                &[],
+                crate::info_profile_enrichment::MAX_IC_CARD_AVATAR_BYTES,
+            )
+            .await?;
+        crate::info_profile_enrichment::IcCardAvatar::from_bytes(
+            downloaded.bytes,
+            downloaded.content_type.as_deref(),
+        )
+    }
+
+    /// Fetches account settings (`证件号`, `姓名`, `用户名`, `单位`, `手机号`) from
+    /// `id.tsinghua.edu.cn/f/account/settings`, establishing an `AUTHWEB` roaming
+    /// session via INFO first when the Identity portal session is not yet active.
+    pub async fn fetch_authweb_account_settings(
+        &self,
+        coordinator: &SessionCoordinator,
+    ) -> Result<crate::info_profile_enrichment::AuthWebAccountProfile, InfoSessionError> {
+        self.ensure_info_snapshot(coordinator)?;
+        let settings_url = self
+            .config
+            .identity_origin
+            .join(crate::info_profile_enrichment::AUTHWEB_ACCOUNT_SETTINGS_PATH)
+            .map_err(|error| {
+                InfoSessionError::InvalidConfig(format!("AUTHWEB settings URL: {error}"))
+            })?;
+
+        if let Ok(profile) = self.get_authweb_settings_page(&settings_url).await {
+            return Ok(profile);
+        }
+
+        // Establish an id.tsinghua.edu.cn session via INFO's AUTHWEB roaming
+        // endpoint (same flow as headeractive.js `#spwd`), then re-fetch settings.
+        let identity_origin_str = self.config.identity_origin.as_str().trim_end_matches('/');
+        let target_new_url = format!("{identity_origin_str}/thauth-roaming-entry");
+        let roaming_endpoint = self
+            .config
+            .target_url(crate::info_profile_enrichment::AUTHWEB_ROAMING_PATH)?;
+        let roaming_req = self
+            .transport
+            .client()
+            .get(roaming_endpoint)
+            .query(&[
+                ("appid", "AUTHWEB"),
+                ("targetNewUrl", target_new_url.as_str()),
+                ("target", crate::info_profile_enrichment::AUTHWEB_ACCOUNT_SETTINGS_PATH),
+                ("ticket", ""),
+            ])
+            .build()
+            .map_err(|error| {
+                InfoSessionError::InvalidConfig(format!("AUTHWEB roaming request: {error}"))
+            })?;
+        let roaming_resp = self
+            .transport
+            .execute_once(self.transport.client(), roaming_req)
+            .await
+            .map_err(|_| {
+                InfoSessionError::Transport(TransportError::DecodeBody {
+                    message: "INFO AUTHWEB roaming request failed".to_owned(),
+                })
+            })?;
+        let roaming_final = roaming_resp.url().clone();
+        let roaming_status = roaming_resp.status();
+        let roaming_body = crate::telemetry::timing::read_bounded_bytes(roaming_resp, 512 * 1024)
+            .await
+            .map(|b| String::from_utf8_lossy(&b).into_owned())
+            .unwrap_or_default();
+        if roaming_status.is_success()
+            && same_origin(&self.config.identity_origin, &roaming_final)
+            && roaming_final
+                .path()
+                .contains(crate::info_profile_enrichment::AUTHWEB_ACCOUNT_SETTINGS_PATH)
+            && let Ok(profile) =
+                crate::info_profile_enrichment::parse_authweb_account_settings_html(&roaming_body)
+        {
+            return Ok(profile);
+        }
+
+        self.get_authweb_settings_page(&settings_url).await
+    }
+
+    async fn get_authweb_settings_page(
+        &self,
+        settings_url: &Url,
+    ) -> Result<crate::info_profile_enrichment::AuthWebAccountProfile, InfoSessionError> {
+        let request = self
+            .transport
+            .client()
+            .get(settings_url.clone())
+            .build()
+            .map_err(|error| {
+                InfoSessionError::InvalidConfig(format!("AUTHWEB settings GET: {error}"))
+            })?;
+        let response = self
+            .transport
+            .execute_once(self.transport.client(), request)
+            .await
+            .map_err(|_| {
+                InfoSessionError::Transport(TransportError::DecodeBody {
+                    message: "AUTHWEB settings GET failed".to_owned(),
+                })
+            })?;
+        let status = response.status();
+        let final_url = response.url().clone();
+        if !same_origin(&self.config.identity_origin, &final_url) {
+            return Err(InfoSessionError::UnexpectedOrigin);
+        }
+        if is_authentication_status(status) {
+            return Err(InfoSessionError::LoginRequired);
+        }
+        if !status.is_success() {
+            return Err(InfoSessionError::NewsHttpStatus { status });
+        }
+        let body = crate::telemetry::timing::read_bounded_bytes(response, 512 * 1024)
+            .await
+            .map(|b| String::from_utf8_lossy(&b).into_owned())
+            .map_err(|_| {
+                InfoSessionError::Transport(TransportError::DecodeBody {
+                    message: "AUTHWEB settings body could not be read".to_owned(),
+                })
+            })?;
+        crate::info_profile_enrichment::parse_authweb_account_settings_html(&body)
+    }
+
     /// Resolves a portal app `yyfwid` or `roamingToApp?yyfwid=...` link into a
     /// fresh WebVPN-mapped target URL via `onlineAppRedirect` without consuming
     /// the one-time ticket, suitable for handing off to an embedded WebView.
@@ -3232,6 +3384,9 @@ pub fn parse_portal_user_profile(body: &str) -> Result<InfoUserProfile, InfoSess
 
     let mut raw_fields = BTreeMap::new();
     for (k, v) in obj {
+        if crate::info_profile_enrichment::is_sensitive_raw_profile_key(k) {
+            continue;
+        }
         let rendered = match v {
             serde_json::Value::String(s) => {
                 let t = s.trim();
@@ -3247,14 +3402,33 @@ pub fn parse_portal_user_profile(body: &str) -> Result<InfoUserProfile, InfoSess
         raw_fields.insert(k.clone(), rendered);
     }
 
+    let identity_type = pick(&["zwrylx", "rylxmc", "rylx", "sfbz", "sf", "yhlx", "yhlxmc"]);
+    let phone = pick(&["sjh", "yddh", "yddh2", "lxdh", "lxdh2", "dh", "phone", "mobile"]);
+    let masked_phone = phone
+        .as_deref()
+        .map(crate::info_profile_enrichment::mask_phone_number);
+    let academic_stage = crate::info_profile_enrichment::infer_academic_stage_label(
+        &user_id,
+        identity_type.as_deref(),
+    );
+
     Ok(InfoUserProfile {
         user_id,
         name: pick(&["xm", "name", "userName"]),
         unit_code: pick(&["dwh", "szdwh", "yxsh", "bmbh"]),
-        unit_name: pick(&["dwmc", "szdw", "yxmc", "dw", "bmmc"]),
-        identity_type: pick(&["rylxmc", "rylx", "sfbz", "sf", "yhlx", "yhlxmc"]),
-        email: pick(&["dzyx", "email", "yx"]),
-        phone: pick(&["sjh", "lxdh", "dh", "phone", "mobile"]),
+        unit_name: pick(&["dwmc", "dwjc", "szdw", "yxmc", "dw", "bmmc"]),
+        identity_type,
+        email: pick(&["dzyx", "dzxx", "dzxx2", "email", "yx"]),
+        phone,
+        username: None,
+        avatar_base64: None,
+        avatar_content_type: None,
+        academic_stage,
+        masked_phone,
+        en_name: None,
+        major: None,
+        enrollment_ym: None,
+        campus: None,
         raw_fields,
     })
 }
@@ -3758,7 +3932,81 @@ mod info_session_extra_tests {
             Some("zhangsan@mails.tsinghua.edu.cn")
         );
         assert_eq!(profile.phone.as_deref(), Some("13800138000"));
+        assert_eq!(profile.masked_phone.as_deref(), Some("138****8000"));
+        assert_eq!(profile.academic_stage.as_deref(), Some("graduate"));
         assert_eq!(profile.raw_fields.get("nj").map(String::as_str), Some("2024"));
+        assert!(!profile.raw_fields.contains_key("sjh"));
+    }
+
+    #[test]
+    fn parse_portal_user_profile_maps_dwjc_and_redacts_sensitive_raw_fields() {
+        let body = r#"{
+            "result": "success",
+            "object": {
+                "ryh": "2024210002",
+                "xm": "李四",
+                "dwjc": "软件学院",
+                "zwrylx": "硕士研究生",
+                "dzxx": "lisi@mails.tsinghua.edu.cn",
+                "yddh": "13912345678",
+                "zjhm": "110101200001011234",
+                "csrq": "2000-01-01"
+            }
+        }"#;
+        let profile = parse_portal_user_profile(body).expect("user profile");
+        assert_eq!(profile.user_id, "2024210002");
+        assert_eq!(profile.name.as_deref(), Some("李四"));
+        assert_eq!(profile.unit_name.as_deref(), Some("软件学院"));
+        assert_eq!(profile.identity_type.as_deref(), Some("硕士研究生"));
+        assert_eq!(profile.email.as_deref(), Some("lisi@mails.tsinghua.edu.cn"));
+        assert_eq!(profile.masked_phone.as_deref(), Some("139****5678"));
+        assert_eq!(profile.academic_stage.as_deref(), Some("graduate"));
+        assert!(!profile.raw_fields.contains_key("zjhm"));
+        assert!(!profile.raw_fields.contains_key("csrq"));
+        assert!(!profile.raw_fields.contains_key("yddh"));
+    }
+
+    #[test]
+    fn authweb_settings_parser_extracts_profile_and_redacts_debug_phone() {
+        let html = r#"
+            <html><body>
+              <div class="info-row"><span>证件号</span><span>2024210002</span></div>
+              <div class="info-row"><span>姓名</span><span>李四</span></div>
+              <div class="info-row"><span>用户名</span><span>lisi24</span></div>
+              <div class="info-row"><span>单位</span><span>软件学院</span></div>
+              <div class="info-row"><span>手机号</span><span>13912345678</span></div>
+            </body></html>
+        "#;
+        let parsed = crate::info_profile_enrichment::parse_authweb_account_settings_html(html)
+            .expect("authweb settings");
+        assert_eq!(parsed.user_id.as_deref(), Some("2024210002"));
+        assert_eq!(parsed.name.as_deref(), Some("李四"));
+        assert_eq!(parsed.username.as_deref(), Some("lisi24"));
+        assert_eq!(parsed.unit_name.as_deref(), Some("软件学院"));
+        assert_eq!(parsed.masked_phone.as_deref(), Some("139****5678"));
+        assert_eq!(parsed.raw_phone.as_deref(), Some("13912345678"));
+        let debug_str = format!("{parsed:?}");
+        assert!(!debug_str.contains("13912345678"));
+    }
+
+    #[test]
+    fn ic_card_avatar_validates_image_magic_and_rejects_oversized() {
+        let jpeg = [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10];
+        let avatar = crate::info_profile_enrichment::IcCardAvatar::from_bytes(
+            jpeg.to_vec(),
+            Some("image/jpeg; charset=binary"),
+        )
+        .expect("valid jpeg");
+        assert_eq!(avatar.content_type, "image/jpeg");
+        assert!(!avatar.base64.is_empty());
+
+        assert!(
+            crate::info_profile_enrichment::IcCardAvatar::from_bytes(
+                b"<html>login</html>".to_vec(),
+                Some("text/html"),
+            )
+            .is_err()
+        );
     }
 
     #[test]

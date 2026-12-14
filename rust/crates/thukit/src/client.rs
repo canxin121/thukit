@@ -2640,6 +2640,152 @@ impl InfoPortalClient<'_> {
     ) -> Result<crate::info_extras_read::GraduationClearanceStatus, Error> {
         self.inner.graduation_clearance_status().await
     }
+
+    pub async fn degree_application_checklist(
+        &mut self,
+    ) -> Result<crate::info_extras_read::DegreeApplicationChecklist, Error> {
+        self.inner.degree_application_checklist().await
+    }
+
+    // --- Wave 2 INFO Portal P1 additions ---
+
+    pub async fn service_hall_detail(
+        &mut self,
+        sxid: &str,
+    ) -> Result<crate::info_service_hall::InfoServiceHallDetail, Error> {
+        self.inner.service_hall_detail(sxid).await
+    }
+
+    pub async fn search_service_hall(
+        &mut self,
+        keyword: &str,
+        page: u32,
+        rows: u32,
+    ) -> Result<crate::info_service_hall::InfoServiceHallPage, Error> {
+        self.inner.search_service_hall(keyword, page, rows).await
+    }
+
+    pub async fn set_service_hall_favorite(
+        &mut self,
+        sxid: &str,
+        favorite: bool,
+    ) -> Result<(), Error> {
+        self.inner.set_service_hall_favorite(sxid, favorite).await
+    }
+
+    pub async fn download_service_hall_file(&mut self, wjid: &str) -> Result<Vec<u8>, Error> {
+        self.inner.download_service_hall_file(wjid).await
+    }
+
+    pub async fn service_department_name(&mut self, dwh: &str) -> Result<String, Error> {
+        self.inner.service_department_name(dwh).await
+    }
+
+    pub async fn service_departments_filtered(
+        &mut self,
+        query: &crate::info_service_hall::InfoServiceHallQuery,
+    ) -> Result<Vec<crate::info_service_hall::InfoServiceDepartment>, Error> {
+        self.inner.service_departments_filtered(query).await
+    }
+
+    pub async fn edit_subscribe_condition(
+        &mut self,
+        rule_id: &str,
+        module_id: &str,
+        dygz: &str,
+    ) -> Result<(), Error> {
+        self.inner.edit_subscribe_condition(rule_id, module_id, dygz).await
+    }
+
+    pub async fn ic_card_picture_bytes(&mut self) -> Result<Vec<u8>, Error> {
+        self.inner.ic_card_picture_bytes().await
+    }
+
+    pub async fn favorite_apps_grouped(
+        &mut self,
+    ) -> Result<Vec<crate::info_workbench::InfoWorkbenchApp>, Error> {
+        self.inner.favorite_apps_grouped().await
+    }
+
+    pub async fn check_event_is_like(&mut self, event_id: &str) -> Result<bool, Error> {
+        self.inner.check_event_is_like(event_id).await
+    }
+
+    pub async fn event_ai_translate(&mut self, event_id: &str) -> Result<String, Error> {
+        self.inner.event_ai_translate(event_id).await
+    }
+
+    pub async fn event_summaries(
+        &mut self,
+        event_ids: &[String],
+    ) -> Result<std::collections::BTreeMap<String, String>, Error> {
+        self.inner.event_summaries(event_ids).await
+    }
+
+    pub async fn news_subcategory_children(
+        &mut self,
+        parent_id: &str,
+    ) -> Result<Vec<thukit_engine::info_news::NewsSubcategoryOption>, Error> {
+        self.inner.news_subcategory_children(parent_id).await
+    }
+
+    pub async fn news_focus_status(
+        &mut self,
+        xxids: &[&str],
+    ) -> Result<Vec<(String, bool)>, Error> {
+        self.inner.news_focus_status(xxids).await
+    }
+
+    pub async fn news_top_status(&mut self, xxids: &[&str]) -> Result<Vec<(String, bool)>, Error> {
+        self.inner.news_top_status(xxids).await
+    }
+
+    pub async fn news_summaries(
+        &mut self,
+        xxids: &[&str],
+    ) -> Result<Vec<(String, String)>, Error> {
+        self.inner.news_summaries(xxids).await
+    }
+
+    pub async fn portal_app_subcategories(
+        &mut self,
+        category_code: &str,
+    ) -> Result<Vec<crate::info_portal_apps::PortalAppCategoryOption>, Error> {
+        self.inner.portal_app_subcategories(category_code).await
+    }
+
+    pub async fn portal_app_departments_by_category(
+        &mut self,
+        category_code: &str,
+    ) -> Result<Vec<crate::info_portal_apps::PortalAppDepartmentOption>, Error> {
+        self.inner.portal_app_departments_by_category(category_code).await
+    }
+
+    pub async fn portal_app_menu_list(
+        &mut self,
+    ) -> Result<Vec<crate::info_portal_apps::PortalAppCategoryGroup>, Error> {
+        self.inner.portal_app_menu_list().await
+    }
+
+    pub async fn search_personal_apps(
+        &mut self,
+        keyword: &str,
+    ) -> Result<Vec<crate::info_portal_apps::PortalAppEntry>, Error> {
+        self.inner.search_personal_apps(keyword).await
+    }
+
+    pub async fn search_personal_favorite_departments(
+        &mut self,
+        keyword: &str,
+    ) -> Result<Vec<crate::info_portal_apps::PortalAppDepartmentOption>, Error> {
+        self.inner.search_personal_favorite_departments(keyword).await
+    }
+
+    pub async fn department_directory(
+        &mut self,
+    ) -> Result<Vec<crate::info_department::DepartmentDirectoryEntry>, Error> {
+        self.inner.department_directory().await
+    }
 }
 
 /// Public & logistics campus read-only client facade.

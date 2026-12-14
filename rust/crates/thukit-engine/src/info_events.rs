@@ -84,11 +84,29 @@ pub const EVENTS_ADD_FAVORITE_PREFIX: &str = "/b/info/gxfw_fg/common/addFavorite
 /// Remove-favorite path prefix (`{prefix}/{event_id}`).
 pub const EVENTS_DEL_FAVORITE_PREFIX: &str = "/b/info/gxfw_fg/common/delFavorite/HDRC";
 
+/// Check-like path prefix (`{prefix}/{event_id}`).
+pub const EVENTS_IS_LIKE_PREFIX: &str = "/b/info/gxfw_fg/common/isLike/HDRC";
+
 /// Add-like path prefix (`{prefix}/{event_id}`).
 pub const EVENTS_ADD_LIKE_PREFIX: &str = "/b/info/gxfw_fg/common/addLike/HDRC";
 
 /// Remove-like path prefix (`{prefix}/{event_id}`).
 pub const EVENTS_DEL_LIKE_PREFIX: &str = "/b/info/gxfw_fg/common/delLike/HDRC";
+
+/// Event AI translation endpoint (`POST ?hdrcid={id}`).
+pub const EVENTS_AI_TRANSLATE_PATH: &str = "/b/info/common/translate/hdrcTranslate";
+
+/// Batch event summary endpoint (`POST ?hdIds={csv}`).
+pub const EVENTS_SUMMARIES_PATH: &str = "/b/info/gxfw_fg/common/getHdNr";
+
+/// Event subscribe modal: event types by publisher unit (`POST ?fbdw={code}`).
+pub const EVENTS_SUBSCRIBE_TYPES_PATH: &str = "/b/info/gxfw_fg/common/querySubscribeEventTypeList";
+
+/// Event subscribe modal: publisher units by event type (`POST ?hdlxm={code}`).
+pub const EVENTS_SUBSCRIBE_UNITS_PATH: &str = "/b/info/gxfw_fg/common/querySubscribeUnitList";
+
+/// Event subscribe modal: hot tags by event type (`POST ?hdlxm={code}`).
+pub const EVENTS_SUBSCRIBE_HOT_TAGS_PATH: &str = "/b/info/gxfw_fg/common/queryHotBq";
 
 /// Add subscription condition POST path (`mkid=HDRC`, `dygz=...`).
 pub const EVENTS_ADD_SUBSCRIBE_PATH: &str = "/b/info/gxfw_fg/common/addSubscribeCondition";
@@ -2482,24 +2500,191 @@ pub async fn fetch_week_calendar(
 }
 
 /// Fetches a downloadable URL for an event attachment via
-/// `/b/hdrc_fg/hd_hdrcb/uploadFile/getUrl?wjid={wjid}`.
+/// `POST /b/hdrc_fg/hd_hdrcb/uploadFile/getUrl?wjid={wjid}` (with GET fallback).
 pub async fn fetch_event_attachment_url(
     session: &InfoSessionAdapter,
     coordinator: &SessionCoordinator,
     wjid: &str,
 ) -> Result<InfoEventAttachmentUrl, InfoEventsError> {
     let wjid = validate_event_path_token("wjid", wjid)?;
-    let body = session
-        .get_portal_page(
+    let body = match session
+        .post_portal_form(
             coordinator,
             EVENTS_ATTACHMENT_URL_PATH,
             &[("wjid", wjid.as_str())],
+            &[],
+        )
+        .await
+    {
+        Ok(body) => body,
+        Err(_) => session
+            .get_portal_page(
+                coordinator,
+                EVENTS_ATTACHMENT_URL_PATH,
+                &[("wjid", wjid.as_str())],
+            )
+            .await
+            .map_err(|err| InfoEventsError::Session {
+                message: err.to_string(),
+            })?,
+    };
+    parse_event_attachment_url(&body, &wjid)
+}
+
+/// Checks whether the authenticated user has liked an event via
+/// `POST /b/info/gxfw_fg/common/isLike/HDRC/{id}`.
+pub async fn check_event_is_like(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    event_id: &str,
+) -> Result<bool, InfoEventsError> {
+    let clean_id = validate_event_path_token("event_id", event_id)?;
+    let path = format!("{EVENTS_IS_LIKE_PREFIX}/{clean_id}");
+    let body = session
+        .post_portal_form(coordinator, &path, &[], &[])
+        .await
+        .map_err(|err| InfoEventsError::Session {
+            message: err.to_string(),
+        })?;
+    parse_event_is_like(&body)
+}
+
+/// Parses `isLike/HDRC/{id}` JSON response (`msg == "是"` or `object == true`).
+pub fn parse_event_is_like(body: &str) -> Result<bool, InfoEventsError> {
+    const CTX: &str = "event_is_like";
+    let value = parse_json_envelope(body, CTX)?;
+    let root = value
+        .as_object()
+        .ok_or_else(|| malformed(CTX, "expected JSON object"))?;
+    if let Some(msg) = root.get("msg").and_then(Value::as_str) {
+        let trimmed = msg.trim();
+        if trimmed == "是" || trimmed.eq_ignore_ascii_case("true") || trimmed == "1" {
+            return Ok(true);
+        }
+        if trimmed == "否" || trimmed.eq_ignore_ascii_case("false") || trimmed == "0" {
+            return Ok(false);
+        }
+    }
+    if let Some(obj) = root.get("object") {
+        if let Some(b) = obj.as_bool() {
+            return Ok(b);
+        }
+        if let Some(s) = obj.as_str() {
+            let trimmed = s.trim();
+            return Ok(trimmed == "是" || trimmed.eq_ignore_ascii_case("true") || trimmed == "1");
+        }
+        if let Some(n) = obj.as_i64() {
+            return Ok(n != 0);
+        }
+    }
+    Ok(false)
+}
+
+/// Translates an event description to English via
+/// `POST /b/info/common/translate/hdrcTranslate?hdrcid={id}`.
+pub async fn ai_translate_event(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    event_id: &str,
+) -> Result<String, InfoEventsError> {
+    let clean_id = validate_event_path_token("event_id", event_id)?;
+    let body = session
+        .post_portal_form(
+            coordinator,
+            EVENTS_AI_TRANSLATE_PATH,
+            &[("hdrcid", clean_id.as_str())],
+            &[],
         )
         .await
         .map_err(|err| InfoEventsError::Session {
             message: err.to_string(),
         })?;
-    parse_event_attachment_url(&body, &wjid)
+    parse_event_ai_translation(&body)
+}
+
+/// Parses `hdrcTranslate` response (`object.content_eng` or `object` string).
+pub fn parse_event_ai_translation(body: &str) -> Result<String, InfoEventsError> {
+    const CTX: &str = "event_ai_translate";
+    let value = parse_json_envelope(body, CTX)?;
+    let payload = unwrap_object_container(&value);
+    if let Some(s) = payload.as_str() {
+        let cleaned = clean_plain_text(s);
+        if !cleaned.is_empty() {
+            return Ok(cleaned);
+        }
+    }
+    if let Some(obj) = payload.as_object() {
+        if let Some(text) = extract_str(obj, &["content_eng", "contentEng", "translated", "content", "nr"]) {
+            let cleaned = html_fragment_to_plain_text(&unescape_html_entities(&text));
+            if !cleaned.is_empty() {
+                return Ok(cleaned);
+            }
+            return Ok(clean_plain_text(&text));
+        }
+    }
+    Err(malformed(CTX, "missing translated event content"))
+}
+
+/// Fetches batch plain-text summaries for event IDs via
+/// `POST /b/info/gxfw_fg/common/getHdNr?hdIds={csv}`.
+pub async fn fetch_event_summaries(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    event_ids: &[String],
+) -> Result<BTreeMap<String, String>, InfoEventsError> {
+    let mut clean_ids = Vec::with_capacity(event_ids.len());
+    for id in event_ids {
+        let trimmed = validate_event_path_token("hdIds", id)?;
+        clean_ids.push(trimmed);
+    }
+    if clean_ids.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let csv = clean_ids.join(",");
+    let body = session
+        .post_portal_form(coordinator, EVENTS_SUMMARIES_PATH, &[("hdIds", csv.as_str())], &[])
+        .await
+        .map_err(|err| InfoEventsError::Session {
+            message: err.to_string(),
+        })?;
+    parse_event_summaries(&body)
+}
+
+/// Parses `getHdNr` response mapping event IDs to plain-text summaries.
+pub fn parse_event_summaries(body: &str) -> Result<BTreeMap<String, String>, InfoEventsError> {
+    const CTX: &str = "event_summaries";
+    let value = parse_json_envelope(body, CTX)?;
+    let payload = unwrap_object_container(&value);
+    let mut out = BTreeMap::new();
+    match payload {
+        Value::Object(map) => {
+            for (k, v) in map {
+                if let Some(s) = v.as_str() {
+                    let text = html_fragment_to_plain_text(&unescape_html_entities(s));
+                    if !text.is_empty() {
+                        out.insert(k.clone(), text);
+                    }
+                }
+            }
+        }
+        Value::Array(arr) => {
+            for entry in arr {
+                if let Some(obj) = entry.as_object() {
+                    if let (Some(id), Some(nr)) = (
+                        extract_str(obj, &["hdrcid", "hdid", "id"]),
+                        extract_str(obj, &["jj_ch", "nr", "jj", "summary", "content"]),
+                    ) {
+                        let text = html_fragment_to_plain_text(&unescape_html_entities(&nr));
+                        if !text.is_empty() {
+                            out.insert(id, text);
+                        }
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    Ok(out)
 }
 
 /// Fetches image/video media metadata for one or more event IDs via
@@ -3024,5 +3209,25 @@ mod tests {
         let favs = parse_favorite_events_list(fav_body).expect("favorite events");
         assert_eq!(favs.len(), 1);
         assert_eq!(favs[0].id, "FAV-1");
+    }
+
+    #[test]
+    fn parses_event_is_like_ai_translation_and_summaries() {
+        assert!(parse_event_is_like(r#"{"result":"success","msg":"是","object":null}"#).unwrap());
+        assert!(!parse_event_is_like(r#"{"result":"success","msg":"否","object":null}"#).unwrap());
+        assert!(parse_event_is_like(r#"{"result":"success","object":true}"#).unwrap());
+
+        let trans = parse_event_ai_translation(
+            r#"{"result":"success","object":{"content_eng":"<p>Welcome to <b>AI</b> talk.</p>"}}"#,
+        )
+        .unwrap();
+        assert_eq!(trans, "Welcome to AI talk.");
+
+        let summaries = parse_event_summaries(
+            r#"{"result":"success","object":{"ev1":"<p>Summary 1</p>","ev2":"Summary 2"}}"#,
+        )
+        .unwrap();
+        assert_eq!(summaries.get("ev1").map(String::as_str), Some("Summary 1"));
+        assert_eq!(summaries.get("ev2").map(String::as_str), Some("Summary 2"));
     }
 }

@@ -1189,6 +1189,15 @@ class InfoUserProfile {
     this.identityType,
     this.email,
     this.phone,
+    this.username,
+    this.avatarBase64,
+    this.avatarContentType,
+    this.academicStage,
+    this.maskedPhone,
+    this.enName,
+    this.major,
+    this.enrollmentYm,
+    this.campus,
     required this.rawFields,
   });
 
@@ -1208,6 +1217,15 @@ class InfoUserProfile {
       identityType: json['identity_type'] as String?,
       email: json['email'] as String?,
       phone: json['phone'] as String?,
+      username: json['username'] as String?,
+      avatarBase64: json['avatar_base64'] as String?,
+      avatarContentType: json['avatar_content_type'] as String?,
+      academicStage: json['academic_stage'] as String?,
+      maskedPhone: json['masked_phone'] as String?,
+      enName: json['en_name'] as String?,
+      major: json['major'] as String?,
+      enrollmentYm: json['enrollment_ym'] as String?,
+      campus: json['campus'] as String?,
       rawFields: Map.unmodifiable(map),
     );
   }
@@ -1219,7 +1237,48 @@ class InfoUserProfile {
   final String? identityType;
   final String? email;
   final String? phone;
+  final String? username;
+  final String? avatarBase64;
+  final String? avatarContentType;
+  final String? academicStage;
+  final String? maskedPhone;
+  final String? enName;
+  final String? major;
+  final String? enrollmentYm;
+  final String? campus;
   final Map<String, String> rawFields;
+
+  /// Decoded avatar image bytes when [avatarBase64] is valid base64.
+  Uint8List? get avatarBytes {
+    final raw = avatarBase64?.trim();
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final decoded = base64Decode(raw);
+      return decoded.isEmpty ? null : decoded;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Localized academic stage or identity label for display.
+  String? get displayAcademicStage {
+    final role = identityType?.trim();
+    if (role != null && role.isNotEmpty) return role;
+    return switch (academicStage?.trim().toLowerCase()) {
+      'undergraduate' => '本科生',
+      'graduate' => '研究生',
+      'faculty' => '教职工',
+      _ => null,
+    };
+  }
+
+  /// Masked phone number preferred for UI display.
+  String? get displayPhone {
+    final masked = maskedPhone?.trim();
+    if (masked != null && masked.isNotEmpty) return masked;
+    final fallback = phone?.trim();
+    return (fallback != null && fallback.isNotEmpty) ? fallback : null;
+  }
 }
 
 /// Aggregate counts from 师生综合服务大厅 (`queryServiceCount`).
@@ -2299,6 +2358,416 @@ class InfoPortalClient {
     );
     return _decodeJsonMap(jsonDecode(raw));
   }
+
+  /// Loads read-only degree application checklist (`学位申报检查单`) from `zhjw`.
+  Future<DegreeApplicationChecklist> degreeApplicationChecklist() async {
+    final raw = await _sdkCall(
+      () => _handle.infoDegreeApplicationChecklistJson(),
+    );
+    return DegreeApplicationChecklist.fromJson(_decodeJsonMap(jsonDecode(raw)));
+  }
+
+  // -------------------------------------------------------------------------
+  // Wave 2 INFO Portal P1 Native Endpoints
+  // -------------------------------------------------------------------------
+
+  /// Loads structured service hall item guide detail (`getYfbDetail`).
+  Future<InfoServiceHallDetail> serviceHallDetail(String sxid) async {
+    final raw = await _sdkCall(
+      () => _handle.infoServiceHallDetailJson(sxid: sxid),
+    );
+    return InfoServiceHallDetail.fromJson(_decodeJsonMap(jsonDecode(raw)));
+  }
+
+  /// Searches service hall items by keyword (`POST /b/service/yzs_sxb/searchService`).
+  Future<InfoServiceHallPage> searchServiceHall(
+    String keyword, {
+    int page = 1,
+    int rows = 20,
+  }) async {
+    final raw = await _sdkCall(
+      () => _handle.infoServiceHallSearchJson(
+        keyword: keyword,
+        page: page,
+        rows: rows,
+      ),
+    );
+    return InfoServiceHallPage.fromJson(_decodeJsonMap(jsonDecode(raw)));
+  }
+
+  /// Adds or removes a service hall item from user favorites.
+  Future<void> setServiceHallFavorite(
+    String sxid, {
+    required bool favorite,
+  }) async {
+    await _sdkCall(
+      () => _handle.infoServiceHallSetFavorite(sxid: sxid, favorite: favorite),
+    );
+  }
+
+  /// Downloads a service hall attachment file (`/b/info/wj/download/{wjid}`).
+  Future<InfoDownloadedFile> downloadServiceHallFile(String wjid) async {
+    final dto = await _sdkCall(
+      () => _handle.infoServiceHallDownloadFile(wjid: wjid),
+    );
+    return InfoDownloadedFile(
+      filename: dto.filename,
+      contentType: dto.contentType,
+      bytes: dto.bytes,
+    );
+  }
+
+  /// Resolves a service hall department short/full name (`queryDwmc/{dwh}`).
+  Future<String> serviceDepartmentName(String dwh) async {
+    return _sdkCall(() => _handle.infoServiceDepartmentName(dwh: dwh));
+  }
+
+  /// Edits an existing INFO subscription condition (`editSubscribeCondition`).
+  Future<void> editSubscribeCondition({
+    required String ruleId,
+    required String moduleId,
+    required String dygz,
+  }) async {
+    await _sdkCall(
+      () => _handle.infoEditSubscribeCondition(
+        ruleId: ruleId,
+        moduleId: moduleId,
+        dygz: dygz,
+      ),
+    );
+  }
+
+  /// Loads the authenticated user's IC card photo bytes from INFO workbench.
+  Future<InfoDownloadedFile> icCardPictureBytes() async {
+    final dto = await _sdkCall(() => _handle.infoIcCardPictureBytes());
+    return InfoDownloadedFile(
+      filename: dto.filename,
+      contentType: dto.contentType,
+      bytes: dto.bytes,
+    );
+  }
+
+  /// Loads grouped favorite apps (`lx=1`) from INFO workbench.
+  Future<List<InfoWorkbenchApp>> favoriteAppsGrouped() async {
+    final raw = await _sdkCall(() => _handle.infoFavoriteAppsGroupedJson());
+    return _decodeList(jsonDecode(raw), InfoWorkbenchApp.fromJson);
+  }
+
+  /// Checks whether a campus event is liked (`isLike/hdrc/{id}`).
+  Future<bool> eventIsLike(String eventId) async {
+    return _sdkCall(() => _handle.infoEventIsLike(eventId: eventId));
+  }
+
+  /// Translates a campus event description via AI (`hdrcTranslate`).
+  Future<String> eventAiTranslate(String eventId) async {
+    return _sdkCall(() => _handle.infoEventAiTranslate(eventId: eventId));
+  }
+
+  /// Loads batch plain-text summaries for event IDs (`getHdNr`).
+  Future<Map<String, String>> eventSummaries(List<String> eventIds) async {
+    final raw = await _sdkCall(
+      () => _handle.infoEventSummariesJson(eventIds: eventIds),
+    );
+    final decoded = _decodeJsonMap(jsonDecode(raw));
+    return decoded.map((k, v) => MapEntry(k, v?.toString() ?? ''));
+  }
+
+  /// Loads child subcategories for a news subcategory (`lmxxflb/getChild`).
+  Future<List<Map<String, dynamic>>> newsSubcategoryChildren(
+    String parentId,
+  ) async {
+    final raw = await _sdkCall(
+      () => _handle.infoNewsSubcategoryChildrenJson(parentId: parentId),
+    );
+    final decoded = jsonDecode(raw);
+    if (decoded is! List<dynamic>) return const <Map<String, dynamic>>[];
+    return decoded.whereType<Map<String, dynamic>>().toList(growable: false);
+  }
+
+  /// Loads batch focus/favorite status for news IDs (`getXnzxFocus`).
+  Future<Map<String, bool>> newsFocusStatus(List<String> xxids) async {
+    final raw = await _sdkCall(
+      () => _handle.infoNewsFocusStatusJson(xxids: xxids),
+    );
+    return _decodeBoolPairList(jsonDecode(raw));
+  }
+
+  /// Loads batch top/pinned status for news IDs (`getXxIsTop`).
+  Future<Map<String, bool>> newsTopStatus(List<String> xxids) async {
+    final raw = await _sdkCall(
+      () => _handle.infoNewsTopStatusJson(xxids: xxids),
+    );
+    return _decodeBoolPairList(jsonDecode(raw));
+  }
+
+  /// Loads batch plain-text summaries for news IDs (`getXnzxNr`).
+  Future<Map<String, String>> newsSummaries(List<String> xxids) async {
+    final raw = await _sdkCall(
+      () => _handle.infoNewsSummariesJson(xxids: xxids),
+    );
+    return _decodeStringPairList(jsonDecode(raw));
+  }
+
+  /// Loads secondary subcategories for a portal app category (`getEjfl`).
+  Future<List<PortalAppCategoryOption>> portalAppSubcategories(
+    String categoryCode,
+  ) async {
+    final raw = await _sdkCall(
+      () => _handle.infoPortalAppSubcategoriesJson(categoryCode: categoryCode),
+    );
+    return _decodeList(jsonDecode(raw), PortalAppCategoryOption.fromJson);
+  }
+
+  /// Loads responsible departments for a portal app category (`getFzbmListByYwlb`).
+  Future<List<PortalAppDepartmentOption>> portalAppDepartmentsByCategory(
+    String categoryCode,
+  ) async {
+    final raw = await _sdkCall(
+      () => _handle.infoPortalAppDepartmentsByCategoryJson(
+        categoryCode: categoryCode,
+      ),
+    );
+    return _decodeList(jsonDecode(raw), PortalAppDepartmentOption.fromJson);
+  }
+
+  /// Loads the portal application menu list (`getAppMenuList`).
+  Future<List<PortalAppCategoryGroup>> portalAppMenuList() async {
+    final raw = await _sdkCall(() => _handle.infoPortalAppMenuListJson());
+    return _decodeList(jsonDecode(raw), PortalAppCategoryGroup.fromJson);
+  }
+
+  /// Searches personal applications (`personal/getYyfw`).
+  Future<List<PortalAppEntry>> searchPersonalApps(String keyword) async {
+    final raw = await _sdkCall(
+      () => _handle.infoSearchPersonalAppsJson(keyword: keyword),
+    );
+    return _decodeList(jsonDecode(raw), PortalAppEntry.fromJson);
+  }
+
+  /// Searches personal favorite departments (`personal/getFavoriteDw`).
+  Future<List<PortalAppDepartmentOption>> searchPersonalFavoriteDepartments(
+    String keyword,
+  ) async {
+    final raw = await _sdkCall(
+      () => _handle.infoSearchPersonalFavoriteDepartmentsJson(keyword: keyword),
+    );
+    return _decodeList(jsonDecode(raw), PortalAppDepartmentOption.fromJson);
+  }
+
+  /// Loads the canonical 72-unit Tsinghua department directory.
+  Future<List<DepartmentDirectoryEntry>> departmentDirectory() async {
+    final raw = await _sdkCall(() => _handle.infoDepartmentDirectoryJson());
+    return _decodeList(jsonDecode(raw), DepartmentDirectoryEntry.fromJson);
+  }
+}
+
+/// One processing step inside a structured service hall guide.
+class InfoServiceHallDetailStep {
+  const InfoServiceHallDetailStep({
+    required this.stepOrder,
+    required this.title,
+    this.description,
+    this.department,
+  });
+
+  factory InfoServiceHallDetailStep.fromJson(Map<String, dynamic> json) =>
+      InfoServiceHallDetailStep(
+        stepOrder: (json['step_order'] as num?)?.toInt() ?? 0,
+        title: json['title'] as String? ?? '',
+        description: json['description'] as String?,
+        department: json['department'] as String?,
+      );
+
+  final int stepOrder;
+  final String title;
+  final String? description;
+  final String? department;
+}
+
+/// One downloadable attachment inside a structured service hall guide.
+class InfoServiceHallAttachment {
+  const InfoServiceHallAttachment({
+    required this.fileId,
+    required this.name,
+    this.downloadPath,
+  });
+
+  factory InfoServiceHallAttachment.fromJson(Map<String, dynamic> json) =>
+      InfoServiceHallAttachment(
+        fileId: json['file_id'] as String? ?? '',
+        name: json['name'] as String? ?? '',
+        downloadPath: json['download_path'] as String?,
+      );
+
+  final String fileId;
+  final String name;
+  final String? downloadPath;
+}
+
+/// Structured service hall guide detail returned by `getYfbDetail`.
+class InfoServiceHallDetail {
+  InfoServiceHallDetail({
+    required this.id,
+    required this.title,
+    this.code,
+    this.departmentName,
+    this.departmentCode,
+    this.serviceType,
+    this.handlingMode,
+    this.contactPhone,
+    this.contactLocation,
+    this.workingHours,
+    this.legalBasis,
+    this.eligibility,
+    this.materials,
+    this.description,
+    this.onlineUrl,
+    this.isFavorited = false,
+    List<InfoServiceHallDetailStep> steps = const [],
+    List<InfoServiceHallAttachment> attachments = const [],
+  }) : steps = List.unmodifiable(steps),
+       attachments = List.unmodifiable(attachments);
+
+  factory InfoServiceHallDetail.fromJson(Map<String, dynamic> json) =>
+      InfoServiceHallDetail(
+        id: json['id'] as String? ?? '',
+        title: json['title'] as String? ?? '',
+        code: json['code'] as String?,
+        departmentName: json['department_name'] as String?,
+        departmentCode: json['department_code'] as String?,
+        serviceType: json['service_type'] as String?,
+        handlingMode: json['handling_mode'] as String?,
+        contactPhone: json['contact_phone'] as String?,
+        contactLocation: json['contact_location'] as String?,
+        workingHours: json['working_hours'] as String?,
+        legalBasis: json['legal_basis'] as String?,
+        eligibility: json['eligibility'] as String?,
+        materials: json['materials'] as String?,
+        description: json['description'] as String?,
+        onlineUrl: json['online_url'] as String?,
+        isFavorited: json['is_favorited'] as bool? ?? false,
+        steps: _decodeList(json['steps'], InfoServiceHallDetailStep.fromJson),
+        attachments: _decodeList(
+          json['attachments'],
+          InfoServiceHallAttachment.fromJson,
+        ),
+      );
+
+  final String id;
+  final String title;
+  final String? code;
+  final String? departmentName;
+  final String? departmentCode;
+  final String? serviceType;
+  final String? handlingMode;
+  final String? contactPhone;
+  final String? contactLocation;
+  final String? workingHours;
+  final String? legalBasis;
+  final String? eligibility;
+  final String? materials;
+  final String? description;
+  final String? onlineUrl;
+  final bool isFavorited;
+  final List<InfoServiceHallDetailStep> steps;
+  final List<InfoServiceHallAttachment> attachments;
+}
+
+/// One Tsinghua department/unit entry from the canonical 72-unit directory.
+class DepartmentDirectoryEntry {
+  const DepartmentDirectoryEntry({
+    required this.code,
+    required this.name,
+    this.category,
+    this.url,
+  });
+
+  factory DepartmentDirectoryEntry.fromJson(Map<String, dynamic> json) =>
+      DepartmentDirectoryEntry(
+        code: json['code'] as String? ?? '',
+        name: json['name'] as String? ?? '',
+        category: json['category'] as String?,
+        url: json['url'] as String?,
+      );
+
+  final String code;
+  final String name;
+  final String? category;
+  final String? url;
+}
+
+/// One checklist item from the read-only degree application checklist (`XWSB`).
+class DegreeApplicationChecklistItem {
+  const DegreeApplicationChecklistItem({
+    required this.itemName,
+    required this.status,
+    required this.completed,
+    this.detail,
+  });
+
+  factory DegreeApplicationChecklistItem.fromJson(Map<String, dynamic> json) =>
+      DegreeApplicationChecklistItem(
+        itemName: json['item_name'] as String? ?? '',
+        status: json['status'] as String? ?? '',
+        completed: json['completed'] as bool? ?? false,
+        detail: json['detail'] as String?,
+      );
+
+  final String itemName;
+  final String status;
+  final bool completed;
+  final String? detail;
+}
+
+/// Read-only degree application checklist (`学位申报检查单`).
+class DegreeApplicationChecklist {
+  DegreeApplicationChecklist({
+    required List<Map<String, dynamic>> studentInfo,
+    required List<DegreeApplicationChecklistItem> items,
+    required this.completedCount,
+    required this.totalCount,
+  }) : studentInfo = List.unmodifiable(studentInfo),
+       items = List.unmodifiable(items);
+
+  factory DegreeApplicationChecklist.fromJson(Map<String, dynamic> json) =>
+      DegreeApplicationChecklist(
+        studentInfo: (json['student_info'] as List<dynamic>? ?? const [])
+            .whereType<Map<String, dynamic>>()
+            .toList(growable: false),
+        items: _decodeList(
+          json['items'],
+          DegreeApplicationChecklistItem.fromJson,
+        ),
+        completedCount: (json['completed_count'] as num?)?.toInt() ?? 0,
+        totalCount: (json['total_count'] as num?)?.toInt() ?? 0,
+      );
+
+  final List<Map<String, dynamic>> studentInfo;
+  final List<DegreeApplicationChecklistItem> items;
+  final int completedCount;
+  final int totalCount;
+}
+
+Map<String, bool> _decodeBoolPairList(dynamic raw) {
+  if (raw is! List<dynamic>) return const <String, bool>{};
+  final out = <String, bool>{};
+  for (final pair in raw) {
+    if (pair is List<dynamic> && pair.length >= 2) {
+      out[pair[0].toString()] = pair[1] == true;
+    }
+  }
+  return out;
+}
+
+Map<String, String> _decodeStringPairList(dynamic raw) {
+  if (raw is! List<dynamic>) return const <String, String>{};
+  final out = <String, String>{};
+  for (final pair in raw) {
+    if (pair is List<dynamic> && pair.length >= 2) {
+      out[pair[0].toString()] = pair[1]?.toString() ?? '';
+    }
+  }
+  return out;
 }
 
 List<T> _decodeList<T>(

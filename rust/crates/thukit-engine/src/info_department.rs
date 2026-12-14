@@ -34,6 +34,19 @@ pub const DEPARTMENT_ADD_FAVORITE_PREFIX: &str =
 pub const DEPARTMENT_DEL_FAVORITE_PREFIX: &str =
     "/b/info/gxfw_fg/common/delFavorite/departmentcode";
 
+/// Canonical INFO news article ID listing the 72-unit Tsinghua department directory.
+pub const DEPARTMENT_DIRECTORY_XXID: &str = "372d05527bf1574c017bf16bfa0d0000";
+
+/// Detail endpoint used to fetch the 72-unit Tsinghua department directory.
+pub const DEPARTMENT_DIRECTORY_DETAIL_PATH: &str = "/b/info/xxfb_fg/xnzx/template/detail";
+
+/// Recent news items scoped to a department (`POST`).
+pub const DEPARTMENT_RECENT_INFO_PATH: &str =
+    "/b/xnzx/search/info/xxfb_fg/teacher/getRecentlyInfo";
+
+/// Apps scoped to one or more responsible department codes (`POST fzbmmArray`).
+pub const DEPARTMENT_APPS_PATH: &str = "/b/yyfw/vyyfwxx/info/portal_fg/teacher/getAppList";
+
 const MAX_RESPONSE_BODY_BYTES: usize = 4 * 1024 * 1024;
 const MAX_ID_CHARS: usize = 128;
 
@@ -467,6 +480,120 @@ pub async fn remove_department_favorite(
             message: err.to_string(),
         })?;
     parse_department_write_result(&body)
+}
+
+/// One Tsinghua department/unit entry from the canonical 72-unit INFO directory.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DepartmentDirectoryEntry {
+    pub code: String,
+    pub name: String,
+    pub category: Option<String>,
+    pub url: Option<String>,
+}
+
+/// Parses the 72-unit Tsinghua department directory returned by
+/// [`DEPARTMENT_DIRECTORY_DETAIL_PATH`] (JSON envelope with HTML `nr` or raw HTML).
+pub fn parse_department_directory_html(
+    body: &str,
+) -> Result<Vec<DepartmentDirectoryEntry>, InfoDepartmentError> {
+    if body.len() > MAX_RESPONSE_BODY_BYTES {
+        return Err(InfoDepartmentError::PayloadTooLarge {
+            max_bytes: MAX_RESPONSE_BODY_BYTES,
+        });
+    }
+    let trimmed = body.trim_start_matches('\u{feff}').trim();
+    if trimmed.is_empty() {
+        return Err(InfoDepartmentError::EmptyBody);
+    }
+    if looks_like_html_login_page(trimmed) {
+        return Err(InfoDepartmentError::HtmlLoginPage);
+    }
+
+    let html_content = if trimmed.starts_with('{') {
+        let payload = parse_info_json_payload(trimmed, "department directory")?;
+        if let Some(obj) = payload.as_object() {
+            first_string_field(obj, &["nr", "content", "html", "xxnr"]).unwrap_or_default()
+        } else if let Some(s) = payload.as_str() {
+            s.to_owned()
+        } else {
+            String::new()
+        }
+    } else {
+        trimmed.to_owned()
+    };
+
+    if html_content.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let document = scraper::Html::parse_document(&html_content);
+    let a_sel = scraper::Selector::parse("a[href]").expect("valid selector");
+    let mut entries = Vec::new();
+    let mut seen_codes = std::collections::HashSet::new();
+
+    for el in document.select(&a_sel) {
+        let Some(href) = el.value().attr("href") else {
+            continue;
+        };
+        let name: String = el
+            .text()
+            .collect::<Vec<_>>()
+            .join("")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        let name = name.trim().to_owned();
+        if name.is_empty() {
+            continue;
+        }
+        let code = extract_department_code_from_href(href).unwrap_or_default();
+        if code.is_empty() || !seen_codes.insert(code.clone()) {
+            continue;
+        }
+        entries.push(DepartmentDirectoryEntry {
+            code,
+            name,
+            category: None,
+            url: Some(href.trim().to_owned()),
+        });
+    }
+
+    Ok(entries)
+}
+
+fn extract_department_code_from_href(href: &str) -> Option<String> {
+    for key in ["departmentCode=", "dwh=", "dwnm=", "code="] {
+        if let Some(idx) = href.find(key) {
+            let rest = &href[idx + key.len()..];
+            let end = rest
+                .find(|c: char| matches!(c, '&' | '#' | '"' | '\'' | ' '))
+                .unwrap_or(rest.len());
+            let token = rest[..end].trim();
+            if !token.is_empty() && token.len() <= MAX_ID_CHARS {
+                return Some(token.to_owned());
+            }
+        }
+    }
+    None
+}
+
+/// Fetches the canonical 72-unit Tsinghua department directory via
+/// `/b/info/xxfb_fg/xnzx/template/detail?xxid=372d05527bf1574c017bf16bfa0d0000`.
+pub async fn fetch_department_directory(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+) -> Result<Vec<DepartmentDirectoryEntry>, InfoDepartmentError> {
+    let body = session
+        .get_portal_page(
+            coordinator,
+            DEPARTMENT_DIRECTORY_DETAIL_PATH,
+            &[("xxid", DEPARTMENT_DIRECTORY_XXID)],
+        )
+        .await
+        .map_err(|err| InfoDepartmentError::Session {
+            message: err.to_string(),
+        })?;
+    parse_department_directory_html(&body)
 }
 
 // ---------------------------------------------------------------------------

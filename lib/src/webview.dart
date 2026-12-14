@@ -17,9 +17,9 @@ class CampusWebViewEntry {
   final String url;
 }
 
-/// Static lookup for the 26 canonical high-risk WebView-only campus flows.
+/// Static lookup for the 46 canonical high-risk WebView-only campus flows.
 abstract final class CampusWebViewCatalog {
-  /// Returns all 26 canonical WebView-only entries.
+  /// Returns all 46 canonical WebView-only entries.
   static Future<List<CampusWebViewEntry>> entries() async {
     await ThuKit.initialize();
     final raw = await native.canonicalWebviewEntries();

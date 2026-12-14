@@ -5,6 +5,9 @@ library;
 export 'thukit.dart'
     show
         CampusHeadlineItem,
+        DegreeApplicationChecklist,
+        DegreeApplicationChecklistItem,
+        DepartmentDirectoryEntry,
         DepartmentGuideUnit,
         DepartmentPhoneEntry,
         DepartmentServiceItem,
@@ -37,8 +40,11 @@ export 'thukit.dart'
         InfoPortalMessagePage,
         InfoPortalSearchHistory,
         InfoPortalSearchHistoryEntry,
+        InfoServiceHallAttachment,
         InfoServiceHallCodeOption,
         InfoServiceHallCount,
+        InfoServiceHallDetail,
+        InfoServiceHallDetailStep,
         InfoServiceHallInitCodes,
         InfoServiceHallItem,
         InfoServiceHallPage,

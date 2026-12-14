@@ -103,6 +103,10 @@ pub const ZHJW_GRADUATION_PRE_APPLY_PATH: &str =
 /// bylx graduation clearance steps & status endpoint.
 pub const BYLX_GRADUATION_CLEARANCE_PATH: &str = "/lx_menu_portal3rd.jsp";
 
+/// zhjw graduate degree application (`XWSB`) read-only checklist endpoint.
+pub const ZHJW_DEGREE_APPLICATION_CHECKLIST_PATH: &str =
+    "/cicmain.do?url=/cicmain.do&m=page&version=3rd&usesecureprotocol=true";
+
 const MAX_LEGACY_HTML_BYTES: usize = 4 * 1024 * 1024;
 const MAX_STUDENT_PHOTO_BYTES: usize = 10 * 1024 * 1024;
 
@@ -1543,6 +1547,24 @@ pub struct GraduationClearanceStatus {
     pub total_count: usize,
 }
 
+/// One checklist item from `ZHJW_DEGREE_APPLICATION_CHECKLIST_PATH` (`XWSB`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DegreeApplicationChecklistItem {
+    pub item_name: String,
+    pub status: String,
+    pub completed: bool,
+    pub detail: Option<String>,
+}
+
+/// Read-only degree application checklist parsed from `ZHJW_DEGREE_APPLICATION_CHECKLIST_PATH`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DegreeApplicationChecklist {
+    pub student_info: Vec<KeyValueField>,
+    pub items: Vec<DegreeApplicationChecklistItem>,
+    pub completed_count: usize,
+    pub total_count: usize,
+}
+
 // ----------------------------------------------------------------------------
 // Authenticated Read-Only Fetchers
 // ----------------------------------------------------------------------------
@@ -1688,6 +1710,105 @@ pub async fn fetch_graduation_clearance_status(
 ) -> Result<GraduationClearanceStatus, InfoExtrasError> {
     let html = fetch_legacy_html(transport, base_url, BYLX_GRADUATION_CLEARANCE_PATH).await?;
     parse_graduation_clearance_status_html(&html)
+}
+
+/// Fetches the read-only degree application checklist (`XWSB`) from
+/// `zhjw.cic.tsinghua.edu.cn/cicmain.do?url=/cicmain.do&m=page&version=3rd&usesecureprotocol=true`.
+pub async fn fetch_degree_application_checklist(
+    transport: &CampusHttpTransport,
+    base_url: &Url,
+) -> Result<DegreeApplicationChecklist, InfoExtrasError> {
+    let html = fetch_legacy_html(transport, base_url, ZHJW_DEGREE_APPLICATION_CHECKLIST_PATH).await?;
+    parse_degree_application_checklist_html(&html)
+}
+
+/// Parses read-only degree application checklist HTML (`ZHJW_DEGREE_APPLICATION_CHECKLIST_PATH`).
+pub fn parse_degree_application_checklist_html(
+    html: &str,
+) -> Result<DegreeApplicationChecklist, InfoExtrasError> {
+    ensure_valid_legacy_html(html, "degree application checklist")?;
+    let document = Html::parse_document(html);
+    let student_info = extract_key_value_fields(&document);
+
+    let mut items = Vec::new();
+    for table in collect_leaf_tables(&document) {
+        let rows = extract_readonly_table_rows(table);
+        if rows.len() < 2 {
+            continue;
+        }
+        let mut header_match = None;
+        for (idx, row) in rows.iter().enumerate() {
+            let mut col_item = None;
+            let mut col_status = None;
+            let mut col_detail = None;
+            for (c, cell) in row.iter().enumerate() {
+                let norm = cell.trim().to_ascii_lowercase();
+                if col_item.is_none()
+                    && (norm.contains("项目")
+                        || norm.contains("事项")
+                        || norm.contains("环节")
+                        || norm.contains("步骤")
+                        || norm.contains("条件")
+                        || norm.contains("名称"))
+                {
+                    col_item = Some(c);
+                } else if col_status.is_none()
+                    && (norm.contains("状态")
+                        || norm.contains("结果")
+                        || norm.contains("审核")
+                        || norm.contains("完成"))
+                {
+                    col_status = Some(c);
+                } else if col_detail.is_none()
+                    && (norm.contains("说明") || norm.contains("备注") || norm.contains("详情"))
+                {
+                    col_detail = Some(c);
+                }
+            }
+            if let (Some(ci), Some(cs)) = (col_item, col_status) {
+                header_match = Some((idx, ci, cs, col_detail));
+                break;
+            }
+        }
+        let Some((header_idx, col_item, col_status, col_detail)) = header_match else {
+            continue;
+        };
+        for row in rows.iter().skip(header_idx + 1) {
+            let item_name = row.get(col_item).map(|s| s.trim()).unwrap_or("");
+            let status = row.get(col_status).map(|s| s.trim()).unwrap_or("");
+            if item_name.is_empty() && status.is_empty() {
+                continue;
+            }
+            let detail = col_detail
+                .and_then(|c| row.get(c))
+                .map(|s| s.trim().to_owned())
+                .filter(|s| !s.is_empty());
+            let completed = status.contains("已完成")
+                || status.contains("已通过")
+                || status.contains("通过")
+                || status.contains("符合")
+                || status.contains("已提交")
+                || status.contains("已办理")
+                || status.eq_ignore_ascii_case("ok")
+                || status.eq_ignore_ascii_case("pass")
+                || status.eq_ignore_ascii_case("done");
+            items.push(DegreeApplicationChecklistItem {
+                item_name: item_name.to_owned(),
+                status: status.to_owned(),
+                completed,
+                detail,
+            });
+        }
+    }
+
+    let completed_count = items.iter().filter(|i| i.completed).count();
+    let total_count = items.len();
+    Ok(DegreeApplicationChecklist {
+        student_info,
+        items,
+        completed_count,
+        total_count,
+    })
 }
 
 // ----------------------------------------------------------------------------

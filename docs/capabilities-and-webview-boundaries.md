@@ -21,9 +21,9 @@
 - **财务查询严格只读与卡号脱敏**：`BankClient` 新增的 7 项财务/学费/住宿费/助学金/医保/银行账户查询均严格采用只读 `GET` 请求；涉及银行卡号或账号的字段在引擎层经 `mask_bank_card_number` 自动脱敏（保留前后少量字符用于识别，绝不存储或透传原始完整卡号）。
 - **认证与本地存储边界**：统一身份（`Identity`）与网络自助（`SelfService`）保持双账号域隔离；校园网连接资料（`client.network.profiles`）仅作本机连接配置，不构成第三个 Auth 会话。
 
-## 3. `CampusWebViewCatalog`（26 个规范 WebView-only 入口）
+## 3. `CampusWebViewCatalog`（46 个规范 WebView-only 入口）
 
-Dart 侧通过 `CampusWebViewCatalog.entries()` 与 `CampusWebViewCatalog.urlFor(flowKey)` 查询，底层由 `thukit_engine::service_catalog::CANONICAL_WEBVIEW_ENTRIES` 维护（原有 10 项 + 新增 16 项）：
+Dart 侧通过 `CampusWebViewCatalog.entries()` 与 `CampusWebViewCatalog.urlFor(flowKey)` 查询，底层由 `thukit_engine::service_catalog::CANONICAL_WEBVIEW_ENTRIES` 维护（原有 26 项 + Wave 2 新增 20 项）：
 
 | # | Flow Key | 分类 | 名称 |
 | :-: | :--- | :--- | :--- |
@@ -53,3 +53,23 @@ Dart 侧通过 `CampusWebViewCatalog.entries()` 与 `CampusWebViewCatalog.urlFor
 | 24 | `archive_destination_query` | Campus | 人事档案去向查询 |
 | 25 | `career_procedures` | Campus | 个人就业手续办理 |
 | 26 | `degree_application` | Academic | 研究生学位申报 |
+| 27 | `info_ai_assistant` | AI & Compute | INFO 门户 AI 助手 |
+| 28 | `service_hall_offline_map` | Service Hall | 综合服务大厅线下导览图 |
+| 29 | `graduate_course_selection` | Academic | 研究生选课系统 |
+| 30 | `graduate_status_change` | Academic | 研究生学籍异动申报 |
+| 31 | `scholarship_aid_apply` | Finance | 奖助学金申请 |
+| 32 | `finance_reimbursement` | Finance | 财务自助报销系统 |
+| 33 | `finance_travel_platform` | Finance | 清华差旅服务平台 |
+| 34 | `finance_approval_system` | Finance | 财务审批系统 |
+| 35 | `procurement_platform` | Finance | 采购与招投标平台 |
+| 36 | `research_management_system` | Research | 科研管理系统 |
+| 37 | `tech_transfer_system` | Research | 成果转化与知识产权系统 |
+| 38 | `lab_safety_system` | Research | 实验室安全管理系统 |
+| 39 | `equipment_sharing_platform` | Research | 仪器设备共享平台 |
+| 40 | `campus_facility_booking` | Campus Life | 会议室与校园场地预约 |
+| 41 | `foreign_affairs_system` | Campus Life | 因公出国境与外事系统 |
+| 42 | `deepseek_campus_service` | AI & Compute | 校园 DeepSeek 大模型服务 |
+| 43 | `campus_compute_platform` | AI & Compute | 校级高性能计算平台 |
+| 44 | `student_activity_apply` | Campus Life | 学生活动与社团审批 |
+| 45 | `second_transcript_portal` | Academic | 第二成绩单系统 |
+| 46 | `electronic_bill_download` | Finance | 电子票据与发票下载 |

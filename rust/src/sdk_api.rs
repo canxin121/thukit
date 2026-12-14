@@ -8182,6 +8182,286 @@ impl ClientHandle {
         serialize_portal_json(&value)
     }
 
+    /// Loads read-only degree application checklist (`学位申报检查单`) from `zhjw` as JSON.
+    pub async fn info_degree_application_checklist_json(&mut self) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .degree_application_checklist()
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    // -----------------------------------------------------------------------
+    // Wave 2 INFO Portal P1 Native Endpoints
+    // -----------------------------------------------------------------------
+
+    /// Loads structured service hall item guide detail (`getYfbDetail`) as JSON.
+    pub async fn info_service_hall_detail_json(
+        &mut self,
+        sxid: String,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .service_hall_detail(&sxid)
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Searches service hall items by keyword (`POST /b/service/yzs_sxb/searchService`) as JSON.
+    pub async fn info_service_hall_search_json(
+        &mut self,
+        keyword: String,
+        page: u32,
+        rows: u32,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .search_service_hall(&keyword, page, rows)
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Adds or removes a service hall item from user favorites.
+    pub async fn info_service_hall_set_favorite(
+        &mut self,
+        sxid: String,
+        favorite: bool,
+    ) -> Result<(), SdkErrorDto> {
+        self.inner
+            .info_portal()
+            .set_service_hall_favorite(&sxid, favorite)
+            .await
+            .map_err(Into::into)
+    }
+
+    /// Downloads a service hall attachment file (`/b/info/wj/download/{wjid}`).
+    pub async fn info_service_hall_download_file(
+        &mut self,
+        wjid: String,
+    ) -> Result<InfoDownloadedFileDto, SdkErrorDto> {
+        let bytes = self
+            .inner
+            .info_portal()
+            .download_service_hall_file(&wjid)
+            .await?;
+        Ok(InfoDownloadedFileDto {
+            filename: None,
+            content_type: None,
+            bytes,
+        })
+    }
+
+    /// Resolves a service hall department short/full name (`queryDwmc/{dwh}`).
+    pub async fn info_service_department_name(
+        &mut self,
+        dwh: String,
+    ) -> Result<String, SdkErrorDto> {
+        self.inner
+            .info_portal()
+            .service_department_name(&dwh)
+            .await
+            .map_err(Into::into)
+    }
+
+    /// Edits an existing INFO subscription condition (`editSubscribeCondition`).
+    pub async fn info_edit_subscribe_condition(
+        &mut self,
+        rule_id: String,
+        module_id: String,
+        dygz: String,
+    ) -> Result<(), SdkErrorDto> {
+        self.inner
+            .info_portal()
+            .edit_subscribe_condition(&rule_id, &module_id, &dygz)
+            .await
+            .map_err(Into::into)
+    }
+
+    /// Loads the authenticated user's IC card photo bytes from INFO workbench.
+    pub async fn info_ic_card_picture_bytes(&mut self) -> Result<InfoDownloadedFileDto, SdkErrorDto> {
+        let bytes = self
+            .inner
+            .info_portal()
+            .ic_card_picture_bytes()
+            .await?;
+        Ok(InfoDownloadedFileDto {
+            filename: None,
+            content_type: Some("image/jpeg".to_owned()),
+            bytes,
+        })
+    }
+
+    /// Loads grouped favorite apps (`lx=1`) from INFO workbench as JSON.
+    pub async fn info_favorite_apps_grouped_json(&mut self) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .favorite_apps_grouped()
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Checks whether a campus event is liked (`isLike/hdrc/{id}`).
+    pub async fn info_event_is_like(&mut self, event_id: String) -> Result<bool, SdkErrorDto> {
+        self.inner
+            .info_portal()
+            .check_event_is_like(&event_id)
+            .await
+            .map_err(Into::into)
+    }
+
+    /// Translates a campus event description via AI (`hdrcTranslate`).
+    pub async fn info_event_ai_translate(&mut self, event_id: String) -> Result<String, SdkErrorDto> {
+        self.inner
+            .info_portal()
+            .event_ai_translate(&event_id)
+            .await
+            .map_err(Into::into)
+    }
+
+    /// Loads batch plain-text summaries for event IDs (`getHdNr`) as JSON.
+    pub async fn info_event_summaries_json(
+        &mut self,
+        event_ids: Vec<String>,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .event_summaries(&event_ids)
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads child subcategories for a news subcategory (`lmxxflb/getChild`) as JSON.
+    pub async fn info_news_subcategory_children_json(
+        &mut self,
+        parent_id: String,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .news_subcategory_children(&parent_id)
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads batch focus/favorite status for news IDs (`getXnzxFocus`) as JSON.
+    pub async fn info_news_focus_status_json(
+        &mut self,
+        xxids: Vec<String>,
+    ) -> Result<String, SdkErrorDto> {
+        let refs: Vec<&str> = xxids.iter().map(String::as_str).collect();
+        let value = self
+            .inner
+            .info_portal()
+            .news_focus_status(&refs)
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads batch top/pinned status for news IDs (`getXxIsTop`) as JSON.
+    pub async fn info_news_top_status_json(
+        &mut self,
+        xxids: Vec<String>,
+    ) -> Result<String, SdkErrorDto> {
+        let refs: Vec<&str> = xxids.iter().map(String::as_str).collect();
+        let value = self
+            .inner
+            .info_portal()
+            .news_top_status(&refs)
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads batch plain-text summaries for news IDs (`getXnzxNr`) as JSON.
+    pub async fn info_news_summaries_json(
+        &mut self,
+        xxids: Vec<String>,
+    ) -> Result<String, SdkErrorDto> {
+        let refs: Vec<&str> = xxids.iter().map(String::as_str).collect();
+        let value = self
+            .inner
+            .info_portal()
+            .news_summaries(&refs)
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads secondary subcategories for a portal app category (`getEjfl`) as JSON.
+    pub async fn info_portal_app_subcategories_json(
+        &mut self,
+        category_code: String,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .portal_app_subcategories(&category_code)
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads responsible departments for a portal app category (`getFzbmListByYwlb`) as JSON.
+    pub async fn info_portal_app_departments_by_category_json(
+        &mut self,
+        category_code: String,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .portal_app_departments_by_category(&category_code)
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads the portal application menu list (`getAppMenuList`) as JSON.
+    pub async fn info_portal_app_menu_list_json(&mut self) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .portal_app_menu_list()
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Searches personal applications (`personal/getYyfw`) as JSON.
+    pub async fn info_search_personal_apps_json(
+        &mut self,
+        keyword: String,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .search_personal_apps(&keyword)
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Searches personal favorite departments (`personal/getFavoriteDw`) as JSON.
+    pub async fn info_search_personal_favorite_departments_json(
+        &mut self,
+        keyword: String,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .search_personal_favorite_departments(&keyword)
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads the canonical 72-unit Tsinghua department directory as JSON.
+    pub async fn info_department_directory_json(&mut self) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .department_directory()
+            .await?;
+        serialize_portal_json(&value)
+    }
+
     // -----------------------------------------------------------------------
     // Wave 1 Extended Classroom, Assessment, and Finance (Bank) Reads
     // -----------------------------------------------------------------------

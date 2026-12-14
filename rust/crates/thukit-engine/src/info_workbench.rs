@@ -37,7 +37,11 @@ pub const WORKBENCH_LAST_LOGIN_PATH: &str = "/b/info/gxfw_fg/common/zjdlsj";
 pub const WORKBENCH_LOGIN_LOG_PATH: &str = "/f/info/gxfw_fg/common/loginLog";
 pub const WORKBENCH_SET_PROFILE_PREFIX: &str = "/b/info/gxfw_fg/common/setProfile";
 pub const WORKBENCH_LANGUAGE_UPDATE_PATH: &str = "/b/languageproperty/update";
+pub const WORKBENCH_LANG_CHANGE_PATH: &str = "/f/lang/change";
+pub const WORKBENCH_LANG_SYNC_PATH: &str = "/b/info/tagsuggest/syncLanguage2Info";
 pub const WORKBENCH_COMMON_SERVICES_LIST_PATH: &str = "/b/info/gxfw_fg/common/cyfwList";
+pub const WORKBENCH_EDIT_SUBSCRIBE_PATH: &str = "/b/info/gxfw_fg/common/editSubscribeCondition";
+pub const WORKBENCH_IC_CARD_PICTURE_PATH: &str = "/f/info/gxfw_fg/common/cardRoaming/icCardPicture";
 
 /// Upper bound on accepted JSON/HTML workbench response payloads.
 pub const MAX_WORKBENCH_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
@@ -363,7 +367,12 @@ pub fn mark_message_read_params(
     msg_id: &str,
 ) -> Result<Vec<(String, String)>, InfoWorkbenchError> {
     let validated = validate_message_id(msg_id)?;
-    Ok(vec![("xxid".to_owned(), validated)])
+    Ok(vec![("msgId".to_owned(), validated)])
+}
+
+/// Builds the query parameters for grouped favorite apps (`lx=1`).
+pub fn favorite_apps_grouped_query() -> Vec<(String, String)> {
+    vec![("lx".to_owned(), "1".to_owned())]
 }
 
 fn validate_safe_identifier(field: &'static str, raw: &str) -> Result<String, InfoWorkbenchError> {
@@ -1864,15 +1873,18 @@ pub fn set_profile_preference_path(
     Ok(format!("{WORKBENCH_SET_PROFILE_PREFIX}/{key}/{value}"))
 }
 
-/// Validates and builds form parameters for [`WORKBENCH_LANGUAGE_UPDATE_PATH`].
+/// Normalizes a portal language code (`zh`, `zh_CN`, `en`, `en_US`) and builds
+/// query parameters for [`WORKBENCH_LANG_CHANGE_PATH`] (`websiteShowLanguage`).
 pub fn set_portal_language_params(
     lang: &str,
 ) -> Result<Vec<(String, String)>, InfoWorkbenchError> {
-    let lang = validate_safe_identifier("lang", lang)?;
-    Ok(vec![
-        ("language".to_owned(), lang.clone()),
-        ("lang".to_owned(), lang),
-    ])
+    let raw = validate_safe_identifier("lang", lang)?;
+    let normalized = match raw.to_ascii_lowercase().as_str() {
+        "zh" | "zh_cn" | "zh-cn" | "cn" => "zh_CN".to_owned(),
+        "en" | "en_us" | "en-us" => "en_US".to_owned(),
+        _ => raw,
+    };
+    Ok(vec![("websiteShowLanguage".to_owned(), normalized)])
 }
 
 /// Parses common/frequent services returned by [`WORKBENCH_COMMON_SERVICES_LIST_PATH`].
@@ -1900,7 +1912,8 @@ pub async fn set_profile_preference(
     parse_write_result(&body)
 }
 
-/// Updates the portal UI language via `/b/languageproperty/update`.
+/// Updates the portal UI language via live `POST /f/lang/change?websiteShowLanguage=...`
+/// followed by `POST /b/info/tagsuggest/syncLanguage2Info`.
 pub async fn set_portal_language(
     session: &InfoSessionAdapter,
     coordinator: &SessionCoordinator,
@@ -1911,13 +1924,100 @@ pub async fn set_portal_language(
         .iter()
         .map(|(k, v)| (k.as_str(), v.as_str()))
         .collect();
+    let change_body = session
+        .post_portal_write(coordinator, WORKBENCH_LANG_CHANGE_PATH, &refs, &[])
+        .await
+        .map_err(|err| InfoWorkbenchError::Session {
+            message: err.to_string(),
+        })?;
+    if matches!(classify_html(&change_body), Some(HtmlClass::LoginPage)) {
+        return Err(InfoWorkbenchError::HtmlLoginPage);
+    }
+    if change_body.trim_start().starts_with('{') {
+        let _ = parse_json_envelope(&change_body, "lang_change", MAX_WORKBENCH_WRITE_RESPONSE_BYTES)?;
+    }
+    let sync_body = session
+        .post_portal_write(coordinator, WORKBENCH_LANG_SYNC_PATH, &[], &[])
+        .await
+        .map_err(|err| InfoWorkbenchError::Session {
+            message: err.to_string(),
+        })?;
+    if sync_body.trim_start().starts_with('{') {
+        let _ = parse_json_envelope(&sync_body, "lang_sync", MAX_WORKBENCH_WRITE_RESPONSE_BYTES)?;
+    }
+    Ok(())
+}
+
+/// Edits an existing subscription condition via
+/// `POST /b/info/gxfw_fg/common/editSubscribeCondition`.
+pub async fn edit_subscribe_condition(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    rule_id: &str,
+    module_id: &str,
+    dygz: &str,
+) -> Result<(), InfoWorkbenchError> {
+    let rule_id = validate_safe_identifier("rule_id", rule_id)?;
+    let module_id = validate_safe_identifier("module_id", module_id)?;
+    let trimmed_dygz = dygz.trim();
+    if trimmed_dygz.is_empty() || trimmed_dygz.chars().any(char::is_control) {
+        return Err(invalid_input("dygz", "must be a non-empty condition string"));
+    }
     let body = session
-        .post_portal_write(coordinator, WORKBENCH_LANGUAGE_UPDATE_PATH, &refs, &[])
+        .post_portal_write(
+            coordinator,
+            WORKBENCH_EDIT_SUBSCRIBE_PATH,
+            &[],
+            &[
+                ("id", rule_id.as_str()),
+                ("dyid", rule_id.as_str()),
+                ("mkid", module_id.as_str()),
+                ("dygz", trimmed_dygz),
+            ],
+        )
         .await
         .map_err(|err| InfoWorkbenchError::Session {
             message: err.to_string(),
         })?;
     parse_write_result(&body)
+}
+
+/// Fetches the user's IC card photo bytes via
+/// `GET /f/info/gxfw_fg/common/cardRoaming/icCardPicture`.
+pub async fn fetch_ic_card_picture_bytes(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+) -> Result<Vec<u8>, InfoWorkbenchError> {
+    let downloaded = session
+        .get_portal_bytes(coordinator, WORKBENCH_IC_CARD_PICTURE_PATH, &[], 4 * 1024 * 1024)
+        .await
+        .map_err(|err| InfoWorkbenchError::Session {
+            message: err.to_string(),
+        })?;
+    if downloaded.bytes.is_empty() {
+        return Err(malformed_payload(
+            "ic_card_picture",
+            "body",
+            "returned empty image bytes",
+        ));
+    }
+    Ok(downloaded.bytes)
+}
+
+/// Fetches the user's grouped favorite apps (`lx=1`).
+pub async fn fetch_favorite_apps_grouped(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+) -> Result<Vec<InfoWorkbenchApp>, InfoWorkbenchError> {
+    let query = favorite_apps_grouped_query();
+    let refs: Vec<(&str, &str)> = query.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    let body = session
+        .post_portal_form(coordinator, WORKBENCH_FAVORITE_APPS_PATH, &refs, &[])
+        .await
+        .map_err(|err| InfoWorkbenchError::Session {
+            message: err.to_string(),
+        })?;
+    parse_workbench_apps(&body)
 }
 
 /// Fetches the common services list via `/b/info/gxfw_fg/common/cyfwList`.
@@ -2011,7 +2111,7 @@ mod tests {
         );
         assert_eq!(
             mark_message_read_params("msg_123").unwrap(),
-            vec![("xxid".to_owned(), "msg_123".to_owned())]
+            vec![("msgId".to_owned(), "msg_123".to_owned())]
         );
 
         for bad in ["", "   ", "../etc", "a/b", "a?b=1", "a#frag", "a b", "a\nb"] {
@@ -2557,7 +2657,18 @@ mod tests {
         assert!(set_profile_preference_path("p_yyhdpage_sort", "").is_err());
 
         let lang_params = set_portal_language_params("en_US").unwrap();
-        assert_eq!(lang_params[0], ("language".to_owned(), "en_US".to_owned()));
+        assert_eq!(
+            lang_params[0],
+            ("websiteShowLanguage".to_owned(), "en_US".to_owned())
+        );
+        assert_eq!(
+            set_portal_language_params("zh").unwrap()[0],
+            ("websiteShowLanguage".to_owned(), "zh_CN".to_owned())
+        );
+        assert_eq!(
+            favorite_apps_grouped_query(),
+            vec![("lx".to_owned(), "1".to_owned())]
+        );
         assert!(set_portal_language_params("").is_err());
     }
 

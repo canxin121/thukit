@@ -592,8 +592,14 @@ abstract class ClientHandle implements RustOpaqueInterface {
   /// Loads the INFO workbench common services list as JSON.
   Future<String> infoCommonServicesListJson();
 
+  /// Loads read-only degree application checklist (`学位申报检查单`) from `zhjw` as JSON.
+  Future<String> infoDegreeApplicationChecklistJson();
+
   /// Loads INFO department sub-site news/service columns (`dwh`) as JSON.
   Future<String> infoDepartmentColumnsJson({required String dwh});
+
+  /// Loads the canonical 72-unit Tsinghua department directory as JSON.
+  Future<String> infoDepartmentDirectoryJson();
 
   /// Loads INFO department sub-site overview info (`code`) as JSON.
   Future<String> infoDepartmentInfoJson({required String code});
@@ -610,6 +616,13 @@ abstract class ClientHandle implements RustOpaqueInterface {
   /// Loads hot INFO portal apps for department `dwnm` as JSON.
   Future<String> infoDeptHotAppsJson({required String dwnm});
 
+  /// Edits an existing INFO subscription condition (`editSubscribeCondition`).
+  Future<void> infoEditSubscribeCondition(
+      {required String ruleId, required String moduleId, required String dygz});
+
+  /// Translates a campus event description via AI (`hdrcTranslate`).
+  Future<String> infoEventAiTranslate({required String eventId});
+
   /// Resolves an INFO event attachment download URL (`wjid`) as JSON.
   Future<String> infoEventAttachmentUrlJson({required String wjid});
 
@@ -619,11 +632,17 @@ abstract class ClientHandle implements RustOpaqueInterface {
   /// Loads event category and department filter options as JSON (`{"categories": [...], "departments": [...]}`).
   Future<String> infoEventFiltersJson();
 
+  /// Checks whether a campus event is liked (`isLike/hdrc/{id}`).
+  Future<bool> infoEventIsLike({required String eventId});
+
   /// Loads batch INFO event media metadata for `hdrc_ids` as JSON.
   Future<String> infoEventMediaJson({required List<String> hdrcIds});
 
   /// Loads saved campus event subscription rules as JSON.
   Future<String> infoEventSubscriptionRulesJson();
+
+  /// Loads batch plain-text summaries for event IDs (`getHdNr`) as JSON.
+  Future<String> infoEventSummariesJson({required List<String> eventIds});
 
   /// Loads the INFO events week calendar around `date_str` (`YYYY-MM-DD`) as JSON.
   Future<String> infoEventWeekCalendarJson({required String dateStr});
@@ -638,6 +657,9 @@ abstract class ClientHandle implements RustOpaqueInterface {
   /// Loads monthly campus events calendar counts as JSON.
   Future<String> infoEventsMonthCalendarJson(
       {required int year, required int month});
+
+  /// Loads grouped favorite apps (`lx=1`) from INFO workbench as JSON.
+  Future<String> infoFavoriteAppsGroupedJson();
 
   /// Loads favorited INFO events for a specific day (`YYYY-MM-DD`) as JSON.
   Future<String> infoFavoriteEventsByDayJson({required String day});
@@ -661,6 +683,9 @@ abstract class ClientHandle implements RustOpaqueInterface {
   /// Loads hot/popular INFO portal apps as JSON.
   Future<String> infoHotAppsJson();
 
+  /// Loads the authenticated user's IC card photo bytes from INFO workbench.
+  Future<InfoDownloadedFileDto> infoIcCardPictureBytes();
+
   /// Loads INFO portal login logs as JSON.
   Future<String> infoLoginLogsJson();
 
@@ -676,6 +701,9 @@ abstract class ClientHandle implements RustOpaqueInterface {
   /// Loads INFO news department filter options for channel `lmid` as JSON.
   Future<String> infoNewsDepartmentsJson({required String lmid});
 
+  /// Loads batch focus/favorite status for news IDs (`getXnzxFocus`) as JSON.
+  Future<String> infoNewsFocusStatusJson({required List<String> xxids});
+
   /// Checks whether the current user has liked an INFO news article.
   Future<bool> infoNewsIsLike({required String xxid});
 
@@ -685,14 +713,33 @@ abstract class ClientHandle implements RustOpaqueInterface {
   /// Loads INFO news subcategory filter options for channel `lmid` as JSON.
   Future<String> infoNewsSubcategoriesJson({required String lmid});
 
+  /// Loads child subcategories for a news subcategory (`lmxxflb/getChild`) as JSON.
+  Future<String> infoNewsSubcategoryChildrenJson({required String parentId});
+
+  /// Loads batch plain-text summaries for news IDs (`getXnzxNr`) as JSON.
+  Future<String> infoNewsSummariesJson({required List<String> xxids});
+
+  /// Loads batch top/pinned status for news IDs (`getXxIsTop`) as JSON.
+  Future<String> infoNewsTopStatusJson({required List<String> xxids});
+
   /// Loads teacher open office hours (`师生开放交流时间`) from `zhjw` as JSON.
   Future<String> infoOpenOfficeHoursJson();
+
+  /// Loads responsible departments for a portal app category (`getFzbmListByYwlb`) as JSON.
+  Future<String> infoPortalAppDepartmentsByCategoryJson(
+      {required String categoryCode});
 
   /// Loads a portal app's description (`getYyfwjs?yyfwid=...`) as JSON.
   Future<String> infoPortalAppDescriptionJson({required String yyfwId});
 
   /// Loads portal app filters (categories & departments) as JSON.
   Future<String> infoPortalAppFiltersJson();
+
+  /// Loads the portal application menu list (`getAppMenuList`) as JSON.
+  Future<String> infoPortalAppMenuListJson();
+
+  /// Loads secondary subcategories for a portal app category (`getEjfl`) as JSON.
+  Future<String> infoPortalAppSubcategoriesJson({required String categoryCode});
 
   /// Loads all grouped student portal apps as JSON.
   Future<String> infoPortalAppsAllJson();
@@ -737,11 +784,21 @@ abstract class ClientHandle implements RustOpaqueInterface {
   /// Removes a department (`code`) from INFO favorites and returns the write result as JSON.
   Future<String> infoRemoveDepartmentFavoriteJson({required String code});
 
+  /// Searches personal applications (`personal/getYyfw`) as JSON.
+  Future<String> infoSearchPersonalAppsJson({required String keyword});
+
+  /// Searches personal favorite departments (`personal/getFavoriteDw`) as JSON.
+  Future<String> infoSearchPersonalFavoriteDepartmentsJson(
+      {required String keyword});
+
   /// Loads portal search suggestions as JSON.
   Future<String> infoSearchSuggestionsJson({String? query});
 
   /// Loads the authenticated user's liked INFO portal app IDs.
   Future<List<String>> infoSelfLikedApps();
+
+  /// Resolves a service hall department short/full name (`queryDwmc/{dwh}`).
+  Future<String> infoServiceDepartmentName({required String dwh});
 
   /// Loads 师生综合服务大厅 responsible departments as JSON.
   Future<String> infoServiceDepartmentsJson();
@@ -751,6 +808,13 @@ abstract class ClientHandle implements RustOpaqueInterface {
 
   /// Loads 师生综合服务大厅 summary counts (`queryServiceCount`) as JSON.
   Future<String> infoServiceHallCountJson();
+
+  /// Loads structured service hall item guide detail (`getYfbDetail`) as JSON.
+  Future<String> infoServiceHallDetailJson({required String sxid});
+
+  /// Downloads a service hall attachment file (`/b/info/wj/download/{wjid}`).
+  Future<InfoDownloadedFileDto> infoServiceHallDownloadFile(
+      {required String wjid});
 
   /// Loads favorited 师生综合服务大厅 items (`queryFavoritesServiceList`) as JSON.
   Future<String> infoServiceHallFavoritesListJson();
@@ -771,6 +835,14 @@ abstract class ClientHandle implements RustOpaqueInterface {
 
   /// Loads 师生综合服务大厅 notices as JSON.
   Future<String> infoServiceHallNoticesJson();
+
+  /// Searches service hall items by keyword (`POST /b/service/yzs_sxb/searchService`) as JSON.
+  Future<String> infoServiceHallSearchJson(
+      {required String keyword, required int page, required int rows});
+
+  /// Adds or removes a service hall item from user favorites.
+  Future<void> infoServiceHallSetFavorite(
+      {required String sxid, required bool favorite});
 
   /// Loads 师生综合服务大厅 search autocomplete tips for `query` as JSON.
   Future<String> infoServiceSearchTipsJson({required String query});

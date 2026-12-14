@@ -4239,6 +4239,14 @@ pub struct CampusRuntime {
     // number a booking may carry, so a caller cannot make the venue call a
     // third party.
     sports_confirmed_phone: Option<String>,
+    // Account-scoped enriched INFO identity profile and internal-only raw phone
+    // (cleared on logout/account switch; raw phone is never serialized into DTOs).
+    cached_info_profile_owner: Option<String>,
+    cached_info_profile: Option<crate::info_session::InfoUserProfile>,
+    cached_info_raw_phone: Option<String>,
+    // Account-scoped verified Tsinghua Mail address observed during mail reads.
+    cached_mail_email_owner: Option<String>,
+    cached_mail_email: Option<String>,
     // The WebVPN/OAuth/Identity origin graph is part of the Rust runtime's
     // authenticated transport boundary. Production uses the current THU
     // deployment; loopback fixtures may inject a fully validated graph so
@@ -5265,6 +5273,11 @@ impl CampusRuntime {
             sports_reservation_owner: None,
             sports_reservation_at: None,
             sports_confirmed_phone: None,
+            cached_info_profile_owner: None,
+            cached_info_profile: None,
+            cached_info_raw_phone: None,
+            cached_mail_email_owner: None,
+            cached_mail_email: None,
             webvpn_identity_config,
         };
 
@@ -14813,7 +14826,57 @@ impl CampusRuntime {
         if self.stage_detected || self.stage_selection_explicit || !self.stage_auto_detection {
             return Some(self.stage);
         }
-        registrar_auth::academic_stage_from_student_id(&user.username)
+        registrar_auth::academic_stage_from_student_id(&user.username).or_else(|| {
+            let profile = self.cached_info_profile_for(&user.username)?;
+            registrar_auth::academic_stage_from_student_id(&profile.user_id).or_else(|| {
+                profile
+                    .academic_stage
+                    .as_deref()
+                    .and_then(crate::info_profile_enrichment::academic_stage_from_label)
+            })
+        })
+    }
+
+    pub(crate) fn cached_info_profile_for(
+        &self,
+        username: &str,
+    ) -> Option<&crate::info_session::InfoUserProfile> {
+        (self.cached_info_profile_owner.as_deref() == Some(username))
+            .then_some(self.cached_info_profile.as_ref())
+            .flatten()
+    }
+
+    pub(crate) fn cached_mail_email_for(&self, username: &str) -> Option<&str> {
+        (self.cached_mail_email_owner.as_deref() == Some(username))
+            .then_some(self.cached_mail_email.as_deref())
+            .flatten()
+    }
+
+    pub(crate) fn record_info_user_profile(
+        &mut self,
+        login_username: &str,
+        profile: &crate::info_session::InfoUserProfile,
+        raw_phone: Option<String>,
+    ) {
+        self.cached_info_profile_owner = Some(login_username.to_owned());
+        self.cached_info_profile = Some(profile.clone());
+        self.cached_info_raw_phone = raw_phone.and_then(|p| {
+            let trimmed = p.trim();
+            (!trimmed.is_empty()).then(|| trimmed.to_owned())
+        });
+        if !self.stage_detected && !self.stage_selection_explicit && self.stage_auto_detection {
+            let inferred = registrar_auth::academic_stage_from_student_id(&profile.user_id)
+                .or_else(|| {
+                    profile
+                        .academic_stage
+                        .as_deref()
+                        .and_then(crate::info_profile_enrichment::academic_stage_from_label)
+                });
+            if let Some(stage) = inferred {
+                self.stage = stage;
+                self.stage_detected = true;
+            }
+        }
     }
 
     fn catalog_semester_for_user(
@@ -22419,6 +22482,11 @@ impl CampusRuntime {
         self.stage_detected = !self.stage_auto_detection;
         self.info_adapter = None;
         self.info_roaming_url = None;
+        self.cached_info_profile_owner = None;
+        self.cached_info_profile = None;
+        self.cached_info_raw_phone = None;
+        self.cached_mail_email_owner = None;
+        self.cached_mail_email = None;
         self.thos = thos_runtime::ThosRuntimeState::default();
         self.invalidate_info_news_links();
         self.info_subscription_selectors.clear();
@@ -28571,6 +28639,10 @@ impl CampusRuntime {
                 other => self.record_error(format!("读取清华邮箱用户资料失败: {other}")),
             })?;
 
+            if let Some(email) = profile.email.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                self.cached_mail_email_owner = Some(user.username.clone());
+                self.cached_mail_email = Some(email.to_owned());
+            }
             self.last_error = None;
             self.persist_resume_state_after_live_read(&user, "mail_user_profile");
             Ok(MailUserProfileResultDto {

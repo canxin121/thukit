@@ -66,6 +66,7 @@ pub mod info_events;
 pub mod info_extras_read;
 pub mod info_news;
 pub mod info_portal_apps;
+pub mod info_profile_enrichment;
 pub mod info_service_hall;
 pub mod info_session;
 pub mod info_workbench;
@@ -268,6 +269,12 @@ pub use info_news::{
     NewsPage, NewsParameterPlacement, NewsParseError, NewsParseOutcome, NewsProfile,
     NewsProfileError, NewsRequestPlan, NewsSearchInput, NewsSubscriptionDraft, NewsWriteOutcome,
     parse_news_detail, parse_news_list, parse_news_page, parse_news_search,
+};
+pub use info_profile_enrichment::{
+    AUTHWEB_ACCOUNT_SETTINGS_PATH, AUTHWEB_ROAMING_PATH, AuthWebAccountProfile,
+    IC_CARD_PICTURE_PATH, IcCardAvatar, MAX_IC_CARD_AVATAR_BYTES, academic_stage_from_label,
+    infer_academic_stage_label, is_sensitive_raw_profile_key, mask_phone_number,
+    parse_authweb_account_settings_html,
 };
 pub use info_session::{
     InfoSessionAdapter, InfoSessionError, InfoSessionResult, InfoUserProfile, InfoWebVpnConfig,

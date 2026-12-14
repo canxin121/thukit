@@ -64,6 +64,27 @@ const DEFAULT_MAX_PAGE_SIZE: u32 = 100;
 /// AI translation endpoint for a single news item (`GET`/`POST ?xxid={xxid}`).
 pub const NEWS_AI_TRANSLATE_PATH: &str = "/b/info/common/translate/aiTranslate";
 
+/// Streaming AI translation endpoint for a single news item (`POST ?xxid={xxid}`, SSE).
+pub const NEWS_AI_TRANSLATE_STREAM_PATH: &str = "/b/info/common/translate/aiTranslateStream";
+
+/// Subcategory children lookup (`POST ?pxxflid={pxxflid}`).
+pub const NEWS_SUBCATEGORY_CHILDREN_PATH: &str = "/b/info/xxfb_common/teacher/lmxxflb/getChild";
+
+/// Batch focus/favorite status lookup (`POST ?xnzxIds={csv}`).
+pub const NEWS_FOCUS_STATUS_PATH: &str = "/b/xnzx/search/info/xxfb_fg/common/getXnzxFocus";
+
+/// Batch top/pinned status lookup (`POST ?xnzxIds={csv}`).
+pub const NEWS_TOP_STATUS_PATH: &str = "/b/xnzx/search/info/xxfb_fg/common/getXxIsTop";
+
+/// Batch news plain-text summaries lookup (`POST ?xnzxIds={csv}`).
+pub const NEWS_SUMMARIES_PATH: &str = "/b/xnzx/search/info/xxfb_fg/common/getXnzxNr";
+
+/// Student main news columns (`POST`).
+pub const NEWS_STU_MAIN_COLUMNS_PATH: &str = "/b/info/xxfb_fg/xnzx/stu/getindex_mainLmmc";
+
+/// Student right-side news sections (`POST`).
+pub const NEWS_STU_RIGHT_SECTIONS_PATH: &str = "/b/info/xxfb_fg/xnzx/stu/getindex_right";
+
 /// Department filter options for a news column (`GET ?lmid={lmid}`).
 pub const NEWS_DEPARTMENTS_PATH: &str = "/b/info/xxfb_fg/xnzx/lm/getDwlistByLmid";
 
@@ -3472,9 +3493,390 @@ pub async fn fetch_news_media(
     parse_news_media(&body)
 }
 
+/// Strips `<think>...</think>` reasoning tags emitted by streaming LLM endpoints.
+fn strip_think_blocks(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut rest = raw;
+    while let Some(start) = rest.find("<think>") {
+        out.push_str(&rest[..start]);
+        let after_open = &rest[start + "<think>".len()..];
+        if let Some(end) = after_open.find("</think>") {
+            rest = &after_open[end + "</think>".len()..];
+        } else {
+            rest = "";
+            break;
+        }
+    }
+    out.push_str(rest);
+    out.trim().to_owned()
+}
+
+/// Parses an SSE stream (or JSON fallback) returned by [`NEWS_AI_TRANSLATE_STREAM_PATH`].
+pub fn parse_news_ai_translate_stream(
+    raw: &str,
+    fallback_xxid: &str,
+) -> Result<NewsTranslation, NewsParseError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(NewsParseError::MalformedJson {
+            message: "AI translation stream response body is empty".to_owned(),
+        });
+    }
+    if trimmed.starts_with('{') {
+        if let Ok(parsed) = parse_news_translation(trimmed, fallback_xxid) {
+            return Ok(parsed);
+        }
+    }
+
+    let mut title_chunks = String::new();
+    let mut content_chunks = String::new();
+    let mut saw_sse_data = false;
+
+    for line in trimmed.lines() {
+        let line = line.trim();
+        let Some(data) = line.strip_prefix("data:") else {
+            continue;
+        };
+        let payload = data.trim();
+        if payload.is_empty() || payload == "[DONE]" {
+            continue;
+        }
+        saw_sse_data = true;
+        if let Ok(json) = serde_json::from_str::<Value>(payload) {
+            if let Some(obj) = json.as_object() {
+                if let Some(t) = obj
+                    .get("title")
+                    .or_else(|| obj.get("bt"))
+                    .and_then(Value::as_str)
+                {
+                    title_chunks.push_str(t);
+                }
+                if let Some(c) = obj
+                    .get("content")
+                    .or_else(|| obj.get("nr"))
+                    .or_else(|| obj.get("text"))
+                    .or_else(|| obj.get("delta"))
+                    .or_else(|| obj.get("data"))
+                    .and_then(Value::as_str)
+                {
+                    content_chunks.push_str(c);
+                } else if let Some(choices) = obj.get("choices").and_then(Value::as_array) {
+                    for choice in choices {
+                        if let Some(delta) = choice
+                            .get("delta")
+                            .and_then(|d| d.get("content"))
+                            .and_then(Value::as_str)
+                        {
+                            content_chunks.push_str(delta);
+                        }
+                    }
+                }
+            } else if let Some(s) = json.as_str() {
+                content_chunks.push_str(s);
+            }
+        } else {
+            content_chunks.push_str(payload);
+        }
+    }
+
+    let cleaned_content = if saw_sse_data {
+        strip_think_blocks(&content_chunks)
+    } else {
+        strip_think_blocks(trimmed)
+    };
+    let cleaned_title = strip_think_blocks(&title_chunks);
+    if cleaned_content.is_empty() && cleaned_title.is_empty() {
+        return Err(NewsParseError::MalformedJson {
+            message: "AI translation stream returned empty content".to_owned(),
+        });
+    }
+    let content_text = strip_html_for_translation(&cleaned_content);
+    let title = if cleaned_title.is_empty() {
+        content_text
+            .lines()
+            .find(|l| !l.trim().is_empty())
+            .unwrap_or("")
+            .trim()
+            .to_owned()
+    } else {
+        cleaned_title
+    };
+    Ok(NewsTranslation {
+        xxid: fallback_xxid.trim().to_owned(),
+        title,
+        content_html: cleaned_content,
+        content_text,
+        source_language: Some("zh".to_owned()),
+        target_language: Some("en".to_owned()),
+    })
+}
+
+/// Calls the live streaming AI translation endpoint [`NEWS_AI_TRANSLATE_STREAM_PATH`]
+/// and falls back to [`ai_translate_news`] if the stream fails or returns empty content.
+pub async fn ai_translate_news_stream(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    xxid: &str,
+) -> Result<NewsTranslation, NewsParseError> {
+    let cleaned = validate_news_query_token("xxid", xxid)?;
+    let stream_res = session
+        .post_portal_form(
+            coordinator,
+            NEWS_AI_TRANSLATE_STREAM_PATH,
+            &[("xxid", cleaned.as_str())],
+            &[("xxid", cleaned.as_str())],
+        )
+        .await;
+    if let Ok(body) = stream_res {
+        if let Ok(parsed) = parse_news_ai_translate_stream(&body, &cleaned) {
+            return Ok(parsed);
+        }
+    }
+    ai_translate_news(session, coordinator, &cleaned).await
+}
+
+/// Fetches child subcategories for a parent subcategory via
+/// `/b/info/xxfb_common/teacher/lmxxflb/getChild?pxxflid={parent_id}`.
+pub async fn fetch_news_subcategory_children(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    parent_id: &str,
+) -> Result<Vec<NewsSubcategoryOption>, NewsParseError> {
+    let cleaned = validate_news_query_token("parent_id", parent_id)?;
+    let body = session
+        .post_portal_form(
+            coordinator,
+            NEWS_SUBCATEGORY_CHILDREN_PATH,
+            &[("pxxflid", cleaned.as_str())],
+            &[("pxxflid", cleaned.as_str())],
+        )
+        .await
+        .map_err(|err| NewsParseError::Session {
+            message: err.to_string(),
+        })?;
+    parse_news_subcategories(&body)
+}
+
+/// Parses a batch `{xxid: bool}` or `[{xxid, flag}]` response from focus/top status endpoints.
+pub fn parse_news_status_map(body: &str) -> Result<Vec<(String, bool)>, NewsParseError> {
+    let root: Value = serde_json::from_str(body.trim()).map_err(|err| NewsParseError::MalformedJson {
+        message: err.to_string(),
+    })?;
+    let payload = root
+        .get("object")
+        .or_else(|| root.get("data"))
+        .unwrap_or(&root);
+    let mut out = Vec::new();
+    match payload {
+        Value::Object(map) => {
+            for (k, v) in map {
+                let flag = if let Some(b) = v.as_bool() {
+                    b
+                } else if let Some(n) = v.as_i64() {
+                    n != 0
+                } else if let Some(s) = v.as_str() {
+                    matches!(s.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "y")
+                } else {
+                    false
+                };
+                out.push((k.clone(), flag));
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                if let Some(obj) = item.as_object() {
+                    let id = obj
+                        .get("xxid")
+                        .or_else(|| obj.get("xnzxId"))
+                        .or_else(|| obj.get("id"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .trim();
+                    if id.is_empty() {
+                        continue;
+                    }
+                    let val = obj
+                        .get("isFocus")
+                        .or_else(|| obj.get("isTop"))
+                        .or_else(|| obj.get("sfzd"))
+                        .or_else(|| obj.get("sfsc"))
+                        .or_else(|| obj.get("flag"));
+                    let flag = if let Some(b) = val.and_then(Value::as_bool) {
+                        b
+                    } else if let Some(n) = val.and_then(Value::as_i64) {
+                        n != 0
+                    } else if let Some(s) = val.and_then(Value::as_str) {
+                        matches!(s.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "y")
+                    } else {
+                        false
+                    };
+                    out.push((id.to_owned(), flag));
+                }
+            }
+        }
+        _ => {}
+    }
+    Ok(out)
+}
+
+/// Fetches batch focus/favorite status for news IDs via [`NEWS_FOCUS_STATUS_PATH`].
+pub async fn fetch_news_focus_status(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    xxids: &[&str],
+) -> Result<Vec<(String, bool)>, NewsParseError> {
+    if xxids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut cleaned = Vec::with_capacity(xxids.len());
+    for raw in xxids {
+        cleaned.push(validate_news_query_token("xxid", raw)?);
+    }
+    let csv = cleaned.join(",");
+    let body = session
+        .post_portal_form(
+            coordinator,
+            NEWS_FOCUS_STATUS_PATH,
+            &[("xnzxIds", csv.as_str())],
+            &[("xnzxIds", csv.as_str())],
+        )
+        .await
+        .map_err(|err| NewsParseError::Session {
+            message: err.to_string(),
+        })?;
+    parse_news_status_map(&body)
+}
+
+/// Fetches batch pinned/top status for news IDs via [`NEWS_TOP_STATUS_PATH`].
+pub async fn fetch_news_top_status(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    xxids: &[&str],
+) -> Result<Vec<(String, bool)>, NewsParseError> {
+    if xxids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut cleaned = Vec::with_capacity(xxids.len());
+    for raw in xxids {
+        cleaned.push(validate_news_query_token("xxid", raw)?);
+    }
+    let csv = cleaned.join(",");
+    let body = session
+        .post_portal_form(
+            coordinator,
+            NEWS_TOP_STATUS_PATH,
+            &[("xnzxIds", csv.as_str())],
+            &[("xnzxIds", csv.as_str())],
+        )
+        .await
+        .map_err(|err| NewsParseError::Session {
+            message: err.to_string(),
+        })?;
+    parse_news_status_map(&body)
+}
+
+/// Parses batch news text summaries returned by [`NEWS_SUMMARIES_PATH`].
+pub fn parse_news_summaries(body: &str) -> Result<Vec<(String, String)>, NewsParseError> {
+    let root: Value = serde_json::from_str(body.trim()).map_err(|err| NewsParseError::MalformedJson {
+        message: err.to_string(),
+    })?;
+    let payload = root
+        .get("object")
+        .or_else(|| root.get("data"))
+        .unwrap_or(&root);
+    let mut out = Vec::new();
+    match payload {
+        Value::Object(map) => {
+            for (k, v) in map {
+                if let Some(s) = v.as_str() {
+                    out.push((k.clone(), strip_html_for_translation(s)));
+                }
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                if let Some(obj) = item.as_object() {
+                    let id = obj
+                        .get("xxid")
+                        .or_else(|| obj.get("xnzxId"))
+                        .or_else(|| obj.get("id"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .trim();
+                    let text = obj
+                        .get("nr")
+                        .or_else(|| obj.get("zy"))
+                        .or_else(|| obj.get("summary"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    if !id.is_empty() {
+                        out.push((id.to_owned(), strip_html_for_translation(text)));
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    Ok(out)
+}
+
+/// Fetches batch text summaries for news IDs via [`NEWS_SUMMARIES_PATH`].
+pub async fn fetch_news_summaries(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    xxids: &[&str],
+) -> Result<Vec<(String, String)>, NewsParseError> {
+    if xxids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut cleaned = Vec::with_capacity(xxids.len());
+    for raw in xxids {
+        cleaned.push(validate_news_query_token("xxid", raw)?);
+    }
+    let csv = cleaned.join(",");
+    let body = session
+        .post_portal_form(
+            coordinator,
+            NEWS_SUMMARIES_PATH,
+            &[("xnzxIds", csv.as_str())],
+            &[("xnzxIds", csv.as_str())],
+        )
+        .await
+        .map_err(|err| NewsParseError::Session {
+            message: err.to_string(),
+        })?;
+    parse_news_summaries(&body)
+}
+
 #[cfg(test)]
 mod extended_news_tests {
     use super::*;
+
+    #[test]
+    fn parses_news_ai_translate_stream_and_strips_think() {
+        let sse = "data: {\"delta\":\"<think>internal reasoning</think>\"}\n\
+data: {\"title\":\"Spring Notice\",\"delta\":\"Registration opens Monday.\"}\n\
+data: [DONE]\n";
+        let parsed = parse_news_ai_translate_stream(sse, "XX-42").expect("stream");
+        assert_eq!(parsed.xxid, "XX-42");
+        assert_eq!(parsed.title, "Spring Notice");
+        assert_eq!(parsed.content_text, "Registration opens Monday.");
+        assert!(!parsed.content_text.contains("internal reasoning"));
+    }
+
+    #[test]
+    fn parses_news_status_map_and_summaries() {
+        let status_json = r#"{"result":"success","object":{"XX-1":"1","XX-2":0,"XX-3":true}}"#;
+        let map = parse_news_status_map(status_json).expect("status map");
+        assert_eq!(map.len(), 3);
+        assert!(map.iter().any(|(k, v)| k == "XX-1" && *v));
+        assert!(map.iter().any(|(k, v)| k == "XX-2" && !*v));
+        assert!(map.iter().any(|(k, v)| k == "XX-3" && *v));
+
+        let sum_json = r#"{"result":"success","object":{"XX-1":"<p>Hello <b>world</b></p>"}}"#;
+        let sums = parse_news_summaries(sum_json).expect("summaries");
+        assert_eq!(sums, vec![("XX-1".to_owned(), "Hello world".to_owned())]);
+    }
 
     #[test]
     fn parses_news_translation_payload() {
