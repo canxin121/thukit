@@ -677,6 +677,10 @@ pub(super) async fn read_course_score(
     {
         return Err("课程成绩查询账号会话未确认，请重新登录".into());
     }
+    // The student id the query needs comes from this bound account, never from
+    // the caller.  When logged in via an English username alias, resolve the
+    // authoritative numeric student id from the INFO profile first.
+    let student_id = runtime.resolve_student_id_for_user(&user).await?;
     let info = runtime
         .info_adapter
         .as_ref()
@@ -686,10 +690,6 @@ pub(super) async fn read_course_score(
         return Err("课程成绩查询账号会话未确认，请重新登录".into());
     }
     runtime.thos.bind(&user, &transport);
-    // The student id the query needs comes from this bound account, never from
-    // the caller.  A username that is not an all-digit student id is refused
-    // inside the client rather than sent as one.
-    let student_id = user.username.clone();
     let client = ThosClient::new(&info.config().webvpn_base_url, transport)
         .map_err(|error| error.message().to_owned())?;
     match client.counts().await {

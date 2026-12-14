@@ -4243,6 +4243,8 @@ pub struct CampusRuntime {
     // (cleared on logout/account switch; raw phone is never serialized into DTOs).
     cached_info_profile_owner: Option<String>,
     cached_info_profile: Option<crate::info_session::InfoUserProfile>,
+    resolved_student_id_owner: Option<String>,
+    resolved_student_id: Option<String>,
     cached_info_raw_phone: Option<String>,
     // Account-scoped verified Tsinghua Mail address observed during mail reads.
     cached_mail_email_owner: Option<String>,
@@ -5278,6 +5280,8 @@ impl CampusRuntime {
             sports_confirmed_phone: None,
             cached_info_profile_owner: None,
             cached_info_profile: None,
+            resolved_student_id_owner: None,
+            resolved_student_id: None,
             cached_info_raw_phone: None,
             cached_mail_email_owner: None,
             cached_mail_email: None,
@@ -11716,7 +11720,39 @@ impl CampusRuntime {
                 }
             }
             match result {
-                Ok(tree) => {
+                Ok(mut tree) => {
+                    if !library_areas_have_seat_counts(&tree.areas) {
+                        let seat_origin = self
+                            .library_adapter
+                            .as_ref()
+                            .map(|adapter| adapter.base_url().as_str().to_owned())
+                            .unwrap_or_else(|| {
+                                crate::library_traffic_read::DEFAULT_SEAT_BASE_URL.to_owned()
+                            });
+                        let transport = self.identity.transport().clone();
+                        let traffic_adapter =
+                            crate::library_traffic_read::LibraryTrafficAdapter::with_base_urls(
+                                transport.clone(),
+                                crate::library_traffic_read::DEFAULT_LIB_BASE_URL,
+                                seat_origin.as_str(),
+                            );
+                        let buildings = match traffic_adapter.fetch_building_seats().await {
+                            Ok(b) => Some(b),
+                            Err(_)
+                                if seat_origin
+                                    != crate::library_traffic_read::DEFAULT_SEAT_BASE_URL =>
+                            {
+                                crate::library_traffic_read::LibraryTrafficAdapter::new(transport)
+                                    .fetch_building_seats()
+                                    .await
+                                    .ok()
+                            }
+                            Err(_) => None,
+                        };
+                        if let Some(buildings) = buildings {
+                            enrich_library_areas_with_building_seats(&mut tree.areas, &buildings);
+                        }
+                    }
                     self.remember_library_section_ids(&tree.areas);
                     let generated_at = Utc::now();
                     let payload = LibraryAreaTreeCachePayload {
@@ -13649,18 +13685,28 @@ impl CampusRuntime {
                 }
                 return self.fail("校园卡服务会话未建立");
             };
-            let expected = CampusCardAccountBinding::new(&user.username)
+            let expected_account_id = match (
+                self.cached_student_id_for(&user.username),
+                self.card_session.as_ref(),
+            ) {
+                (Some(sid), Some(_)) => sid.to_owned(),
+                (None, Some(session)) => session.account_serial().to_owned(),
+                (_, None) => {
+                    if let Some(payload) = stale_cache.take() {
+                        self.last_error = None;
+                        return Ok(map_campus_card_account_cache_payload(
+                            &payload,
+                            "cache",
+                            "stale",
+                            Some("校园卡服务会话未建立，当前显示已验证缓存".to_owned()),
+                        ));
+                    }
+                    return self.fail("校园卡服务会话未建立");
+                }
+            };
+            let expected = CampusCardAccountBinding::new(&expected_account_id)
                 .map_err(|error| self.record_error(format!("校园卡账号绑定无效: {error}")))?;
             let Some(session) = self.card_session.as_ref() else {
-                if let Some(payload) = stale_cache.take() {
-                    self.last_error = None;
-                    return Ok(map_campus_card_account_cache_payload(
-                        &payload,
-                        "cache",
-                        "stale",
-                        Some("校园卡服务会话未建立，当前显示已验证缓存".to_owned()),
-                    ));
-                }
                 return self.fail("校园卡服务会话未建立");
             };
             let mut result = client.read_account_for(session, Some(&expected)).await;
@@ -14870,6 +14916,69 @@ impl CampusRuntime {
             .flatten()
     }
 
+    pub(crate) fn cached_student_id_for<'a>(&'a self, login_username: &'a str) -> Option<&'a str> {
+        let trimmed = login_username.trim();
+        if crate::info_session::is_numeric_student_id(trimmed) {
+            return Some(trimmed);
+        }
+        if let Some(profile) = self.cached_info_profile_for(login_username) {
+            let id = profile.user_id.trim();
+            if crate::info_session::is_numeric_student_id(id) {
+                return Some(id);
+            }
+        }
+        if self.resolved_student_id_owner.as_deref() == Some(login_username) {
+            return self
+                .resolved_student_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|id| crate::info_session::is_numeric_student_id(id));
+        }
+        None
+    }
+
+    pub(crate) fn record_resolved_student_id(&mut self, login_username: &str, student_id: &str) {
+        let trimmed = student_id.trim();
+        if !crate::info_session::is_numeric_student_id(trimmed) {
+            return;
+        }
+        self.resolved_student_id_owner = Some(login_username.to_owned());
+        self.resolved_student_id = Some(trimmed.to_owned());
+        if !self.stage_detected && !self.stage_selection_explicit && self.stage_auto_detection {
+            if let Some(stage) = registrar_auth::academic_stage_from_student_id(trimmed) {
+                self.stage = stage;
+                self.stage_detected = true;
+                self.sync_fast_cache_context();
+            }
+        }
+    }
+
+    pub(crate) async fn resolve_student_id_for_user(
+        &mut self,
+        user: &UserIdentity,
+    ) -> Result<String, String> {
+        if let Some(id) = self.cached_student_id_for(&user.username) {
+            return Ok(id.to_owned());
+        }
+        if self.ensure_portal_bootstrap(user).await.is_ok() {
+            if let Some(id) = self.cached_student_id_for(&user.username) {
+                return Ok(id.to_owned());
+            }
+        }
+        let fetched = if let Some(adapter) = self.info_adapter.as_ref() {
+            adapter.fetch_user_profile(&self.coordinator).await.ok()
+        } else {
+            None
+        };
+        if let Some(profile) = fetched {
+            self.record_info_user_profile(&user.username, &profile, None);
+            if let Some(id) = self.cached_student_id_for(&user.username) {
+                return Ok(id.to_owned());
+            }
+        }
+        Err(self.record_error("未能获取当前账号学号，请先完成信息门户认证后重试"))
+    }
+
     pub(crate) fn record_info_user_profile(
         &mut self,
         login_username: &str,
@@ -14882,6 +14991,10 @@ impl CampusRuntime {
             let trimmed = p.trim();
             (!trimmed.is_empty()).then(|| trimmed.to_owned())
         });
+        if crate::info_session::is_numeric_student_id(&profile.user_id) {
+            self.resolved_student_id_owner = Some(login_username.to_owned());
+            self.resolved_student_id = Some(profile.user_id.trim().to_owned());
+        }
         if !self.stage_detected && !self.stage_selection_explicit && self.stage_auto_detection {
             let inferred = registrar_auth::academic_stage_from_student_id(&profile.user_id)
                 .or_else(|| {
@@ -14893,6 +15006,7 @@ impl CampusRuntime {
             if let Some(stage) = inferred {
                 self.stage = stage;
                 self.stage_detected = true;
+                self.sync_fast_cache_context();
             }
         }
     }
@@ -16687,8 +16801,13 @@ impl CampusRuntime {
         adapter: &InfoSessionAdapter,
         portal_config: &WebVpnIdentityConfig,
     ) -> Result<(), String> {
+        let bound_student_id = self.cached_student_id_for(&user.username).map(str::to_owned);
         let initial = adapter
-            .probe_portal_account_with_handoff(user, initialize_resource)
+            .probe_portal_account_with_handoff_profile(
+                user,
+                initialize_resource,
+                bound_student_id.as_deref(),
+            )
             .await;
         let result = match initial {
             Err(InfoSessionError::PortalResourceContinuation(handoff)) => {
@@ -16703,7 +16822,14 @@ impl CampusRuntime {
                 .map_err(str::to_owned)?;
                 // The exact server continuation has now been consumed. Never
                 // replay it or return to the resource initializer in this batch.
-                match adapter.probe_portal_account_with_handoff(user, false).await {
+                match adapter
+                    .probe_portal_account_with_handoff_profile(
+                        user,
+                        false,
+                        bound_student_id.as_deref(),
+                    )
+                    .await
+                {
                     Err(InfoSessionError::MissingCookieCsrf) => {
                         return Err("portal_after_handoff_csrf_missing".to_owned());
                     }
@@ -16715,7 +16841,7 @@ impl CampusRuntime {
             }
             other => other,
         };
-        let csrf = result.map_err(|error| {
+        let (csrf, probed_profile) = result.map_err(|error| {
             // Fixed-stage diagnostics only. Never format the response, URL,
             // account object or network error into the live ledger.
             let reason = match error {
@@ -16742,6 +16868,9 @@ impl CampusRuntime {
         })?;
         self.portal_csrf = Some(csrf);
         self.portal_bootstrapped = true;
+        if let Some(profile) = probed_profile {
+            self.record_info_user_profile(&user.username, &profile, None);
+        }
         self.portal_password_required = false;
         // A private credential may have been opened only after this portal
         // handoff reached an explicit login boundary.  Once the resulting
@@ -19779,9 +19908,13 @@ impl CampusRuntime {
         if self.library_room_adapter.is_none() {
             self.prepare_library_room_adapter(user).await?;
         }
+        let expected_pid = self
+            .cached_student_id_for(&user.username)
+            .unwrap_or(&user.username)
+            .to_owned();
         if library_room_identity_handoff_needed(
             self.library_room_account_pid.as_deref(),
-            &user.username,
+            &expected_pid,
         ) {
             // `thu-info-lib` starts with accNo = -1 and short-circuits directly
             // to cabLogin. PID equality alone is not evidence that CAB's app
@@ -19795,7 +19928,7 @@ impl CampusRuntime {
             adapter.read_account_info().await
         };
         match account {
-            Ok(account) if account.pid == user.username => Ok(()),
+            Ok(account) if account.pid == expected_pid => Ok(()),
             Ok(_) => self.login_library_room_session(user).await,
             Err(error) if error.requires_identity_recovery() || error.is_service_rejected() => {
                 self.login_library_room_session(user).await
@@ -19872,13 +20005,24 @@ impl CampusRuntime {
                 )
             })?
         };
-        if account.pid != user.username {
+        let expected_pid = self.cached_student_id_for(&user.username).map(str::to_owned);
+        let pid_matches = match expected_pid.as_deref() {
+            Some(expected) => account.pid == expected,
+            None => {
+                account.pid == user.username
+                    || crate::info_session::is_numeric_student_id(&account.pid)
+            }
+        };
+        if !pid_matches {
             self.library_room_account_pid = None;
             return Err(self.record_business_failure(
                 "library_room",
                 "library_room_identity",
                 "identity_account_binding",
             ));
+        }
+        if expected_pid.is_none() && crate::info_session::is_numeric_student_id(&account.pid) {
+            self.record_resolved_student_id(&user.username, &account.pid);
         }
         self.library_room_account_pid = Some(account.pid);
         Ok(())
@@ -20564,17 +20708,31 @@ impl CampusRuntime {
             Some(client) => client,
             None => return Err(self.record_card_session_error("校园卡适配器不可用")),
         };
-        let expected = CampusCardAccountBinding::new(&user.username).map_err(|error| {
-            self.record_card_session_error(format!("校园卡账号绑定无效: {error}"))
-        })?;
+        let expected_student_id = match self.cached_student_id_for(&user.username) {
+            Some(id) => Some(id.to_owned()),
+            None => self.resolve_student_id_for_user(user).await.ok(),
+        };
         let business_stage = if self.card_auth_attempted {
             "card_probe_after_handoff"
         } else {
             "card_probe_before_handoff"
         };
-        let session = client
-            .probe_session_for_diagnostic(&expected)
-            .await
+        let probe_result = if let Some(ref sid) = expected_student_id {
+            let expected = CampusCardAccountBinding::new(sid).map_err(|error| {
+                self.record_card_session_error(format!("校园卡账号绑定无效: {error}"))
+            })?;
+            client.probe_session_for_diagnostic(&expected).await
+        } else {
+            // Logged in via an English username alias before INFO portal
+            // profile was available: verify the card session returned a valid
+            // numeric account serial and bind it for this login session.
+            client.probe_session_detailed().await.and_then(|session| {
+                CampusCardAccountBinding::new(session.account_serial())
+                    .map_err(|_| crate::campus_card_adapter::CampusCardAdapterError::AccountMismatch)?;
+                Ok(session)
+            })
+        };
+        let session = probe_result
             .map_err(|error| {
                 let code=card_probe_reason(&error);
                 tracing::warn!(target:"thukit::auth",event="card_session_probe",service="campus_card",business_stage,reason=code,outcome="rejected");
@@ -20604,6 +20762,9 @@ impl CampusRuntime {
             ) {
                 return Err(self.record_card_session_error(format!("校园卡 session: {error}")));
             }
+        }
+        if expected_student_id.is_none() {
+            self.record_resolved_student_id(&user.username, session.account_serial());
         }
         self.card_session = Some(session);
         tracing::info!(target:"thukit::auth",event="card_session_probe",service="campus_card",business_stage,reason="verified",outcome="success");
@@ -21575,7 +21736,10 @@ impl CampusRuntime {
                 .user
                 .as_ref()
                 .is_some_and(|user| {
-                    self.library_room_account_pid.as_deref() == Some(user.username.as_str())
+                    let expected = self
+                        .cached_student_id_for(&user.username)
+                        .unwrap_or(&user.username);
+                    self.library_room_account_pid.as_deref() == Some(expected)
                 })
             && self
                 .library_room_adapter
@@ -22542,6 +22706,8 @@ impl CampusRuntime {
         self.info_roaming_url = None;
         self.cached_info_profile_owner = None;
         self.cached_info_profile = None;
+        self.resolved_student_id_owner = None;
+        self.resolved_student_id = None;
         self.cached_info_raw_phone = None;
         self.cached_mail_email_owner = None;
         self.cached_mail_email = None;
@@ -23922,6 +24088,52 @@ fn library_day_segments_cache_payload_is_valid(
             && cache_context_text_is_safe(&segment.end_time, false)
             && seen.insert(segment.id)
     })
+}
+
+fn library_areas_have_seat_counts(areas: &[crate::library_read::LibraryAreaDto]) -> bool {
+    areas.iter().any(|area| {
+        area.total_count.is_some_and(|total| total > 0)
+            || library_areas_have_seat_counts(&area.child_areas)
+    })
+}
+
+fn normalize_library_building_name(raw: &str) -> String {
+    raw.chars()
+        .filter(|c| !c.is_whitespace() && !matches!(c, '(' | ')' | '（' | '）' | '-' | '·'))
+        .collect::<String>()
+        .to_ascii_lowercase()
+}
+
+fn enrich_library_areas_with_building_seats(
+    areas: &mut [crate::library_read::LibraryAreaDto],
+    buildings: &[crate::library_traffic_read::LibraryBuildingSeats],
+) {
+    for area in areas.iter_mut() {
+        if area.total_count.is_some_and(|t| t > 0) {
+            continue;
+        }
+        let area_norm = normalize_library_building_name(&area.name);
+        let matched = buildings
+            .iter()
+            .find(|b| b.area_id.is_some_and(|id| u64::from(id) == area.id))
+            .or_else(|| {
+                buildings.iter().find(|b| {
+                    let b_norm = normalize_library_building_name(&b.building_name);
+                    !area_norm.is_empty()
+                        && !b_norm.is_empty()
+                        && (b_norm == area_norm
+                            || b_norm.contains(&area_norm)
+                            || area_norm.contains(&b_norm))
+                })
+            });
+        if let Some(b) = matched {
+            if b.total_seats > 0 {
+                area.total_count = Some(u64::from(b.total_seats));
+                area.unavailable_space = Some(u64::from(b.occupied_seats));
+                area.available_count = Some(u64::from(b.available_seats));
+            }
+        }
+    }
 }
 
 fn map_library_area_cache_payload(
@@ -25316,7 +25528,19 @@ fn public_error(error: String) -> String {
     if normalized.contains("campus card service returned an encrypted failure") {
         return String::from("校园卡服务返回失败，请稍后重试");
     }
-    if normalized.contains("campus card") || normalized.contains("校园卡") {
+    if normalized.contains("card_account_mismatch")
+        || normalized.contains("card_read_account_mismatch")
+        || normalized.contains("campus_card_account_mismatch")
+    {
+        return String::from("校园卡账号绑定校验失败，请重新建立");
+    }
+    if normalized.contains("card_session_expired") || normalized.contains("card_login_required") {
+        return String::from("校园卡服务会话已过期，请重新建立");
+    }
+    if normalized.contains("campus card")
+        || normalized.contains("校园卡")
+        || normalized.starts_with("card_")
+    {
         if normalized.contains("session expired") || normalized.contains("会话已过期") {
             return String::from("校园卡服务会话已过期，请重新建立");
         }
@@ -25324,6 +25548,30 @@ fn public_error(error: String) -> String {
             return String::from("校园卡网络连接失败，请稍后重试");
         }
         return String::from("校园卡服务暂时不可用，请稍后重试");
+    }
+    if normalized.contains("清华云盘")
+        || normalized.contains("seafile")
+        || normalized.contains("cloud")
+    {
+        if normalized.contains("会话未建立")
+            || normalized.contains("已过期")
+            || normalized.contains("重新登录")
+            || normalized.contains("需要登录")
+            || normalized.contains("unauthorized")
+            || normalized.contains("login")
+        {
+            return String::from("清华云盘会话未建立或已过期，请先登录清华云盘");
+        }
+        if normalized.contains("transport")
+            || normalized.contains("http request failed")
+            || normalized.contains("timed out")
+        {
+            return String::from("清华云盘网络连接失败，请稍后重试");
+        }
+        return String::from("清华云盘服务暂时不可用，请稍后重试");
+    }
+    if normalized.contains("未能获取当前账号学号") {
+        return String::from("未能获取当前账号学号，请先完成信息门户认证后重试");
     }
     if normalized.contains("usereg") || normalized.contains("网络自助") {
         if normalized.contains("session expired") || normalized.contains("会话已过期") {
@@ -26683,13 +26931,36 @@ impl CampusRuntime {
         .map_err(|e| format!("清华云盘写入适配器初始化失败: {e}"))
     }
 
+    fn has_cloud_session_cookie(&self) -> bool {
+        let Ok(base_url) = reqwest::Url::parse(crate::cloud_read::CLOUD_BASE_URL) else {
+            return false;
+        };
+        reqwest::cookie::CookieStore::cookies(
+            self.identity.transport().cookie_jar().as_ref(),
+            &base_url,
+        )
+        .and_then(|hdr| hdr.to_str().ok().map(str::to_owned))
+        .is_some_and(|header| {
+            header.split(';').any(|pair| {
+                let mut parts = pair.trim().splitn(2, '=');
+                matches!(parts.next().map(str::trim), Some("sessionid" | "seahub_auth"))
+                    && parts.next().is_some_and(|v| !v.trim().is_empty())
+            })
+        })
+    }
+
     async fn try_bootstrap_cloud_sso_session(&mut self) {
-        let login_url = format!(
-            "{}{}",
-            crate::cloud_read::CLOUD_BASE_URL,
-            crate::cloud_read::CLOUD_SSO_LOGIN_PATH
-        );
-        let _ = self.bootstrap_tsinghua_sso_url(&login_url).await;
+        for path in [
+            crate::cloud_read::CLOUD_SSO_LOGIN_PATH,
+            "/sso/",
+            "/oauth/login/",
+        ] {
+            let login_url = format!("{}{}", crate::cloud_read::CLOUD_BASE_URL, path);
+            let _ = self.bootstrap_tsinghua_sso_url(&login_url).await;
+            if self.has_cloud_session_cookie() {
+                break;
+            }
+        }
         self.ensure_cloud_csrf_cookie().await;
     }
 
@@ -26789,10 +27060,13 @@ impl CampusRuntime {
                         && !submitted_identity_form
                         && let Some(public_key) = evidence.sm2_public_key
                         && let Some(ref user) = user
-                        && let Some(raw_pw) = self.primary_password.clone()
+                        && let Some(password) = self
+                            .primary_password
+                            .clone()
+                            .map(zeroize::Zeroizing::new)
+                            .or_else(|| self.load_private_credential_for_boundary(&user.username).map(zeroize::Zeroizing::new))
                     {
                         submitted_identity_form = true;
-                        let password = zeroize::Zeroizing::new(raw_pw);
                         if let Ok(wire_pw) = encrypt_password(&password, &public_key.value) {
                             let wire_pw = zeroize::Zeroizing::new(wire_pw);
                             let input = portal_roam_login_input(
@@ -29822,5 +30096,88 @@ mod cloud_transfer_tests {
             "final.pdf"
         );
         assert!(resolve_cloud_upload_filename(Path::new("/tmp/report.pdf"), Some("../bad")).is_err());
+    }
+
+    #[test]
+    fn public_error_preserves_cloud_card_and_student_id_messages() {
+        assert_eq!(
+            super::public_error("清华云盘会话建立失败: 需要重新登录".to_owned()),
+            "清华云盘会话未建立或已过期，请先登录清华云盘"
+        );
+        assert_eq!(
+            super::public_error("seafile upstream error".to_owned()),
+            "清华云盘服务暂时不可用，请稍后重试"
+        );
+        assert_eq!(
+            super::public_error("card_read_account_mismatch".to_owned()),
+            "校园卡账号绑定校验失败，请重新建立"
+        );
+        assert_eq!(
+            super::public_error("card_session_expired".to_owned()),
+            "校园卡服务会话已过期，请重新建立"
+        );
+        assert_eq!(
+            super::public_error("未能获取当前账号学号，请重新登录".to_owned()),
+            "未能获取当前账号学号，请先完成信息门户认证后重试"
+        );
+    }
+
+    #[test]
+    fn enrich_library_areas_with_building_seats_fills_missing_counts() {
+        let mut areas = vec![
+            crate::library_read::LibraryAreaDto {
+                id: 35,
+                name: "北馆(李文正馆)".to_owned(),
+                name_merge: None,
+                english_name: None,
+                english_name_merge: None,
+                is_valid: Some(true),
+                total_count: None,
+                unavailable_space: None,
+                available_count: None,
+                point_x: None,
+                point_y: None,
+                child_areas: vec![],
+            },
+            crate::library_read::LibraryAreaDto {
+                id: 41,
+                name: "文科图书馆".to_owned(),
+                name_merge: None,
+                english_name: None,
+                english_name_merge: None,
+                is_valid: Some(true),
+                total_count: Some(500),
+                unavailable_space: Some(380),
+                available_count: Some(120),
+                point_x: None,
+                point_y: None,
+                child_areas: vec![],
+            },
+        ];
+        let buildings = vec![
+            crate::library_traffic_read::LibraryBuildingSeats {
+                building_name: "北馆(李文正馆)".to_owned(),
+                area_id: Some(35),
+                total_seats: 1200,
+                available_seats: 450,
+                occupied_seats: 750,
+                booking_url: None,
+            },
+            crate::library_traffic_read::LibraryBuildingSeats {
+                building_name: "文科图书馆".to_owned(),
+                area_id: Some(41),
+                total_seats: 600,
+                available_seats: 200,
+                occupied_seats: 400,
+                booking_url: None,
+            },
+        ];
+        super::enrich_library_areas_with_building_seats(&mut areas, &buildings);
+        assert_eq!(areas[0].total_count, Some(1200));
+        assert_eq!(areas[0].available_count, Some(450));
+        assert_eq!(areas[0].unavailable_space, Some(750));
+        // Existing positive counts are preserved
+        assert_eq!(areas[1].total_count, Some(500));
+        assert_eq!(areas[1].available_count, Some(120));
     }
 }

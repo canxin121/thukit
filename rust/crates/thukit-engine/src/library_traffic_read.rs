@@ -134,11 +134,27 @@ impl LibraryTrafficAdapter {
     pub async fn fetch_occupancy_snapshot(
         &self,
     ) -> Result<LibraryOccupancySnapshot, LibraryTrafficError> {
-        let ((used_seats, total_seats), in_library_count, buildings) = tokio::try_join!(
+        let (seat_res, inside_res, buildings_res) = tokio::join!(
             self.fetch_seat_summary(),
             self.fetch_in_library_count(),
             self.fetch_building_seats(),
-        )?;
+        );
+        let buildings = buildings_res.unwrap_or_default();
+        let (used_seats, total_seats) = match seat_res {
+            Ok(pair) => pair,
+            Err(err) => {
+                if inside_res.is_err() && buildings.is_empty() {
+                    return Err(err);
+                }
+                let total: u32 = buildings.iter().map(|b| b.total_seats).sum();
+                let used: u32 = buildings.iter().map(|b| b.occupied_seats).sum();
+                (used, total)
+            }
+        };
+        let in_library_count = match inside_res {
+            Ok(count) => count,
+            Err(_) => 0,
+        };
         Ok(LibraryOccupancySnapshot {
             in_library_count,
             used_seats,

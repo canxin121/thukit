@@ -275,10 +275,11 @@ pub(super) async fn update_phone(
         ));
     };
     let normalized = validated_phone.expose().to_owned();
+    let student_id = runtime.resolve_student_id_for_user(&user).await?;
     let adapter = write_adapter(runtime)?;
     let Ok(plan) = adapter
         .profile()
-        .update_phone_request(validated_phone, &user.username)
+        .update_phone_request(validated_phone, &student_id)
     else {
         return Err(runtime.record_business_failure(
             "sports",

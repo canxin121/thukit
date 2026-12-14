@@ -711,6 +711,10 @@ impl LibraryReadAdapter {
         &self.transport
     }
 
+    pub(crate) fn base_url(&self) -> &Url {
+        &self.base_url
+    }
+
     pub fn profile(&self) -> LibraryReadProfile {
         self.profile
     }

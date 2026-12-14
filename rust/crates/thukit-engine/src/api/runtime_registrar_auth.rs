@@ -77,7 +77,15 @@ impl CampusRuntime {
         if !self.stage_auto_detection || self.stage_selection_explicit || self.stage_detected {
             return;
         }
-        if let Some(stage) = academic_stage_from_student_id(&user.username) {
+        let stage = self
+            .cached_student_id_for(&user.username)
+            .and_then(academic_stage_from_student_id)
+            .or_else(|| {
+                self.cached_info_profile_for(&user.username)
+                    .and_then(|profile| profile.academic_stage.as_deref())
+                    .and_then(crate::info_profile_enrichment::academic_stage_from_label)
+            });
+        if let Some(stage) = stage {
             self.stage = stage;
             self.stage_detected = true;
             self.sync_fast_cache_context();

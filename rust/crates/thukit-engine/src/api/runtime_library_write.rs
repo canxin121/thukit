@@ -353,7 +353,8 @@ pub(super) async fn book_seat(
     // The account's own id enters the request here and nowhere else.  The
     // adapter re-validates it as an all-digit student id before it can become a
     // form value.
-    let outcome = adapter.book_seat(&plan, &user.username).await;
+    let student_id = runtime.resolve_student_id_for_user(&user).await?;
+    let outcome = adapter.book_seat(&plan, &student_id).await;
     let status = finish_write(runtime, "library_booking", outcome)?;
     // The service confirmed the booking, so this seat is no longer part of the
     // inventory this Runtime may book from and the caller's seat handle must not
@@ -403,7 +404,8 @@ pub(super) async fn cancel_booking(
         }
     };
     debug_assert_eq!(plan.operation, LibraryWriteOperation::CancelBooking);
-    let outcome = adapter.cancel_booking(&plan, &user.username).await;
+    let student_id = runtime.resolve_student_id_for_user(&user).await?;
+    let outcome = adapter.cancel_booking(&plan, &student_id).await;
     let status = finish_write(runtime, "library_booking", outcome)?;
     // The service itself confirmed the cancellation, so this selector retires:
     // the same row cannot be cancelled twice without a fresh reservation read.

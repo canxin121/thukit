@@ -450,6 +450,17 @@ impl InfoSessionAdapter {
         user: &UserIdentity,
         initialize_resource: bool,
     ) -> Result<CsrfToken, InfoSessionError> {
+        self.probe_portal_account_with_handoff_profile(user, initialize_resource, None)
+            .await
+            .map(|(csrf, _)| csrf)
+    }
+
+    pub(crate) async fn probe_portal_account_with_handoff_profile(
+        &self,
+        user: &UserIdentity,
+        initialize_resource: bool,
+        bound_student_id: Option<&str>,
+    ) -> Result<(CsrfToken, Option<InfoUserProfile>), InfoSessionError> {
         if user.username.trim().is_empty() {
             return Err(InfoSessionError::IdentityUserMissing);
         }
@@ -496,8 +507,9 @@ impl InfoSessionAdapter {
         if is_login_page(&final_url, content_type.as_deref(), &body) {
             return Err(InfoSessionError::LoginRequired);
         }
-        validate_portal_account(&body, &user.username)?;
-        Ok(csrf)
+        validate_portal_account_with_binding(&body, &user.username, bound_student_id)?;
+        let profile = parse_portal_user_profile(&body).ok();
+        Ok((csrf, profile))
     }
 
     async fn initialize_portal_resource(&self) -> Result<(), InfoSessionError> {
@@ -3284,8 +3296,23 @@ fn portal_resource_redirect_route_class(config: &InfoWebVpnConfig, url: &Url) ->
     }
 }
 
+pub(crate) fn is_numeric_student_id(value: &str) -> bool {
+    let trimmed = value.trim();
+    !trimmed.is_empty() && trimmed.bytes().all(|b| b.is_ascii_digit())
+}
+
+#[cfg(test)]
 fn validate_portal_account(body: &str, expected: &str) -> Result<(), InfoSessionError> {
-    if body.len() > 1024 * 1024 || expected.trim().is_empty() {
+    validate_portal_account_with_binding(body, expected, None)
+}
+
+fn validate_portal_account_with_binding(
+    body: &str,
+    expected: &str,
+    bound_student_id: Option<&str>,
+) -> Result<(), InfoSessionError> {
+    let expected = expected.trim();
+    if body.len() > 1024 * 1024 || expected.is_empty() {
         return Err(InfoSessionError::PortalAccountResponse);
     }
     let value: serde_json::Value = serde_json::from_str(body.trim_start_matches('\u{feff}'))
@@ -3324,17 +3351,48 @@ fn validate_portal_account(body: &str, expected: &str) -> Result<(), InfoSession
         tracing::warn!(target: "thukit::auth", event = "portal_account_proof_failed", reason);
         return Err(InfoSessionError::PortalAccountResponse);
     }
-    let actual = envelope
+    let obj = envelope
         .get("object")
+        .and_then(serde_json::Value::as_object);
+    let actual = obj
         .and_then(|v| v.get("ryh"))
         .and_then(serde_json::Value::as_str)
-        .filter(|v| !v.trim().is_empty())
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
         .ok_or_else(|| {
             tracing::warn!(target: "thukit::auth", event = "portal_account_proof_failed", reason = "portal_account_user_field_missing");
             InfoSessionError::PortalAccountResponse
         })?;
-    if actual != expected {
-        return Err(InfoSessionError::PortalAccountMismatch);
+    if is_numeric_student_id(expected) {
+        if actual != expected {
+            return Err(InfoSessionError::PortalAccountMismatch);
+        }
+    } else if let Some(bound) = bound_student_id.map(str::trim).filter(|v| !v.is_empty()) {
+        if actual != bound {
+            return Err(InfoSessionError::PortalAccountMismatch);
+        }
+    } else if actual != expected {
+        if !is_numeric_student_id(actual) {
+            return Err(InfoSessionError::PortalAccountMismatch);
+        }
+        // When logged in via an English username alias (e.g. `zhang-xd26`),
+        // `grjbxx.object.ryh` carries the numeric student/staff ID. If an
+        // explicit username field is also present, verify it matches.
+        if let Some(obj) = obj {
+            let explicit_username = ["yhm", "username", "userName", "loginName"]
+                .iter()
+                .find_map(|key| {
+                    obj.get(*key)
+                        .and_then(serde_json::Value::as_str)
+                        .map(str::trim)
+                        .filter(|v| !v.is_empty())
+                });
+            if let Some(actual_user) = explicit_username {
+                if !actual_user.eq_ignore_ascii_case(expected) {
+                    return Err(InfoSessionError::PortalAccountMismatch);
+                }
+            }
+        }
     }
     Ok(())
 }
@@ -4054,5 +4112,32 @@ mod info_session_extra_tests {
         assert!(extract_app_redirect_yyfw_id("   ").is_err());
         assert!(extract_app_redirect_yyfw_id("https://info.tsinghua.edu.cn/other").is_err());
         assert!(extract_app_redirect_yyfw_id("bad/id").is_err());
+    }
+
+    #[test]
+    fn validate_portal_account_with_binding_supports_english_username_and_guards_mismatch() {
+        let body = r#"{"result":"success","object":{"ryh":"2026210001","xm":"张晓东","yhm":"zhang-xd26"}}"#;
+        // English alias with no prior bound student ID succeeds when ryh is numeric and yhm matches
+        assert!(validate_portal_account_with_binding(body, "zhang-xd26", None).is_ok());
+        // English alias with matching bound student ID succeeds
+        assert!(
+            validate_portal_account_with_binding(body, "zhang-xd26", Some("2026210001")).is_ok()
+        );
+        // English alias with mismatched bound student ID fails
+        assert!(matches!(
+            validate_portal_account_with_binding(body, "zhang-xd26", Some("2026219999")),
+            Err(InfoSessionError::PortalAccountMismatch)
+        ));
+        // English alias with explicit yhm mismatch fails
+        assert!(matches!(
+            validate_portal_account_with_binding(body, "other-user26", None),
+            Err(InfoSessionError::PortalAccountMismatch)
+        ));
+        // Numeric username still requires exact ryh match
+        assert!(validate_portal_account_with_binding(body, "2026210001", None).is_ok());
+        assert!(matches!(
+            validate_portal_account_with_binding(body, "2026219999", None),
+            Err(InfoSessionError::PortalAccountMismatch)
+        ));
     }
 }

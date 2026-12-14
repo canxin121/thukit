@@ -336,7 +336,7 @@ impl CampusCardClient {
         self.probe_session_detailed().await.map_err(map_probe_error)
     }
 
-    async fn probe_session_detailed(&self) -> Result<CampusCardSession, CampusCardAdapterError> {
+    pub(crate) async fn probe_session_detailed(&self) -> Result<CampusCardSession, CampusCardAdapterError> {
         let result = self.post_json(SESSION_PATH, json!({})).await?;
         let result_data = decode_result_data(&result.body)?;
         let object = result_data
@@ -852,6 +852,10 @@ struct CardHttpResponse {
 const MAX_WRITE_RESPONSE_BYTES: usize = 64 * 1024;
 
 impl CampusCardSession {
+    pub(crate) fn account_serial(&self) -> &str {
+        &self.account_serial
+    }
+
     fn account_binding(&self) -> Result<CampusCardAccountBinding, CampusCardAdapterError> {
         CampusCardAccountBinding::new(&self.account_serial)
             .map_err(|_| CampusCardAdapterError::SessionExpired)
