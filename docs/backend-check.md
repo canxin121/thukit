@@ -8,7 +8,7 @@
 export THUKIT_USERNAME="你的学号"
 export THUKIT_PASSWORD="你的密码"
 
-# 可选：网络自助账号密码与统一认证不同时再设置（默认复用上方账号密码）
+# 网络自助账号（非学号）与密码，验证网络自助用例时单独设置
 # export THUKIT_USEREG_USERNAME="..."
 # export THUKIT_USEREG_PASSWORD="..."
 

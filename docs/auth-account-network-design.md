@@ -26,21 +26,7 @@ WebVPN、Learn、教务、校园卡等仍然可以有业务 Cookie 和服务证�
 
 同一个 username 出现在两个 Auth 域或连接资料中，也必须视为不同用途。密码相同与否不由 SDK 推测，不联动覆盖。
 
-## 2. 当前实现说明了哪些需要改动的边界
-
-- `UseregPendingLogin` 已同时持有 USEREG 输入凭据和 `identity_owner`。登录完成后用 USEREG 输入账号做账户确认，而非强制等于统一身份账号。这是应保留的双主体基础。
-- USEREG 登录目前要求统一身份与 WebVPN 前置证明，且使用共享的受控 transport。独立业务账号不意味着已具备无前置条件的直连路径。
-- 当前 Runtime 的 TUNet 登录已不再调用 `begin_authentication` 或 `mark_authenticated`。请求复用 Runtime 的 `CampusHttpTransport`；成功后仅把账号、IPv4 和 client 放入本进程的 `TunetConnectionTarget`，供同进程的一次显式断开使用。
-- `load_tunet_status` 无需任何 Auth 槽或 TUNet session 即可只读检查当前 IPv4；如果地址变化，会废止旧断开目标并为新地址重新观测。Tsinghua Secure 仍由操作系统管理，不能从本机有 IP 推断其 Wi-Fi 身份。
-- TUNet 已从 `protocol::ServiceId` 与 `SessionRegistry` 移除；门户响应以 `Service::Network` 标识，不会进入 Auth 恢复或服务快照。兼容目录把 TUNet 的来源标成 `local_network_context`，并只在进程内断开目标存在时公布断开能力。
-- 兼容层旧 `CampusRuntime::logout()` 仍表示全局重置；新 SDK 已将 `Identity`、`SelfService` 与 `logout_all()` 分开。Identity 注销会一并废止其派生业务证明；如果 SelfService 账号仍被选中，它保留为 `Expired`，明确表示 B 的选择还在、共享 Identity/WebVPN 通道已经关闭。SelfService 单域注销只清除 B 的会话、挑战和设备目标，不影响 A 或共享 transport。
-- 当前凭据记录带学段字段，明显面向统一身份。添加 USEREG 和连接资料时，需要新用途命名空间，不能按 username 直接复用现有记录。
-
-证据：[当前 Runtime 中的认证与网络实现](../rust/crates/thukit-engine/src/api/runtime.rs)、[凭据存储实现](../rust/crates/thukit-engine/src/credential_store.rs)。
-
-以上是当前源码边界变化；真实账号登录、验证码、Portal 连接和系统 Wi-Fi 配置均未执行。Rust API 已有 Client 生命周期内的资料编辑、版本绑定的显式表单填充，以及要求同一 Client 和当前资料版本引用的显式 Portal 连接/断开操作。Auth 凭据、Identity 快照和 NetworkProfile 分别使用宿主选择目录中的普通 JSON 文件；Flutter facade 不依赖系统安全存储插件。Portal facade 目前只做了无凭据边界测试，未真实连接。App 尚无面向用户的网络资料页面，也没有操作系统 802.1X 配置能力。
-
-## 3. 公共 API 的归属
+## 2. 公共 API 的归属
 
 ```text
 Client
@@ -64,7 +50,7 @@ Client
 
 所有入口借用同一个 Rust Client/Runtime。账号域的区分不需要创建第二个 Runtime，更不允许绕过共享 transport 做额外登录或并发压测。
 
-## 4. Auth 的两个账号如何建模
+## 3. Auth 的两个账号如何建模
 
 ### 4.1 公共状态中不再有唯一全局 username
 
@@ -141,7 +127,7 @@ Identity、SelfService 分别维护账号代次和注销权威；共享访问通
 
 显式注销后写入对应域的持久注销权威，抑制后台恢复。保留下来的自动填写资料不是“下一次读取自动重新登录”的许可。
 
-## 5. 校园网连接只保留三类状态
+## 4. 校园网连接只保留三类状态
 
 ### 5.1 可选持久化的 NetworkProfile
 
@@ -190,7 +176,7 @@ pub enum NetworkConnectOutcome {
 
 `NetworkConnectOutcome` 不会变成 `AuthStep::Authenticated`，也不改写两个账号的 `automatic_recovery_enabled`。
 
-## 6. 保存、自动填写与连接三步分开
+## 5. 保存、自动填写与连接三步分开
 
 ### 6.1 保存策略
 
@@ -246,7 +232,7 @@ if let Some(password) = password.as_ref() {
 
 现有 srun 实现只接受 `Portal` 资料，不能把系统 EAP 密码自动送入门户请求。反向也不能把 Portal 凭据写入 Tsinghua Secure 的系统网络配置。切换/删除一个资料不影响另一个用途的凭据；删除 ThuKit 资料也不声称清除了系统 Wi-Fi 中已有的配置。
 
-## 7. 持久化按用途与账号隔离
+## 6. 持久化按用途与账号隔离
 
 ### 7.1 逻辑键必须包含用途
 
@@ -299,7 +285,7 @@ UI 如需“清除本机所有资料”，提供范围明确的单独动作。�
 
 文件清理失败时，已经注销的在线权限不能重新生效；持久注销权威继续阻止恢复，同时向调用者报告未完成的清理。不把物理删除失败显示为“全部已清除”。
 
-## 8. 操作影响矩阵
+## 7. 操作影响矩阵
 
 以下是新 API 的默认语义。是否保存密码始终由各用途的显式选择决定。
 
@@ -321,7 +307,7 @@ UI 如需“清除本机所有资料”，提供范围明确的单独动作。�
 
 USEREG 的 `self_service().disconnect_device(DeviceRef)` 可能断开其他在线设备，属于 B 名下的业务操作。它不能复用 `network().disconnect` 的本机目标引用，也不能由网络状态页面自动执行。
 
-## 9. 应用启动和界面状态
+## 8. 应用启动和界面状态
 
 ### 9.1 启动流程
 
@@ -354,19 +340,7 @@ Flutter 分别维护 IdentityAuth、SelfServiceAuth、NetworkConnection 和 Netw
 
 认证正确性、Cookie、恢复策略、资料密文读取和实际网络操作留在 Rust。Flutter 负责输入、选择资料、显式提交和渲染返回的结构化状态。
 
-## 10. 落地顺序
-
-1. **先定域和返回类型**：`AuthDomain` 只有两项；定义双账号状态、本机连接资料、操作结果与观测类型，更新 Rustdoc 和方法迁移表。
-2. **保留并显式化 USEREG 双主体保护**：拆出其账号槽与代次，保留 `identity_owner` 所代表的访问通道约束；补齐 A/B 不同与同 username 不同用途的契约。
-3. **把 TUNet 从 Auth 注册/恢复链移出**：将当前 username/IP 状态改为受限短期连接上下文；成功后返回连接结果，不写 `Authenticated`。网络读取也不刷新身份恢复快照。
-4. **增加本机连接资料存储和填写接口（首批完成）**：Rust 已分开建模 Portal 与 `SystemWifiEap`、可选密码、资料版本与显式 `NetworkProfilePassword` 填写边界；默认 memory-only。显式持久化写入宿主选择目录中的普通 JSON 文件；不接入系统凭据存储，也不做文件加密。待完成：App 接入、默认资料选择和产品 UI；保存/填写本身不联网，也不改写 OS Wi-Fi 配置。
-5. **拆分注销和恢复**：两个域分别维护权威，加入上述依赖失效矩阵；保留旧 bridge 的明确兼容包装。
-6. **更新 Flutter/CLI 消费与生成代码（进行中）**：新的 FRB 绑定与 Dart facade 已生成并覆盖 Auth 和本地资料首批方法，macOS 插件构建及无登录启动 smoke test 通过。THYou App 仍在 `v0.1.1` 旧 Runtime facade；在其它业务方法也迁入并通过同一 Client 提供前，不应在 App 中同时维护新旧 Rust Client。后续分别消费双账号状态和连接结果，系统 Wi-Fi 每个平台显式报告连接/配置能力和授权结果。只读网络定向用例不人为依赖两个账号都登录；全量验收的执行顺序不等于能力本身的认证依赖。
-7. **迁移保存格式并发布候选版本**：旧明确属于 Identity 的凭据只迁移到 Identity；没有已保存的 USEREG/网络密码就保持缺省，不能从 Identity 推测填充。持久化过的旧 TUNet 标志不能当作新账号会话或本次在线证明。
-
-`tunet` 可以继续作为遥测、功能目录和 CLI 用例的标识。迁出 Auth 指的是取消其持久账号/恢复语义，不是删除所有带 `tunet` 名称的协议实现或记录。
-
-## 11. 新增验证要求
+## 9. 架构约束与验证契约
 
 以下大多是未来实施时的新增契约，不是本轮已执行的验证结果。`DeviceRef` 的创建 Client/最新列表绑定、Debug 脱敏、刷新/失败/注销/成功断开失效及跨 Client 拒绝，已由本地 fixture 和外部 SDK 编译用例验证：
 
