@@ -2774,7 +2774,7 @@ pub(crate) use legacy_policy::parse_news_legacy_detail_for_url;
 #[path = "info_news_catalog.rs"]
 mod catalog;
 pub(crate) use catalog::channels_observed_on_news_page;
-pub use catalog::{NewsChannelOption, NewsSourceOption, parse_news_channels, parse_news_sources};
+pub use catalog::{NewsChannelOption, NewsSourceOption, parse_news_sources};
 
 #[path = "info_news_personal.rs"]
 mod personal;

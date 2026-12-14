@@ -24,9 +24,9 @@ use crate::{
     info::{InfoError, InfoParameterEncoding, InfoPortalProfile},
     info_client::{InfoClient, InfoClientConfig, InfoClientError, InfoHtmlClassification},
     info_news::{
-        NewsChannelOption, NewsDetail, NewsFeedKind, NewsItem, NewsPage, NewsParseError,
+        NewsDetail, NewsFeedKind, NewsItem, NewsPage, NewsParseError,
         NewsProfile, NewsRequestPlan, NewsSearchInput, NewsSourceOption, NewsSubscriptionRule,
-        NewsWriteOutcome, parse_news_channels, parse_news_detail, parse_news_favorite_page,
+        NewsWriteOutcome, parse_news_detail, parse_news_favorite_page,
         parse_news_page, parse_news_pdf, parse_news_sources, parse_news_subscription_page,
         parse_news_subscriptions, parse_news_system_pdf,
     },
@@ -48,7 +48,6 @@ const DEFAULT_PORTAL_REDIRECT_PATH: &str =
 const DEFAULT_PDF_STREAM_PATH: &str = "/b/info/wj/downloadPdfStream";
 const DEFAULT_SYSTEM_PDF_PATH: &str = "/tsinghua.war/yct.www.api/publish";
 const NEWS_SOURCES_PATH: &str = "/b/info/gxfw_fg/common/querySubscribeInformationUnitList";
-const NEWS_CHANNELS_PATH: &str = "/b/info/xxfb_fg/teacher/lm/subscribe/getlmListByDwh";
 const NEWS_SUBSCRIPTIONS_PATH: &str = "/b/info/gxfw_fg/common/querySubscribeConditionNameList/XXFB";
 const NEWS_FAVORITES_PATH: &str = "/b/info/gxfw_fg/common/queryFavoriteXxfbPageList";
 const NEWS_SUBSCRIPTION_FEED_PATH: &str = "/b/info/gxfw_fg/common/querySubscribeInfomationPageList";
@@ -1368,16 +1367,6 @@ impl InfoSessionAdapter {
         parse_news_sources(&body).map_err(map_news_detail_error)
     }
 
-    pub async fn fetch_news_channels(
-        &self,
-        coordinator: &SessionCoordinator,
-    ) -> Result<Vec<NewsChannelOption>, InfoSessionError> {
-        let body = self
-            .read_news_catalog(coordinator, NEWS_CHANNELS_PATH, false)
-            .await?;
-        parse_news_channels(&body).map_err(map_news_detail_error)
-    }
-
     /// One fixed INFO subscription list. The server's rule IDs remain in
     /// Rust; neither Flutter nor a log receives the underlying request URL.
     pub async fn fetch_news_subscriptions(
@@ -1600,11 +1589,7 @@ impl InfoSessionAdapter {
             .map(|value| value.to_str().map(str::to_owned))
             .transpose()
             .map_err(|_| InfoSessionError::NewsUnexpectedOrigin)?;
-        let business_stage = if path == NEWS_SOURCES_PATH {
-            "info_catalog_sources"
-        } else {
-            "info_catalog_channels"
-        };
+        let business_stage = "info_catalog_sources";
         tracing::info!(target: "thukit::validation", event = "info_catalog_response",
             business_stage, http_status = status.as_u16(), redirect_present = location.is_some());
         let content_type = response

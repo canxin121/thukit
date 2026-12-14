@@ -9765,18 +9765,15 @@ impl CampusRuntime {
     async fn fetch_info_news_catalog_once(
         adapter: &InfoSessionAdapter,
         coordinator: &SessionCoordinator,
-    ) -> Result<
-        (
-            Vec<NewsSourceOption>,
-            Result<Vec<NewsChannelOption>, InfoSessionError>,
-        ),
-        InfoSessionError,
-    > {
+    ) -> Result<(Vec<NewsSourceOption>, Vec<NewsChannelOption>), InfoSessionError> {
         // Both requests share the same proven INFO session and cookie jar.
         // Keep the CSRF bootstrap serial so one request cannot race a cookie
-        // refresh performed by the other.
+        // refresh performed by the other. Channels are derived directly from
+        // the latest live news page since the legacy channel-directory route
+        // no longer exists upstream.
         let sources = adapter.fetch_news_sources(coordinator).await?;
-        let channels = adapter.fetch_news_channels(coordinator).await;
+        let page = adapter.fetch_news_list(coordinator, 1, 30, None, None).await?;
+        let channels = crate::info_news::channels_observed_on_news_page(&page);
         Ok((sources, channels))
     }
 
@@ -9805,9 +9802,7 @@ impl CampusRuntime {
                 return self.fail("INFO 新闻目录账号会话未确认");
             }
             let mut result = Self::fetch_info_news_catalog_once(adapter, &self.coordinator).await;
-            if matches!(&result, Err(InfoSessionError::LoginRequired))
-                || matches!(&result, Ok((_, Err(InfoSessionError::LoginRequired))))
-            {
+            if matches!(&result, Err(InfoSessionError::LoginRequired)) {
                 self.invalidate_service_session(ServiceId::Info);
                 self.refresh_nonacademic_service_after_expiry(ServiceId::Info)
                     .await
@@ -9816,9 +9811,7 @@ impl CampusRuntime {
                     return self.fail("INFO 新闻目录续接后会话未建立");
                 };
                 result = Self::fetch_info_news_catalog_once(adapter, &self.coordinator).await;
-                if matches!(&result, Err(InfoSessionError::LoginRequired))
-                    || matches!(&result, Ok((_, Err(InfoSessionError::LoginRequired))))
-                {
+                if matches!(&result, Err(InfoSessionError::LoginRequired)) {
                     self.invalidate_service_session(ServiceId::Info);
                     return self.fail("INFO 新闻目录会话仍已过期，请重新登录");
                 }
@@ -9826,57 +9819,6 @@ impl CampusRuntime {
             let (sources, channels) = result.map_err(|error| {
                 self.record_business_failure("info", "info_news_catalog", info_failure_code(&error))
             })?;
-            let (channels, status, channel_error) = match channels {
-                Ok(channels) => (channels, "ready", None),
-                Err(InfoSessionError::NewsHttpStatus { status })
-                    if status == reqwest::StatusCode::NOT_FOUND =>
-                {
-                    // The pinned reference directory route is gone on the
-                    // current server. Only IDs from a freshly verified news
-                    // page may become partial filter options; this never
-                    // claims to be the complete channel catalog.
-                    let observed = self
-                        .info_adapter
-                        .as_ref()
-                        .ok_or("INFO 服务会话未建立")?
-                        .fetch_news_list(&self.coordinator, 1, 30, None, None)
-                        .await;
-                    let (observed, warning) = match observed {
-                        Ok(page) => {
-                            let channels = crate::info_news::channels_observed_on_news_page(&page);
-                            let warning = if channels.is_empty() {
-                                "INFO 栏目目录接口不存在；最新新闻中未发现可筛选栏目"
-                            } else {
-                                "INFO 栏目目录接口不存在；仅显示最新新闻中已发现的栏目"
-                            };
-                            (channels, warning)
-                        }
-                        Err(InfoSessionError::LoginRequired) => {
-                            self.invalidate_service_session(ServiceId::Info);
-                            return self.fail("INFO 新闻栏目候选读取时会话已过期，请重新建立");
-                        }
-                        Err(error) => {
-                            let _ = self.record_business_failure(
-                                "info",
-                                "info_news_catalog_observed",
-                                info_failure_code(&error),
-                            );
-                            (
-                                Vec::new(),
-                                "INFO 栏目目录接口不存在，最新新闻栏目候选读取失败；当前仅可按来源筛选",
-                            )
-                        }
-                    };
-                    (observed, "partial", Some(warning.to_owned()))
-                }
-                Err(error) => {
-                    return Err(self.record_business_failure(
-                        "info",
-                        "info_news_catalog",
-                        info_failure_code(&error),
-                    ));
-                }
-            };
             self.allow_live_operation()?;
             if !self.service_session_is_proven(ServiceId::Identity)
                 || !self.service_session_is_proven(ServiceId::Info)
@@ -9909,8 +9851,8 @@ impl CampusRuntime {
                     .collect(),
                 generated_at: Utc::now().to_rfc3339(),
                 source: "live".to_owned(),
-                status: status.to_owned(),
-                channel_error,
+                status: "ready".to_owned(),
+                channel_error: None,
             })
         })
         .await

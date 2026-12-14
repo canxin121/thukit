@@ -101,36 +101,9 @@ pub fn parse_news_sources(body: &str) -> Result<Vec<NewsSourceOption>, NewsParse
     Ok(options)
 }
 
-/// Reference shape: `object.lmlist: [{id, title_zh, title_en}]`.
-pub fn parse_news_channels(body: &str) -> Result<Vec<NewsChannelOption>, NewsParseError> {
-    const KIND: &str = "channels";
-    let object = catalog_object(body, KIND)?;
-    let rows = object
-        .as_object()
-        .and_then(|object| object.get("lmlist"))
-        .and_then(Value::as_array)
-        .ok_or_else(|| malformed(KIND))?;
-    if rows.len() > MAX_OPTIONS {
-        return Err(malformed(KIND));
-    }
-    let mut seen = HashSet::new();
-    let mut options = Vec::with_capacity(rows.len());
-    for row in rows {
-        let row = row.as_object().ok_or_else(|| malformed(KIND))?;
-        let id = option_id(row.get("id").ok_or_else(|| malformed(KIND))?, KIND)?;
-        let title = option_label(row.get("title_zh").ok_or_else(|| malformed(KIND))?, KIND)?;
-        if !seen.insert(id.clone()) {
-            return Err(malformed(KIND));
-        }
-        options.push(NewsChannelOption { id, title });
-    }
-    Ok(options)
-}
-
-/// The retired channel-directory route cannot prove a complete catalog. A
-/// successful live news page can still prove the channel IDs actually present
-/// on that page. Names are reference taxonomy labels; unknown IDs stay as
-/// their server-provided IDs. The caller must keep the result `partial`.
+/// Derives filterable channel options from channel IDs observed on a live
+/// INFO news page. Names use reference taxonomy labels; unknown IDs stay as
+/// their server-provided IDs.
 pub(crate) fn channels_observed_on_news_page(page: &NewsPage) -> Vec<NewsChannelOption> {
     let mut seen = HashSet::new();
     page.items
