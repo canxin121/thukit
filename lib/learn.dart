@@ -21,6 +21,7 @@ export 'thukit.dart'
         LearnHomeworkAttachment,
         LearnHomeworkAttachmentKind,
         LearnHomeworkDetail,
+        LearnHomeworkGradeReport,
         LearnHomeworkList,
         LearnHomeworkReference,
         LearnHomeworkState,

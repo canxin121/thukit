@@ -27,11 +27,15 @@ pub(crate) struct HomeworkAttachment {
     pub size: Option<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct HomeworkDetail {
     pub description: Option<String>,
     pub answer_content: Option<String>,
     pub submitted_content: Option<String>,
+    pub grade: Option<f64>,
+    pub grade_level: Option<String>,
+    pub grader_name: Option<String>,
+    pub grade_content: Option<String>,
     pub attachments: Vec<HomeworkAttachment>,
 }
 
@@ -205,12 +209,87 @@ fn parse_homework_view(body: &str) -> Result<HomeworkDetail, HomeworkDetailError
             attachments.push(HomeworkAttachment { kind, name, size });
         }
     }
+    let (grade, grade_level, grader_name, grade_content) = parse_grading_section(&document)?;
     Ok(HomeworkDetail {
         description: None,
         answer_content,
         submitted_content,
+        grade,
+        grade_level,
+        grader_name,
+        grade_content,
         attachments,
     })
+}
+
+fn parse_grading_section(
+    document: &Html,
+) -> Result<(Option<f64>, Option<String>, Option<String>, Option<String>), HomeworkDetailError> {
+    let boxbox = Selector::parse("div.boxbox").map_err(|_| HomeworkDetailError::Response)?;
+    let list_sel = Selector::parse("div.list").map_err(|_| HomeworkDetailError::Response)?;
+    let left_sel = Selector::parse("div.left").map_err(|_| HomeworkDetailError::Response)?;
+    let right_sel = Selector::parse("div.right").map_err(|_| HomeworkDetailError::Response)?;
+    let c55_sel = Selector::parse("div.c55").map_err(|_| HomeworkDetailError::Response)?;
+
+    let Some(grade_box) = document.select(&boxbox).nth(2) else {
+        return Ok((None, None, None, None));
+    };
+
+    let mut grade: Option<f64> = None;
+    let mut grade_level: Option<String> = None;
+    let mut grader_name: Option<String> = None;
+    let mut grade_content: Option<String> = None;
+
+    for row in grade_box.select(&list_sel) {
+        let label = row
+            .select(&left_sel)
+            .next()
+            .map(|n| clean_text(n.text()))
+            .transpose()?
+            .flatten()
+            .unwrap_or_default();
+        let value = row
+            .select(&right_sel)
+            .next()
+            .map(|n| clean_text(n.text()))
+            .transpose()?
+            .flatten();
+        let Some(val) = value else {
+            continue;
+        };
+        if label.contains("成绩") || label.contains("分数") || label.eq_ignore_ascii_case("grade") {
+            let trimmed = val.trim().trim_end_matches('分').trim();
+            if let Ok(num) = trimmed.parse::<f64>() && num.is_finite() {
+                if num >= 0.0 {
+                    grade = Some(num);
+                } else {
+                    grade_level = crate::learn_todos::map_learn_grade_level_code(num.round() as i64)
+                        .map(str::to_owned);
+                }
+            } else if !trimmed.is_empty() {
+                grade_level = Some(trimmed.to_owned());
+            }
+        } else if label.contains("批阅人")
+            || label.contains("批改人")
+            || label.contains("教师")
+            || label.contains("助教")
+        {
+            grader_name = Some(val);
+        } else if label.contains("评语") || label.contains("批注") || label.eq_ignore_ascii_case("comment") {
+            grade_content = Some(val);
+        }
+    }
+
+    if grade_content.is_none() {
+        grade_content = grade_box
+            .select(&c55_sel)
+            .next()
+            .map(|n| clean_text(n.text()))
+            .transpose()?
+            .flatten();
+    }
+
+    Ok((grade, grade_level, grader_name, grade_content))
 }
 
 fn parse_homework_description(body: &str) -> Result<Option<String>, HomeworkDetailError> {
@@ -253,4 +332,38 @@ fn clean_text<'a>(
     }
     let normalized = text.split_whitespace().collect::<Vec<_>>().join(" ");
     Ok((!normalized.is_empty()).then_some(normalized))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_homework_view_extracts_grade_grader_and_comment() {
+        let html = r#"
+        <html><body>
+          <div class="boxbox">
+            <div class="list calendar clearfix"><div class="fl right"><div class="c55">题目说明</div></div></div>
+            <div class="list calendar clearfix"><div class="fl right"><div class="c55">参考答案</div></div></div>
+          </div>
+          <div class="boxbox">
+            <div class="right">提交时间</div>
+            <div class="right">状态</div>
+            <div class="right">这是我的作业解答</div>
+          </div>
+          <div class="boxbox">
+            <div class="list"><div class="left">成绩</div><div class="right">95.5 分</div></div>
+            <div class="list"><div class="left">批阅人</div><div class="right">陈老师</div></div>
+            <div class="list"><div class="left">评语</div><div class="right"><div class="c55">推导非常完整！</div></div></div>
+          </div>
+        </body></html>
+        "#;
+        let detail = parse_homework_view(html).expect("graded viewCj HTML should parse");
+        assert_eq!(detail.answer_content.as_deref(), Some("参考答案"));
+        assert_eq!(detail.submitted_content.as_deref(), Some("这是我的作业解答"));
+        assert_eq!(detail.grade, Some(95.5));
+        assert_eq!(detail.grade_level, None);
+        assert_eq!(detail.grader_name.as_deref(), Some("陈老师"));
+        assert_eq!(detail.grade_content.as_deref(), Some("推导非常完整！"));
+    }
 }

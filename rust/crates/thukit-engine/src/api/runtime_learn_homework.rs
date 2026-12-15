@@ -21,6 +21,54 @@ struct HomeworkSelection {
     course_id: String,
     student_id: String,
     base_id: Option<String>,
+    grade: Option<f64>,
+    grade_level: Option<String>,
+    grader_name: Option<String>,
+    grade_content: Option<String>,
+    graded_at: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct EnrichedLearnHomeworkDto {
+    pub selector: String,
+    pub title: String,
+    pub state: String,
+    pub due_at: String,
+    pub late_due_at: Option<String>,
+    pub submitted_at: Option<String>,
+    pub graded_at: Option<String>,
+    pub detail_available: bool,
+    pub grade: Option<f64>,
+    pub grade_level: Option<String>,
+    pub grader_name: Option<String>,
+    pub grade_content: Option<String>,
+    pub is_late_submission: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct EnrichedLearnHomeworkListDto {
+    pub course_id: String,
+    pub items: Vec<EnrichedLearnHomeworkDto>,
+    pub generated_at: String,
+    pub source: String,
+    pub status: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct EnrichedLearnHomeworkDetailDto {
+    pub selector: String,
+    pub description: Option<String>,
+    pub answer_content: Option<String>,
+    pub submitted_content: Option<String>,
+    pub grade: Option<f64>,
+    pub grade_level: Option<String>,
+    pub grader_name: Option<String>,
+    pub grade_content: Option<String>,
+    pub graded_at: Option<String>,
+    pub attachments: Vec<LearnHomeworkAttachmentDto>,
+    pub generated_at: String,
+    pub source: String,
+    pub status: String,
 }
 
 impl HomeworkRuntimeState {
@@ -171,12 +219,18 @@ pub(super) async fn list(
             return runtime.fail("网络学堂课程作业数据格式未确认，请稍后重试");
         };
         let selector = Uuid::new_v4().to_string();
+        let graded_at_str = record.graded_at.map(|date| date.to_rfc3339());
         selections.insert(
             selector.clone(),
             HomeworkSelection {
                 course_id: course_id.clone(),
                 student_id,
                 base_id: record.base_id.clone(),
+                grade: record.grade,
+                grade_level: record.grade_level.clone(),
+                grader_name: record.grader_name.clone(),
+                grade_content: record.grade_content.clone(),
+                graded_at: graded_at_str.clone(),
             },
         );
         items.push(LearnHomeworkDto {
@@ -278,6 +332,210 @@ pub(super) async fn detail(
         description: result.description,
         answer_content: result.answer_content,
         submitted_content: result.submitted_content,
+        attachments: result
+            .attachments
+            .into_iter()
+            .map(|file| LearnHomeworkAttachmentDto {
+                kind: file.kind.into(),
+                name: file.name,
+                size: file.size,
+            })
+            .collect(),
+        generated_at: Utc::now().to_rfc3339(),
+        source: "live".into(),
+        status: "ready".into(),
+    })
+}
+
+
+pub(super) async fn list_enriched(
+    runtime: &mut CampusRuntime,
+    course_id: String,
+) -> Result<EnrichedLearnHomeworkListDto, String> {
+    let course_id = course_id.trim().to_owned();
+    if course_id.is_empty() || course_id.len() > 256 || course_id.chars().any(char::is_control) {
+        return runtime.fail("网络学堂课程 ID 无效");
+    }
+    if runtime.learn_course_records.is_none() {
+        let evidence = runtime.capture_validation_learn_courses().await?;
+        if !evidence.ids().iter().any(|id| id == &course_id) {
+            return runtime.fail("网络学堂课程不在当前真实课程列表中");
+        }
+    } else if !runtime.learn_course_ids.iter().any(|id| id == &course_id) {
+        return runtime.fail("网络学堂课程不在当前真实课程列表中");
+    }
+    let (user, source) = prove_source(runtime).await?;
+    runtime
+        .learn_homework
+        .bind(&user, runtime.identity.transport());
+    runtime.learn_homework.clear();
+    let records = match source.list_learn_homework(&course_id).await {
+        Ok(records) => records,
+        Err(CampusTodoFailureKind::SessionExpired) => {
+            runtime.invalidate_learn_session();
+            return runtime.fail("学习平台服务会话已过期，请重新建立");
+        }
+        Err(CampusTodoFailureKind::Transport) => {
+            return runtime.fail("网络学堂课程作业网络连接失败，请稍后重试");
+        }
+        Err(CampusTodoFailureKind::HttpStatus) => {
+            return runtime.fail("网络学堂课程作业请求失败，请稍后重试");
+        }
+        Err(CampusTodoFailureKind::RouteDrift) => {
+            return runtime.fail("网络学堂课程作业来源路径未确认，已停止读取");
+        }
+        Err(CampusTodoFailureKind::BusinessFailure | CampusTodoFailureKind::MalformedResponse) => {
+            return runtime.fail("网络学堂课程作业数据格式未确认，请稍后重试");
+        }
+    };
+    if records.len() >= MAX_HOMEWORK {
+        return runtime.fail("课程作业达到单次读取上限，不能确认列表完整");
+    }
+    runtime.allow_live_operation()?;
+    if !runtime.service_session_is_proven(ServiceId::Identity)
+        || !runtime.service_session_is_proven(ServiceId::Learn)
+        || runtime
+            .coordinator
+            .registry()
+            .snapshot_for(ServiceId::Learn)
+            .user
+            .as_ref()
+            != Some(&user)
+    {
+        return runtime.fail("网络学堂账号会话未确认，请重新登录");
+    }
+    let mut items = Vec::with_capacity(records.len());
+    let mut selections = HashMap::new();
+    for record in records {
+        let (Some(student_id), Some(title), Some(due_at)) =
+            (record.student_id, record.title, record.due_at)
+        else {
+            return runtime.fail("网络学堂课程作业数据格式未确认，请稍后重试");
+        };
+        let selector = Uuid::new_v4().to_string();
+        let graded_at_str = record.graded_at.map(|date| date.to_rfc3339());
+        selections.insert(
+            selector.clone(),
+            HomeworkSelection {
+                course_id: course_id.clone(),
+                student_id,
+                base_id: record.base_id.clone(),
+                grade: record.grade,
+                grade_level: record.grade_level.clone(),
+                grader_name: record.grader_name.clone(),
+                grade_content: record.grade_content.clone(),
+                graded_at: graded_at_str.clone(),
+            },
+        );
+        items.push(EnrichedLearnHomeworkDto {
+            selector,
+            title,
+            state: match record.bucket {
+                crate::learn_todos::HomeworkBucket::Pending => "pending",
+                crate::learn_todos::HomeworkBucket::Submitted => "submitted",
+                crate::learn_todos::HomeworkBucket::Graded => "graded",
+            }
+            .into(),
+            due_at: due_at.to_rfc3339(),
+            late_due_at: record.late_due_at.map(|date| date.to_rfc3339()),
+            submitted_at: record.submitted_at.map(|date| date.to_rfc3339()),
+            graded_at: graded_at_str,
+            detail_available: record.base_id.is_some(),
+            grade: record.grade,
+            grade_level: record.grade_level,
+            grader_name: record.grader_name,
+            grade_content: record.grade_content,
+            is_late_submission: record.is_late_submission,
+        });
+    }
+    runtime.learn_homework.selections = selections;
+    runtime.learn_homework.selected_at = Some(std::time::Instant::now());
+    runtime.last_error = None;
+    runtime.persist_resume_state_after_live_read(&user, "learn");
+    Ok(EnrichedLearnHomeworkListDto {
+        course_id,
+        items,
+        generated_at: Utc::now().to_rfc3339(),
+        source: "live".into(),
+        status: "ready".into(),
+    })
+}
+
+pub(super) async fn detail_enriched(
+    runtime: &mut CampusRuntime,
+    selector: String,
+) -> Result<EnrichedLearnHomeworkDetailDto, String> {
+    let (user, source) = prove_source(runtime).await?;
+    let selected = runtime
+        .learn_homework
+        .selected(&user, &selector)
+        .cloned()
+        .ok_or("请先刷新当前课程作业列表，再打开详情")?;
+    if !runtime
+        .learn_homework
+        .transport
+        .as_ref()
+        .is_some_and(|transport| {
+            Arc::ptr_eq(
+                transport.cookie_jar(),
+                runtime.identity.transport().cookie_jar(),
+            )
+        })
+    {
+        runtime.learn_homework.clear();
+        return runtime.fail("网络学堂账号会话未确认，请重新登录");
+    }
+    let base_id = selected
+        .base_id
+        .as_deref()
+        .ok_or("本项作业未提供详情 ID，请在网络学堂查看")?;
+    let result = match source
+        .read_learn_homework_detail(&selected.course_id, &selected.student_id, base_id)
+        .await
+    {
+        Ok(result) => result,
+        Err(HomeworkDetailError::Session) => {
+            runtime.invalidate_learn_session();
+            return runtime.fail("学习平台服务会话已过期，请重新建立");
+        }
+        Err(HomeworkDetailError::Route) => {
+            return runtime.fail("网络学堂作业详情来源路径未确认，已停止读取");
+        }
+        Err(HomeworkDetailError::Network) => {
+            return runtime.fail("网络学堂作业详情网络连接失败，请稍后重试");
+        }
+        Err(HomeworkDetailError::Http(_)) => {
+            return runtime.fail("网络学堂作业详情请求失败，请稍后重试");
+        }
+        Err(HomeworkDetailError::Response) => {
+            return runtime.fail("网络学堂作业详情数据格式未确认，请稍后重试");
+        }
+    };
+    runtime.allow_live_operation()?;
+    if !runtime.service_session_is_proven(ServiceId::Identity)
+        || !runtime.service_session_is_proven(ServiceId::Learn)
+        || runtime
+            .coordinator
+            .registry()
+            .snapshot_for(ServiceId::Learn)
+            .user
+            .as_ref()
+            != Some(&user)
+    {
+        return runtime.fail("网络学堂账号会话未确认，请重新登录");
+    }
+    runtime.last_error = None;
+    runtime.persist_resume_state_after_live_read(&user, "learn");
+    Ok(EnrichedLearnHomeworkDetailDto {
+        selector,
+        description: result.description,
+        answer_content: result.answer_content,
+        submitted_content: result.submitted_content,
+        grade: result.grade.or(selected.grade),
+        grade_level: result.grade_level.or(selected.grade_level),
+        grader_name: result.grader_name.or(selected.grader_name),
+        grade_content: result.grade_content.or(selected.grade_content),
+        graded_at: selected.graded_at,
         attachments: result
             .attachments
             .into_iter()

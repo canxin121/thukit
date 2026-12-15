@@ -239,6 +239,7 @@ impl LibraryRoomProfile {
 /// Identity username. It is never included in a public room DTO or diagnostic.
 pub(crate) struct LibraryRoomAccountInfo {
     pub(crate) pid: String,
+    pub(crate) acc_no: Option<u64>,
 }
 
 /// One reservable device inside a room kind.
@@ -647,8 +648,17 @@ impl LibraryRoomAdapter {
                     context: "account id is missing",
                 },
             ))?;
+        let acc_no = data
+            .as_object()
+            .and_then(|object| object.get("accNo"))
+            .and_then(|v| {
+                v.as_u64()
+                    .or_else(|| v.as_i64().and_then(|n| u64::try_from(n).ok()))
+                    .or_else(|| v.as_str().and_then(|s| s.trim().parse::<u64>().ok()))
+            });
         Ok(LibraryRoomAccountInfo {
             pid: pid.to_owned(),
+            acc_no,
         })
     }
 

@@ -409,7 +409,7 @@ pub mod learn {
         Course, CourseAnnouncement, CourseAnnouncements, CourseCatalog, CourseDiscussion,
         CourseDiscussions, CourseFile, CourseFileCategories, CourseFileCategory, CourseFileRef,
         CourseFiles, CourseRef, Homework, HomeworkAttachment, HomeworkAttachmentKind,
-        HomeworkDetail, HomeworkList, HomeworkRef, HomeworkState, SavedCourseFile,
+        HomeworkDetail, HomeworkGradeReport, HomeworkList, HomeworkRef, HomeworkState, SavedCourseFile,
     };
     pub use thukit_engine::learn_write::{
         LearnAnnouncementReadReceipt, LearnCreateDiscussionRequest, LearnHomeworkSubmission,

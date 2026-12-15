@@ -927,6 +927,11 @@ mod tests {
             graded_at: None,
             created_at: None,
             bucket: HomeworkBucket::Pending,
+            grade: None,
+            grade_level: None,
+            grader_name: None,
+            grade_content: None,
+            is_late_submission: false,
         };
 
         let event = IcsEvent::from_learn_homework(&hw, Some("Operating Systems"), fixed_stamp())

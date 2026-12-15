@@ -8634,6 +8634,32 @@ impl CampusRuntime {
         .await
     }
 
+    #[cfg_attr(feature = "ffi-bridge", flutter_rust_bridge::frb(ignore))]
+    pub(crate) async fn load_learn_homework_enriched(
+        &mut self,
+        course_id: String,
+    ) -> Result<learn_homework_runtime::EnrichedLearnHomeworkListDto, String> {
+        crate::telemetry::observe(
+            "learn",
+            "load_learn_homework",
+            learn_homework_runtime::list_enriched(self, course_id),
+        )
+        .await
+    }
+
+    #[cfg_attr(feature = "ffi-bridge", flutter_rust_bridge::frb(ignore))]
+    pub(crate) async fn load_learn_homework_detail_enriched(
+        &mut self,
+        selector: String,
+    ) -> Result<learn_homework_runtime::EnrichedLearnHomeworkDetailDto, String> {
+        crate::telemetry::observe(
+            "learn",
+            "load_learn_homework_detail",
+            learn_homework_runtime::detail_enriched(self, selector),
+        )
+        .await
+    }
+
     /// Loads the active and expired announcements for one real Learn course
     /// with a source-aware durable cache. Fresh metadata is served before any
     /// Learn handoff; a bounded stale list is returned only when the live

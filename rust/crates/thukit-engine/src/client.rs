@@ -56,7 +56,7 @@ use crate::{
         Course, CourseAnnouncement, CourseAnnouncements, CourseCatalog, CourseDiscussion,
         CourseDiscussions, CourseFile, CourseFileCategories, CourseFileCategory, CourseFileRef,
         CourseFiles, CourseRef, Homework, HomeworkAttachment, HomeworkAttachmentKind,
-        HomeworkDetail, HomeworkList, HomeworkRef, HomeworkState, SavedCourseFile,
+        HomeworkDetail, HomeworkGradeReport, HomeworkList, HomeworkRef, HomeworkState, SavedCourseFile,
         parse_optional_time, parse_required_time, valid_selector,
     },
     library_api::{
@@ -4958,7 +4958,7 @@ impl LearnClient<'_> {
         let selected_at = Instant::now();
         let dto = self
             .runtime
-            .load_learn_homework(course.course_id().to_owned())
+            .load_learn_homework_enriched(course.course_id().to_owned())
             .await
             .map_err(|_| learn_failure(self.runtime))?;
         if dto.course_id != course.course_id() {
@@ -4997,6 +4997,13 @@ impl LearnClient<'_> {
                     parse_optional_time(item.late_due_at.as_deref())?,
                     parse_optional_time(item.submitted_at.as_deref())?,
                     parse_optional_time(item.graded_at.as_deref())?,
+                )
+                .with_grading(
+                    item.grade,
+                    item.grade_level,
+                    item.grader_name,
+                    item.grade_content,
+                    item.is_late_submission,
                 ))
             })
             .collect::<Result<Vec<_>, Error>>()?;
@@ -5022,7 +5029,7 @@ impl LearnClient<'_> {
         }
         let dto = self
             .runtime
-            .load_learn_homework_detail(reference.selector().to_owned())
+            .load_learn_homework_detail_enriched(reference.selector().to_owned())
             .await
             .map_err(|_| learn_failure(self.runtime))?;
         if dto.selector != reference.selector() {
@@ -5037,8 +5044,27 @@ impl LearnClient<'_> {
                 .into_iter()
                 .map(map_homework_attachment)
                 .collect::<Result<Vec<_>, _>>()?,
+        )
+        .with_grading(
+            dto.grade,
+            dto.grade_level,
+            dto.grader_name,
+            dto.grade_content,
+            parse_optional_time(dto.graded_at.as_deref())?,
         );
         Ok(ReadResult::new(detail, metadata))
+    }
+
+    /// Reads the course's homework grade summary and itemized assignments
+    /// (including numeric scores, grade levels, grader names, and comments).
+    pub async fn homework_grades(
+        &mut self,
+        course: &CourseRef,
+    ) -> Result<ReadResult<HomeworkGradeReport>, Error> {
+        let result = self.homework(course).await?;
+        let (list, metadata) = result.into_parts();
+        let report = HomeworkGradeReport::from_items(list.items().to_vec());
+        Ok(ReadResult::new(report, metadata))
     }
 
     /// Reads the bounded live file list for a course selected from this

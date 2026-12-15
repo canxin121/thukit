@@ -1012,6 +1012,13 @@ async fn run_mail_write_sandbox(runtime: &mut CampusRuntime) -> Result<Outcome, 
                 .map_err(|_| "mail_sandbox_mark_read_failed".to_owned())?;
             steps_completed += 1;
 
+            // Move sandbox draft to Trash (fid=4) to verify mail_move_messages, then delete permanently
+            write_adapter
+                .move_messages(std::slice::from_ref(&mid), 4)
+                .await
+                .map_err(|_| "mail_sandbox_move_draft_failed".to_owned())?;
+            steps_completed += 1;
+
             // Delete draft permanently
             write_adapter
                 .delete_messages(std::slice::from_ref(&mid), true)

@@ -45,7 +45,7 @@ use thukit_engine::{
     invoice_read::{InvoiceDocument, InvoicePage, InvoiceRef},
     learn_api::{
         CourseAnnouncements, CourseCatalog, CourseDiscussions, CourseFileCategories, CourseFileRef,
-        CourseFiles, CourseRef, HomeworkDetail, HomeworkList, HomeworkRef, SavedCourseFile,
+        CourseFiles, CourseRef, HomeworkDetail, HomeworkGradeReport, HomeworkList, HomeworkRef, SavedCourseFile,
     },
     library_api::{
         FloorRef, LibraryAvailability, LibraryDay, LibraryDirectory, LibraryFloors, LibraryRef,
@@ -1609,6 +1609,15 @@ impl LearnClient<'_> {
         reference: &HomeworkRef,
     ) -> Result<ReadResult<HomeworkDetail>, Error> {
         self.inner.homework_detail(reference).await
+    }
+
+    /// Reads the course's homework grade summary and itemized assignments
+    /// (scores, grade levels, grader names, and teacher comments).
+    pub async fn homework_grades(
+        &mut self,
+        course: &CourseRef,
+    ) -> Result<ReadResult<HomeworkGradeReport>, Error> {
+        self.inner.homework_grades(course).await
     }
 
     /// Reads the bounded live file list for a course selected from this

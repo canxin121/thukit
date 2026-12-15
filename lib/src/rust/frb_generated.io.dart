@@ -461,6 +461,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LearnHomeworkDto dco_decode_learn_homework_dto(dynamic raw);
 
   @protected
+  LearnHomeworkGradeReportDto dco_decode_learn_homework_grade_report_dto(
+      dynamic raw);
+
+  @protected
+  LearnHomeworkGradeReportResultDto
+      dco_decode_learn_homework_grade_report_result_dto(dynamic raw);
+
+  @protected
   LearnHomeworkListDto dco_decode_learn_homework_list_dto(dynamic raw);
 
   @protected
@@ -1666,6 +1674,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   LearnHomeworkDto sse_decode_learn_homework_dto(SseDeserializer deserializer);
+
+  @protected
+  LearnHomeworkGradeReportDto sse_decode_learn_homework_grade_report_dto(
+      SseDeserializer deserializer);
+
+  @protected
+  LearnHomeworkGradeReportResultDto
+      sse_decode_learn_homework_grade_report_result_dto(
+          SseDeserializer deserializer);
 
   @protected
   LearnHomeworkListDto sse_decode_learn_homework_list_dto(
@@ -3007,6 +3024,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_learn_homework_dto(
       LearnHomeworkDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_learn_homework_grade_report_dto(
+      LearnHomeworkGradeReportDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_learn_homework_grade_report_result_dto(
+      LearnHomeworkGradeReportResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_learn_homework_list_dto(

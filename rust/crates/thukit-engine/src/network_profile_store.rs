@@ -391,3 +391,78 @@ fn atomic_write(directory: &Path, target: &Path, bytes: &[u8]) -> Result<(), Err
     }
     result
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::network::NetworkAccessMethod;
+    use zeroize::Zeroizing;
+
+    fn sample_profile(id: NetworkProfileId, label: &str, revision: u64) -> StoredNetworkProfile {
+        StoredNetworkProfile {
+            id,
+            label: label.to_owned(),
+            username: "sample-user".to_owned(),
+            method: NetworkAccessMethod::Portal,
+            password: Some(Zeroizing::new("sample-secret".to_owned())),
+            revision,
+        }
+    }
+
+    #[test]
+    fn memory_only_store_crud_and_generation_increment() {
+        let mut store = NetworkProfileStore::open(NetworkProfileStoragePolicy::MemoryOnly)
+            .expect("open memory store");
+        assert!(store.profiles.is_empty());
+        assert_eq!(store.generation, 0);
+
+        let mut next = HashMap::new();
+        let id = NetworkProfileId::new();
+        next.insert(id.clone(), sample_profile(id.clone(), "Dorm Auth4", 1));
+        store.commit(next).expect("create profile");
+        assert_eq!(store.generation, 1);
+        assert_eq!(store.profiles.len(), 1);
+        assert_eq!(store.profiles[&id].label, "Dorm Auth4");
+
+        let mut updated = store.profiles.clone();
+        updated.insert(id.clone(), sample_profile(id.clone(), "Dorm Auth4 Updated", 2));
+        store.commit(updated).expect("update profile");
+        assert_eq!(store.generation, 2);
+        assert_eq!(store.profiles[&id].label, "Dorm Auth4 Updated");
+
+        store.commit(HashMap::new()).expect("delete profile");
+        assert_eq!(store.generation, 3);
+        assert!(store.profiles.is_empty());
+    }
+
+    #[test]
+    fn json_directory_store_persists_and_reloads_crud() {
+        let root = std::env::temp_dir().join(format!("thukit_net_prof_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).expect("mkdir");
+        {
+            let mut store = NetworkProfileStore::open(NetworkProfileStoragePolicy::JsonDirectory {
+                root: root.clone(),
+                namespace: "unit-test-ns".to_owned(),
+            })
+            .expect("open json store");
+            let mut map = HashMap::new();
+            let id = NetworkProfileId::new();
+            map.insert(id.clone(), sample_profile(id.clone(), "Campus WiFi", 1));
+            store.commit(map).expect("persist profile");
+            assert_eq!(store.generation, 1);
+        }
+        {
+            let mut reopened =
+                NetworkProfileStore::open(NetworkProfileStoragePolicy::JsonDirectory {
+                    root: root.clone(),
+                    namespace: "unit-test-ns".to_owned(),
+                })
+                .expect("reopen json store");
+            assert_eq!(reopened.generation, 1);
+            assert_eq!(reopened.profiles.len(), 1);
+            reopened.commit(HashMap::new()).expect("delete persisted profile");
+            assert!(reopened.profiles.is_empty());
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}

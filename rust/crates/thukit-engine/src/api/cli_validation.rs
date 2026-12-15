@@ -23,12 +23,18 @@ mod schedule;
 mod cli_validation_extra;
 #[path = "cli_validation_sandbox.rs"]
 mod cli_validation_sandbox;
+#[path = "cli_validation_expanded.rs"]
+mod cli_validation_expanded;
+#[path = "cli_validation_safe_writes.rs"]
+mod cli_validation_safe_writes;
 
 pub(super) fn all_checks() -> impl Iterator<Item = &'static CheckSpec> {
     CHECKS
         .iter()
         .chain(cli_validation_extra::extra_case_specs().iter())
         .chain(cli_validation_sandbox::EXTENDED_CHECKS.iter())
+        .chain(cli_validation_expanded::EXPANDED_READ_CHECKS.iter())
+        .chain(cli_validation_safe_writes::SAFE_WRITE_CHECKS.iter())
 }
 
 /// Returns all registered validation case specifications in catalog order.
@@ -39,6 +45,7 @@ pub fn all_check_specs() -> Vec<&'static CheckSpec> {
 /// Returns `true` for safe, isolated, self-cleaning write verification cases.
 pub fn is_safe_write_case(id: &str) -> bool {
     cli_validation_sandbox::is_safe_write_case(id)
+        || cli_validation_safe_writes::is_extra_safe_write_case(id)
 }
 
 /// Available logical groups accepted by `--group`.
@@ -1983,11 +1990,21 @@ async fn execute_case(
             return Err(last_error.unwrap_or("laundry_read_failed").to_owned());
         }
         "water_user" => {
-            // The lookup addresses one delivery number, which is a value only
-            // the account holder has.  The terminal has no prompt that may
-            // carry it (the accepted prompt labels are a closed set), so this
-            // read stays explicitly unverified instead of guessing a number.
-            return Ok(Outcome::Skipped("water_delivery_number_unavailable"));
+            let delivery_no = std::env::var("THUKIT_WATER_DELIVERY_NO")
+                .ok()
+                .map(|s| s.trim().to_owned())
+                .filter(|s| !s.is_empty());
+            let Some(delivery_no) = delivery_no else {
+                return Ok(Outcome::Skipped("water_delivery_number_unavailable"));
+            };
+            let adapter = crate::water_read::WaterAdapter::new()
+                .map_err(|_| "water_adapter_init_failed".to_owned())?;
+            let user = adapter
+                .read_user(&delivery_no)
+                .await
+                .map_err(|_| "water_user_read_failed".to_owned())?;
+            let count = usize::from(!user.name.trim().is_empty()) + usize::from(!user.address.trim().is_empty());
+            return Ok(Outcome::Passed(Some(count)));
         }
         "usereg_session" => {
             if !include_usereg {
@@ -2026,12 +2043,31 @@ async fn execute_case(
             let client = network_status_client(runtime)?;
             return local_network_status(&client, &ip).await;
         }
-        "overview_live_inputs" => validate_overview_inputs(runtime, evidence)?,
+        "overview_live_inputs" => {
+            validate_overview_inputs(runtime, evidence)?;
+            let overview = runtime
+                .load_overview(today.to_string())
+                .await
+                .map_err(|_| "overview_load_failed".to_owned())?;
+            validation_scope::require_live_validation_result(&overview.source, &overview.status)?;
+            let count = overview
+                .overview
+                .as_ref()
+                .map(|o| o.today_schedule.len() + o.upcoming_todos.len())
+                .unwrap_or(0);
+            return Ok(Outcome::Passed(Some(count)));
+        }
         _ => {
             if let Some(outcome) = cli_validation_extra::run_extra_case(runtime, id).await {
                 return outcome;
             }
             if let Some(outcome) = cli_validation_sandbox::run_extended_case(runtime, id).await {
+                return outcome;
+            }
+            if let Some(outcome) = cli_validation_expanded::run_expanded_read_case(runtime, id).await {
+                return outcome;
+            }
+            if let Some(outcome) = cli_validation_safe_writes::run_safe_write_case(runtime, id).await {
                 return outcome;
             }
             return Err("unknown_case_selection".into());

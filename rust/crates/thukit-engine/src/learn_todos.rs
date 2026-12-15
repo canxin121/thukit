@@ -134,6 +134,11 @@ pub struct LearnHomeworkRecord {
     pub graded_at: Option<DateTime<Utc>>,
     pub created_at: Option<DateTime<Utc>>,
     pub bucket: HomeworkBucket,
+    pub grade: Option<f64>,
+    pub grade_level: Option<String>,
+    pub grader_name: Option<String>,
+    pub grade_content: Option<String>,
+    pub is_late_submission: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -386,6 +391,11 @@ fn parse_homework_record(
         });
     }
 
+    let (grade, grade_level) = parse_homework_grade(object);
+    let grader_name = optional_lenient_text(object, &["jsm", "pgr", "pgjsm"]);
+    let grade_content = optional_lenient_html_text(object, &["pynr", "py"]);
+    let is_late_submission = optional_bool_flag(object, &["sfqj", "isLate"]);
+
     Ok(LearnHomeworkRecord {
         student_id: Some(student_id),
         base_id,
@@ -396,7 +406,145 @@ fn parse_homework_record(
         graded_at,
         created_at,
         bucket,
+        grade,
+        grade_level,
+        grader_name,
+        grade_content,
+        is_late_submission,
     })
+}
+
+/// Maps Learn2018 negative numeric `cj` codes to their display level label.
+pub(crate) fn map_learn_grade_level_code(code: i64) -> Option<&'static str> {
+    match code {
+        -100 => Some("已阅"),
+        -99 => Some("A+"),
+        -98 => Some("A"),
+        -97 => Some("A-"),
+        -96 => Some("B+"),
+        -95 => Some("B"),
+        -94 => Some("B-"),
+        -93 => Some("C+"),
+        -92 => Some("C"),
+        -91 => Some("C-"),
+        -90 => Some("D+"),
+        -89 => Some("D"),
+        -88 => Some("D-"),
+        -87 => Some("F"),
+        -85 => Some("优秀"),
+        -84 => Some("良好"),
+        -83 => Some("中等"),
+        -82 => Some("及格"),
+        -81 => Some("不及格"),
+        -80 => Some("通过"),
+        -79 => Some("未通过"),
+        -60 => Some("未阅"),
+        _ => None,
+    }
+}
+
+fn find_field_ci<'a>(object: &'a Map<String, Value>, aliases: &[&str]) -> Option<&'a Value> {
+    aliases.iter().find_map(|alias| {
+        object
+            .iter()
+            .find_map(|(key, value)| key.eq_ignore_ascii_case(alias).then_some(value))
+    })
+}
+
+fn optional_lenient_text(object: &Map<String, Value>, aliases: &[&str]) -> Option<String> {
+    let value = find_field_ci(object, aliases)?;
+    let raw = match value {
+        Value::String(s) => s.trim().to_owned(),
+        Value::Number(n) => n.to_string(),
+        _ => return None,
+    };
+    if raw.is_empty() || raw.chars().any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t')) {
+        return None;
+    }
+    let decoded = crate::learn_client::decode_learn_html(&raw);
+    let trimmed = decoded.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_owned())
+}
+
+fn optional_lenient_html_text(object: &Map<String, Value>, aliases: &[&str]) -> Option<String> {
+    let value = find_field_ci(object, aliases)?;
+    let Value::String(raw) = value else {
+        return None;
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let fragment = scraper::Html::parse_fragment(trimmed);
+    let text = fragment
+        .root_element()
+        .text()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let decoded = crate::learn_client::decode_learn_html(&text);
+    let normalized = decoded.split_whitespace().collect::<Vec<_>>().join(" ");
+    if normalized.is_empty() || normalized.chars().any(char::is_control) {
+        None
+    } else {
+        Some(normalized)
+    }
+}
+
+fn optional_bool_flag(object: &Map<String, Value>, aliases: &[&str]) -> bool {
+    let Some(value) = find_field_ci(object, aliases) else {
+        return false;
+    };
+    match value {
+        Value::Bool(b) => *b,
+        Value::Number(n) => n.as_i64().is_some_and(|v| v != 0),
+        Value::String(s) => matches!(
+            s.trim().to_ascii_lowercase().as_str(),
+            "1" | "true" | "yes" | "y" | "是"
+        ),
+        _ => false,
+    }
+}
+
+fn parse_homework_grade(object: &Map<String, Value>) -> (Option<f64>, Option<String>) {
+    let explicit_level = optional_lenient_text(object, &["djcj", "cjDj", "gradeLevel"]);
+    let Some(cj) = find_field_ci(object, &["cj", "grade"]) else {
+        return (None, explicit_level);
+    };
+    match cj {
+        Value::Null => (None, explicit_level),
+        Value::Number(n) => {
+            if let Some(f) = n.as_f64() && f.is_finite() {
+                if f >= 0.0 {
+                    (Some(f), explicit_level)
+                } else {
+                    let mapped = map_learn_grade_level_code(f.round() as i64).map(str::to_owned);
+                    (None, explicit_level.or(mapped))
+                }
+            } else {
+                (None, explicit_level)
+            }
+        }
+        Value::String(raw) => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                return (None, explicit_level);
+            }
+            if let Ok(f) = trimmed.parse::<f64>() && f.is_finite() {
+                if f >= 0.0 {
+                    (Some(f), explicit_level)
+                } else {
+                    let mapped = map_learn_grade_level_code(f.round() as i64).map(str::to_owned);
+                    (None, explicit_level.or(mapped))
+                }
+            } else {
+                let decoded = crate::learn_client::decode_learn_html(trimmed);
+                let label = decoded.trim();
+                let level = explicit_level.or_else(|| (!label.is_empty()).then(|| label.to_owned()));
+                (None, level)
+            }
+        }
+        _ => (None, explicit_level),
+    }
 }
 
 /// A Rust-owned read-only assignment source which implements the campus todo
@@ -1348,6 +1496,11 @@ mod tests {
                 graded_at: None,
                 created_at: Some(due_at - Duration::days(7)),
                 bucket: HomeworkBucket::Pending,
+                grade: None,
+                grade_level: None,
+                grader_name: None,
+                grade_content: None,
+                is_late_submission: false,
             }
         };
 
@@ -1417,6 +1570,11 @@ mod tests {
                 graded_at: None,
                 created_at: Some(now - Duration::days(10)),
                 bucket: HomeworkBucket::Submitted,
+                grade: None,
+                grade_level: None,
+                grader_name: None,
+                grade_content: None,
+                is_late_submission: false,
             },
             course_id,
             Some("工程硕士数学"),
@@ -1438,6 +1596,11 @@ mod tests {
                 graded_at: None,
                 created_at: Some(now - Duration::days(5)),
                 bucket: HomeworkBucket::Submitted,
+                grade: None,
+                grade_level: None,
+                grader_name: None,
+                grade_content: None,
+                is_late_submission: false,
             },
             course_id,
             Some("工程硕士数学"),
@@ -1459,6 +1622,11 @@ mod tests {
                 graded_at: Some(now - Duration::days(10)),
                 created_at: Some(now - Duration::days(21)),
                 bucket: HomeworkBucket::Graded,
+                grade: Some(95.0),
+                grade_level: None,
+                grader_name: Some("张老师".to_owned()),
+                grade_content: Some("完成得很好".to_owned()),
+                is_late_submission: false,
             },
             course_id,
             Some("工程硕士数学"),
@@ -1479,6 +1647,11 @@ mod tests {
                 graded_at: None,
                 created_at: Some(now - Duration::days(7)),
                 bucket: HomeworkBucket::Pending,
+                grade: None,
+                grade_level: None,
+                grader_name: None,
+                grade_content: None,
+                is_late_submission: false,
             },
             course_id,
             Some("工程硕士数学"),
@@ -1487,5 +1660,64 @@ mod tests {
 
         assert_eq!(pending.status, TodoStatus::Pending);
         assert!(!pending.status.is_closed());
+    }
+
+    #[test]
+    fn parse_homework_record_extracts_numeric_and_level_grades_and_comments() {
+        use super::parse_homework_record;
+        use serde_json::json;
+        let numeric_row = json!({
+            "wlkcid": "course-1",
+            "xszyid": "xs-1",
+            "zyid": "zy-1",
+            "bt": "Lab 1",
+            "jzsj": 1_760_000_000_000_i64,
+            "scsj": 1_759_900_000_000_i64,
+            "pysj": 1_760_100_000_000_i64,
+            "cj": 96.5,
+            "jsm": "王老师",
+            "pynr": "<p>思路清晰，推导严谨。</p>",
+            "sfqj": "0"
+        });
+        let parsed = super::parse_homework_record(&numeric_row, 0, HomeworkBucket::Graded, Some("course-1"))
+            .expect("numeric graded row should parse");
+        assert_eq!(parsed.grade, Some(96.5));
+        assert_eq!(parsed.grade_level, None);
+        assert_eq!(parsed.grader_name.as_deref(), Some("王老师"));
+        assert_eq!(parsed.grade_content.as_deref(), Some("思路清晰，推导严谨。"));
+        assert!(!parsed.is_late_submission);
+
+        let level_row = json!({
+            "wlkcid": "course-1",
+            "xszyid": "xs-2",
+            "zyid": "zy-2",
+            "bt": "Lab 2",
+            "jzsj": 1_760_000_000_000_i64,
+            "cj": -99,
+            "jsm": "李助教",
+            "py": "优秀",
+            "sfqj": "1"
+        });
+        let parsed_level =
+            super::parse_homework_record(&level_row, 1, HomeworkBucket::Graded, Some("course-1"))
+                .expect("negative-code level graded row should parse");
+        assert_eq!(parsed_level.grade, None);
+        assert_eq!(parsed_level.grade_level.as_deref(), Some("A+"));
+        assert_eq!(parsed_level.grader_name.as_deref(), Some("李助教"));
+        assert_eq!(parsed_level.grade_content.as_deref(), Some("优秀"));
+        assert!(parsed_level.is_late_submission);
+
+        let checked_row = json!({
+            "wlkcid": "course-1",
+            "xszyid": "xs-3",
+            "bt": "Lab 3",
+            "jzsj": 1_760_000_000_000_i64,
+            "cj": -100
+        });
+        let parsed_checked =
+            super::parse_homework_record(&checked_row, 2, HomeworkBucket::Graded, Some("course-1"))
+                .expect("checked row should parse");
+        assert_eq!(parsed_checked.grade, None);
+        assert_eq!(parsed_checked.grade_level.as_deref(), Some("已阅"));
     }
 }

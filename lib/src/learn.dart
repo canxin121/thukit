@@ -93,6 +93,12 @@ class LearnHomework {
     this.lateDueAt,
     this.submittedAt,
     this.gradedAt,
+    this.grade,
+    this.gradeLevel,
+    this.gradeDisplay,
+    this.graderName,
+    this.gradeContent,
+    this.isLateSubmission = false,
   });
 
   final LearnHomeworkReference reference;
@@ -112,6 +118,45 @@ class LearnHomework {
   final DateTime? gradedAt;
 
   final bool detailAvailable;
+
+  /// Numeric score when Learn returned a numeric grade.
+  final double? grade;
+
+  /// Grade level label (e.g. `"A+"`, `"优秀"`, `"已阅"`) when present.
+  final String? gradeLevel;
+
+  /// Pre-formatted display label combining score and/or level.
+  final String? gradeDisplay;
+
+  /// Teacher/TA name who graded the assignment.
+  final String? graderName;
+
+  /// Teacher's grading comment.
+  final String? gradeContent;
+
+  /// Whether the submission was marked late.
+  final bool isLateSubmission;
+}
+
+/// Course-level homework grade summary and itemized assignments.
+class LearnHomeworkGradeReport {
+  LearnHomeworkGradeReport({
+    required this.totalCount,
+    required this.gradedCount,
+    required this.numericGradedCount,
+    this.averageGrade,
+    this.highestGrade,
+    this.lowestGrade,
+    required List<LearnHomework> items,
+  }) : items = List.unmodifiable(items);
+
+  final int totalCount;
+  final int gradedCount;
+  final int numericGradedCount;
+  final double? averageGrade;
+  final double? highestGrade;
+  final double? lowestGrade;
+  final List<LearnHomework> items;
 }
 
 /// All assignment buckets for one selected course.
@@ -149,12 +194,24 @@ class LearnHomeworkDetail {
     this.description,
     this.answerContent,
     this.submittedContent,
+    this.grade,
+    this.gradeLevel,
+    this.gradeDisplay,
+    this.graderName,
+    this.gradeContent,
+    this.gradedAt,
     required List<LearnHomeworkAttachment> attachments,
   }) : attachments = List.unmodifiable(attachments);
 
   final String? description;
   final String? answerContent;
   final String? submittedContent;
+  final double? grade;
+  final String? gradeLevel;
+  final String? gradeDisplay;
+  final String? graderName;
+  final String? gradeContent;
+  final DateTime? gradedAt;
   final List<LearnHomeworkAttachment> attachments;
 }
 
@@ -293,6 +350,15 @@ class LearnClient {
             await _handle.learnHomeworkDetail(
               homeworkReferenceId: homework._id,
             ),
+          ));
+
+  /// Reads the course's homework grade summary and itemized assignments
+  /// (numeric scores, grade levels, grader names, and teacher comments).
+  Future<ReadResult<LearnHomeworkGradeReport>> homeworkGrades(
+    LearnCourseReference course,
+  ) =>
+      _sdkCall(() async => _learnHomeworkGradeReportResult(
+            await _handle.learnHomeworkGrades(courseReferenceId: course._id),
           ));
 
   /// Reads a bounded file list for a course from the latest directory.
@@ -506,30 +572,55 @@ ReadResult<LearnAnnouncements> _learnAnnouncementsResult(
       metadata: _readMetadata(value.metadata),
     );
 
+LearnHomework _learnHomeworkItem(native.LearnHomeworkDto homework) =>
+    LearnHomework(
+      reference: LearnHomeworkReference._(homework.referenceId),
+      title: homework.title,
+      state: _learnHomeworkState(homework.state),
+      dueAt: _learnUtc(homework.dueAtUtc),
+      lateDueAt: homework.lateDueAtUtc == null
+          ? null
+          : _learnUtc(homework.lateDueAtUtc!),
+      submittedAt: homework.submittedAtUtc == null
+          ? null
+          : _learnUtc(homework.submittedAtUtc!),
+      gradedAt: homework.gradedAtUtc == null
+          ? null
+          : _learnUtc(homework.gradedAtUtc!),
+      detailAvailable: homework.detailAvailable,
+      grade: homework.grade,
+      gradeLevel: homework.gradeLevel,
+      gradeDisplay: homework.gradeDisplay,
+      graderName: homework.graderName,
+      gradeContent: homework.gradeContent,
+      isLateSubmission: homework.isLateSubmission,
+    );
+
 ReadResult<LearnHomeworkList> _learnHomeworkListResult(
   native.LearnHomeworkListResultDto value,
 ) =>
     ReadResult(
       data: LearnHomeworkList(
         items: value.data.items
-            .map(
-              (homework) => LearnHomework(
-                reference: LearnHomeworkReference._(homework.referenceId),
-                title: homework.title,
-                state: _learnHomeworkState(homework.state),
-                dueAt: _learnUtc(homework.dueAtUtc),
-                lateDueAt: homework.lateDueAtUtc == null
-                    ? null
-                    : _learnUtc(homework.lateDueAtUtc!),
-                submittedAt: homework.submittedAtUtc == null
-                    ? null
-                    : _learnUtc(homework.submittedAtUtc!),
-                gradedAt: homework.gradedAtUtc == null
-                    ? null
-                    : _learnUtc(homework.gradedAtUtc!),
-                detailAvailable: homework.detailAvailable,
-              ),
-            )
+            .map(_learnHomeworkItem)
+            .toList(growable: false),
+      ),
+      metadata: _readMetadata(value.metadata),
+    );
+
+ReadResult<LearnHomeworkGradeReport> _learnHomeworkGradeReportResult(
+  native.LearnHomeworkGradeReportResultDto value,
+) =>
+    ReadResult(
+      data: LearnHomeworkGradeReport(
+        totalCount: value.data.totalCount,
+        gradedCount: value.data.gradedCount,
+        numericGradedCount: value.data.numericGradedCount,
+        averageGrade: value.data.averageGrade,
+        highestGrade: value.data.highestGrade,
+        lowestGrade: value.data.lowestGrade,
+        items: value.data.items
+            .map(_learnHomeworkItem)
             .toList(growable: false),
       ),
       metadata: _readMetadata(value.metadata),
@@ -543,6 +634,14 @@ ReadResult<LearnHomeworkDetail> _learnHomeworkDetailResult(
         description: value.data.description,
         answerContent: value.data.answerContent,
         submittedContent: value.data.submittedContent,
+        grade: value.data.grade,
+        gradeLevel: value.data.gradeLevel,
+        gradeDisplay: value.data.gradeDisplay,
+        graderName: value.data.graderName,
+        gradeContent: value.data.gradeContent,
+        gradedAt: value.data.gradedAtUtc == null
+            ? null
+            : _learnUtc(value.data.gradedAtUtc!),
         attachments: value.data.attachments
             .map(
               (attachment) => LearnHomeworkAttachment(

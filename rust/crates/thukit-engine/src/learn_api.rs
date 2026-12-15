@@ -686,8 +686,32 @@ impl fmt::Debug for HomeworkRef {
     }
 }
 
+/// Formats a numeric grade or level label into a concise human-readable string.
+pub(crate) fn format_homework_grade_display(
+    grade: Option<f64>,
+    grade_level: Option<&str>,
+) -> Option<String> {
+    if let Some(level) = grade_level.map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(score) = grade.filter(|v| v.is_finite()) {
+            let formatted = format_numeric_grade(score);
+            return Some(format!("{formatted} ({level})"));
+        }
+        return Some(level.to_owned());
+    }
+    grade.filter(|v| v.is_finite()).map(format_numeric_grade)
+}
+
+fn format_numeric_grade(score: f64) -> String {
+    if (score - score.round()).abs() < 1e-6 {
+        format!("{}", score.round() as i64)
+    } else {
+        let s = format!("{score:.2}");
+        s.trim_end_matches('0').trim_end_matches('.').to_owned()
+    }
+}
+
 /// One assignment from a complete, live Learn homework read.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq)]
 pub struct Homework {
     reference: HomeworkRef,
     title: String,
@@ -696,6 +720,11 @@ pub struct Homework {
     late_due_at: Option<DateTime<Utc>>,
     submitted_at: Option<DateTime<Utc>>,
     graded_at: Option<DateTime<Utc>>,
+    grade: Option<f64>,
+    grade_level: Option<String>,
+    grader_name: Option<String>,
+    grade_content: Option<String>,
+    is_late_submission: bool,
 }
 
 impl Homework {
@@ -717,7 +746,28 @@ impl Homework {
             late_due_at,
             submitted_at,
             graded_at,
+            grade: None,
+            grade_level: None,
+            grader_name: None,
+            grade_content: None,
+            is_late_submission: false,
         }
+    }
+
+    pub(crate) fn with_grading(
+        mut self,
+        grade: Option<f64>,
+        grade_level: Option<String>,
+        grader_name: Option<String>,
+        grade_content: Option<String>,
+        is_late_submission: bool,
+    ) -> Self {
+        self.grade = grade;
+        self.grade_level = grade_level;
+        self.grader_name = grader_name;
+        self.grade_content = grade_content;
+        self.is_late_submission = is_late_submission;
+        self
     }
 
     /// Returns the short-lived opaque selector for this homework item.
@@ -755,6 +805,36 @@ impl Homework {
         self.graded_at
     }
 
+    /// Returns the numeric score when Learn returned a numeric grade.
+    pub fn grade(&self) -> Option<f64> {
+        self.grade
+    }
+
+    /// Returns the level/text grade label (e.g. `"A+"`, `"优秀"`, `"已阅"`) when present.
+    pub fn grade_level(&self) -> Option<&str> {
+        self.grade_level.as_deref()
+    }
+
+    /// Returns a formatted grade label combining numeric score and/or level.
+    pub fn grade_display(&self) -> Option<String> {
+        format_homework_grade_display(self.grade, self.grade_level.as_deref())
+    }
+
+    /// Returns the grader teacher/TA name when present.
+    pub fn grader_name(&self) -> Option<&str> {
+        self.grader_name.as_deref()
+    }
+
+    /// Returns the teacher's grading comment when present.
+    pub fn grade_content(&self) -> Option<&str> {
+        self.grade_content.as_deref()
+    }
+
+    /// Returns true if the submission was marked as late.
+    pub fn is_late_submission(&self) -> bool {
+        self.is_late_submission
+    }
+
     /// Returns whether a detail read is available for this assignment.
     pub fn detail_available(&self) -> bool {
         self.reference.detail_available()
@@ -777,7 +857,7 @@ impl fmt::Debug for Homework {
 }
 
 /// A complete homework list for one course.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct HomeworkList {
     items: Vec<Homework>,
 }
@@ -848,11 +928,16 @@ impl fmt::Debug for HomeworkAttachment {
 }
 
 /// Read-only detail fields for a homework item selected from the latest list.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq)]
 pub struct HomeworkDetail {
     description: Option<String>,
     answer_content: Option<String>,
     submitted_content: Option<String>,
+    grade: Option<f64>,
+    grade_level: Option<String>,
+    grader_name: Option<String>,
+    grade_content: Option<String>,
+    graded_at: Option<DateTime<Utc>>,
     attachments: Vec<HomeworkAttachment>,
 }
 
@@ -867,8 +952,59 @@ impl HomeworkDetail {
             description,
             answer_content,
             submitted_content,
+            grade: None,
+            grade_level: None,
+            grader_name: None,
+            grade_content: None,
+            graded_at: None,
             attachments,
         }
+    }
+
+    pub(crate) fn with_grading(
+        mut self,
+        grade: Option<f64>,
+        grade_level: Option<String>,
+        grader_name: Option<String>,
+        grade_content: Option<String>,
+        graded_at: Option<DateTime<Utc>>,
+    ) -> Self {
+        self.grade = grade;
+        self.grade_level = grade_level;
+        self.grader_name = grader_name;
+        self.grade_content = grade_content;
+        self.graded_at = graded_at;
+        self
+    }
+
+    /// Returns the numeric score when graded numerically.
+    pub fn grade(&self) -> Option<f64> {
+        self.grade
+    }
+
+    /// Returns the grade level label (e.g. `"A+"`, `"已阅"`) when present.
+    pub fn grade_level(&self) -> Option<&str> {
+        self.grade_level.as_deref()
+    }
+
+    /// Returns a formatted grade label combining numeric score and/or level.
+    pub fn grade_display(&self) -> Option<String> {
+        format_homework_grade_display(self.grade, self.grade_level.as_deref())
+    }
+
+    /// Returns the grader name when present.
+    pub fn grader_name(&self) -> Option<&str> {
+        self.grader_name.as_deref()
+    }
+
+    /// Returns the teacher's grading comment when present.
+    pub fn grade_content(&self) -> Option<&str> {
+        self.grade_content.as_deref()
+    }
+
+    /// Returns the grading timestamp in UTC when present.
+    pub fn graded_at(&self) -> Option<DateTime<Utc>> {
+        self.graded_at
     }
 
     /// Returns the assignment description when present.
@@ -903,6 +1039,98 @@ impl fmt::Debug for HomeworkDetail {
                 &self.submitted_content.is_some(),
             )
             .field("attachment_count", &self.attachments.len())
+            .field("grade_present", &self.grade.is_some())
+            .field("grade_level_present", &self.grade_level.is_some())
+            .finish()
+    }
+}
+
+/// Course-level homework grade summary and itemized graded/ungraded assignments.
+#[derive(Clone, PartialEq)]
+pub struct HomeworkGradeReport {
+    total_count: u32,
+    graded_count: u32,
+    numeric_graded_count: u32,
+    average_grade: Option<f64>,
+    highest_grade: Option<f64>,
+    lowest_grade: Option<f64>,
+    items: Vec<Homework>,
+}
+
+impl HomeworkGradeReport {
+    pub(crate) fn from_items(items: Vec<Homework>) -> Self {
+        let total_count = items.len() as u32;
+        let graded_count = items
+            .iter()
+            .filter(|h| {
+                h.state() == HomeworkState::Graded
+                    || h.grade().is_some()
+                    || h.grade_level().is_some()
+            })
+            .count() as u32;
+        let numeric: Vec<f64> = items
+            .iter()
+            .filter_map(Homework::grade)
+            .filter(|v| v.is_finite())
+            .collect();
+        let numeric_graded_count = numeric.len() as u32;
+        let (average_grade, highest_grade, lowest_grade) = if numeric.is_empty() {
+            (None, None, None)
+        } else {
+            let sum: f64 = numeric.iter().sum();
+            let avg = (sum / numeric.len() as f64 * 100.0).round() / 100.0;
+            let max = numeric.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+            let min = numeric.iter().copied().fold(f64::INFINITY, f64::min);
+            (Some(avg), Some(max), Some(min))
+        };
+        Self {
+            total_count,
+            graded_count,
+            numeric_graded_count,
+            average_grade,
+            highest_grade,
+            lowest_grade,
+            items,
+        }
+    }
+
+    pub fn total_count(&self) -> u32 {
+        self.total_count
+    }
+
+    pub fn graded_count(&self) -> u32 {
+        self.graded_count
+    }
+
+    pub fn numeric_graded_count(&self) -> u32 {
+        self.numeric_graded_count
+    }
+
+    pub fn average_grade(&self) -> Option<f64> {
+        self.average_grade
+    }
+
+    pub fn highest_grade(&self) -> Option<f64> {
+        self.highest_grade
+    }
+
+    pub fn lowest_grade(&self) -> Option<f64> {
+        self.lowest_grade
+    }
+
+    pub fn items(&self) -> &[Homework] {
+        &self.items
+    }
+}
+
+impl fmt::Debug for HomeworkGradeReport {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("HomeworkGradeReport")
+            .field("total_count", &self.total_count)
+            .field("graded_count", &self.graded_count)
+            .field("numeric_graded_count", &self.numeric_graded_count)
+            .field("average_grade", &self.average_grade)
             .finish()
     }
 }

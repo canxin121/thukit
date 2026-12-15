@@ -50,7 +50,7 @@ use thukit_sdk::{
     },
     learn::{
         CourseAnnouncements, CourseCatalog, CourseDiscussions, CourseFileCategories, CourseFileRef,
-        CourseFiles, CourseRef, HomeworkAttachmentKind, HomeworkDetail, HomeworkList, HomeworkRef,
+        CourseFiles, CourseRef, HomeworkAttachmentKind, HomeworkDetail, HomeworkGradeReport, HomeworkList, HomeworkRef,
         HomeworkState, SavedCourseFile,
     },
     library::{
@@ -1986,6 +1986,12 @@ fn learn_homework_list_result(
                     .graded_at()
                     .map(|value| value.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)),
                 detail_available: homework.detail_available(),
+                grade: homework.grade(),
+                grade_level: homework.grade_level().map(str::to_owned),
+                grade_display: homework.grade_display(),
+                grader_name: homework.grader_name().map(str::to_owned),
+                grade_content: homework.grade_content().map(str::to_owned),
+                is_late_submission: homework.is_late_submission(),
             }
         })
         .collect();
@@ -2003,6 +2009,14 @@ fn learn_homework_detail_result(value: ReadResult<HomeworkDetail>) -> LearnHomew
             description: detail.description().map(str::to_owned),
             answer_content: detail.answer_content().map(str::to_owned),
             submitted_content: detail.submitted_content().map(str::to_owned),
+            grade: detail.grade(),
+            grade_level: detail.grade_level().map(str::to_owned),
+            grade_display: detail.grade_display(),
+            grader_name: detail.grader_name().map(str::to_owned),
+            grade_content: detail.grade_content().map(str::to_owned),
+            graded_at_utc: detail
+                .graded_at()
+                .map(|value| value.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)),
             attachments: detail
                 .attachments()
                 .iter()
@@ -2012,6 +2026,59 @@ fn learn_homework_detail_result(value: ReadResult<HomeworkDetail>) -> LearnHomew
                     size: attachment.size().map(str::to_owned),
                 })
                 .collect(),
+        },
+        metadata: ReadMetadataDto::from(&metadata),
+    }
+}
+
+fn learn_homework_grades_result(
+    value: ReadResult<HomeworkGradeReport>,
+    references: &mut HashMap<String, HomeworkRef>,
+) -> LearnHomeworkGradeReportResultDto {
+    let (report, metadata) = value.into_parts();
+    let mut next_references = HashMap::new();
+    let items = report
+        .items()
+        .iter()
+        .map(|homework| {
+            let reference_id = uuid::Uuid::new_v4().to_string();
+            next_references.insert(reference_id.clone(), homework.reference().clone());
+            LearnHomeworkDto {
+                reference_id,
+                title: homework.title().to_owned(),
+                state: homework.state().into(),
+                due_at_utc: homework
+                    .due_at()
+                    .to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+                late_due_at_utc: homework
+                    .late_due_at()
+                    .map(|value| value.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)),
+                submitted_at_utc: homework
+                    .submitted_at()
+                    .map(|value| value.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)),
+                graded_at_utc: homework
+                    .graded_at()
+                    .map(|value| value.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)),
+                detail_available: homework.detail_available(),
+                grade: homework.grade(),
+                grade_level: homework.grade_level().map(str::to_owned),
+                grade_display: homework.grade_display(),
+                grader_name: homework.grader_name().map(str::to_owned),
+                grade_content: homework.grade_content().map(str::to_owned),
+                is_late_submission: homework.is_late_submission(),
+            }
+        })
+        .collect();
+    *references = next_references;
+    LearnHomeworkGradeReportResultDto {
+        data: LearnHomeworkGradeReportDto {
+            total_count: report.total_count(),
+            graded_count: report.graded_count(),
+            numeric_graded_count: report.numeric_graded_count(),
+            average_grade: report.average_grade(),
+            highest_grade: report.highest_grade(),
+            lowest_grade: report.lowest_grade(),
+            items,
         },
         metadata: ReadMetadataDto::from(&metadata),
     }
@@ -2218,7 +2285,7 @@ impl From<HomeworkState> for LearnHomeworkStateDto {
 }
 
 /// One assignment in a complete Learn homework response.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq)]
 pub struct LearnHomeworkDto {
     pub reference_id: String,
     pub title: String,
@@ -2228,6 +2295,12 @@ pub struct LearnHomeworkDto {
     pub submitted_at_utc: Option<String>,
     pub graded_at_utc: Option<String>,
     pub detail_available: bool,
+    pub grade: Option<f64>,
+    pub grade_level: Option<String>,
+    pub grade_display: Option<String>,
+    pub grader_name: Option<String>,
+    pub grade_content: Option<String>,
+    pub is_late_submission: bool,
 }
 
 impl fmt::Debug for LearnHomeworkDto {
@@ -2247,7 +2320,7 @@ impl fmt::Debug for LearnHomeworkDto {
 }
 
 /// One complete live homework list for a selected course.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq)]
 pub struct LearnHomeworkListDto {
     pub items: Vec<LearnHomeworkDto>,
 }
@@ -2262,7 +2335,7 @@ impl fmt::Debug for LearnHomeworkListDto {
 }
 
 /// A complete homework list and its provenance metadata.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct LearnHomeworkListResultDto {
     pub data: LearnHomeworkListDto,
     pub metadata: ReadMetadataDto,
@@ -2309,13 +2382,50 @@ impl fmt::Debug for LearnHomeworkAttachmentDto {
     }
 }
 
-/// Read-only assignment body and attachment metadata.
-#[derive(Clone, PartialEq, Eq)]
+/// Read-only assignment body, grading info, and attachment metadata.
+#[derive(Clone, PartialEq)]
 pub struct LearnHomeworkDetailDto {
     pub description: Option<String>,
     pub answer_content: Option<String>,
     pub submitted_content: Option<String>,
+    pub grade: Option<f64>,
+    pub grade_level: Option<String>,
+    pub grade_display: Option<String>,
+    pub grader_name: Option<String>,
+    pub grade_content: Option<String>,
+    pub graded_at_utc: Option<String>,
     pub attachments: Vec<LearnHomeworkAttachmentDto>,
+}
+
+/// Course-level homework grade summary and itemized assignments.
+#[derive(Clone, PartialEq)]
+pub struct LearnHomeworkGradeReportDto {
+    pub total_count: u32,
+    pub graded_count: u32,
+    pub numeric_graded_count: u32,
+    pub average_grade: Option<f64>,
+    pub highest_grade: Option<f64>,
+    pub lowest_grade: Option<f64>,
+    pub items: Vec<LearnHomeworkDto>,
+}
+
+impl fmt::Debug for LearnHomeworkGradeReportDto {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("LearnHomeworkGradeReportDto")
+            .field("total_count", &self.total_count)
+            .field("graded_count", &self.graded_count)
+            .field("numeric_graded_count", &self.numeric_graded_count)
+            .field("average_grade", &self.average_grade)
+            .finish()
+    }
+}
+
+/// Homework grade summary and provenance metadata.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LearnHomeworkGradeReportResultDto {
+    pub data: LearnHomeworkGradeReportDto,
+    pub metadata: ReadMetadataDto,
 }
 
 impl fmt::Debug for LearnHomeworkDetailDto {
@@ -2334,7 +2444,7 @@ impl fmt::Debug for LearnHomeworkDetailDto {
 }
 
 /// Homework detail and its live-source metadata.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct LearnHomeworkDetailResultDto {
     pub data: LearnHomeworkDetailDto,
     pub metadata: ReadMetadataDto,
@@ -5743,6 +5853,26 @@ impl ClientHandle {
         };
         let result = self.inner.learn().homework_detail(&homework).await?;
         Ok(learn_homework_detail_result(result))
+    }
+
+    /// Reads the course's homework grade summary and itemized assignments
+    /// (scores, grade levels, grader names, and teacher comments).
+    pub async fn learn_homework_grades(
+        &mut self,
+        course_reference_id: String,
+    ) -> Result<LearnHomeworkGradeReportResultDto, SdkErrorDto> {
+        let Some(course) = self
+            .learn_course_references
+            .get(&course_reference_id)
+            .cloned()
+        else {
+            return Err(context_mismatch("learn"));
+        };
+        let result = self.inner.learn().homework_grades(&course).await?;
+        Ok(learn_homework_grades_result(
+            result,
+            &mut self.learn_homework_references,
+        ))
     }
 
     /// Reads the bounded course-file list selected by a current course ref.
