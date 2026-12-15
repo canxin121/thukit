@@ -2693,6 +2693,7 @@ pub async fn resolve_service_hall_online_launch(
         Ok(launch) => Ok(launch),
         Err(InfoServiceHallError::BusinessFailure { .. }) => {
             parse_service_hall_online_launch(&clean_id, Some(&app_desc_body), None)
+                .or_else(|_| parse_service_hall_online_launch(&clean_id, None, Some(&redirect_body)))
         }
         Err(err) => Err(err),
     }

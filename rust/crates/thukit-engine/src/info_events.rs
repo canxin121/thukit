@@ -3164,7 +3164,9 @@ fn push_event_media_entry(
             (format!("/f/image/{fid}"), "image")
         }
     } else {
-        return Err(malformed(CTX, "media item missing url or btwjid"));
+        // Events without a poster image or video may still appear with empty
+        // `btwjid` / `url` fields in batch media lookups; skip rather than fail.
+        return Ok(());
     };
 
     let media_type = if raw_file_type.as_deref() == Some("2") {

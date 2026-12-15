@@ -325,7 +325,7 @@ impl LogisticsAdapter {
         if !query.is_empty() {
             req = req.query(query);
         }
-        let response = req.send().await.map_err(TransportError::Request)?;
+        let response = self.transport.send(req).await.map_err(TransportError::Request)?;
         let status = response.status();
         let body = response.text().await.map_err(TransportError::Request)?;
         if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {

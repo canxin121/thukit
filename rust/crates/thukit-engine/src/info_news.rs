@@ -3755,19 +3755,37 @@ fn push_news_media_entry(
     let xxid = news_opt_str(obj, &["xxid", "xnzxId", "xnzxid", "ywId", "id"])
         .or_else(|| fallback_xxid.map(str::to_owned))
         .unwrap_or_default();
-    let url = news_opt_str(
+    let raw_file_type = news_opt_str(obj, &["wjlx", "fileType"]);
+    let file_id = news_opt_str(obj, &["btwjid", "wjid", "fileId"]);
+    let explicit_url = news_opt_str(
         obj,
         &["url", "wjlj", "tplj", "videoUrl", "imgUrl", "src", "path", "fileUrl"],
-    )
-    .ok_or(NewsParseError::CatalogMalformedPayload { kind: KIND })?;
-    let media_type = news_opt_str(obj, &["mediaType", "type", "wjlx", "lx"]).unwrap_or_else(|| {
-        let lower = url.to_ascii_lowercase();
-        if lower.ends_with(".mp4") || lower.ends_with(".m3u8") || lower.contains("video") {
-            "video".to_owned()
+    );
+    let url = if let Some(u) = explicit_url {
+        u
+    } else if let Some(ref fid) = file_id {
+        if raw_file_type.as_deref() == Some("2") {
+            String::new()
         } else {
-            "image".to_owned()
+            format!("/f/image/{fid}")
         }
-    });
+    } else {
+        // News items without a poster image or video may appear with empty
+        // `btwjid` / `url` fields in batch media lookups; skip rather than fail.
+        return Ok(());
+    };
+    let media_type = if raw_file_type.as_deref() == Some("2") {
+        "video".to_owned()
+    } else {
+        news_opt_str(obj, &["mediaType", "type", "wjlx", "lx"]).unwrap_or_else(|| {
+            let lower = url.to_ascii_lowercase();
+            if lower.ends_with(".mp4") || lower.ends_with(".m3u8") || lower.contains("video") {
+                "video".to_owned()
+            } else {
+                "image".to_owned()
+            }
+        })
+    };
     let cover_url = news_opt_str(obj, &["coverUrl", "fmtp", "poster", "thumbUrl", "slt"]);
     let title = news_opt_str(obj, &["bt", "title", "wjmc", "name"]);
     out.push(NewsMediaItem {
@@ -3797,9 +3815,13 @@ pub fn parse_news_media(body: &str) -> Result<Vec<NewsMediaItem>, NewsParseError
     }
 
     // Also support map-shaped `object`: { "<xxid>": [ { ... } ] | { ... } }
-    let container = root
+    let raw_container = root
         .as_object()
-        .and_then(|obj| obj.get("object").or_else(|| obj.get("data")))
+        .and_then(|obj| obj.get("object").or_else(|| obj.get("data")));
+    if raw_container.is_some_and(Value::is_null) {
+        return Ok(out);
+    }
+    let container = raw_container
         .and_then(Value::as_object)
         .ok_or(NewsParseError::CatalogMalformedPayload { kind: KIND })?;
 
@@ -3813,14 +3835,17 @@ pub fn parse_news_media(body: &str) -> Result<Vec<NewsMediaItem>, NewsParseError
             Value::Object(_) => {
                 push_news_media_entry(&mut out, Some(key), value)?;
             }
-            Value::String(url) if !url.trim().is_empty() => {
-                out.push(NewsMediaItem {
-                    xxid: key.clone(),
-                    media_type: "image".to_owned(),
-                    url: url.trim().to_owned(),
-                    cover_url: None,
-                    title: None,
-                });
+            Value::String(url) => {
+                let trimmed = url.trim();
+                if !trimmed.is_empty() {
+                    out.push(NewsMediaItem {
+                        xxid: key.clone(),
+                        media_type: "image".to_owned(),
+                        url: trimmed.to_owned(),
+                        cover_url: None,
+                        title: None,
+                    });
+                }
             }
             Value::Null => {}
             _ => return Err(NewsParseError::CatalogMalformedPayload { kind: KIND }),
@@ -4458,6 +4483,9 @@ pub struct NewsHomepageEvent {
 
 fn parse_column_items(body: &str, kind: &'static str) -> Result<Vec<NewsColumnItem>, NewsParseError> {
     let root = parse_news_json_envelope(body, kind)?;
+    if root.get("object").is_some_and(Value::is_null) {
+        return Ok(Vec::new());
+    }
     let arr = extract_news_array(
         &root,
         &["lmList", "lmmcList", "dataList", "list", "rows", "resultsList", "items"],
@@ -4465,14 +4493,28 @@ fn parse_column_items(body: &str, kind: &'static str) -> Result<Vec<NewsColumnIt
     .ok_or(NewsParseError::CatalogMalformedPayload { kind })?;
 
     let mut out = Vec::with_capacity(arr.len());
-    for entry in arr {
+    for (idx, entry) in arr.iter().enumerate() {
+        if let Some(text) = entry.as_str() {
+            let name = collapse_whitespace(text);
+            if !name.is_empty() {
+                out.push(NewsColumnItem {
+                    id: idx.to_string(),
+                    name,
+                    name_en: None,
+                    sort_order: Some(idx as i64),
+                    items: Vec::new(),
+                });
+            }
+            continue;
+        }
         let obj = entry
             .as_object()
             .ok_or(NewsParseError::CatalogMalformedPayload { kind })?;
+        let name = optional_decoded_text_any(obj, &["lmmc_show", "lmmc", "mc", "name", "label"]);
         let id = news_opt_str(obj, &["lmid", "id", "code", "dm"])
+            .or_else(|| name.clone())
             .ok_or(NewsParseError::CatalogMalformedPayload { kind })?;
-        let name = optional_decoded_text_any(obj, &["lmmc_show", "lmmc", "mc", "name", "label"])
-            .unwrap_or_else(|| id.clone());
+        let name = name.unwrap_or_else(|| id.clone());
         let name_en = optional_decoded_text_any(obj, &["lmmc_en", "lmmcEn", "enName", "nameEn"]);
         let sort_order = news_opt_i64(obj, &["px", "sort", "orderNum", "xh"]);
         let nested_items = obj

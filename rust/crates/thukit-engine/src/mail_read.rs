@@ -319,7 +319,7 @@ impl MailAdapter {
         let serialized = serde_json::to_string(payload)
             .map_err(|err| MailAdapterError::Parse(err.to_string()))?;
 
-        let response = self
+        let req = self
             .transport
             .client()
             .post(url)
@@ -328,8 +328,10 @@ impl MailAdapter {
             .header(reqwest::header::ORIGIN, origin_header)
             .header(REFERER, referer_header)
             .header("X-Requested-With", "XMLHttpRequest")
-            .body(serialized)
-            .send()
+            .body(serialized);
+        let response = self
+            .transport
+            .send(req)
             .await
             .map_err(|err| MailAdapterError::Transport(TransportError::Request(err)))?;
 

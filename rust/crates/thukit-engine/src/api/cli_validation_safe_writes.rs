@@ -658,11 +658,28 @@ async fn run_cloud_sync_push_pull_sandbox(runtime: &mut CampusRuntime) -> Result
     .await;
 
     // Unconditional cleanup of remote sandbox file & dir and local temp dir
-    let _ = write_adapter
+    let mut cleanup_errors: Vec<String> = Vec::new();
+    if let Err(err) = write_adapter
         .delete_file(&repo_id, &remote_sandbox_file)
-        .await;
-    let _ = write_adapter.delete_dir(&repo_id, &remote_sandbox_dir).await;
-    let _ = std::fs::remove_dir_all(&tmp_dir);
+        .await
+    {
+        cleanup_errors.push(format!("delete_file: {err}"));
+    }
+    if let Err(err) = write_adapter.delete_dir(&repo_id, &remote_sandbox_dir).await {
+        cleanup_errors.push(format!("delete_dir: {err}"));
+    }
+    if tmp_dir.exists() {
+        if let Err(err) = std::fs::remove_dir_all(&tmp_dir) {
+            cleanup_errors.push(format!("remove_local_dir: {err}"));
+        }
+    }
+    if !cleanup_errors.is_empty() {
+        let cleanup_msg = format!("sandbox_cleanup_failed: {}", cleanup_errors.join("; "));
+        return match run_res {
+            Err(run_err) => Err(format!("{run_err}; {cleanup_msg}")),
+            Ok(_) => Err(cleanup_msg),
+        };
+    }
 
     run_res.map(|n| Outcome::Passed(Some(n)))
 }
@@ -819,11 +836,14 @@ async fn run_library_room_book_cancel_sandbox(
         .await
         .map_err(|e| format!("library_room_sandbox_catalog_failed: {e}"))?;
 
-    let account = match runtime.library_room_adapter.as_ref() {
-        Some(adapter) => adapter.read_account_info().await.ok(),
-        None => None,
+    let Some(adapter) = runtime.library_room_adapter.as_ref() else {
+        return Err("library_room_adapter_unavailable".into());
     };
-    let Some(acc_no) = account.and_then(|a| a.acc_no) else {
+    let account = adapter
+        .read_account_info()
+        .await
+        .map_err(|e| format!("library_room_account_info_failed: {e}"))?;
+    let Some(acc_no) = account.acc_no else {
         return Ok(Outcome::Skipped("library_room_acc_no_unavailable"));
     };
 
@@ -854,22 +874,18 @@ async fn run_library_room_book_cancel_sandbox(
         Err(err) => {
             let lower = err.to_ascii_lowercase();
             let is_business_rule = err.contains("人数")
-                || err.contains("参与")
+                || err.contains("参与人")
                 || err.contains("成员")
-                || err.contains("权限")
-                || err.contains("身份")
-                || err.contains("上限")
-                || err.contains("冲突")
-                || err.contains("已被")
+                || err.contains("无权限")
+                || err.contains("权限不足")
+                || err.contains("身份不符")
+                || err.contains("预约上限")
+                || err.contains("时间冲突")
+                || err.contains("已被预约")
                 || err.contains("不可预约")
                 || err.contains("未开放")
-                || err.contains("时间")
-                || err.contains("限制")
-                || err.contains("不满足")
-                || lower.contains("member")
-                || lower.contains("group")
                 || lower.contains("quota")
-                || lower.contains("rule")
+                || lower.contains("forbidden")
                 || lower.contains("403");
             if is_business_rule {
                 return Ok(Outcome::Skipped("library_room_no_safe_single_future_slot"));

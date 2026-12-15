@@ -63,6 +63,9 @@ export THUKIT_PASSWORD="你的密码"
 
 ## 验收规模与分组说明（最新）
 
-- 当前注册验收用例总数：**92 项**（含 `safe_writes` 隔离自清理安全写闭环 **13 项**）。
-- 详细接口覆盖矩阵及未在线上实测接口的排除/跳过原因见 [`docs/testing-coverage.md`](./testing-coverage.md)。
-- 离线单元测试位于 `rust/crates/thukit-engine`（共 **396** 个 Rust `#[test]` / `#[tokio::test]` 用例）。
+- 当前注册验收用例总数：**174 项**（含本轮新增 8 个只读用例与 `safe_writes` 隔离自清理安全写闭环 **13 项**）。
+- 新增 `--sdk-smoke` 模式：直接通过 `ClientHandle` FFI 桥接层复用持久会话执行 8 项真机端到端冒烟校验（`auth_status`、`overview_day`、`learn_courses`、`learn_homework_grades`、`info_user_profile_json`、`info_workbench_summary_json`、`cloud_server_info_json`、`campus_bus_live_or_fallback_json`）。
+- 启用 `reqs=0` 硬性防线：所有需要实网验收的用例强制使用 `Refresh` 策略且校验真实 HTTP 请求数 > 0，消除空 `Passed(None)` 与本地缓存假通过。
+- 新增 8 个只读用例：`learn_homework_grades`、`info_workbench_previews`、`info_search_facets`、`info_student_news_extras`、`info_events_wave2`、`info_portal_apps_wave2`、`info_xjg_and_meeting_rooms`、`academic_graduate_personal_plan`。
+- 严禁在线上测试 `library_set_socket_state`（修改公共座位物理电源开关状态）；详细接口覆盖矩阵及未在线上实测接口的排除/跳过原因见 [`docs/testing-coverage.md`](./testing-coverage.md)。
+- 离线单元测试位于 `rust/crates/thukit-engine`（共 **405** 个 Rust `#[test]` / `#[tokio::test]` 用例），另含 `rust/tests/sdk_api_contract.rs`（共 **5** 个 FFI 契约测试）。

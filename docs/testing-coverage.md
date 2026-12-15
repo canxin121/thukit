@@ -7,9 +7,10 @@
 | 维度 | 数量 | 说明 |
 |---|---:|---|
 | `rust/src/sdk_api.rs` 对外接口总数 | 400 | 全部 FFI / SDK 公开导出函数 |
-| `thukit-check` 注册验收用例总数 | 92 | 覆盖全部只读业务域与 13 个隔离自清理安全写闭环 |
+| `thukit-check` 注册验收用例总数 | 174 | 覆盖全部只读业务域（含本轮新增 8 个只读用例）与 13 个隔离自清理安全写闭环；启用 `reqs=0` 硬性防线防止静默缓存假通过 |
 | `safe_writes` 隔离自清理安全写用例数 | 13 | 原 3 个（云盘 CRUD、邮箱草稿/自发信、INFO 新闻点赞切换）+ 新增 10 个可逆/预约立即取消闭环 |
-| `thukit_engine` Rust 离线单元测试数 | 393 | `cargo test -p thukit_engine --lib` 覆盖全部解析器、协议构造、边界错误与状态机 |
+| `thukit_engine` Rust 离线单元测试数 | 405 | `cargo test -p thukit_engine --lib` 覆盖全部解析器、协议构造、边界错误与状态机 |
+| `sdk_api_contract` 契约测试数 | 5 | `cargo test --test sdk_api_contract` 覆盖 `ClientHandle` 构造边界、纯目录契约、未登录错误码映射与参数校验；另配 `--sdk-smoke` 真机端到端桥接冒烟（8 项） |
 
 ## 2. `thukit-check` 线上已覆盖业务域
 

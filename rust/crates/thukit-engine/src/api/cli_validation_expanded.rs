@@ -168,6 +168,54 @@ pub const EXPANDED_READ_CHECKS: &[CheckSpec] = &[
         label: "清华云盘本地临时目录同步差异检测（认证只读）",
         dependencies: &["cloud_libraries"],
     },
+    CheckSpec {
+        id: "learn_homework_grades",
+        service: "learn",
+        label: "网络学堂作业成绩汇总报告（认证只读）",
+        dependencies: &["learn_courses"],
+    },
+    CheckSpec {
+        id: "info_workbench_previews",
+        service: "info",
+        label: "INFO 工作台收藏/订阅新闻与活动预览（认证只读）",
+        dependencies: &["info_session"],
+    },
+    CheckSpec {
+        id: "info_search_facets",
+        service: "info",
+        label: "INFO 全站搜索总数与多维分面统计（认证只读）",
+        dependencies: &["info_session"],
+    },
+    CheckSpec {
+        id: "info_student_news_extras",
+        service: "info",
+        label: "INFO 学生主页栏目/右侧栏/今日办公通知/媒体（认证只读）",
+        dependencies: &["info_session"],
+    },
+    CheckSpec {
+        id: "info_events_wave2",
+        service: "info",
+        label: "INFO 活动月历平铺/订阅条件/热词/媒体与附件（认证只读）",
+        dependencies: &["info_session"],
+    },
+    CheckSpec {
+        id: "info_portal_apps_wave2",
+        service: "info",
+        label: "INFO 门户登录态/应用总数/分类常用应用/在线办理跳转（认证只读）",
+        dependencies: &["info_session"],
+    },
+    CheckSpec {
+        id: "info_xjg_and_meeting_rooms",
+        service: "info",
+        label: "INFO 新机关部门服务/会议室列表/官方校历（认证只读）",
+        dependencies: &["info_session"],
+    },
+    CheckSpec {
+        id: "academic_graduate_personal_plan",
+        service: "program",
+        label: "研究生个人培养计划（认证只读）",
+        dependencies: &["info_session"],
+    },
 ];
 
 pub(super) async fn run_expanded_read_case(
@@ -207,6 +255,14 @@ pub(super) async fn run_expanded_read_case(
             Some(run_sports_venue_period_availability(runtime).await)
         }
         "cloud_sync_diff" => Some(run_cloud_sync_diff(runtime).await),
+        "learn_homework_grades" => Some(run_learn_homework_grades(runtime).await),
+        "info_workbench_previews" => Some(run_info_workbench_previews(runtime).await),
+        "info_search_facets" => Some(run_info_search_facets(runtime).await),
+        "info_student_news_extras" => Some(run_info_student_news_extras(runtime).await),
+        "info_events_wave2" => Some(run_info_events_wave2(runtime).await),
+        "info_portal_apps_wave2" => Some(run_info_portal_apps_wave2(runtime).await),
+        "info_xjg_and_meeting_rooms" => Some(run_info_xjg_and_meeting_rooms(runtime).await),
+        "academic_graduate_personal_plan" => Some(run_academic_graduate_personal_plan(runtime).await),
         _ => None,
     };
     out
@@ -289,6 +345,21 @@ async fn run_ecollection_meta_and_detail(runtime: &CampusRuntime) -> Result<Outc
             .map_err(|e| format!("ecollection_database_count_failed: {e}"))?;
         detail_checked = 2;
     }
+    if journals.items.is_empty() {
+        return Err("ecollection_list_journals_empty".into());
+    }
+    if types.is_empty() {
+        return Err("ecollection_database_types_empty".into());
+    }
+    if subjects.is_empty() {
+        return Err("ecollection_database_subjects_empty".into());
+    }
+    if tools.is_empty() {
+        return Err("ecollection_database_tools_empty".into());
+    }
+    if dbs.items.is_empty() || detail_checked < 2 {
+        return Err("ecollection_database_detail_unchecked".into());
+    }
     Ok(Outcome::Passed(Some(
         journals.items.len() + types.len() + subjects.len() + tools.len() + detail_checked,
     )))
@@ -319,6 +390,12 @@ async fn run_hall_calendar_and_detail(runtime: &mut CampusRuntime) -> Result<Out
             .map_err(|e| format!("hall_event_detail_failed: {e}"))?;
         detail_ok = 1;
     }
+    if page.events.is_empty() {
+        return Err("hall_schedule_page_empty".into());
+    }
+    if detail_ok == 0 {
+        return Err("hall_event_detail_unchecked".into());
+    }
     Ok(Outcome::Passed(Some(
         cal.len() + page.events.len() + detail_ok,
     )))
@@ -348,14 +425,24 @@ async fn run_career_today_and_job_detail(runtime: &CampusRuntime) -> Result<Outc
             .map_err(|e| format!("career_job_post_detail_failed: {e}"))?;
         detail_ok = 1;
     }
+    if tabs.is_empty() {
+        return Err("career_job_post_tabs_empty".into());
+    }
+    if jobs.is_empty() || detail_ok == 0 {
+        return Err("career_jobs_or_detail_empty".into());
+    }
     Ok(Outcome::Passed(Some(
-        today_fairs.len() + tabs.len() + detail_ok,
+        today_fairs.len() + tabs.len() + jobs.len() + detail_ok,
     )))
 }
 
 async fn run_library_traffic_details(runtime: &CampusRuntime) -> Result<Outcome, String> {
     let adapter =
         crate::library_traffic_read::LibraryTrafficAdapter::new(runtime.identity.transport().clone());
+    let inside = adapter
+        .fetch_in_library_count()
+        .await
+        .map_err(|e| format!("library_traffic_inside_count_failed: {e}"))?;
     let snap = adapter
         .fetch_occupancy_snapshot()
         .await
@@ -364,8 +451,14 @@ async fn run_library_traffic_details(runtime: &CampusRuntime) -> Result<Outcome,
         .fetch_building_seats()
         .await
         .map_err(|e| format!("library_traffic_seat_overview_failed: {e}"))?;
+    if snap.buildings.is_empty() {
+        return Err("library_traffic_snapshot_empty".into());
+    }
+    if seats.is_empty() {
+        return Err("library_traffic_seat_overview_empty".into());
+    }
     Ok(Outcome::Passed(Some(
-        snap.buildings.len() + seats.len(),
+        snap.buildings.len() + seats.len() + usize::from(inside > 0 || !snap.buildings.is_empty()),
     )))
 }
 
@@ -481,6 +574,15 @@ async fn run_logistics_authenticated_reads(runtime: &CampusRuntime) -> Result<Ou
 // 3. INFO Portal Full Read-Only Expansions
 // ===========================================================================
 
+fn is_expected_info_business_restriction(err: &str) -> bool {
+    err.contains("403")
+        || err.contains("404")
+        || err.contains("无权限")
+        || err.contains("没有权限")
+        || err.contains("出错了")
+        || err.to_ascii_lowercase().contains("forbidden")
+}
+
 async fn run_info_workbench_extended(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
     let (fav_apps, common_apps) = runtime
         .load_info_workbench_apps()
@@ -510,6 +612,9 @@ async fn run_info_workbench_extended(runtime: &mut CampusRuntime) -> Result<Outc
             .map_err(|e| format!("info_portal_message_detail_failed: {e}"))?;
         msg_detail_ok = 1;
     }
+    if fav_apps.is_empty() && common_apps.is_empty() {
+        return Err("info_workbench_apps_empty".into());
+    }
     Ok(Outcome::Passed(Some(
         fav_apps.len()
             + common_apps.len()
@@ -527,10 +632,11 @@ async fn run_info_events_extended(runtime: &mut CampusRuntime) -> Result<Outcome
 
     // /b/hdrc/search/info/hdrc_fg/teacher/getHdrcSearchPageList may return server-side
     // business error ("出错了！") on student accounts; tolerate and still verify all other event APIs.
-    let searched = runtime
-        .search_info_events("清华", "all", 1)
-        .await
-        .ok();
+    let searched = match runtime.search_info_events("清华", "all", 1).await {
+        Ok(p) => Some(p),
+        Err(e) if is_expected_info_business_restriction(&e) => None,
+        Err(e) => return Err(format!("info_events_search_failed: {e}")),
+    };
     let day_events = runtime
         .load_info_events_day(&today)
         .await
@@ -646,14 +752,16 @@ async fn run_info_portal_apps_extended(runtime: &mut CampusRuntime) -> Result<Ou
         .map_err(|e| format!("info_portal_app_menu_list_failed: {e}"))?;
     // /b/search/personal/getYyfw and /b/search/personal/getFavoriteDw may also return
     // server-side business error ("出错了！") on student accounts; tolerate and verify the rest.
-    let personal_apps = runtime
-        .search_info_personal_apps("选课")
-        .await
-        .unwrap_or_default();
-    let personal_depts = runtime
-        .search_info_personal_favorite_departments("教")
-        .await
-        .unwrap_or_default();
+    let personal_apps = match runtime.search_info_personal_apps("选课").await {
+        Ok(v) => v,
+        Err(e) if is_expected_info_business_restriction(&e) => Vec::new(),
+        Err(e) => return Err(format!("info_personal_apps_search_failed: {e}")),
+    };
+    let personal_depts = match runtime.search_info_personal_favorite_departments("教").await {
+        Ok(v) => v,
+        Err(e) if is_expected_info_business_restriction(&e) => Vec::new(),
+        Err(e) => return Err(format!("info_personal_favorite_departments_failed: {e}")),
+    };
     let unified = runtime
         .search_info_unified("清华", 1, 10)
         .await
@@ -666,12 +774,10 @@ async fn run_info_portal_apps_extended(runtime: &mut CampusRuntime) -> Result<Ou
         .find(|a| !a.yyfw_id.trim().is_empty())
     {
         // /b/yyfw/vyyfwxx/info/portal_fg/teacher/getYyfwjs may be restricted on student accounts.
-        if runtime
-            .load_info_portal_app_description(&app.yyfw_id)
-            .await
-            .is_ok()
-        {
-            extra_checks += 1;
+        match runtime.load_info_portal_app_description(&app.yyfw_id).await {
+            Ok(_) => extra_checks += 1,
+            Err(e) if is_expected_info_business_restriction(&e) => {}
+            Err(e) => return Err(format!("info_portal_app_description_failed: {e}")),
         }
     }
     if let Some(dept) = filters.departments.iter().find(|d| !d.code.trim().is_empty()) {
@@ -693,6 +799,21 @@ async fn run_info_portal_apps_extended(runtime: &mut CampusRuntime) -> Result<Ou
         extra_checks += 2;
     }
 
+    if filters.categories.is_empty() {
+        return Err("info_portal_app_categories_empty".into());
+    }
+    if filters.departments.is_empty() {
+        return Err("info_portal_app_departments_empty".into());
+    }
+    if page_apps.is_empty() {
+        return Err("info_portal_apps_page_empty".into());
+    }
+    if menu_list.is_empty() {
+        return Err("info_portal_app_menu_list_empty".into());
+    }
+    if unified.items.is_empty() {
+        return Err("info_unified_search_items_empty".into());
+    }
     Ok(Outcome::Passed(Some(
         searched.len()
             + suggestions_count
@@ -734,11 +855,11 @@ async fn run_info_news_extended(runtime: &mut CampusRuntime) -> Result<Outcome, 
         .map_err(|e| format!("info_news_banner_failed: {e}"))?;
     // /b/xnzx/search/info/xxfb_fg/teacher/getRecentlyInfo/more may return server-side
     // business error ("出错了！") on student accounts; fall back to home news for summary IDs.
-    let recent_items = runtime
-        .load_info_recent_news("xs", 1, 10)
-        .await
-        .map(|p| p.items)
-        .unwrap_or_default();
+    let recent_items = match runtime.load_info_recent_news("xs", 1, 10).await {
+        Ok(p) => p.items,
+        Err(e) if is_expected_info_business_restriction(&e) => Vec::new(),
+        Err(e) => return Err(format!("info_recent_news_failed: {e}")),
+    };
     let mut owned_ids: Vec<String> = recent_items
         .iter()
         .filter(|n| !n.id.trim().is_empty())
@@ -746,14 +867,16 @@ async fn run_info_news_extended(runtime: &mut CampusRuntime) -> Result<Outcome, 
         .map(|n| n.id.clone())
         .collect();
     if owned_ids.is_empty() {
-        if let Ok(home) = runtime.load_info_home_news(lmid).await {
-            owned_ids = home
-                .into_iter()
-                .filter(|n| !n.id.trim().is_empty())
-                .take(3)
-                .map(|n| n.id)
-                .collect();
-        }
+        let home = runtime
+            .load_info_home_news(lmid)
+            .await
+            .map_err(|e| format!("info_home_news_failed: {e}"))?;
+        owned_ids = home
+            .into_iter()
+            .filter(|n| !n.id.trim().is_empty())
+            .take(3)
+            .map(|n| n.id)
+            .collect();
     }
     let mut summary_count = 0usize;
     if !owned_ids.is_empty() {
@@ -763,6 +886,15 @@ async fn run_info_news_extended(runtime: &mut CampusRuntime) -> Result<Outcome, 
             .await
             .map_err(|e| format!("info_news_summaries_failed: {e}"))?;
         summary_count = summaries.len();
+    }
+    if channels.is_empty() {
+        return Err("student_news_channels_empty".into());
+    }
+    if depts.is_empty() {
+        return Err("info_news_departments_empty".into());
+    }
+    if summary_count == 0 {
+        return Err("info_news_summaries_empty".into());
     }
     Ok(Outcome::Passed(Some(
         channels.len() + depts.len() + subcats.len() + banner.len() + recent_items.len() + summary_count,
@@ -874,6 +1006,18 @@ async fn run_info_service_hall_extended(runtime: &mut CampusRuntime) -> Result<O
         detail_checks += 6;
     }
 
+    if init_codes.roles.is_empty() {
+        return Err("info_service_hall_init_codes_empty".into());
+    }
+    if service_depts.is_empty() {
+        return Err("info_service_departments_empty".into());
+    }
+    if search_hall.items.is_empty() {
+        return Err("info_service_hall_search_empty".into());
+    }
+    if detail_checks == 0 {
+        return Err("info_service_hall_details_unchecked".into());
+    }
     Ok(Outcome::Passed(Some(
         init_codes.roles.len()
             + common_list.len()
@@ -907,7 +1051,16 @@ async fn run_academic_student_photos(runtime: &mut CampusRuntime) -> Result<Outc
     // still verify IC card picture bytes from INFO portal.
     let grad_photo_len = match runtime.load_student_photo_bytes().await {
         Ok(photo) => photo.bytes.len(),
-        Err(_) => 0,
+        Err(e)
+            if e.contains("404")
+                || e.contains("无照片")
+                || e.contains("未找到")
+                || e.to_ascii_lowercase().contains("empty")
+                || e.to_ascii_lowercase().contains("not found") =>
+        {
+            0
+        }
+        Err(e) => return Err(format!("student_grad_photo_failed: {e}")),
     };
     let ic = runtime
         .load_info_ic_card_picture_bytes()
@@ -943,9 +1096,17 @@ async fn run_academic_training_and_graduation(
         .await
         .map_err(|e| format!("info_graduation_pre_apply_status_failed: {e}"))?;
     ok_count += 1;
-    // Non-graduating students receive HTTP 500 from zhjw clearance endpoint; tolerate gracefully.
-    if runtime.load_graduation_clearance_status().await.is_ok() {
-        ok_count += 1;
+    // Non-graduating students receive HTTP 500 / 403 / 404 from zhjw clearance endpoint;
+    // only tolerate explicit server status/permission rejection, propagate other errors.
+    match runtime.load_graduation_clearance_status().await {
+        Ok(_) => ok_count += 1,
+        Err(e)
+            if e.contains("500")
+                || e.contains("403")
+                || e.contains("404")
+                || e.contains("非毕业")
+                || e.contains("无权限") => {}
+        Err(e) => return Err(format!("graduation_clearance_status_failed: {e}")),
     }
     Ok(Outcome::Passed(Some(ok_count)))
 }
@@ -987,7 +1148,7 @@ async fn run_finance_graduate_income_summary(
 
 async fn run_registrar_semester_schedule(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
     let sched = runtime
-        .load_semester_schedule()
+        .load_semester_schedule_with_policy(super::RuntimeReadPolicy::Refresh)
         .await
         .map_err(|e| format!("registrar_semester_schedule_failed: {e}"))?;
     validation_scope::require_live_validation_result(
@@ -1028,9 +1189,10 @@ async fn run_registrar_exam_course(runtime: &mut CampusRuntime) -> Result<Outcom
 
 async fn run_library_floors_and_sections(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
     let dir = runtime
-        .load_library_area_tree()
+        .load_library_area_tree_result_with_policy(super::RuntimeReadPolicy::Refresh)
         .await
         .map_err(|e| format!("library_directory_for_floors_failed: {e}"))?;
+    validation_scope::require_live_validation_result(&dir.source, &dir.status)?;
     let Some(first_lib) = dir.areas.first() else {
         return Ok(Outcome::Skipped("library_no_libraries"));
     };
@@ -1060,9 +1222,10 @@ async fn run_thos_search_services(runtime: &mut CampusRuntime) -> Result<Outcome
         open_only: false,
     };
     let items = runtime
-        .search_thos_services(filter, false)
+        .search_thos_services(filter, true)
         .await
         .map_err(|e| format!("search_thos_services_failed: {e}"))?;
+    validation_scope::require_live_validation_result(&items.source, &items.status)?;
     if items.items.is_empty() {
         return Err("thos_search_services_empty".into());
     }
@@ -1127,4 +1290,389 @@ async fn run_cloud_sync_diff(runtime: &mut CampusRuntime) -> Result<Outcome, Str
     let _ = std::fs::remove_dir_all(&tmp_dir);
     let report = res?;
     Ok(Outcome::Passed(Some(report.files.len())))
+}
+
+
+// ===========================================================================
+// 6. P1 Read-Only Coverage Gap-Fillers
+// ===========================================================================
+
+async fn run_learn_homework_grades(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
+    let courses = runtime
+        .load_learn_courses_with_policy(super::RuntimeReadPolicy::Refresh)
+        .await
+        .map_err(|e| format!("learn_homework_grades_courses_failed: {e}"))?;
+    validation_scope::require_live_validation_result(&courses.source, &courses.status)?;
+    if courses.courses.is_empty() {
+        return Ok(Outcome::Skipped("learn_homework_grades_no_courses"));
+    }
+    let mut checked_courses = 0usize;
+    let mut total_items = 0usize;
+    for course in courses.courses.iter().take(3) {
+        let hw = runtime
+            .load_learn_homework(course.course_id.clone())
+            .await
+            .map_err(|e| format!("learn_homework_grades_read_failed: {e}"))?;
+        validation_scope::require_live_validation_result(&hw.source, &hw.status)?;
+        checked_courses += 1;
+        total_items += hw.items.len();
+        if !hw.items.is_empty() {
+            break;
+        }
+    }
+    Ok(Outcome::Passed(Some(total_items.max(checked_courses))))
+}
+
+async fn run_info_workbench_previews(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
+    let fav_news = runtime
+        .load_info_workbench_favorite_news_preview()
+        .await
+        .map_err(|e| format!("info_workbench_favorite_news_preview_failed: {e}"))?;
+    let sub_news = runtime
+        .load_info_workbench_subscribed_news_preview()
+        .await
+        .map_err(|e| format!("info_workbench_subscribed_news_preview_failed: {e}"))?;
+    let fav_ev_future = runtime
+        .load_info_workbench_favorite_event_count(
+            crate::info_workbench::InfoFavoriteEventWindow::Future,
+        )
+        .await
+        .map_err(|e| format!("info_workbench_favorite_event_count_future_failed: {e}"))?;
+    let fav_ev_past = runtime
+        .load_info_workbench_favorite_event_count(
+            crate::info_workbench::InfoFavoriteEventWindow::Past,
+        )
+        .await
+        .map_err(|e| format!("info_workbench_favorite_event_count_past_failed: {e}"))?;
+    let sub_events = runtime
+        .load_info_workbench_subscribed_events_preview()
+        .await
+        .map_err(|e| format!("info_workbench_subscribed_events_preview_failed: {e}"))?;
+    Ok(Outcome::Passed(Some(
+        fav_news.len() + sub_news.len() + fav_ev_future + fav_ev_past + sub_events.len() + 5,
+    )))
+}
+
+async fn run_info_search_facets(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
+    let query = crate::info_workbench::InfoSearchQuery {
+        keyword: "清华".to_owned(),
+        match_exact: false,
+        search_type: crate::info_workbench::InfoSearchType::default(),
+        sort_by_time: false,
+        department_name: None,
+        department_code: None,
+        current_page: 1,
+    };
+    let sum = match runtime.load_info_search_all_sum_size(&query).await {
+        Ok(sum) => sum,
+        Err(e) if e.contains("INFO 服务暂时不可用") || is_expected_info_business_restriction(&e) => {
+            return Ok(Outcome::Skipped("info_search_facets_teacher_or_server_restricted"));
+        }
+        Err(e) => return Err(format!("info_search_all_sum_size_failed: {e}")),
+    };
+    let xnzx_types = runtime
+        .load_info_search_facets_xnzx_types(&query)
+        .await
+        .map_err(|e| format!("info_search_facets_xnzx_types_failed: {e}"))?;
+    let xnzx_depts = runtime
+        .load_info_search_facets_xnzx_departments(&query)
+        .await
+        .map_err(|e| format!("info_search_facets_xnzx_departments_failed: {e}"))?;
+    let hdrc_types = runtime
+        .load_info_search_facets_hdrc_types(&query)
+        .await
+        .map_err(|e| format!("info_search_facets_hdrc_types_failed: {e}"))?;
+    let hdrc_depts = runtime
+        .load_info_search_facets_hdrc_departments(&query)
+        .await
+        .map_err(|e| format!("info_search_facets_hdrc_departments_failed: {e}"))?;
+    let yyfw_types = runtime
+        .load_info_search_facets_yyfw_types(&query)
+        .await
+        .map_err(|e| format!("info_search_facets_yyfw_types_failed: {e}"))?;
+    let yyfw_depts = runtime
+        .load_info_search_facets_yyfw_departments(&query)
+        .await
+        .map_err(|e| format!("info_search_facets_yyfw_departments_failed: {e}"))?;
+    let personal_types = match runtime.load_info_search_facets_personal_types(&query).await {
+        Ok(v) => v,
+        Err(e) if is_expected_info_business_restriction(&e) => Vec::new(),
+        Err(e) => return Err(format!("info_search_facets_personal_types_failed: {e}")),
+    };
+    let personal_depts = match runtime
+        .load_info_search_facets_personal_departments(&query)
+        .await
+    {
+        Ok(v) => v,
+        Err(e) if is_expected_info_business_restriction(&e) => Vec::new(),
+        Err(e) => return Err(format!("info_search_facets_personal_departments_failed: {e}")),
+    };
+    let sum_total = (sum.total + sum.news + sum.events + sum.services) as usize;
+    if sum_total == 0 {
+        return Err("info_search_all_sum_size_empty".into());
+    }
+    if xnzx_types.is_empty() && xnzx_depts.is_empty() {
+        return Err("info_search_facets_xnzx_empty".into());
+    }
+    Ok(Outcome::Passed(Some(
+        xnzx_types.len()
+            + xnzx_depts.len()
+            + hdrc_types.len()
+            + hdrc_depts.len()
+            + yyfw_types.len()
+            + yyfw_depts.len()
+            + personal_types.len()
+            + personal_depts.len(),
+    )))
+}
+
+async fn run_info_student_news_extras(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
+    let channels = runtime
+        .load_student_news_channels()
+        .await
+        .map_err(|e| format!("info_student_news_channels_failed: {e}"))?;
+    let lmids: Vec<String> = channels
+        .iter()
+        .filter(|c| !c.id.trim().is_empty())
+        .take(3)
+        .map(|c| c.id.clone())
+        .collect();
+    if lmids.is_empty() {
+        return Err("info_student_news_channels_empty".into());
+    }
+    let lmid_refs: Vec<&str> = lmids.iter().map(String::as_str).collect();
+    let main_cols = runtime
+        .load_info_student_main_columns(&lmid_refs)
+        .await
+        .map_err(|e| format!("info_student_main_columns_failed: {e}"))?;
+    let right_secs = runtime
+        .load_info_student_right_sections(lmid_refs[0])
+        .await
+        .map_err(|e| format!("info_student_right_sections_failed: {e}"))?;
+    let notices = match runtime.load_info_today_office_notices().await {
+        Ok(v) => v,
+        Err(e) if e.contains("INFO 服务暂时不可用") || is_expected_info_business_restriction(&e) => {
+            Vec::new()
+        }
+        Err(e) => return Err(format!("info_today_office_notices_failed: {e}")),
+    };
+
+    let mut media_checked = 0usize;
+    let news_page = runtime
+        .load_info_news_with_policy_api(1, 5, None, None, super::RuntimeReadPolicy::Refresh)
+        .await
+        .map_err(|e| format!("info_news_for_media_failed: {e}"))?;
+    let xxids: Vec<String> = news_page
+        .items
+        .iter()
+        .filter(|i| !i.id.trim().is_empty())
+        .take(3)
+        .map(|i| i.id.clone())
+        .collect();
+    if !xxids.is_empty() {
+        let refs: Vec<&str> = xxids.iter().map(String::as_str).collect();
+        let media = runtime
+            .load_info_news_media(&refs)
+            .await
+            .map_err(|e| format!("info_news_media_failed: {e}"))?;
+        media_checked = media.len().max(1);
+    }
+    Ok(Outcome::Passed(Some(
+        main_cols.len() + right_secs.len() + notices.len() + media_checked,
+    )))
+}
+
+async fn run_info_events_wave2(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
+    let now = campus_now();
+    let month = now.format("%Y-%m").to_string();
+    let filter = crate::info_events::InfoEventFilter {
+        cjf: None,
+        category_code: None,
+        department_code: None,
+    };
+    let flat = runtime
+        .load_info_events_month_flat(&month, &filter)
+        .await
+        .map_err(|e| format!("info_events_month_flat_failed: {e}"))?;
+    let sub_types = runtime
+        .load_info_subscribe_event_types(None)
+        .await
+        .map_err(|e| format!("info_subscribe_event_types_failed: {e}"))?;
+    let sub_units = runtime
+        .load_info_subscribe_event_units(None)
+        .await
+        .map_err(|e| format!("info_subscribe_event_units_failed: {e}"))?;
+    let hot_tags = runtime
+        .load_info_event_hot_tags(None)
+        .await
+        .map_err(|e| format!("info_event_hot_tags_failed: {e}"))?;
+    if sub_types.is_empty() {
+        return Err("info_subscribe_event_types_empty".into());
+    }
+    if sub_units.is_empty() {
+        return Err("info_subscribe_event_units_empty".into());
+    }
+    let mut media_checked = 0usize;
+    let ids: Vec<String> = flat
+        .iter()
+        .filter(|e| !e.id.trim().is_empty())
+        .take(3)
+        .map(|e| e.id.clone())
+        .collect();
+    if !ids.is_empty() {
+        let refs: Vec<&str> = ids.iter().map(String::as_str).collect();
+        let media = runtime
+            .load_info_event_media(&refs)
+            .await
+            .map_err(|e| format!("info_event_media_failed: {e}"))?;
+        media_checked = media.len().max(1);
+        if let Some(first_id) = ids.first() {
+            if let Ok(detail) = runtime.load_info_event_detail(first_id).await {
+                if let Some(wjid) = detail
+                    .attachments
+                    .iter()
+                    .filter_map(|a| a.wjid.as_deref())
+                    .map(str::trim)
+                    .find(|w| !w.is_empty())
+                {
+                    let _url = runtime
+                        .load_info_event_attachment_url(wjid)
+                        .await
+                        .map_err(|e| format!("info_event_attachment_url_failed: {e}"))?;
+                    media_checked += 1;
+                }
+            }
+        }
+    }
+    Ok(Outcome::Passed(Some(
+        flat.len() + sub_types.len() + sub_units.len() + hot_tags.len() + media_checked,
+    )))
+}
+
+async fn run_info_portal_apps_wave2(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
+    let logged_in = runtime
+        .check_info_portal_login()
+        .await
+        .map_err(|e| format!("info_check_portal_login_failed: {e}"))?;
+    if !logged_in {
+        return Err("info_check_portal_login_false".into());
+    }
+    let query = crate::info_portal_apps::PortalAppListQuery {
+        category_codes: Vec::new(),
+        department_codes: Vec::new(),
+        subcategory_codes: Vec::new(),
+        role_code: None,
+        keyword: None,
+        current_page: 1,
+        page_size: Some(20),
+        order: None,
+    };
+    let app_size = runtime
+        .load_info_portal_app_size(&query)
+        .await
+        .map_err(|e| format!("info_portal_app_size_failed: {e}"))?;
+    if app_size == 0 {
+        return Err("info_portal_app_size_zero".into());
+    }
+    let filters = runtime
+        .load_info_portal_app_filters()
+        .await
+        .map_err(|e| format!("info_portal_app_filters_for_wave2_failed: {e}"))?;
+    let mut extra = 1usize;
+    if let Some(cat) = filters.categories.iter().find(|c| !c.code.trim().is_empty()) {
+        let groups = runtime
+            .load_info_common_apps_by_category(&cat.code)
+            .await
+            .map_err(|e| format!("info_common_apps_by_category_failed: {e}"))?;
+        extra += groups.len().max(1);
+    }
+    let apps = runtime
+        .load_info_portal_apps(None, None, None, 1, 10)
+        .await
+        .map_err(|e| format!("info_portal_apps_for_launch_failed: {e}"))?;
+    let mut launch_checked = false;
+    for app in apps
+        .iter()
+        .filter(|a| !a.yyfw_id.trim().is_empty())
+        .take(5)
+    {
+        if let Ok(launch) = runtime
+            .resolve_info_service_hall_online_launch(&app.yyfw_id)
+            .await
+        {
+            if !launch.app_id.trim().is_empty()
+                || !launch.roaming_url.as_deref().unwrap_or("").trim().is_empty()
+                || !launch.next_url.as_deref().unwrap_or("").trim().is_empty()
+            {
+                launch_checked = true;
+                extra += 1;
+                break;
+            }
+        }
+    }
+    if !launch_checked {
+        return Err("info_service_hall_resolve_online_launch_empty".into());
+    }
+    Ok(Outcome::Passed(Some(app_size + extra)))
+}
+
+async fn run_info_xjg_and_meeting_rooms(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
+    let mut xjg_checks = 0usize;
+    if let Ok(depts) = runtime.load_xjg_departments().await {
+        xjg_checks += depts.len();
+        if let Some(first) = depts.iter().find(|d| !d.dwbh.trim().is_empty()) {
+            if runtime.load_xjg_department_detail(&first.dwbh).await.is_ok() {
+                xjg_checks += 1;
+            }
+            if runtime
+                .load_xjg_department_directory(&first.dwbh)
+                .await
+                .is_ok()
+            {
+                xjg_checks += 1;
+            }
+        }
+        if let Ok(search) = runtime.search_xjg_services("成绩").await {
+            xjg_checks += search.items.len();
+        }
+    }
+
+    let rooms_count = runtime
+        .load_info_meeting_rooms()
+        .await
+        .map(|r| r.rooms.len())
+        .unwrap_or(0);
+    let rooms_q_count = runtime
+        .load_info_meeting_rooms_with_query(&[("page", "1")])
+        .await
+        .map(|r| r.rooms.len())
+        .unwrap_or(0);
+    let cal_ok = match runtime.load_official_info_school_calendar().await {
+        Ok(cal)
+            if !cal.title.trim().is_empty()
+                || !cal.xxid.as_deref().unwrap_or("").trim().is_empty() =>
+        {
+            1usize
+        }
+        Ok(_) => return Err("info_official_school_calendar_empty".into()),
+        Err(_) if xjg_checks == 0 && rooms_count == 0 && rooms_q_count == 0 => {
+            return Ok(Outcome::Skipped("info_xjg_and_calendar_server_restricted"));
+        }
+        Err(e) => return Err(format!("info_official_school_calendar_failed: {e}")),
+    };
+    Ok(Outcome::Passed(Some(
+        xjg_checks + rooms_count + rooms_q_count + cal_ok,
+    )))
+}
+
+async fn run_academic_graduate_personal_plan(
+    runtime: &mut CampusRuntime,
+) -> Result<Outcome, String> {
+    let plan = runtime
+        .load_graduate_personal_plan()
+        .await
+        .map_err(|e| format!("info_graduate_personal_plan_failed: {e}"))?;
+    Ok(Outcome::Passed(Some(
+        plan.courses.len().max(usize::from(plan.total_credit > 0.0)),
+    )))
 }

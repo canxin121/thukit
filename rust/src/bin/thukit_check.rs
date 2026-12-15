@@ -25,6 +25,7 @@ struct Options {
     cases: Vec<String>,
     groups: Vec<String>,
     read_only: bool,
+    sdk_smoke: bool,
     retry_report: Option<PathBuf>,
     network: cli_validation::NetworkEnvironment,
     execution: cli_validation::ExecutionOptions,
@@ -63,6 +64,7 @@ fn usage() {
            --case NAME              仅测试指定项（可重复，自动包含依赖）\n  \
            --group NAME             按业务域分组测试（可重复，如 cloud/mail/info/public/safe_writes）\n  \
            --read-only              仅跑只读项（跳过隔离自清理写闭环）\n  \
+           --sdk-smoke              复用已登录会话执行 ClientHandle 端到端冒烟校验\n  \
            --list-cases             列出全部分组与验收项后退出\n  \
            --graduate               学号无法判断时优先按研究生处理\n  \
            --off-campus             校外网络模式（跳过校园网出口检查）\n  \
@@ -84,6 +86,7 @@ fn parse() -> Result<Option<Options>, &'static str> {
         cases: vec![],
         groups: vec![],
         read_only: false,
+        sdk_smoke: false,
         retry_report: None,
         network: cli_validation::NetworkEnvironment::Unspecified,
         execution: cli_validation::ExecutionOptions::default(),
@@ -102,6 +105,7 @@ fn parse() -> Result<Option<Options>, &'static str> {
             }
             "--graduate" => o.graduate = true,
             "--read-only" => o.read_only = true,
+            "--sdk-smoke" => o.sdk_smoke = true,
             "--off-campus" => o.network = cli_validation::NetworkEnvironment::OffCampus,
             "--mode" => {
                 o.execution.mode = match args.next().as_deref() {
@@ -382,6 +386,9 @@ fn entry() -> Result<u8, String> {
     let Some(mut o) = parse().map_err(str::to_owned)? else {
         return Ok(0);
     };
+    if o.sdk_smoke {
+        return run_sdk_smoke();
+    }
     let selected = if let Some(path) = &o.retry_report {
         let (selected, graduate) = match cli_validation::retry_plan_including_usereg(path, true) {
             Ok(plan) => plan,
@@ -578,4 +585,225 @@ fn entry() -> Result<u8, String> {
     drop(runtime);
     drop(lock);
     Ok(code)
+}
+
+fn run_sdk_smoke() -> Result<u8, String> {
+    use thukit::sdk_api::{AccountStateDto, ClientHandle, LoginStageDto, ReadPolicyDto};
+
+    let session_dir = std::env::current_dir()
+        .map_err(|_| "terminal_workdir_unavailable")?
+        .join(".local")
+        .join("backend-check-device");
+    std::fs::create_dir_all(&session_dir).map_err(|_| "sdk_smoke_session_dir_create_failed")?;
+    let session_root = session_dir.to_string_lossy().into_owned();
+    let username = std::env::var("THUKIT_USERNAME")
+        .or_else(|_| std::env::var("THYOU_USERNAME"))
+        .ok()
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty());
+    let password = std::env::var("THUKIT_PASSWORD")
+        .or_else(|_| std::env::var("THYOU_PASSWORD"))
+        .ok()
+        .filter(|s| !s.is_empty());
+    unsafe {
+        std::env::remove_var("THUKIT_USERNAME");
+        std::env::remove_var("THUKIT_PASSWORD");
+        std::env::remove_var("THYOU_USERNAME");
+        std::env::remove_var("THYOU_PASSWORD");
+    }
+
+    let mut handle = ClientHandle::new(
+        Some(session_root.clone()),
+        None,
+        None,
+        None,
+        None,
+        Some(session_root),
+        Some("sdk-smoke".to_owned()),
+    )
+    .map_err(|e| format!("sdk_smoke_init_failed: {e}"))?;
+
+    let executor = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|_| "executor_unavailable")?;
+
+    let mut failures: Vec<String> = Vec::new();
+    let mut passed = 0usize;
+
+    executor.block_on(async {
+        let mut check = |name: &str, res: Result<String, String>| match res {
+            Ok(detail) => {
+                passed += 1;
+                println!("  [PASS] ClientHandle::{name} ({detail})");
+            }
+            Err(err) => {
+                println!("  [FAIL] ClientHandle::{name} -> {err}");
+                failures.push(format!("{name}: {err}"));
+            }
+        };
+
+        let mut status = handle.auth_status();
+        if status.identity.state == AccountStateDto::RestoredUnverified {
+            if let Ok(revalidated) = handle.identity_revalidate_restored_session().await {
+                status = revalidated;
+            }
+        }
+        if status.identity.state != AccountStateDto::Authenticated {
+            if let (Some(u), Some(p)) = (username, password) {
+                match handle
+                    .login_identity(u, p, LoginStageDto::Auto, true, false)
+                    .await
+                {
+                    Ok(_) => {
+                        status = handle.auth_status();
+                    }
+                    Err(err) => {
+                        check("login_identity", Err(err.to_string()));
+                    }
+                }
+            }
+        }
+
+        check(
+            "auth_status",
+            match status.identity.state {
+                AccountStateDto::Authenticated => Ok("state=Authenticated".into()),
+                other => Err(format!("identity_not_signed_in({other:?})")),
+            },
+        );
+
+        let beijing = chrono::FixedOffset::east_opt(8 * 3600).expect("UTC+8");
+        let today = chrono::Utc::now()
+            .with_timezone(&beijing)
+            .format("%Y-%m-%d")
+            .to_string();
+        let ov_res = handle
+            .overview_day(today.clone(), ReadPolicyDto::Refresh)
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|res| {
+                if res.data.date.trim().is_empty() {
+                    Err("overview_date_empty".into())
+                } else {
+                    Ok(format!(
+                        "date={}, courses={}, todos={}",
+                        res.data.date,
+                        res.data.course_count,
+                        res.data.upcoming_todos.len()
+                    ))
+                }
+            });
+        check("overview_day", ov_res);
+
+        let mut first_course_ref: Option<String> = None;
+        let courses_res = handle
+            .learn_courses()
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|res| {
+                if res.data.courses.is_empty() {
+                    Err("learn_courses_empty".into())
+                } else {
+                    first_course_ref = Some(res.data.courses[0].reference_id.clone());
+                    Ok(format!("courses={}", res.data.courses.len()))
+                }
+            });
+        check("learn_courses", courses_res);
+
+        if let Some(course_ref) = first_course_ref {
+            let hw_res = handle
+                .learn_homework_grades(course_ref)
+                .await
+                .map_err(|e| e.to_string())
+                .map(|res| {
+                    format!(
+                        "total={}, graded={}",
+                        res.data.total_count, res.data.graded_count
+                    )
+                });
+            check("learn_homework_grades", hw_res);
+        } else {
+            check("learn_homework_grades", Err("missing_course_ref".into()));
+        }
+
+        let prof_res = handle
+            .info_user_profile_json()
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|raw| {
+                let v: serde_json::Value =
+                    serde_json::from_str(&raw).map_err(|e| format!("invalid_json: {e}"))?;
+                let obj = v.as_object().ok_or("expected_json_object")?;
+                if obj.is_empty() {
+                    Err("profile_json_empty".into())
+                } else {
+                    Ok(format!("fields={}", obj.len()))
+                }
+            });
+        check("info_user_profile_json", prof_res);
+
+        let wb_res = handle
+            .info_workbench_summary_json()
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|raw| {
+                let v: serde_json::Value =
+                    serde_json::from_str(&raw).map_err(|e| format!("invalid_json: {e}"))?;
+                let obj = v.as_object().ok_or("expected_json_object")?;
+                if obj.is_empty() {
+                    Err("workbench_summary_empty".into())
+                } else {
+                    Ok(format!("fields={}", obj.len()))
+                }
+            });
+        check("info_workbench_summary_json", wb_res);
+
+        let cloud_res = handle
+            .cloud_server_info_json(None, None)
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|raw| {
+                let v: serde_json::Value =
+                    serde_json::from_str(&raw).map_err(|e| format!("invalid_json: {e}"))?;
+                let version = v
+                    .get("version")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("")
+                    .trim();
+                if version.is_empty() {
+                    Err("cloud_server_version_empty".into())
+                } else {
+                    Ok(format!("version={version}"))
+                }
+            });
+        check("cloud_server_info_json", cloud_res);
+
+        let bus_res = handle
+            .campus_bus_live_or_fallback_json()
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|raw| {
+                let v: serde_json::Value =
+                    serde_json::from_str(&raw).map_err(|e| format!("invalid_json: {e}"))?;
+                let routes = v
+                    .get("routes")
+                    .and_then(|x| x.as_array())
+                    .ok_or("routes_array_missing")?;
+                let is_fallback = v.get("is_fallback").and_then(|x| x.as_bool()).unwrap_or(true);
+                if routes.is_empty() {
+                    Err("campus_bus_routes_empty".into())
+                } else {
+                    Ok(format!("routes={}, is_fallback={is_fallback}", routes.len()))
+                }
+            });
+        check("campus_bus_live_or_fallback_json", bus_res);
+    });
+
+    println!(
+        "
+ClientHandle 冒烟结束：{passed} 通过，{} 失败。",
+        failures.len()
+    );
+    Ok(if failures.is_empty() { 0 } else { 1 })
 }

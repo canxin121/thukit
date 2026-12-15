@@ -828,14 +828,16 @@ pub fn parse_database_types_json(
         let Some(obj) = item.as_object() else {
             continue;
         };
-        let Some(name) = pick_string(obj, &["name", "typeName", "zhName", "label"]) else {
+        let Some(name) =
+            pick_string(obj, &["name", "typename", "typevalue", "typeName", "zhName", "label"])
+        else {
             continue;
         };
         let id = pick_string(obj, &["id", "typeId", "code"]).unwrap_or_default();
         out.push(EcollectionDatabaseType {
             id,
             name,
-            name_en: pick_string(obj, &["nameEn", "enName", "englishName"]),
+            name_en: pick_string(obj, &["nameEn", "etypename", "enName", "englishName"]),
             count: pick_u64(obj, &["count", "num", "total"]),
         });
     }

@@ -224,9 +224,13 @@ fn cloud_error_code(err: crate::cloud_read::CloudAdapterError) -> String {
     .to_owned()
 }
 
-async fn run_campus_bus(_runtime: &CampusRuntime) -> Result<Outcome, String> {
-    let adapter = crate::campus_bus_read::CampusBusAdapter::new()
-        .map_err(|_| "campus_bus_config".to_owned())?;
+async fn run_campus_bus(runtime: &CampusRuntime) -> Result<Outcome, String> {
+    let adapter = crate::campus_bus_read::CampusBusAdapter::with_transport(
+        crate::campus_bus_read::OFFICIAL_CAMPUS_BUS_URL,
+        crate::campus_bus_read::OFFICIAL_SURROUNDING_TRANSIT_URL,
+        runtime.identity.transport().clone(),
+    )
+    .map_err(|_| "campus_bus_config".to_owned())?;
     let snap = adapter
         .fetch_live_info()
         .await

@@ -2524,6 +2524,9 @@ fn parse_workbench_news_preview_rows(
     ctx: &'static str,
 ) -> Result<Vec<InfoWorkbenchNewsPreviewItem>, InfoWorkbenchError> {
     let root = parse_json_envelope(body, ctx, MAX_WORKBENCH_RESPONSE_BYTES)?;
+    if root.get("object").is_none_or(Value::is_null) {
+        return Ok(Vec::new());
+    }
     let rows = require_object_array(&root, ctx)?;
 
     let mut items = Vec::with_capacity(rows.len());
@@ -2579,6 +2582,9 @@ pub fn parse_workbench_subscribed_events_preview(
 ) -> Result<Vec<InfoWorkbenchEventPreviewItem>, InfoWorkbenchError> {
     const CTX: &str = "subscribed_events_preview";
     let root = parse_json_envelope(body, CTX, MAX_WORKBENCH_RESPONSE_BYTES)?;
+    if root.get("object").is_none_or(Value::is_null) {
+        return Ok(Vec::new());
+    }
     let rows = require_object_array(&root, CTX)?;
 
     let mut items = Vec::with_capacity(rows.len());

@@ -415,14 +415,16 @@ impl YuketangAdapter {
         let referer_header = HeaderValue::from_str(referer.as_str())
             .map_err(|err| YuketangAdapterError::InvalidBaseUrl(err.to_string()))?;
 
-        let response = self
+        let req = self
             .transport
             .client()
             .get(url)
             .header(ACCEPT, "application/json, text/plain, */*")
             .header(YUKETANG_XTBZ_HEADER, YUKETANG_XTBZ_VALUE)
-            .header(REFERER, referer_header)
-            .send()
+            .header(REFERER, referer_header);
+        let response = self
+            .transport
+            .send(req)
             .await
             .map_err(|err| YuketangAdapterError::Transport(TransportError::Request(err)))?;
 
