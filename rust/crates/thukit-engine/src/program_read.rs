@@ -29,6 +29,7 @@ use reqwest::{
     StatusCode, Url,
     header::{CONTENT_TYPE, LOCATION},
 };
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::campus_html::{self, PageClass, RawElement, ScanError};
@@ -48,6 +49,10 @@ pub const PROGRAM_COMPLETION_QUERY: &str = "m=queryFaScjgmx_gr&xsViewFlag=pyfa&p
 /// The graduate completion report on the shared registrar host.
 pub const GRADUATE_PROGRAM_COMPLETION_PATH: &str = "/jxmh.do";
 pub const GRADUATE_PROGRAM_COMPLETION_QUERY: &str = "url=/jxmh.do&m=yjs_grpyjhzd_grpyjhwcqk";
+
+/// The graduate personal training plan course list (`PYXX_YJS`, GBK HTML).
+pub const GRADUATE_PERSONAL_PLAN_PATH: &str = "/portal3rd.do";
+pub const GRADUATE_PERSONAL_PLAN_QUERY: &str = "m=yjs_grpyfaXx";
 
 /// The plan index that names the plan identifier used by the full report.
 pub const PROGRAM_LIST_PATH: &str = "/jhBks.vjhBksPyfabBs.do";
@@ -157,6 +162,19 @@ impl ProgramProfile {
             method: ProgramMethod::Get,
             path: GRADUATE_PROGRAM_COMPLETION_PATH,
             query: GRADUATE_PROGRAM_COMPLETION_QUERY.to_owned(),
+            webvpn_target: GRADUATE_PROGRAM_WEBVPN_TARGET,
+            session_prerequisite: ProgramSessionPrerequisite::ExistingInfoWebVpnSession,
+        }
+    }
+
+    /// Builds the `PYXX_YJS` graduate personal training plan request
+    /// (`zhjw.cic.tsinghua.edu.cn/portal3rd.do?m=yjs_grpyfaXx`).
+    pub fn graduate_personal_plan_request(self) -> ProgramRequestPlan {
+        ProgramRequestPlan {
+            operation: ProgramOperation::ReadFullPlan,
+            method: ProgramMethod::Get,
+            path: GRADUATE_PERSONAL_PLAN_PATH,
+            query: GRADUATE_PERSONAL_PLAN_QUERY.to_owned(),
             webvpn_target: GRADUATE_PROGRAM_WEBVPN_TARGET,
             session_prerequisite: ProgramSessionPrerequisite::ExistingInfoWebVpnSession,
         }
@@ -278,6 +296,27 @@ pub struct CourseSetFull {
 #[derive(Debug, Clone, PartialEq)]
 pub struct FullProgram {
     pub course_sets: Vec<CourseSetFull>,
+}
+
+/// One course row from the graduate personal training plan (`PYXX_YJS`,
+/// `portal3rd.do?m=yjs_grpyfaXx`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GraduatePersonalPlanCourse {
+    pub course_id: String,
+    pub name: String,
+    pub credit: f64,
+    pub course_attribute: String,
+    pub assessment_method: Option<String>,
+    pub semester: Option<String>,
+    pub department: Option<String>,
+    pub status: Option<String>,
+}
+
+/// Graduate personal training plan course list parsed from `portal3rd.do?m=yjs_grpyfaXx`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GraduatePersonalPlan {
+    pub courses: Vec<GraduatePersonalPlanCourse>,
+    pub total_credit: f64,
 }
 
 /// Parser failures retain only stable field names and positions.  They never
@@ -645,6 +684,16 @@ impl ProgramAdapter {
         })
     }
 
+    /// Reads the graduate personal training plan (`PYXX_YJS`,
+    /// `zhjw.cic.tsinghua.edu.cn/portal3rd.do?m=yjs_grpyfaXx`), decoding legacy GBK HTML.
+    pub async fn read_graduate_personal_plan(
+        &self,
+    ) -> Result<GraduatePersonalPlan, ProgramAdapterError> {
+        let plan = self.profile.graduate_personal_plan_request();
+        let body = self.execute_with_fallback_charset(&plan, "gbk").await?;
+        parse_graduate_personal_plan_html(&body).map_err(Self::map_parse_error)
+    }
+
     /// Checks that a business proof came from this adapter instance.
     pub fn business_proof_matches(&self, proof: &ProgramBusinessProof) -> bool {
         proof.adapter_binding == self.binding
@@ -658,6 +707,14 @@ impl ProgramAdapter {
     }
 
     async fn execute(&self, plan: &ProgramRequestPlan) -> Result<String, ProgramAdapterError> {
+        self.execute_with_fallback_charset(plan, "utf-8").await
+    }
+
+    async fn execute_with_fallback_charset(
+        &self,
+        plan: &ProgramRequestPlan,
+        fallback_charset: &str,
+    ) -> Result<String, ProgramAdapterError> {
         let endpoint = self.endpoint(plan)?;
         let expected_path = endpoint.path().to_owned();
         let response = self
@@ -710,9 +767,27 @@ impl ProgramAdapter {
         }) {
             return Err(ProgramAdapterError::UnexpectedPath);
         }
-        let body = crate::telemetry::timing::read_text(response)
-            .await
-            .map_err(|error| ProgramAdapterError::Transport(TransportError::Decode(error)))?;
+        let body = if fallback_charset.eq_ignore_ascii_case("utf-8") {
+            crate::telemetry::timing::read_text(response)
+                .await
+                .map_err(|error| ProgramAdapterError::Transport(TransportError::Decode(error)))?
+        } else {
+            let effective_charset = content_type
+                .as_deref()
+                .and_then(|ct| {
+                    let lower = ct.to_ascii_lowercase();
+                    if lower.contains("utf-8") || lower.contains("utf8") {
+                        Some("utf-8")
+                    } else {
+                        None
+                    }
+                })
+                .unwrap_or(fallback_charset);
+            response
+                .text_with_charset(effective_charset)
+                .await
+                .map_err(|error| ProgramAdapterError::Transport(TransportError::Decode(error)))?
+        };
         if body.len() > MAX_HTML_BYTES {
             return Err(ProgramAdapterError::UnexpectedDeployment);
         }
@@ -1788,5 +1863,334 @@ fn hex_value(value: u8) -> Option<u8> {
         b'a'..=b'f' => Some(value - b'a' + 10),
         b'A'..=b'F' => Some(value - b'A' + 10),
         _ => None,
+    }
+}
+
+/// Convenience read-only fetcher for `PYXX_YJS` (`portal3rd.do?m=yjs_grpyfaXx`)
+/// using an existing authenticated [`CampusHttpTransport`] and registrar base URL.
+pub async fn fetch_graduate_personal_plan(
+    transport: CampusHttpTransport,
+    base_url: Url,
+) -> Result<GraduatePersonalPlan, ProgramAdapterError> {
+    ProgramAdapter::try_with_transport(base_url, transport)?
+        .read_graduate_personal_plan()
+        .await
+}
+
+/// Parses the graduate personal training plan HTML table returned by
+/// `zhjw.cic.tsinghua.edu.cn/portal3rd.do?m=yjs_grpyfaXx` (`PYXX_YJS`).
+pub fn parse_graduate_personal_plan_html(
+    html: &str,
+) -> Result<GraduatePersonalPlan, ProgramParseError> {
+    let text = guarded_text(html)?;
+    if !text.contains("课程号") && !text.contains("课号") && !text.contains("培养计划") {
+        return Err(ProgramParseError::MissingMarker {
+            marker: "个人培养计划",
+        });
+    }
+
+    let mut all_tables = Vec::new();
+    let mut stack = campus_html::scan(html, "table")?;
+    while let Some(table) = stack.pop() {
+        let nested = campus_html::scan(table.inner(), "table")?;
+        if nested.is_empty() {
+            all_tables.push(table);
+        } else {
+            for child in nested {
+                stack.push(child);
+            }
+            all_tables.push(table);
+        }
+        if all_tables.len() > 256 {
+            break;
+        }
+    }
+
+    #[derive(Default)]
+    struct PlanColumns {
+        course_id: Option<usize>,
+        name: Option<usize>,
+        credit: Option<usize>,
+        attribute: Option<usize>,
+        assessment: Option<usize>,
+        semester: Option<usize>,
+        department: Option<usize>,
+        status: Option<usize>,
+    }
+
+    let mut matched_table: Option<(Vec<RawElement>, usize, PlanColumns)> = None;
+    for table in all_tables {
+        let trs = campus_html::scan(table.inner(), "tr")?;
+        if trs.len() < 2 {
+            continue;
+        }
+        for (row_idx, tr) in trs.iter().enumerate() {
+            let mut cells = campus_html::direct_children(tr.inner(), "th")?;
+            if cells.is_empty() {
+                cells = campus_html::direct_children(tr.inner(), "td")?;
+            }
+            if cells.len() < 3 {
+                continue;
+            }
+            let headers: Vec<String> = cells
+                .iter()
+                .map(|c| c.text().replace(' ', ""))
+                .collect();
+            let mut cols = PlanColumns::default();
+            for (idx, h) in headers.iter().enumerate() {
+                if cols.course_id.is_none() && (h.contains("课程号") || h == "课号") {
+                    cols.course_id = Some(idx);
+                } else if cols.name.is_none() && (h.contains("课程名") || h.contains("课程名称")) {
+                    cols.name = Some(idx);
+                } else if cols.credit.is_none() && h.contains("学分") {
+                    cols.credit = Some(idx);
+                } else if cols.attribute.is_none()
+                    && (h.contains("课程属性")
+                        || h.contains("课程类别")
+                        || h.contains("课程性质")
+                        || h == "属性")
+                {
+                    cols.attribute = Some(idx);
+                } else if cols.assessment.is_none() && h.contains("考核") {
+                    cols.assessment = Some(idx);
+                } else if cols.semester.is_none() && h.contains("学期") {
+                    cols.semester = Some(idx);
+                } else if cols.department.is_none()
+                    && (h.contains("院系") || h.contains("开课单位"))
+                {
+                    cols.department = Some(idx);
+                } else if cols.status.is_none()
+                    && (h.contains("状态") || h.contains("修读") || h.contains("成绩"))
+                {
+                    cols.status = Some(idx);
+                }
+            }
+            if cols.course_id.is_some() && cols.name.is_some() && cols.credit.is_some() {
+                matched_table = Some((trs, row_idx, cols));
+                break;
+            }
+        }
+        if matched_table.is_some() {
+            break;
+        }
+    }
+
+    let Some((rows, header_row_idx, cols)) = matched_table else {
+        return Err(ProgramParseError::MissingCompletionTable);
+    };
+
+    let mut courses = Vec::new();
+    let mut current_group_attr = String::new();
+    let id_col = cols.course_id.unwrap();
+    let name_col = cols.name.unwrap();
+    let credit_col = cols.credit.unwrap();
+
+    for (offset, row) in rows.iter().skip(header_row_idx + 1).enumerate() {
+        let row_num = header_row_idx + 1 + offset;
+        let cells = campus_html::direct_children(row.inner(), "td")?;
+        if cells.is_empty() {
+            continue;
+        }
+        let texts: Vec<String> = cells
+            .iter()
+            .map(|c| c.text().split_whitespace().collect::<Vec<_>>().join(" "))
+            .collect();
+
+        // Single-cell section banner (e.g. "学位课" / "非学位课" / "公共必修课")
+        if texts.len() == 1 {
+            let banner = texts[0].trim();
+            if !banner.is_empty() && !banner.contains("合计") && !banner.contains("总计") {
+                current_group_attr = banner.to_owned();
+            }
+            continue;
+        }
+
+        // Skip summary/total rows or repeated headers
+        if texts.iter().any(|t| t == "课程号" || t == "课号")
+            || texts
+                .first()
+                .is_some_and(|t| t.contains("合计") || t.contains("总计") || t.contains("小计"))
+        {
+            continue;
+        }
+
+        let Some(course_id) = texts.get(id_col).map(|s| s.trim().to_owned()) else {
+            continue;
+        };
+        let Some(name) = texts.get(name_col).map(|s| s.trim().to_owned()) else {
+            continue;
+        };
+        if course_id.is_empty()
+            || name.is_empty()
+            || !course_id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        {
+            continue;
+        }
+
+        let credit_str = texts.get(credit_col).map(String::as_str).unwrap_or_default().trim();
+        let credit = credit_str
+            .parse::<f64>()
+            .map_err(|_| ProgramParseError::InvalidCourseField {
+                row: row_num,
+                field: "credit",
+            })?;
+        if !credit.is_finite() || credit < 0.0 {
+            return Err(ProgramParseError::InvalidCourseField {
+                row: row_num,
+                field: "credit",
+            });
+        }
+
+        let opt_col = |idx: Option<usize>| -> Option<String> {
+            idx.and_then(|i| texts.get(i))
+                .map(|s| s.trim().to_owned())
+                .filter(|s| !s.is_empty() && s != "-" && s != "--")
+        };
+
+        let course_attribute = opt_col(cols.attribute).unwrap_or_else(|| {
+            if current_group_attr.is_empty() {
+                "未知".to_owned()
+            } else {
+                current_group_attr.clone()
+            }
+        });
+
+        if courses.len() >= MAX_COURSES {
+            return Err(ProgramParseError::TooLarge);
+        }
+
+        courses.push(GraduatePersonalPlanCourse {
+            course_id,
+            name,
+            credit,
+            course_attribute,
+            assessment_method: opt_col(cols.assessment),
+            semester: opt_col(cols.semester),
+            department: opt_col(cols.department),
+            status: opt_col(cols.status),
+        });
+    }
+
+    if courses.is_empty() {
+        return Err(ProgramParseError::EmptyCompletionTable);
+    }
+
+    let total_credit = courses.iter().map(|c| c.credit).sum();
+    Ok(GraduatePersonalPlan {
+        courses,
+        total_credit,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn graduate_personal_plan_request_targets_pyxx_yjs_endpoint() {
+        let plan = ProgramProfile::standard().graduate_personal_plan_request();
+        assert_eq!(plan.path, "/portal3rd.do");
+        assert_eq!(plan.query_string(), "m=yjs_grpyfaXx");
+        assert_eq!(plan.webvpn_target, GRADUATE_PROGRAM_WEBVPN_TARGET);
+    }
+
+    #[test]
+    fn parse_graduate_personal_plan_html_extracts_courses_and_attributes() {
+        let html = r#"
+        <html>
+        <head><meta http-equiv="Content-Type" content="text/html; charset=gbk"></head>
+        <body>
+            <h3>研究生个人培养计划</h3>
+            <table class="table">
+                <tr>
+                    <th>课程号</th>
+                    <th>课程名</th>
+                    <th>学分</th>
+                    <th>课程属性</th>
+                    <th>考核方式</th>
+                    <th>拟修学期</th>
+                    <th>开课院系</th>
+                    <th>修读状态</th>
+                </tr>
+                <tr>
+                    <td>60240013</td>
+                    <td>自然辩证法概论</td>
+                    <td>1.0</td>
+                    <td>公共必修课</td>
+                    <td>考查</td>
+                    <td>2025-2026-1</td>
+                    <td>马克思主义学院</td>
+                    <td>已修</td>
+                </tr>
+                <tr>
+                    <td>80240343</td>
+                    <td>高级计算机网络</td>
+                    <td>3.0</td>
+                    <td>学位课</td>
+                    <td>考试</td>
+                    <td>2025-2026-2</td>
+                    <td>计算机系</td>
+                    <td>拟修</td>
+                </tr>
+                <tr>
+                    <td>合计</td>
+                    <td></td>
+                    <td>4.0</td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                </tr>
+            </table>
+        </body>
+        </html>
+        "#;
+
+        let plan = parse_graduate_personal_plan_html(html).expect("parse graduate personal plan");
+        assert_eq!(plan.courses.len(), 2);
+        assert!((plan.total_credit - 4.0).abs() < 1e-6);
+
+        assert_eq!(plan.courses[0].course_id, "60240013");
+        assert_eq!(plan.courses[0].name, "自然辩证法概论");
+        assert!((plan.courses[0].credit - 1.0).abs() < 1e-6);
+        assert_eq!(plan.courses[0].course_attribute, "公共必修课");
+        assert_eq!(plan.courses[0].assessment_method.as_deref(), Some("考查"));
+        assert_eq!(plan.courses[0].semester.as_deref(), Some("2025-2026-1"));
+        assert_eq!(plan.courses[0].department.as_deref(), Some("马克思主义学院"));
+        assert_eq!(plan.courses[0].status.as_deref(), Some("已修"));
+
+        assert_eq!(plan.courses[1].course_id, "80240343");
+        assert_eq!(plan.courses[1].course_attribute, "学位课");
+    }
+
+    #[test]
+    fn parse_graduate_personal_plan_html_uses_group_banner_when_attribute_column_absent() {
+        let html = r#"
+        <html><body>
+            <table>
+                <tr><th>课号</th><th>课程名称</th><th>学分</th></tr>
+                <tr><td>非学位选修课</td></tr>
+                <tr><td>70240012</td><td>学术写作</td><td>2</td></tr>
+            </table>
+        </body></html>
+        "#;
+
+        let plan = parse_graduate_personal_plan_html(html).expect("parse banner fallback");
+        assert_eq!(plan.courses.len(), 1);
+        assert_eq!(plan.courses[0].course_attribute, "非学位选修课");
+        assert!((plan.total_credit - 2.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn parse_graduate_personal_plan_html_rejects_empty_and_login_pages() {
+        assert_eq!(
+            parse_graduate_personal_plan_html("  "),
+            Err(ProgramParseError::EmptyBody)
+        );
+        assert_eq!(
+            parse_graduate_personal_plan_html("<html><title>清华大学WebVPN</title></html>"),
+            Err(ProgramParseError::LoginPage)
+        );
     }
 }

@@ -42,6 +42,32 @@ pub const WORKBENCH_LANG_SYNC_PATH: &str = "/b/info/tagsuggest/syncLanguage2Info
 pub const WORKBENCH_COMMON_SERVICES_LIST_PATH: &str = "/b/info/gxfw_fg/common/cyfwList";
 pub const WORKBENCH_EDIT_SUBSCRIBE_PATH: &str = "/b/info/gxfw_fg/common/editSubscribeCondition";
 pub const WORKBENCH_IC_CARD_PICTURE_PATH: &str = "/f/info/gxfw_fg/common/cardRoaming/icCardPicture";
+pub const WORKBENCH_FAVORITE_NEWS_PREVIEW_PATH: &str =
+    "/b/info/gxfw_fg/common/queryFavoriteXxfbList";
+pub const WORKBENCH_SUBSCRIBED_NEWS_PREVIEW_PATH: &str =
+    "/b/info/gxfw_fg/common/querySubscribeInfomationList/five";
+pub const WORKBENCH_FAVORITE_EVENT_COUNT_PREFIX: &str =
+    "/b/info/gxfw_fg/common/queryFavoriteEventCount";
+pub const WORKBENCH_SUBSCRIBED_EVENTS_PREVIEW_PATH: &str =
+    "/b/info/gxfw_fg/common/querySubscribeEventList/six";
+
+pub const SEARCH_ALL_SUM_SIZE_PATH: &str = "/b/all/search/info/all/common/getSearchAllSumSize";
+pub const SEARCH_XNZX_TYPE_PATH: &str = "/b/xnzx/search/info/xxfb_fg/teacher/getXnzxType";
+pub const SEARCH_XNZX_FBDW_TYPE_PATH: &str = "/b/xnzx/search/info/xxfb_fg/teacher/getXnzxFbdwType";
+pub const SEARCH_HDRC_SUM_SIZE_PATH: &str =
+    "/b/hdrc/search/info/hdrc_fg/teacher/getSearchHdrcSumSize";
+pub const SEARCH_HDRC_TYPE_PATH: &str = "/b/hdrc/search/info/hdrc_fg/teacher/getHdrcSearchType";
+pub const SEARCH_HDRC_FBDW_TYPE_PATH: &str =
+    "/b/hdrc/search/info/hdrc_fg/teacher/getHdrcSearchFbdwType";
+pub const SEARCH_YYFW_SUM_SIZE_PATH: &str =
+    "/b/yyfw/vyyfwxx/info/portal_fg/teacher/getSearchYyfwSumSize";
+pub const SEARCH_YYFW_TYPE_COUNT_PATH: &str =
+    "/b/yyfw/vyyfwxx/info/portal_fg/teacher/getYyfwTypeCount";
+pub const SEARCH_YYFW_FBDW_TYPE_COUNT_PATH: &str =
+    "/b/yyfw/vyyfwxx/info/portal_fg/teacher/getYyfwFbdwTypeCountData";
+pub const SEARCH_PERSONAL_TYPE_PATH: &str = "/b/search/personal/getPersonalType";
+pub const SEARCH_PERSONAL_FBDW_PATH: &str = "/b/search/personal/getPersonalFbdw";
+pub const SEARCH_DEPARTMENT_TABS_CONFIG_PATH: &str = "/b/info/common/bmwz_csb/getByDwhWithYyfw";
 
 /// Upper bound on accepted JSON/HTML workbench response payloads.
 pub const MAX_WORKBENCH_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
@@ -135,6 +161,15 @@ pub struct InfoWorkbenchTodoGroup {
     pub count: u32,
     pub updated_at: String,
     pub items: Vec<InfoWorkbenchTodoItem>,
+    /// Todo routing type (`"1"` portal inline detail vs `"2"` external roaming).
+    #[serde(default)]
+    pub todo_type: String,
+    /// Portal module identifier (e.g. `XNZX`, `HDRC`).
+    #[serde(default)]
+    pub module_id: String,
+    /// Icon identifier (`tb`).
+    #[serde(default)]
+    pub icon_id: String,
 }
 
 /// One completed todo entry returned by `/b/info/gxfw_fg/common/todo/pageList?status=1`.
@@ -163,6 +198,33 @@ pub struct InfoWorkbenchDeadline {
     pub days_remaining: i32,
     pub date_prefix: String,
     pub date_suffix: String,
+    /// Deadline identifier (`djsid`).
+    #[serde(default)]
+    pub id: String,
+    /// English title (`djsywbt`).
+    #[serde(default)]
+    pub title_en: String,
+    /// English content text (`djsywnr`, HTML stripped & unescaped).
+    #[serde(default)]
+    pub content_en: String,
+    /// English target URL (`djsywurl`).
+    #[serde(default)]
+    pub url_en: String,
+    /// Department code (`dwh`).
+    #[serde(default)]
+    pub department_code: String,
+    /// Start reminder timestamp in epoch milliseconds (`djskstxsj`).
+    #[serde(default)]
+    pub start_remind_at_ms: Option<i64>,
+    /// Start timestamp in epoch milliseconds (`djskssj`).
+    #[serde(default)]
+    pub start_at_ms: Option<i64>,
+    /// In-progress deadline timestamp in epoch milliseconds (`djsjxzjzsj`).
+    #[serde(default)]
+    pub in_progress_deadline_ms: Option<i64>,
+    /// Final deadline timestamp in epoch milliseconds (`djsjzsj`).
+    #[serde(default)]
+    pub deadline_ms: Option<i64>,
 }
 
 /// One portal message summary entry.
@@ -460,6 +522,9 @@ pub fn parse_workbench_todo_groups(
         let department = optional_string(row, "fzbmmc", CTX)?;
         let count = required_indexed_u32(row, index, "dbs", CTX)?;
         let updated_at = optional_string(row, "gxsj", CTX)?;
+        let todo_type = optional_indexed_id_string(row, index, "type", CTX)?;
+        let module_id = optional_indexed_string(row, index, "moduleid", CTX)?;
+        let icon_id = optional_indexed_string(row, index, "tb", CTX)?;
 
         let items = parse_nested_todo_items(row, index, CTX)?;
 
@@ -472,6 +537,9 @@ pub fn parse_workbench_todo_groups(
             count,
             updated_at,
             items,
+            todo_type,
+            module_id,
+            icon_id,
         });
     }
 
@@ -643,6 +711,21 @@ pub fn parse_workbench_deadlines(
         };
         let date_prefix = optional_indexed_string(row, index, "jzrqqms", CTX)?;
         let date_suffix = optional_indexed_string(row, index, "jzrqhms", CTX)?;
+        let id = optional_indexed_id_string(row, index, "djsid", CTX)?;
+        let title_en_raw = optional_indexed_string(row, index, "djsywbt", CTX)?;
+        let title_en = if title_en_raw.is_empty() {
+            String::new()
+        } else {
+            clean_plain_text(&title_en_raw)
+        };
+        let raw_content_en = optional_indexed_string_allow_multiline(row, index, "djsywnr", CTX)?;
+        let content_en = strip_html_and_unescape(&raw_content_en);
+        let url_en = optional_indexed_string(row, index, "djsywurl", CTX)?;
+        let department_code = optional_indexed_id_string(row, index, "dwh", CTX)?;
+        let start_remind_at_ms = optional_indexed_i64(row, index, "djskstxsj", CTX)?;
+        let start_at_ms = optional_indexed_i64(row, index, "djskssj", CTX)?;
+        let in_progress_deadline_ms = optional_indexed_i64(row, index, "djsjxzjzsj", CTX)?;
+        let deadline_ms = optional_indexed_i64(row, index, "djsjzsj", CTX)?;
 
         deadlines.push(InfoWorkbenchDeadline {
             title,
@@ -651,6 +734,15 @@ pub fn parse_workbench_deadlines(
             days_remaining,
             date_prefix,
             date_suffix,
+            id,
+            title_en,
+            content_en,
+            url_en,
+            department_code,
+            start_remind_at_ms,
+            start_at_ms,
+            in_progress_deadline_ms,
+            deadline_ms,
         });
     }
 
@@ -1592,6 +1684,87 @@ fn optional_indexed_string_allow_multiline(
     }
 }
 
+fn optional_indexed_id_string(
+    map: &Map<String, Value>,
+    index: usize,
+    field: &str,
+    context: &'static str,
+) -> Result<String, InfoWorkbenchError> {
+    let path = format!("object[{index}].{field}");
+    match map.get(field) {
+        None | Some(Value::Null) => Ok(String::new()),
+        Some(Value::String(raw)) => {
+            if raw.chars().any(char::is_control) {
+                return Err(malformed_payload(
+                    context,
+                    path,
+                    "must not contain control characters",
+                ));
+            }
+            Ok(collapse_whitespace(raw))
+        }
+        Some(Value::Number(num)) => Ok(num.to_string()),
+        Some(_) => Err(malformed_payload(
+            context,
+            path,
+            "must be a string, number, or null",
+        )),
+    }
+}
+
+fn optional_indexed_i64(
+    map: &Map<String, Value>,
+    index: usize,
+    field: &str,
+    context: &'static str,
+) -> Result<Option<i64>, InfoWorkbenchError> {
+    let path = format!("object[{index}].{field}");
+    match map.get(field) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Number(num)) => num
+            .as_i64()
+            .map(Some)
+            .ok_or_else(|| malformed_payload(context, &path, "must be a 64-bit integer")),
+        Some(Value::String(raw)) => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                return Ok(None);
+            }
+            trimmed
+                .parse::<i64>()
+                .map(Some)
+                .map_err(|_| malformed_payload(context, &path, "must be a 64-bit integer string"))
+        }
+        Some(_) => Err(malformed_payload(
+            context,
+            path,
+            "must be a 64-bit integer, integer string, or null",
+        )),
+    }
+}
+
+fn parse_usize_value(
+    value: &Value,
+    context: &'static str,
+    path: &str,
+) -> Result<usize, InfoWorkbenchError> {
+    match value {
+        Value::Number(num) => num
+            .as_u64()
+            .and_then(|v| usize::try_from(v).ok())
+            .ok_or_else(|| malformed_payload(context, path, "must be a non-negative integer")),
+        Value::String(s) => s
+            .trim()
+            .parse::<usize>()
+            .map_err(|_| malformed_payload(context, path, "must be a non-negative integer string")),
+        _ => Err(malformed_payload(
+            context,
+            path,
+            "must be a non-negative integer or numeric string",
+        )),
+    }
+}
+
 fn parse_non_empty_id_value(
     value: &Value,
     context: &'static str,
@@ -2073,6 +2246,1207 @@ pub async fn fetch_common_services_list(
             message: err.to_string(),
         })?;
     parse_common_services_list(&body)
+}
+
+// ---------------------------------------------------------------------------
+// Strongly typed profile preference helpers
+// ---------------------------------------------------------------------------
+
+/// Strongly typed keys for `/b/info/gxfw_fg/common/setProfile/{key}/{value}`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum InfoProfilePreferenceKey {
+    /// Default portal homepage (`p_sys_homepage`).
+    Homepage,
+    /// Service/activity page active tab (`p_yyhdpage_tab`).
+    ServiceTab,
+    /// Service/activity page sort mode (`p_yyhdpage_sort`).
+    ServiceSort,
+    /// Custom validated preference key.
+    Custom(String),
+}
+
+impl InfoProfilePreferenceKey {
+    /// Returns the wire key segment used by `setProfile`.
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Homepage => "p_sys_homepage",
+            Self::ServiceTab => "p_yyhdpage_tab",
+            Self::ServiceSort => "p_yyhdpage_sort",
+            Self::Custom(key) => key.as_str(),
+        }
+    }
+
+    /// Builds the validated `/b/info/gxfw_fg/common/setProfile/{key}/{value}` path.
+    pub fn path_with_value(&self, value: &str) -> Result<String, InfoWorkbenchError> {
+        set_profile_preference_path(self.as_str(), value)
+    }
+}
+
+/// Common values for [`InfoProfilePreferenceKey::Homepage`] (`p_sys_homepage`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum InfoHomepagePreference {
+    /// Personal workbench (`wdgzt`).
+    MyWorkbench,
+    /// Student application services (`xsyyfw`).
+    StudentServices,
+    /// Default / classic portal homepage (`1`).
+    Default,
+    /// Custom validated homepage preference value.
+    Custom(String),
+}
+
+impl InfoHomepagePreference {
+    /// Returns the wire value segment for `p_sys_homepage`.
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::MyWorkbench => "wdgzt",
+            Self::StudentServices => "xsyyfw",
+            Self::Default => "1",
+            Self::Custom(value) => value.as_str(),
+        }
+    }
+}
+
+/// Builds `/b/info/gxfw_fg/common/setProfile/{key}/{value}` from a typed
+/// [`InfoProfilePreferenceKey`].
+pub fn set_typed_profile_preference_path(
+    key: &InfoProfilePreferenceKey,
+    value: &str,
+) -> Result<String, InfoWorkbenchError> {
+    key.path_with_value(value)
+}
+
+/// Builds `/b/info/gxfw_fg/common/setProfile/p_sys_homepage/{value}` from a
+/// typed [`InfoHomepagePreference`].
+pub fn set_homepage_preference_path(
+    homepage: &InfoHomepagePreference,
+) -> Result<String, InfoWorkbenchError> {
+    InfoProfilePreferenceKey::Homepage.path_with_value(homepage.as_str())
+}
+
+/// Updates a user portal preference using a strongly typed
+/// [`InfoProfilePreferenceKey`].
+pub async fn set_typed_profile_preference(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    key: &InfoProfilePreferenceKey,
+    value: &str,
+) -> Result<(), InfoWorkbenchError> {
+    set_profile_preference(session, coordinator, key.as_str(), value).await
+}
+
+/// Updates the portal default homepage (`p_sys_homepage`) using a strongly
+/// typed [`InfoHomepagePreference`].
+pub async fn set_homepage_preference(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    homepage: &InfoHomepagePreference,
+) -> Result<(), InfoWorkbenchError> {
+    set_profile_preference(
+        session,
+        coordinator,
+        InfoProfilePreferenceKey::Homepage.as_str(),
+        homepage.as_str(),
+    )
+    .await
+}
+
+// ---------------------------------------------------------------------------
+// Workbench lightweight preview endpoints (Wave 2)
+// ---------------------------------------------------------------------------
+
+/// Lightweight news preview entry returned by workbench favorite/subscribed
+/// news preview endpoints (`queryFavoriteXxfbList`, `querySubscribeInfomationList/five`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InfoWorkbenchNewsPreviewItem {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub favorite_id: String,
+    pub title: String,
+    #[serde(default)]
+    pub channel: String,
+    #[serde(default)]
+    pub source: String,
+    #[serde(default)]
+    pub published_at: String,
+    #[serde(default)]
+    pub url: String,
+    #[serde(default)]
+    pub is_top: bool,
+}
+
+/// Time window selector for `/b/info/gxfw_fg/common/queryFavoriteEventCount/{future|past}`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum InfoFavoriteEventWindow {
+    Future,
+    Past,
+}
+
+impl InfoFavoriteEventWindow {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Future => "future",
+            Self::Past => "past",
+        }
+    }
+}
+
+/// Lightweight event preview entry returned by
+/// `/b/info/gxfw_fg/common/querySubscribeEventList/six`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InfoWorkbenchEventPreviewItem {
+    #[serde(default)]
+    pub id: String,
+    pub title: String,
+    #[serde(default)]
+    pub category: String,
+    #[serde(default)]
+    pub department: String,
+    #[serde(default)]
+    pub location: String,
+    #[serde(default)]
+    pub start_time: String,
+    #[serde(default)]
+    pub end_time: String,
+    #[serde(default)]
+    pub url: String,
+}
+
+/// Builds `/b/info/gxfw_fg/common/queryFavoriteEventCount/{future|past}`.
+pub fn favorite_event_count_path(window: InfoFavoriteEventWindow) -> String {
+    format!("{WORKBENCH_FAVORITE_EVENT_COUNT_PREFIX}/{}", window.as_str())
+}
+
+/// Parses `/b/info/gxfw_fg/common/queryFavoriteXxfbList`.
+pub fn parse_workbench_favorite_news_preview(
+    body: &str,
+) -> Result<Vec<InfoWorkbenchNewsPreviewItem>, InfoWorkbenchError> {
+    parse_workbench_news_preview_rows(body, "favorite_news_preview")
+}
+
+/// Parses `/b/info/gxfw_fg/common/querySubscribeInfomationList/five`.
+pub fn parse_workbench_subscribed_news_preview(
+    body: &str,
+) -> Result<Vec<InfoWorkbenchNewsPreviewItem>, InfoWorkbenchError> {
+    parse_workbench_news_preview_rows(body, "subscribed_news_preview")
+}
+
+fn parse_workbench_news_preview_rows(
+    body: &str,
+    ctx: &'static str,
+) -> Result<Vec<InfoWorkbenchNewsPreviewItem>, InfoWorkbenchError> {
+    let root = parse_json_envelope(body, ctx, MAX_WORKBENCH_RESPONSE_BYTES)?;
+    let rows = require_object_array(&root, ctx)?;
+
+    let mut items = Vec::with_capacity(rows.len());
+    for (index, row_value) in rows.iter().enumerate() {
+        let row = row_value.as_object().ok_or_else(|| {
+            malformed_payload(ctx, format!("object[{index}]"), "must be an object")
+        })?;
+        let id = first_optional_id_string(row, index, &["xxid", "id", "infoid"], ctx)?;
+        let favorite_id = first_optional_id_string(row, index, &["scid", "favoriteId"], ctx)?;
+        let title_raw = first_required_string(row, index, &["bt", "xxbt", "title"], ctx)?;
+        let title = clean_plain_text(&title_raw);
+        if title.is_empty() {
+            return Err(malformed_payload(
+                ctx,
+                format!("object[{index}].bt"),
+                "title must not be empty",
+            ));
+        }
+        let channel = first_optional_string(row, index, &["lmmc", "lm", "channel"], ctx)?;
+        let source =
+            first_optional_string(row, index, &["fbdw", "fbdwmc", "lydw", "xxly", "source"], ctx)?;
+        let published_at = first_optional_string(
+            row,
+            index,
+            &["fbsjStr", "fbsj", "cjsjStr", "cjsj", "time"],
+            ctx,
+        )?;
+        let url = first_optional_string(row, index, &["url", "xxurl", "link"], ctx)?;
+        let is_top = first_optional_bool_flag(row, index, &["sfzd", "isTop", "top"], ctx)?;
+
+        items.push(InfoWorkbenchNewsPreviewItem {
+            id,
+            favorite_id,
+            title,
+            channel,
+            source,
+            published_at,
+            url,
+            is_top,
+        });
+    }
+    Ok(items)
+}
+
+/// Parses `/b/info/gxfw_fg/common/queryFavoriteEventCount/{future|past}` into `usize`.
+pub fn parse_workbench_favorite_event_count(body: &str) -> Result<usize, InfoWorkbenchError> {
+    parse_search_sum_size(body, "favorite_event_count")
+}
+
+/// Parses `/b/info/gxfw_fg/common/querySubscribeEventList/six`.
+pub fn parse_workbench_subscribed_events_preview(
+    body: &str,
+) -> Result<Vec<InfoWorkbenchEventPreviewItem>, InfoWorkbenchError> {
+    const CTX: &str = "subscribed_events_preview";
+    let root = parse_json_envelope(body, CTX, MAX_WORKBENCH_RESPONSE_BYTES)?;
+    let rows = require_object_array(&root, CTX)?;
+
+    let mut items = Vec::with_capacity(rows.len());
+    for (index, row_value) in rows.iter().enumerate() {
+        let row = row_value.as_object().ok_or_else(|| {
+            malformed_payload(CTX, format!("object[{index}]"), "must be an object")
+        })?;
+        let id = first_optional_id_string(row, index, &["hdid", "id", "eventId"], CTX)?;
+        let title_raw = first_required_string(row, index, &["hdbt", "bt", "title"], CTX)?;
+        let title = clean_plain_text(&title_raw);
+        if title.is_empty() {
+            return Err(malformed_payload(
+                CTX,
+                format!("object[{index}].hdbt"),
+                "title must not be empty",
+            ));
+        }
+        let category =
+            first_optional_string(row, index, &["hdlxmc", "hdlx", "lmmc", "category"], CTX)?;
+        let department = first_optional_string(
+            row,
+            index,
+            &["fbdwmc", "fbdw", "zbdw", "fzbmmc", "department"],
+            CTX,
+        )?;
+        let location = first_optional_string(row, index, &["hddd", "dd", "location"], CTX)?;
+        let start_time = first_optional_string(
+            row,
+            index,
+            &["kssjStr", "hdkssj", "kssj", "startTime"],
+            CTX,
+        )?;
+        let end_time =
+            first_optional_string(row, index, &["jssjStr", "hdjssj", "jssj", "endTime"], CTX)?;
+        let url = first_optional_string(row, index, &["url", "hdurl", "link"], CTX)?;
+
+        items.push(InfoWorkbenchEventPreviewItem {
+            id,
+            title,
+            category,
+            department,
+            location,
+            start_time,
+            end_time,
+            url,
+        });
+    }
+    Ok(items)
+}
+
+/// Fetches the workbench favorite news preview via
+/// `POST /b/info/gxfw_fg/common/queryFavoriteXxfbList`.
+pub async fn fetch_workbench_favorite_news_preview(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+) -> Result<Vec<InfoWorkbenchNewsPreviewItem>, InfoWorkbenchError> {
+    let body = session
+        .post_portal_form(coordinator, WORKBENCH_FAVORITE_NEWS_PREVIEW_PATH, &[], &[])
+        .await
+        .map_err(|err| InfoWorkbenchError::Session {
+            message: err.to_string(),
+        })?;
+    parse_workbench_favorite_news_preview(&body)
+}
+
+/// Fetches the workbench subscribed news preview (5 items) via
+/// `POST /b/info/gxfw_fg/common/querySubscribeInfomationList/five`.
+pub async fn fetch_workbench_subscribed_news_preview(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+) -> Result<Vec<InfoWorkbenchNewsPreviewItem>, InfoWorkbenchError> {
+    let body = session
+        .post_portal_form(coordinator, WORKBENCH_SUBSCRIBED_NEWS_PREVIEW_PATH, &[], &[])
+        .await
+        .map_err(|err| InfoWorkbenchError::Session {
+            message: err.to_string(),
+        })?;
+    parse_workbench_subscribed_news_preview(&body)
+}
+
+/// Fetches the workbench favorite event count via
+/// `POST /b/info/gxfw_fg/common/queryFavoriteEventCount/{future|past}`.
+pub async fn fetch_workbench_favorite_event_count(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    window: InfoFavoriteEventWindow,
+) -> Result<usize, InfoWorkbenchError> {
+    let path = favorite_event_count_path(window);
+    let body = session
+        .post_portal_form(coordinator, &path, &[], &[])
+        .await
+        .map_err(|err| InfoWorkbenchError::Session {
+            message: err.to_string(),
+        })?;
+    parse_workbench_favorite_event_count(&body)
+}
+
+/// Fetches the workbench subscribed events preview (6 items) via
+/// `POST /b/info/gxfw_fg/common/querySubscribeEventList/six`.
+pub async fn fetch_workbench_subscribed_events_preview(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+) -> Result<Vec<InfoWorkbenchEventPreviewItem>, InfoWorkbenchError> {
+    let body = session
+        .post_portal_form(
+            coordinator,
+            WORKBENCH_SUBSCRIBED_EVENTS_PREVIEW_PATH,
+            &[],
+            &[],
+        )
+        .await
+        .map_err(|err| InfoWorkbenchError::Session {
+            message: err.to_string(),
+        })?;
+    parse_workbench_subscribed_events_preview(&body)
+}
+
+// ---------------------------------------------------------------------------
+// Unified search form encoding (`esParamClass`) & facet aggregation endpoints
+// ---------------------------------------------------------------------------
+
+const MAX_SEARCH_KEYWORD_LEN: usize = 256;
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_page_one() -> u32 {
+    1
+}
+
+/// Search scope mode for INFO unified search (`btsearch` vs `fullsearch`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+pub enum InfoSearchType {
+    /// Title-only search (`btsearch`).
+    Title,
+    /// Full-text search (`fullsearch`).
+    #[default]
+    FullText,
+}
+
+impl InfoSearchType {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Title => "btsearch",
+            Self::FullText => "fullsearch",
+        }
+    }
+}
+
+/// Unified search parameters encoded into `esParamClass=<JSON>` for
+/// `application/x-www-form-urlencoded` INFO search and facet endpoints.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InfoSearchQuery {
+    pub keyword: String,
+    #[serde(default)]
+    pub match_exact: bool,
+    #[serde(default)]
+    pub search_type: InfoSearchType,
+    #[serde(default = "default_true")]
+    pub sort_by_time: bool,
+    #[serde(default)]
+    pub department_name: Option<String>,
+    #[serde(default)]
+    pub department_code: Option<String>,
+    #[serde(default = "default_page_one")]
+    pub current_page: u32,
+}
+
+impl InfoSearchQuery {
+    /// Creates a new unified search query with default full-text search,
+    /// non-exact match, time-ordered sorting, and page 1.
+    pub fn new(keyword: impl Into<String>) -> Self {
+        Self {
+            keyword: keyword.into(),
+            match_exact: false,
+            search_type: InfoSearchType::FullText,
+            sort_by_time: true,
+            department_name: None,
+            department_code: None,
+            current_page: 1,
+        }
+    }
+
+    pub fn with_match_exact(mut self, match_exact: bool) -> Self {
+        self.match_exact = match_exact;
+        self
+    }
+
+    pub fn with_search_type(mut self, search_type: InfoSearchType) -> Self {
+        self.search_type = search_type;
+        self
+    }
+
+    pub fn with_sort_by_time(mut self, sort_by_time: bool) -> Self {
+        self.sort_by_time = sort_by_time;
+        self
+    }
+
+    pub fn with_department_name(mut self, department_name: impl Into<String>) -> Self {
+        self.department_name = Some(department_name.into());
+        self
+    }
+
+    pub fn with_department_code(mut self, department_code: impl Into<String>) -> Self {
+        self.department_code = Some(department_code.into());
+        self
+    }
+
+    pub fn with_page(mut self, current_page: u32) -> Self {
+        self.current_page = current_page;
+        self
+    }
+}
+
+/// Validates an [`InfoSearchQuery`] and encodes its `esParamClass` JSON payload.
+pub fn build_es_param_class_json(query: &InfoSearchQuery) -> Result<String, InfoWorkbenchError> {
+    let keyword = query.keyword.trim();
+    if keyword.is_empty() {
+        return Err(invalid_input("keyword", "must not be empty"));
+    }
+    if keyword.len() > MAX_SEARCH_KEYWORD_LEN {
+        return Err(invalid_input(
+            "keyword",
+            format!("must be at most {MAX_SEARCH_KEYWORD_LEN} bytes"),
+        ));
+    }
+    if keyword.chars().any(char::is_control) {
+        return Err(invalid_input("keyword", "must not contain control characters"));
+    }
+
+    let current_page = validate_page(query.current_page)?;
+
+    let mut params = Map::new();
+    params.insert("bt".to_owned(), Value::String(keyword.to_owned()));
+    params.insert("tag".to_owned(), Value::String(keyword.to_owned()));
+    params.insert("xxfl".to_owned(), Value::String(keyword.to_owned()));
+    if query.search_type == InfoSearchType::FullText {
+        params.insert("nr".to_owned(), Value::String(keyword.to_owned()));
+    }
+
+    let mut filter_params = Map::new();
+    if let Some(raw_fbdw) = &query.department_name {
+        let trimmed = raw_fbdw.trim();
+        if !trimmed.is_empty() {
+            if trimmed.chars().any(char::is_control) {
+                return Err(invalid_input(
+                    "department_name",
+                    "must not contain control characters",
+                ));
+            }
+            filter_params.insert("fbdw".to_owned(), Value::String(trimmed.to_owned()));
+        }
+    }
+    if let Some(raw_dwnm) = &query.department_code {
+        let trimmed = raw_dwnm.trim();
+        if !trimmed.is_empty() {
+            let code = validate_safe_identifier("department_code", trimmed)?;
+            filter_params.insert("dwnm".to_owned(), Value::String(code));
+        }
+    }
+
+    let mut order_map = Map::new();
+    if query.sort_by_time {
+        order_map.insert("sort".to_owned(), Value::String("time".to_owned()));
+    }
+
+    let mut payload = Map::new();
+    payload.insert("params".to_owned(), Value::Object(params));
+    payload.insert("filterParams".to_owned(), Value::Object(filter_params));
+    payload.insert("orderMap".to_owned(), Value::Object(order_map));
+    payload.insert(
+        "matchExact".to_owned(),
+        Value::String(if query.match_exact { "是" } else { "否" }.to_owned()),
+    );
+    payload.insert(
+        "searchType".to_owned(),
+        Value::String(query.search_type.as_str().to_owned()),
+    );
+    payload.insert("currentPage".to_owned(), Value::Number(current_page.into()));
+
+    serde_json::to_string(&Value::Object(payload)).map_err(|err| InfoWorkbenchError::MalformedJson {
+        message: err.to_string(),
+    })
+}
+
+/// Builds the `application/x-www-form-urlencoded` form field list
+/// (`[("esParamClass", "<JSON>")]`) for INFO search and facet endpoints.
+pub fn build_es_param_class_form(
+    query: &InfoSearchQuery,
+) -> Result<Vec<(String, String)>, InfoWorkbenchError> {
+    let encoded = build_es_param_class_json(query)?;
+    Ok(vec![("esParamClass".to_owned(), encoded)])
+}
+
+/// Builds query parameters for `/b/info/common/bmwz_csb/getByDwhWithYyfw?dwh={dwh}`.
+pub fn department_search_tabs_query(
+    dwh: &str,
+) -> Result<Vec<(String, String)>, InfoWorkbenchError> {
+    let code = validate_safe_identifier("dwh", dwh)?;
+    Ok(vec![("dwh".to_owned(), code)])
+}
+
+/// One facet aggregation bucket returned by INFO search facet endpoints.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InfoSearchFacetBucket {
+    #[serde(default)]
+    pub key: String,
+    pub label: String,
+    pub count: usize,
+}
+
+/// Aggregated hit counts returned by `/b/all/search/info/all/common/getSearchAllSumSize`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct InfoSearchAllSumSize {
+    pub total: usize,
+    #[serde(default)]
+    pub news: usize,
+    #[serde(default)]
+    pub events: usize,
+    #[serde(default)]
+    pub services: usize,
+    #[serde(default)]
+    pub personal: usize,
+    #[serde(default)]
+    pub breakdown: Vec<InfoSearchFacetBucket>,
+}
+
+/// Department search tab visibility configuration returned by
+/// `/b/info/common/bmwz_csb/getByDwhWithYyfw?dwh={dwh}`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct InfoDepartmentSearchTabsConfig {
+    #[serde(default)]
+    pub department_code: String,
+    #[serde(default)]
+    pub department_name: String,
+    #[serde(default)]
+    pub show_news: bool,
+    #[serde(default)]
+    pub show_events: bool,
+    #[serde(default)]
+    pub show_services: bool,
+    #[serde(default)]
+    pub show_personal: bool,
+    #[serde(default)]
+    pub raw_flags: Map<String, Value>,
+}
+
+/// Parses a scalar sum-size response (`getSearchHdrcSumSize`,
+/// `getSearchYyfwSumSize`, `queryFavoriteEventCount`, etc.) into `usize`.
+pub fn parse_search_sum_size(
+    body: &str,
+    context: &'static str,
+) -> Result<usize, InfoWorkbenchError> {
+    let root = parse_json_envelope(body, context, MAX_WORKBENCH_RESPONSE_BYTES)?;
+    let object = root
+        .get("object")
+        .ok_or_else(|| malformed_payload(context, "object", "missing required field"))?;
+
+    match object {
+        Value::Number(_) | Value::String(_) => parse_usize_value(object, context, "object"),
+        Value::Object(map) => {
+            for key in [
+                "sumSize",
+                "total",
+                "totalRows",
+                "totalCount",
+                "count",
+                "size",
+                "num",
+            ] {
+                if let Some(value) = map.get(key) {
+                    return parse_usize_value(value, context, &format!("object.{key}"));
+                }
+            }
+            Err(malformed_payload(
+                context,
+                "object",
+                "expected integer count or object with count/sumSize field",
+            ))
+        }
+        _ => Err(malformed_payload(
+            context,
+            "object",
+            "must be a non-negative integer, numeric string, or count object",
+        )),
+    }
+}
+
+/// Parses `/b/all/search/info/all/common/getSearchAllSumSize`.
+pub fn parse_search_all_sum_size(body: &str) -> Result<InfoSearchAllSumSize, InfoWorkbenchError> {
+    const CTX: &str = "search_all_sum_size";
+    let root = parse_json_envelope(body, CTX, MAX_WORKBENCH_RESPONSE_BYTES)?;
+    let object = root
+        .get("object")
+        .ok_or_else(|| malformed_payload(CTX, "object", "missing required field"))?;
+
+    match object {
+        Value::Number(_) | Value::String(_) => {
+            let total = parse_usize_value(object, CTX, "object")?;
+            Ok(InfoSearchAllSumSize {
+                total,
+                ..Default::default()
+            })
+        }
+        Value::Object(map) => {
+            let news = optional_usize_any(
+                map,
+                &["xnzx", "news", "xxfb", "xnzxCount", "xnzxSize"],
+                CTX,
+            )?
+            .unwrap_or(0);
+            let events = optional_usize_any(
+                map,
+                &["hdrc", "events", "hdrcCount", "hdrcSize"],
+                CTX,
+            )?
+            .unwrap_or(0);
+            let services = optional_usize_any(
+                map,
+                &["yyfw", "services", "yyfwCount", "yyfwSize"],
+                CTX,
+            )?
+            .unwrap_or(0);
+            let personal = optional_usize_any(
+                map,
+                &["personal", "gr", "grxx", "personalCount", "personalSize"],
+                CTX,
+            )?
+            .unwrap_or(0);
+
+            let explicit_total = optional_usize_any(
+                map,
+                &["total", "all", "sum", "sumSize", "allSize", "count"],
+                CTX,
+            )?;
+
+            let mut breakdown = Vec::new();
+            let mut sum_components = 0usize;
+            for (k, v) in map {
+                if matches!(
+                    k.as_str(),
+                    "total" | "all" | "sum" | "sumSize" | "allSize" | "count"
+                ) {
+                    continue;
+                }
+                if v.is_null() {
+                    continue;
+                }
+                let count = parse_usize_value(v, CTX, &format!("object.{k}"))?;
+                sum_components = sum_components.saturating_add(count);
+                breakdown.push(InfoSearchFacetBucket {
+                    key: k.clone(),
+                    label: k.clone(),
+                    count,
+                });
+            }
+
+            let total = explicit_total.unwrap_or_else(|| {
+                if !breakdown.is_empty() {
+                    sum_components
+                } else {
+                    news.saturating_add(events)
+                        .saturating_add(services)
+                        .saturating_add(personal)
+                }
+            });
+
+            Ok(InfoSearchAllSumSize {
+                total,
+                news,
+                events,
+                services,
+                personal,
+                breakdown,
+            })
+        }
+        _ => Err(malformed_payload(
+            CTX,
+            "object",
+            "must be a non-negative integer, numeric string, or summary object",
+        )),
+    }
+}
+
+/// Parses a facet aggregation response into [`InfoSearchFacetBucket`] items.
+///
+/// Supports both array-of-objects (`object: [...]` or `object.dataList: [...]`)
+/// and key-to-count maps (`object: {"教务处": 12, ...}`).
+pub fn parse_search_facet_buckets(
+    body: &str,
+    context: &'static str,
+) -> Result<Vec<InfoSearchFacetBucket>, InfoWorkbenchError> {
+    let root = parse_json_envelope(body, context, MAX_WORKBENCH_RESPONSE_BYTES)?;
+    let object = root
+        .get("object")
+        .ok_or_else(|| malformed_payload(context, "object", "missing required field"))?;
+
+    match object {
+        Value::Array(items) => parse_facet_bucket_slice(items, context),
+        Value::Object(map) => {
+            for list_key in ["dataList", "resultList", "list", "rows", "buckets"] {
+                if let Some(val) = map.get(list_key) {
+                    let arr = val.as_array().ok_or_else(|| {
+                        malformed_payload(context, format!("object.{list_key}"), "must be an array")
+                    })?;
+                    return parse_facet_bucket_slice(arr, context);
+                }
+            }
+            if map.len() > MAX_COLLECTION_ITEMS {
+                return Err(malformed_payload(
+                    context,
+                    "object",
+                    "facet map exceeds maximum item limit",
+                ));
+            }
+            let mut buckets = Vec::with_capacity(map.len());
+            for (k, v) in map {
+                let count = parse_usize_value(v, context, &format!("object.{k}"))?;
+                buckets.push(InfoSearchFacetBucket {
+                    key: k.clone(),
+                    label: k.clone(),
+                    count,
+                });
+            }
+            Ok(buckets)
+        }
+        _ => Err(malformed_payload(
+            context,
+            "object",
+            "must be an array or facet aggregation object",
+        )),
+    }
+}
+
+fn parse_facet_bucket_slice(
+    rows: &[Value],
+    context: &'static str,
+) -> Result<Vec<InfoSearchFacetBucket>, InfoWorkbenchError> {
+    if rows.len() > MAX_COLLECTION_ITEMS {
+        return Err(malformed_payload(
+            context,
+            "object",
+            "collection exceeds maximum item limit",
+        ));
+    }
+    let mut buckets = Vec::with_capacity(rows.len());
+    for (index, row_value) in rows.iter().enumerate() {
+        let row = row_value.as_object().ok_or_else(|| {
+            malformed_payload(context, format!("object[{index}]"), "must be an object")
+        })?;
+        let label = first_required_string(
+            row,
+            index,
+            &[
+                "name",
+                "label",
+                "mc",
+                "dwmc",
+                "fbdw",
+                "lmmc",
+                "fwlbmc",
+                "hdlxmc",
+                "typeName",
+                "key",
+                "code",
+                "id",
+                "dwnm",
+                "type",
+            ],
+            context,
+        )?;
+        let key_opt = first_optional_id_string(
+            row,
+            index,
+            &[
+                "key",
+                "code",
+                "id",
+                "dwnm",
+                "dwh",
+                "lmid",
+                "type",
+                "name",
+                "label",
+                "mc",
+                "dwmc",
+                "fbdw",
+            ],
+            context,
+        )?;
+        let key = if key_opt.is_empty() {
+            label.clone()
+        } else {
+            key_opt
+        };
+        let count = first_required_usize(
+            row,
+            index,
+            &[
+                "count",
+                "docCount",
+                "doc_count",
+                "num",
+                "size",
+                "total",
+                "value",
+                "sl",
+                "gs",
+            ],
+            context,
+        )?;
+        buckets.push(InfoSearchFacetBucket { key, label, count });
+    }
+    Ok(buckets)
+}
+
+/// Parses `/b/info/common/bmwz_csb/getByDwhWithYyfw?dwh={dwh}` into
+/// [`InfoDepartmentSearchTabsConfig`].
+pub fn parse_department_search_tabs_config(
+    body: &str,
+) -> Result<InfoDepartmentSearchTabsConfig, InfoWorkbenchError> {
+    const CTX: &str = "department_search_tabs";
+    let root = parse_json_envelope(body, CTX, MAX_WORKBENCH_RESPONSE_BYTES)?;
+    let object = root
+        .get("object")
+        .ok_or_else(|| malformed_payload(CTX, "object", "missing required field"))?;
+
+    let map = match object {
+        Value::Object(map) => map,
+        Value::Array(items) if items.len() == 1 => items[0].as_object().ok_or_else(|| {
+            malformed_payload(CTX, "object[0]", "must be a JSON object")
+        })?,
+        _ => {
+            return Err(malformed_payload(
+                CTX,
+                "object",
+                "must be a JSON object or single-element object array",
+            ));
+        }
+    };
+
+    let department_code = first_optional_id_string(map, 0, &["dwh", "dwnm", "id"], CTX)?;
+    let department_name = first_optional_string(map, 0, &["dwmc", "mc", "name"], CTX)?;
+    let show_news = first_optional_bool_flag(
+        map,
+        0,
+        &["xnzx", "sfxsxnzx", "showXnzx", "hasXnzx", "xxfb", "showNews"],
+        CTX,
+    )?;
+    let show_events = first_optional_bool_flag(
+        map,
+        0,
+        &["hdrc", "sfxshdrc", "showHdrc", "hasHdrc", "showEvents"],
+        CTX,
+    )?;
+    let show_services = first_optional_bool_flag(
+        map,
+        0,
+        &["yyfw", "sfxsyyfw", "showYyfw", "hasYyfw", "showServices"],
+        CTX,
+    )?;
+    let show_personal = first_optional_bool_flag(
+        map,
+        0,
+        &["personal", "gr", "sfxsgr", "showPersonal", "hasPersonal"],
+        CTX,
+    )?;
+
+    Ok(InfoDepartmentSearchTabsConfig {
+        department_code,
+        department_name,
+        show_news,
+        show_events,
+        show_services,
+        show_personal,
+        raw_flags: map.clone(),
+    })
+}
+
+async fn post_es_search_form(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    path: &str,
+    query: &InfoSearchQuery,
+) -> Result<String, InfoWorkbenchError> {
+    let form = build_es_param_class_form(query)?;
+    let form_refs: Vec<(&str, &str)> = form.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    session
+        .post_portal_form(coordinator, path, &form_refs, &[])
+        .await
+        .map_err(|err| InfoWorkbenchError::Session {
+            message: err.to_string(),
+        })
+}
+
+/// Fetches global search hit counts across modules via
+/// `POST /b/all/search/info/all/common/getSearchAllSumSize`.
+pub async fn fetch_search_all_sum_size(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    query: &InfoSearchQuery,
+) -> Result<InfoSearchAllSumSize, InfoWorkbenchError> {
+    let body = post_es_search_form(session, coordinator, SEARCH_ALL_SUM_SIZE_PATH, query).await?;
+    parse_search_all_sum_size(&body)
+}
+
+/// Fetches news (`xnzx`) category facet buckets via
+/// `POST /b/xnzx/search/info/xxfb_fg/teacher/getXnzxType`.
+pub async fn fetch_search_xnzx_type_facets(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    query: &InfoSearchQuery,
+) -> Result<Vec<InfoSearchFacetBucket>, InfoWorkbenchError> {
+    let body = post_es_search_form(session, coordinator, SEARCH_XNZX_TYPE_PATH, query).await?;
+    parse_search_facet_buckets(&body, "search_xnzx_type_facets")
+}
+
+/// Fetches news (`xnzx`) department facet buckets via
+/// `POST /b/xnzx/search/info/xxfb_fg/teacher/getXnzxFbdwType`.
+pub async fn fetch_search_xnzx_department_facets(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    query: &InfoSearchQuery,
+) -> Result<Vec<InfoSearchFacetBucket>, InfoWorkbenchError> {
+    let body = post_es_search_form(session, coordinator, SEARCH_XNZX_FBDW_TYPE_PATH, query).await?;
+    parse_search_facet_buckets(&body, "search_xnzx_department_facets")
+}
+
+/// Fetches events (`hdrc`) search total hit count via
+/// `POST /b/hdrc/search/info/hdrc_fg/teacher/getSearchHdrcSumSize`.
+pub async fn fetch_search_hdrc_sum_size(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    query: &InfoSearchQuery,
+) -> Result<usize, InfoWorkbenchError> {
+    let body = post_es_search_form(session, coordinator, SEARCH_HDRC_SUM_SIZE_PATH, query).await?;
+    parse_search_sum_size(&body, "search_hdrc_sum_size")
+}
+
+/// Fetches events (`hdrc`) category facet buckets via
+/// `POST /b/hdrc/search/info/hdrc_fg/teacher/getHdrcSearchType`.
+pub async fn fetch_search_hdrc_type_facets(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    query: &InfoSearchQuery,
+) -> Result<Vec<InfoSearchFacetBucket>, InfoWorkbenchError> {
+    let body = post_es_search_form(session, coordinator, SEARCH_HDRC_TYPE_PATH, query).await?;
+    parse_search_facet_buckets(&body, "search_hdrc_type_facets")
+}
+
+/// Fetches events (`hdrc`) department facet buckets via
+/// `POST /b/hdrc/search/info/hdrc_fg/teacher/getHdrcSearchFbdwType`.
+pub async fn fetch_search_hdrc_department_facets(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    query: &InfoSearchQuery,
+) -> Result<Vec<InfoSearchFacetBucket>, InfoWorkbenchError> {
+    let body = post_es_search_form(session, coordinator, SEARCH_HDRC_FBDW_TYPE_PATH, query).await?;
+    parse_search_facet_buckets(&body, "search_hdrc_department_facets")
+}
+
+/// Fetches services (`yyfw`) search total hit count via
+/// `POST /b/yyfw/vyyfwxx/info/portal_fg/teacher/getSearchYyfwSumSize`.
+pub async fn fetch_search_yyfw_sum_size(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    query: &InfoSearchQuery,
+) -> Result<usize, InfoWorkbenchError> {
+    let body = post_es_search_form(session, coordinator, SEARCH_YYFW_SUM_SIZE_PATH, query).await?;
+    parse_search_sum_size(&body, "search_yyfw_sum_size")
+}
+
+/// Fetches services (`yyfw`) category facet buckets via
+/// `POST /b/yyfw/vyyfwxx/info/portal_fg/teacher/getYyfwTypeCount`.
+pub async fn fetch_search_yyfw_type_facets(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    query: &InfoSearchQuery,
+) -> Result<Vec<InfoSearchFacetBucket>, InfoWorkbenchError> {
+    let body =
+        post_es_search_form(session, coordinator, SEARCH_YYFW_TYPE_COUNT_PATH, query).await?;
+    parse_search_facet_buckets(&body, "search_yyfw_type_facets")
+}
+
+/// Fetches services (`yyfw`) department facet buckets via
+/// `POST /b/yyfw/vyyfwxx/info/portal_fg/teacher/getYyfwFbdwTypeCountData`.
+pub async fn fetch_search_yyfw_department_facets(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    query: &InfoSearchQuery,
+) -> Result<Vec<InfoSearchFacetBucket>, InfoWorkbenchError> {
+    let body =
+        post_es_search_form(session, coordinator, SEARCH_YYFW_FBDW_TYPE_COUNT_PATH, query).await?;
+    parse_search_facet_buckets(&body, "search_yyfw_department_facets")
+}
+
+/// Fetches personal search category facet buckets via
+/// `POST /b/search/personal/getPersonalType`.
+pub async fn fetch_search_personal_type_facets(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    query: &InfoSearchQuery,
+) -> Result<Vec<InfoSearchFacetBucket>, InfoWorkbenchError> {
+    let body = post_es_search_form(session, coordinator, SEARCH_PERSONAL_TYPE_PATH, query).await?;
+    parse_search_facet_buckets(&body, "search_personal_type_facets")
+}
+
+/// Fetches personal search department facet buckets via
+/// `POST /b/search/personal/getPersonalFbdw`.
+pub async fn fetch_search_personal_department_facets(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    query: &InfoSearchQuery,
+) -> Result<Vec<InfoSearchFacetBucket>, InfoWorkbenchError> {
+    let body = post_es_search_form(session, coordinator, SEARCH_PERSONAL_FBDW_PATH, query).await?;
+    parse_search_facet_buckets(&body, "search_personal_department_facets")
+}
+
+/// Fetches department search tab visibility configuration via
+/// `POST /b/info/common/bmwz_csb/getByDwhWithYyfw?dwh={dwh}`.
+pub async fn fetch_department_search_tabs_config(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    dwh: &str,
+) -> Result<InfoDepartmentSearchTabsConfig, InfoWorkbenchError> {
+    let query = department_search_tabs_query(dwh)?;
+    let query_refs: Vec<(&str, &str)> = query.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    let body = session
+        .post_portal_form(
+            coordinator,
+            SEARCH_DEPARTMENT_TABS_CONFIG_PATH,
+            &[],
+            &query_refs,
+        )
+        .await
+        .map_err(|err| InfoWorkbenchError::Session {
+            message: err.to_string(),
+        })?;
+    parse_department_search_tabs_config(&body)
+}
+
+fn first_required_string(
+    map: &Map<String, Value>,
+    index: usize,
+    fields: &[&str],
+    context: &'static str,
+) -> Result<String, InfoWorkbenchError> {
+    for field in fields {
+        if let Some(value) = map.get(*field) {
+            if value.is_null() {
+                continue;
+            }
+            return required_indexed_string(map, index, field, context);
+        }
+    }
+    Err(malformed_payload(
+        context,
+        format!("object[{index}].{}", fields[0]),
+        format!("missing required string field (tried {})", fields.join("/")),
+    ))
+}
+
+fn first_optional_string(
+    map: &Map<String, Value>,
+    index: usize,
+    fields: &[&str],
+    context: &'static str,
+) -> Result<String, InfoWorkbenchError> {
+    for field in fields {
+        if let Some(value) = map.get(*field) {
+            if value.is_null() {
+                continue;
+            }
+            let parsed = optional_indexed_string(map, index, field, context)?;
+            if !parsed.is_empty() {
+                return Ok(parsed);
+            }
+        }
+    }
+    Ok(String::new())
+}
+
+fn first_optional_id_string(
+    map: &Map<String, Value>,
+    index: usize,
+    fields: &[&str],
+    context: &'static str,
+) -> Result<String, InfoWorkbenchError> {
+    for field in fields {
+        if let Some(value) = map.get(*field) {
+            if value.is_null() {
+                continue;
+            }
+            let parsed = optional_indexed_id_string(map, index, field, context)?;
+            if !parsed.is_empty() {
+                return Ok(parsed);
+            }
+        }
+    }
+    Ok(String::new())
+}
+
+fn first_optional_bool_flag(
+    map: &Map<String, Value>,
+    index: usize,
+    fields: &[&str],
+    context: &'static str,
+) -> Result<bool, InfoWorkbenchError> {
+    for field in fields {
+        if let Some(value) = map.get(*field) {
+            if value.is_null() {
+                continue;
+            }
+            return parse_optional_bool_flag(map, index, field, context);
+        }
+    }
+    Ok(false)
+}
+
+fn first_required_usize(
+    map: &Map<String, Value>,
+    index: usize,
+    fields: &[&str],
+    context: &'static str,
+) -> Result<usize, InfoWorkbenchError> {
+    for field in fields {
+        if let Some(value) = map.get(*field) {
+            if value.is_null() {
+                continue;
+            }
+            return parse_usize_value(value, context, &format!("object[{index}].{field}"));
+        }
+    }
+    Err(malformed_payload(
+        context,
+        format!("object[{index}].{}", fields[0]),
+        format!("missing required count field (tried {})", fields.join("/")),
+    ))
+}
+
+fn optional_usize_any(
+    map: &Map<String, Value>,
+    fields: &[&str],
+    context: &'static str,
+) -> Result<Option<usize>, InfoWorkbenchError> {
+    for field in fields {
+        if let Some(value) = map.get(*field) {
+            if value.is_null() {
+                continue;
+            }
+            return parse_usize_value(value, context, &format!("object.{field}")).map(Some);
+        }
+    }
+    Ok(None)
 }
 
 // ---------------------------------------------------------------------------
@@ -2661,6 +4035,9 @@ mod tests {
                     count: 3,
                     updated_at: String::new(),
                     items: Vec::new(),
+                    todo_type: "1".to_owned(),
+                    module_id: "XNZX".to_owned(),
+                    icon_id: "icon-a".to_owned(),
                 },
                 InfoWorkbenchTodoGroup {
                     id: "2".to_owned(),
@@ -2671,6 +4048,9 @@ mod tests {
                     count: 4,
                     updated_at: String::new(),
                     items: Vec::new(),
+                    todo_type: "2".to_owned(),
+                    module_id: "HDRC".to_owned(),
+                    icon_id: "icon-b".to_owned(),
                 },
             ],
             Vec::new(),
@@ -2730,5 +4110,449 @@ mod tests {
         assert_eq!(services.len(), 1);
         assert_eq!(services[0].yyfw_id, "CY-1");
         assert_eq!(services[0].name, "校园卡服务");
+    }
+
+    #[test]
+    fn wave2_endpoint_constants_match_expected_routes() {
+        assert_eq!(
+            WORKBENCH_FAVORITE_NEWS_PREVIEW_PATH,
+            "/b/info/gxfw_fg/common/queryFavoriteXxfbList"
+        );
+        assert_eq!(
+            WORKBENCH_SUBSCRIBED_NEWS_PREVIEW_PATH,
+            "/b/info/gxfw_fg/common/querySubscribeInfomationList/five"
+        );
+        assert_eq!(
+            favorite_event_count_path(InfoFavoriteEventWindow::Future),
+            "/b/info/gxfw_fg/common/queryFavoriteEventCount/future"
+        );
+        assert_eq!(
+            favorite_event_count_path(InfoFavoriteEventWindow::Past),
+            "/b/info/gxfw_fg/common/queryFavoriteEventCount/past"
+        );
+        assert_eq!(
+            WORKBENCH_SUBSCRIBED_EVENTS_PREVIEW_PATH,
+            "/b/info/gxfw_fg/common/querySubscribeEventList/six"
+        );
+        assert_eq!(
+            SEARCH_ALL_SUM_SIZE_PATH,
+            "/b/all/search/info/all/common/getSearchAllSumSize"
+        );
+        assert_eq!(
+            SEARCH_XNZX_TYPE_PATH,
+            "/b/xnzx/search/info/xxfb_fg/teacher/getXnzxType"
+        );
+        assert_eq!(
+            SEARCH_XNZX_FBDW_TYPE_PATH,
+            "/b/xnzx/search/info/xxfb_fg/teacher/getXnzxFbdwType"
+        );
+        assert_eq!(
+            SEARCH_HDRC_SUM_SIZE_PATH,
+            "/b/hdrc/search/info/hdrc_fg/teacher/getSearchHdrcSumSize"
+        );
+        assert_eq!(
+            SEARCH_HDRC_TYPE_PATH,
+            "/b/hdrc/search/info/hdrc_fg/teacher/getHdrcSearchType"
+        );
+        assert_eq!(
+            SEARCH_HDRC_FBDW_TYPE_PATH,
+            "/b/hdrc/search/info/hdrc_fg/teacher/getHdrcSearchFbdwType"
+        );
+        assert_eq!(
+            SEARCH_YYFW_SUM_SIZE_PATH,
+            "/b/yyfw/vyyfwxx/info/portal_fg/teacher/getSearchYyfwSumSize"
+        );
+        assert_eq!(
+            SEARCH_YYFW_TYPE_COUNT_PATH,
+            "/b/yyfw/vyyfwxx/info/portal_fg/teacher/getYyfwTypeCount"
+        );
+        assert_eq!(
+            SEARCH_YYFW_FBDW_TYPE_COUNT_PATH,
+            "/b/yyfw/vyyfwxx/info/portal_fg/teacher/getYyfwFbdwTypeCountData"
+        );
+        assert_eq!(
+            SEARCH_PERSONAL_TYPE_PATH,
+            "/b/search/personal/getPersonalType"
+        );
+        assert_eq!(
+            SEARCH_PERSONAL_FBDW_PATH,
+            "/b/search/personal/getPersonalFbdw"
+        );
+        assert_eq!(
+            SEARCH_DEPARTMENT_TABS_CONFIG_PATH,
+            "/b/info/common/bmwz_csb/getByDwhWithYyfw"
+        );
+    }
+
+    #[test]
+    fn parses_deadline_extended_fields_and_supports_legacy_serde() {
+        let body = r#"{
+            "result": "success",
+            "object": [
+                {
+                    "djsid": "DJS_001",
+                    "djsbt": "秋季学期退课截止",
+                    "djsywbt": "Autumn Drop Deadline &amp; Notice",
+                    "djsurl": "https://zhjw.cic.tsinghua.edu.cn/zh",
+                    "djsywurl": "https://zhjw.cic.tsinghua.edu.cn/en",
+                    "djsnr": "<p>请在截止前提交</p>",
+                    "djsywnr": "<p>Submit <b>before</b> cutoff &amp; verify</p>",
+                    "dwh": "001",
+                    "days": 5,
+                    "jzrqqms": "距离截止还有",
+                    "jzrqhms": "天",
+                    "djskstxsj": 1765000000000,
+                    "djskssj": "1765100000000",
+                    "djsjxzjzsj": 1765200000000,
+                    "djsjzsj": 1765300000000
+                }
+            ]
+        }"#;
+        let deadlines = parse_workbench_deadlines(body).unwrap();
+        assert_eq!(deadlines.len(), 1);
+        let d = &deadlines[0];
+        assert_eq!(d.id, "DJS_001");
+        assert_eq!(d.title_en, "Autumn Drop Deadline & Notice");
+        assert_eq!(d.content_en, "Submit before cutoff & verify");
+        assert_eq!(d.url_en, "https://zhjw.cic.tsinghua.edu.cn/en");
+        assert_eq!(d.department_code, "001");
+        assert_eq!(d.start_remind_at_ms, Some(1765000000000));
+        assert_eq!(d.start_at_ms, Some(1765100000000));
+        assert_eq!(d.in_progress_deadline_ms, Some(1765200000000));
+        assert_eq!(d.deadline_ms, Some(1765300000000));
+
+        // Legacy serialized JSON without new fields deserializes with defaults.
+        let legacy_json = r#"{
+            "title": "旧版倒计时",
+            "url": "",
+            "content_text": "内容",
+            "days_remaining": 3,
+            "date_prefix": "还有",
+            "date_suffix": "天"
+        }"#;
+        let legacy: InfoWorkbenchDeadline = serde_json::from_str(legacy_json).unwrap();
+        assert_eq!(legacy.id, "");
+        assert_eq!(legacy.title_en, "");
+        assert_eq!(legacy.deadline_ms, None);
+
+        // Malformed millisecond timestamp fails strictly.
+        let bad_ts = r#"{"result":"success","object":[{"djsbt":"A","days":1,"djsjzsj":"bad-ms"}]}"#;
+        assert!(matches!(
+            parse_workbench_deadlines(bad_ts),
+            Err(InfoWorkbenchError::MalformedPayload {
+                context: "deadlines",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn parses_todo_group_extended_fields_and_supports_legacy_serde() {
+        let body = r#"{
+            "result": "success",
+            "object": [
+                {
+                    "id": "g1",
+                    "apiappid": "APP01",
+                    "yyfwid": "FW01",
+                    "yyfwmc": "校内资讯",
+                    "fzbmmc": "宣传部",
+                    "dbs": 3,
+                    "gxsj": "2025-12-14 08:00:00",
+                    "type": "1",
+                    "moduleid": "XNZX",
+                    "tb": "icon_xnzx",
+                    "dbList": []
+                },
+                {
+                    "id": "g2",
+                    "yyfwmc": "外部系统",
+                    "dbs": 1,
+                    "type": 2,
+                    "moduleid": "HDRC",
+                    "tb": "icon_hdrc"
+                }
+            ]
+        }"#;
+        let groups = parse_workbench_todo_groups(body).unwrap();
+        assert_eq!(groups.len(), 2);
+        assert_eq!(groups[0].todo_type, "1");
+        assert_eq!(groups[0].module_id, "XNZX");
+        assert_eq!(groups[0].icon_id, "icon_xnzx");
+        assert_eq!(groups[1].todo_type, "2");
+        assert_eq!(groups[1].module_id, "HDRC");
+        assert_eq!(groups[1].icon_id, "icon_hdrc");
+
+        // Legacy JSON without todo_type/module_id/icon_id deserializes cleanly.
+        let legacy_json = r#"{
+            "id": "g0",
+            "app_id": "",
+            "yyfw_id": "",
+            "app_name": "测试",
+            "department": "",
+            "count": 1,
+            "updated_at": "",
+            "items": []
+        }"#;
+        let legacy: InfoWorkbenchTodoGroup = serde_json::from_str(legacy_json).unwrap();
+        assert_eq!(legacy.todo_type, "");
+        assert_eq!(legacy.module_id, "");
+        assert_eq!(legacy.icon_id, "");
+    }
+
+    #[test]
+    fn builds_strongly_typed_profile_preference_paths() {
+        assert_eq!(
+            set_homepage_preference_path(&InfoHomepagePreference::MyWorkbench).unwrap(),
+            "/b/info/gxfw_fg/common/setProfile/p_sys_homepage/wdgzt"
+        );
+        assert_eq!(
+            set_homepage_preference_path(&InfoHomepagePreference::StudentServices).unwrap(),
+            "/b/info/gxfw_fg/common/setProfile/p_sys_homepage/xsyyfw"
+        );
+        assert_eq!(
+            set_homepage_preference_path(&InfoHomepagePreference::Default).unwrap(),
+            "/b/info/gxfw_fg/common/setProfile/p_sys_homepage/1"
+        );
+        assert_eq!(
+            set_typed_profile_preference_path(&InfoProfilePreferenceKey::ServiceTab, "card")
+                .unwrap(),
+            "/b/info/gxfw_fg/common/setProfile/p_yyhdpage_tab/card"
+        );
+        assert_eq!(
+            set_typed_profile_preference_path(&InfoProfilePreferenceKey::ServiceSort, "hot")
+                .unwrap(),
+            "/b/info/gxfw_fg/common/setProfile/p_yyhdpage_sort/hot"
+        );
+        assert_eq!(
+            set_typed_profile_preference_path(
+                &InfoProfilePreferenceKey::Custom("p_custom_key".to_owned()),
+                "enabled",
+            )
+            .unwrap(),
+            "/b/info/gxfw_fg/common/setProfile/p_custom_key/enabled"
+        );
+        assert!(set_typed_profile_preference_path(
+            &InfoProfilePreferenceKey::Custom("bad/key".to_owned()),
+            "1",
+        )
+        .is_err());
+        assert!(set_homepage_preference_path(&InfoHomepagePreference::Custom("../x".to_owned()))
+            .is_err());
+    }
+
+    #[test]
+    fn parses_workbench_preview_endpoints() {
+        let fav_news_body = r#"{
+            "result": "success",
+            "object": [
+                {
+                    "xxid": "XX100",
+                    "scid": "SC100",
+                    "bt": "关于2025年寒假安排的通知 &amp; 说明",
+                    "lmmc": "办公通知",
+                    "fbdw": "党政办",
+                    "fbsjStr": "2025-12-10",
+                    "url": "/f/info/xxfb_fg/xnzx/template/detail?xxid=XX100",
+                    "sfzd": "1"
+                }
+            ]
+        }"#;
+        let fav_news = parse_workbench_favorite_news_preview(fav_news_body).unwrap();
+        assert_eq!(fav_news.len(), 1);
+        assert_eq!(fav_news[0].id, "XX100");
+        assert_eq!(fav_news[0].favorite_id, "SC100");
+        assert_eq!(fav_news[0].title, "关于2025年寒假安排的通知 & 说明");
+        assert_eq!(fav_news[0].channel, "办公通知");
+        assert_eq!(fav_news[0].source, "党政办");
+        assert!(fav_news[0].is_top);
+
+        let sub_news_body = r#"{
+            "result": "success",
+            "object": {
+                "dataList": [
+                    {
+                        "id": "XX200",
+                        "xxbt": "教务处选课通知",
+                        "lydw": "教务处",
+                        "fbsj": "2025-12-12"
+                    }
+                ]
+            }
+        }"#;
+        let sub_news = parse_workbench_subscribed_news_preview(sub_news_body).unwrap();
+        assert_eq!(sub_news.len(), 1);
+        assert_eq!(sub_news[0].id, "XX200");
+        assert_eq!(sub_news[0].title, "教务处选课通知");
+        assert_eq!(sub_news[0].source, "教务处");
+
+        assert_eq!(
+            parse_workbench_favorite_event_count(r#"{"result":"success","object":4}"#).unwrap(),
+            4
+        );
+        assert_eq!(
+            parse_workbench_favorite_event_count(r#"{"result":"success","object":"9"}"#).unwrap(),
+            9
+        );
+        assert_eq!(
+            parse_workbench_favorite_event_count(r#"{"result":"success","object":{"count":7}}"#)
+                .unwrap(),
+            7
+        );
+
+        let sub_events_body = r#"{
+            "result": "success",
+            "object": [
+                {
+                    "hdid": "HD01",
+                    "hdbt": "人工智能前沿讲座",
+                    "hdlxmc": "学术讲座",
+                    "fbdwmc": "计算机系",
+                    "hddd": "FIT楼多功能厅",
+                    "kssjStr": "2025-12-20 14:00",
+                    "jssjStr": "2025-12-20 16:00",
+                    "hdurl": "/f/info/hdrc_fg/detail?hdid=HD01"
+                }
+            ]
+        }"#;
+        let sub_events = parse_workbench_subscribed_events_preview(sub_events_body).unwrap();
+        assert_eq!(sub_events.len(), 1);
+        assert_eq!(sub_events[0].id, "HD01");
+        assert_eq!(sub_events[0].title, "人工智能前沿讲座");
+        assert_eq!(sub_events[0].category, "学术讲座");
+        assert_eq!(sub_events[0].department, "计算机系");
+        assert_eq!(sub_events[0].location, "FIT楼多功能厅");
+        assert_eq!(sub_events[0].start_time, "2025-12-20 14:00");
+        assert_eq!(sub_events[0].end_time, "2025-12-20 16:00");
+    }
+
+    #[test]
+    fn builds_and_validates_es_param_class_search_form() {
+        let query = InfoSearchQuery::new("奖学金")
+            .with_match_exact(true)
+            .with_search_type(InfoSearchType::Title)
+            .with_sort_by_time(true)
+            .with_department_name("学生处")
+            .with_department_code("010")
+            .with_page(2);
+        let form = build_es_param_class_form(&query).unwrap();
+        assert_eq!(form.len(), 1);
+        assert_eq!(form[0].0, "esParamClass");
+
+        let parsed: Value = serde_json::from_str(&form[0].1).unwrap();
+        assert_eq!(parsed["params"]["bt"], "奖学金");
+        assert_eq!(parsed["params"]["tag"], "奖学金");
+        assert_eq!(parsed["params"]["xxfl"], "奖学金");
+        assert!(parsed["params"].get("nr").is_none());
+        assert_eq!(parsed["filterParams"]["fbdw"], "学生处");
+        assert_eq!(parsed["filterParams"]["dwnm"], "010");
+        assert_eq!(parsed["orderMap"]["sort"], "time");
+        assert_eq!(parsed["matchExact"], "是");
+        assert_eq!(parsed["searchType"], "btsearch");
+        assert_eq!(parsed["currentPage"], 2);
+
+        let full_query = InfoSearchQuery::new("选课").with_sort_by_time(false);
+        let full_json: Value =
+            serde_json::from_str(&build_es_param_class_json(&full_query).unwrap()).unwrap();
+        assert_eq!(full_json["params"]["nr"], "选课");
+        assert_eq!(full_json["matchExact"], "否");
+        assert_eq!(full_json["searchType"], "fullsearch");
+        assert_eq!(full_json["orderMap"].as_object().unwrap().len(), 0);
+        assert_eq!(full_json["currentPage"], 1);
+
+        // Validation errors.
+        assert!(build_es_param_class_form(&InfoSearchQuery::new("   ")).is_err());
+        assert!(build_es_param_class_form(&InfoSearchQuery::new("ok").with_page(0)).is_err());
+        assert!(build_es_param_class_form(
+            &InfoSearchQuery::new("ok").with_department_code("../bad")
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn parses_search_facets_sum_sizes_and_department_tabs() {
+        let all_sum_body = r#"{
+            "result": "success",
+            "object": {
+                "xnzx": 120,
+                "hdrc": 15,
+                "yyfw": 8,
+                "personal": 3
+            }
+        }"#;
+        let all_sum = parse_search_all_sum_size(all_sum_body).unwrap();
+        assert_eq!(all_sum.news, 120);
+        assert_eq!(all_sum.events, 15);
+        assert_eq!(all_sum.services, 8);
+        assert_eq!(all_sum.personal, 3);
+        assert_eq!(all_sum.total, 146);
+        assert_eq!(all_sum.breakdown.len(), 4);
+
+        assert_eq!(
+            parse_search_sum_size(
+                r#"{"result":"success","object":{"sumSize":42}}"#,
+                "search_hdrc_sum_size"
+            )
+            .unwrap(),
+            42
+        );
+
+        let array_facets_body = r#"{
+            "result": "success",
+            "object": [
+                {"code": "001", "dwmc": "教务处", "count": 25},
+                {"code": "002", "dwmc": "图书馆", "docCount": "11"}
+            ]
+        }"#;
+        let array_facets =
+            parse_search_facet_buckets(array_facets_body, "search_xnzx_department_facets").unwrap();
+        assert_eq!(array_facets.len(), 2);
+        assert_eq!(array_facets[0].key, "001");
+        assert_eq!(array_facets[0].label, "教务处");
+        assert_eq!(array_facets[0].count, 25);
+        assert_eq!(array_facets[1].count, 11);
+
+        let map_facets_body = r#"{
+            "result": "success",
+            "object": {
+                "办公通知": 18,
+                "教学科研": 9
+            }
+        }"#;
+        let map_facets =
+            parse_search_facet_buckets(map_facets_body, "search_xnzx_type_facets").unwrap();
+        assert_eq!(map_facets.len(), 2);
+        assert!(map_facets
+            .iter()
+            .any(|b| b.label == "办公通知" && b.count == 18));
+        assert!(map_facets
+            .iter()
+            .any(|b| b.label == "教学科研" && b.count == 9));
+
+        assert_eq!(
+            department_search_tabs_query("001").unwrap(),
+            vec![("dwh".to_owned(), "001".to_owned())]
+        );
+        assert!(department_search_tabs_query("001&x=1").is_err());
+
+        let tabs_body = r#"{
+            "result": "success",
+            "object": {
+                "dwh": "001",
+                "dwmc": "计算机系",
+                "xnzx": "1",
+                "hdrc": "1",
+                "yyfw": "0",
+                "personal": false
+            }
+        }"#;
+        let tabs = parse_department_search_tabs_config(tabs_body).unwrap();
+        assert_eq!(tabs.department_code, "001");
+        assert_eq!(tabs.department_name, "计算机系");
+        assert!(tabs.show_news);
+        assert!(tabs.show_events);
+        assert!(!tabs.show_services);
+        assert!(!tabs.show_personal);
+        assert_eq!(tabs.raw_flags.get("dwh").and_then(Value::as_str), Some("001"));
     }
 }

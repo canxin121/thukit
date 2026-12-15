@@ -17,6 +17,7 @@ const DEFAULT_YYFWID_FIELD: &str = "yyfwid";
 const DEFAULT_CSRF_FIELD: &str = "_csrf";
 const DEFAULT_MACHINE_FIELD: &str = "machine";
 const DEFAULT_MACHINE_VALUE: &str = "p";
+const DEFAULT_ROAMING_TO_APP_PATH: &str = "/f/info/portal_fg/common/roamingToApp";
 
 /// Errors produced while validating an INFO profile, building its request, or
 /// parsing an INFO response.
@@ -281,11 +282,21 @@ impl fmt::Debug for OpaqueUrl {
 #[derive(Clone, PartialEq, Eq)]
 pub struct InfoPortalResponse {
     pub roaming_url: OpaqueUrl,
+    pub is_online: bool,
+    pub next_url: Option<String>,
 }
 
 impl InfoPortalResponse {
     pub fn roaming_url(&self) -> &OpaqueUrl {
         &self.roaming_url
+    }
+
+    pub fn is_online(&self) -> bool {
+        self.is_online
+    }
+
+    pub fn next_url(&self) -> Option<&str> {
+        self.next_url.as_deref()
     }
 }
 
@@ -294,11 +305,50 @@ impl fmt::Debug for InfoPortalResponse {
         formatter
             .debug_struct("InfoPortalResponse")
             .field("roaming_url", &"[redacted]")
+            .field("is_online", &self.is_online)
+            .field("next_url", &self.next_url.as_ref().map(|_| "[redacted]"))
             .finish()
     }
 }
 
-/// Extracts exactly `object.roamingurl` from an INFO JSON response.
+/// Full parsed `onlineAppRedirect` payload, including offline / non-roaming
+/// states where `isOnline` is `"no"` and only `nextUrl` may be present.
+#[derive(Clone, PartialEq, Eq)]
+pub struct OnlineAppRedirectInfo {
+    pub is_online: bool,
+    pub roaming_url: Option<OpaqueUrl>,
+    pub next_url: Option<String>,
+}
+
+impl OnlineAppRedirectInfo {
+    pub fn is_online(&self) -> bool {
+        self.is_online
+    }
+
+    pub fn roaming_url(&self) -> Option<&OpaqueUrl> {
+        self.roaming_url.as_ref()
+    }
+
+    pub fn next_url(&self) -> Option<&str> {
+        self.next_url.as_deref()
+    }
+}
+
+impl fmt::Debug for OnlineAppRedirectInfo {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("OnlineAppRedirectInfo")
+            .field("is_online", &self.is_online)
+            .field(
+                "roaming_url",
+                &self.roaming_url.as_ref().map(|_| "[redacted]"),
+            )
+            .field("next_url", &self.next_url.as_ref().map(|_| "[redacted]"))
+            .finish()
+    }
+}
+
+/// Extracts `object.roamingurl` (plus `isOnline` and optional `nextUrl`) from an INFO JSON response.
 pub fn parse_online_app_redirect(body: &str) -> Result<InfoPortalResponse, InfoError> {
     let json_body = body.trim_start_matches('\u{feff}');
     let root: Value = serde_json::from_str(json_body).map_err(|error| InfoError::InvalidJson {
@@ -313,15 +363,16 @@ pub fn parse_online_app_redirect(body: &str) -> Result<InfoPortalResponse, InfoE
     // result, success, error, and message fields.  Keep that wire contract: a
     // valid URL is still only a navigation candidate, and the caller must
     // validate its WebVPN mapping and prove the target with a business read.
-    if let Some(roaming_url) = root
-        .get("object")
-        .and_then(Value::as_object)
-        .and_then(|object| object.get("roamingurl"))
-        .and_then(Value::as_str)
-    {
-        return Ok(InfoPortalResponse {
-            roaming_url: OpaqueUrl::new(roaming_url)?,
-        });
+    if let Some(object) = root.get("object").and_then(Value::as_object) {
+        if let Some(roaming_url) = object.get("roamingurl").and_then(Value::as_str) {
+            let is_online = extract_is_online(root, object);
+            let next_url = extract_next_url(root, object)?;
+            return Ok(InfoPortalResponse {
+                roaming_url: OpaqueUrl::new(roaming_url)?,
+                is_online,
+                next_url,
+            });
+        }
     }
 
     if let Some(result) = root.get("result") {
@@ -395,13 +446,182 @@ pub fn parse_online_app_redirect(body: &str) -> Result<InfoPortalResponse, InfoE
             expected: "string",
         })?;
 
+    let is_online = extract_is_online(root, object);
+    let next_url = extract_next_url(root, object)?;
+
     Ok(InfoPortalResponse {
         roaming_url: OpaqueUrl::new(roaming_url)?,
+        is_online,
+        next_url,
     })
+}
+
+/// Parses `onlineAppRedirect` into [`OnlineAppRedirectInfo`], preserving
+/// `is_online` (`isOnline == "yes"`), optional `roaming_url`, and optional
+/// `next_url` even when the app is not online (`isOnline == "no"`).
+pub fn parse_online_app_redirect_info(body: &str) -> Result<OnlineAppRedirectInfo, InfoError> {
+    let json_body = body.trim_start_matches('\u{feff}');
+    let root: Value = serde_json::from_str(json_body).map_err(|error| InfoError::InvalidJson {
+        message: error.to_string(),
+    })?;
+    let root = root.as_object().ok_or(InfoError::WrongFieldType {
+        field: "root",
+        expected: "object",
+    })?;
+
+    if let Some(result) = root.get("result") {
+        let result = result.as_str().ok_or(InfoError::ResultNotString)?;
+        if !result.eq_ignore_ascii_case("success") {
+            return Err(classify_failure(root, result, InfoError::ResultFailure));
+        }
+    }
+
+    if let Some(success) = root.get("success") {
+        match success {
+            Value::Bool(true) => {}
+            Value::Bool(false) => {
+                return Err(classify_failure(
+                    root,
+                    "success=false",
+                    InfoError::SuccessFlagFailure,
+                ));
+            }
+            _ => return Err(InfoError::SuccessNotBoolean),
+        }
+    }
+
+    if let Some(error) = root.get("error") {
+        let is_failure = match error {
+            Value::Null | Value::Bool(false) => false,
+            Value::Bool(true) => true,
+            Value::String(value) => !value.trim().is_empty(),
+            _ => true,
+        };
+        if is_failure {
+            return Err(classify_failure(
+                root,
+                "error",
+                InfoError::ErrorFieldFailure,
+            ));
+        }
+    }
+
+    for field in ["message", "msg"] {
+        let Some(message) = root.get(field).and_then(Value::as_str) else {
+            continue;
+        };
+        if is_login_failure_message(message) {
+            return Err(InfoError::LoginRequired);
+        }
+        if is_business_failure_message(message) {
+            return Err(InfoError::MessageFailure);
+        }
+    }
+
+    let object = root
+        .get("object")
+        .ok_or(InfoError::MissingField { field: "object" })?
+        .as_object()
+        .ok_or(InfoError::WrongFieldType {
+            field: "object",
+            expected: "object",
+        })?;
+
+    let is_online = extract_is_online(root, object);
+    let next_url = extract_next_url(root, object)?;
+    let roaming_url = match object.get("roamingurl") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(raw)) if raw.trim().is_empty() => None,
+        Some(Value::String(raw)) => Some(OpaqueUrl::new(raw)?),
+        Some(_) => {
+            return Err(InfoError::WrongFieldType {
+                field: "object.roamingurl",
+                expected: "string",
+            });
+        }
+    };
+
+    Ok(OnlineAppRedirectInfo {
+        is_online,
+        roaming_url,
+        next_url,
+    })
+}
+
+/// Builds the relative `/f/info/portal_fg/common/roamingToApp` path with
+/// required `yyfwid` and optional `&bz=` query parameter.
+pub fn build_roaming_to_app_path(yyfwid: &str, bz: Option<&str>) -> Result<String, InfoError> {
+    require_value(yyfwid, "yyfwid")?;
+    let clean_id = yyfwid.trim();
+    if clean_id
+        .chars()
+        .any(|ch| ch.is_whitespace() || matches!(ch, '/' | '\\' | '?' | '#' | '&' | '='))
+    {
+        return Err(InfoError::InvalidValue { field: "yyfwid" });
+    }
+
+    let mut url =
+        Url::parse("https://info.invalid").expect("static placeholder origin is valid");
+    url.set_path(DEFAULT_ROAMING_TO_APP_PATH);
+    {
+        let mut pairs = url.query_pairs_mut();
+        pairs.append_pair("yyfwid", clean_id);
+        if let Some(raw_bz) = bz {
+            let trimmed = raw_bz.trim();
+            if !trimmed.is_empty() {
+                if trimmed.chars().any(char::is_control) {
+                    return Err(InfoError::InvalidValue { field: "bz" });
+                }
+                pairs.append_pair("bz", trimmed);
+            }
+        }
+    }
+    let query = url.query().unwrap_or_default();
+    Ok(format!("{DEFAULT_ROAMING_TO_APP_PATH}?{query}"))
 }
 
 pub fn extract_roaming_url(body: &str) -> Result<OpaqueUrl, InfoError> {
     parse_online_app_redirect(body).map(|response| response.roaming_url)
+}
+
+fn extract_is_online(
+    root: &serde_json::Map<String, Value>,
+    object: &serde_json::Map<String, Value>,
+) -> bool {
+    let raw = object.get("isOnline").or_else(|| root.get("isOnline"));
+    match raw {
+        Some(Value::String(value)) => value.trim().eq_ignore_ascii_case("yes"),
+        Some(Value::Bool(flag)) => *flag,
+        _ => false,
+    }
+}
+
+fn extract_next_url(
+    root: &serde_json::Map<String, Value>,
+    object: &serde_json::Map<String, Value>,
+) -> Result<Option<String>, InfoError> {
+    let keys = ["nextUrl", "nexturl", "next_url"];
+    let raw = keys
+        .iter()
+        .find_map(|key| object.get(*key))
+        .or_else(|| keys.iter().find_map(|key| root.get(*key)));
+    match raw {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(value)) => {
+            let normalized = normalize_roaming_url(value).trim().to_owned();
+            if normalized.is_empty() {
+                return Ok(None);
+            }
+            if normalized.chars().any(char::is_control) {
+                return Err(InfoError::InvalidRoamingUrl);
+            }
+            Ok(Some(normalized))
+        }
+        Some(_) => Err(InfoError::WrongFieldType {
+            field: "object.nextUrl",
+            expected: "string",
+        }),
+    }
 }
 
 fn classify_failure(
@@ -645,5 +865,104 @@ impl fmt::Debug for DebugParameter<'_> {
             .field("name", &self.name)
             .field("value", &"[redacted]")
             .finish()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_online_app_redirect_extracts_is_online_roaming_and_next_url() {
+        let body = r#"{
+            "result": "success",
+            "object": {
+                "isOnline": "yes",
+                "roamingurl": "https://webvpn.tsinghua.edu.cn/https/abc/app?a=1&amp;b=2",
+                "nextUrl": "https://learn.tsinghua.edu.cn/f/wlxt/index?x=1&amp;y=2"
+            }
+        }"#;
+        let parsed = parse_online_app_redirect(body).expect("online redirect should parse");
+        assert!(parsed.is_online());
+        assert_eq!(
+            parsed.roaming_url().as_str(),
+            "https://webvpn.tsinghua.edu.cn/https/abc/app?a=1&b=2"
+        );
+        assert_eq!(
+            parsed.next_url(),
+            Some("https://learn.tsinghua.edu.cn/f/wlxt/index?x=1&y=2")
+        );
+    }
+
+    #[test]
+    fn parse_online_app_redirect_marks_non_yes_as_offline() {
+        let body = r#"{
+            "result": "success",
+            "object": {
+                "isOnline": "no",
+                "roamingurl": "https://webvpn.tsinghua.edu.cn/https/abc/app/path"
+            }
+        }"#;
+        let parsed = parse_online_app_redirect(body).expect("redirect with isOnline=no");
+        assert!(!parsed.is_online());
+        assert_eq!(parsed.next_url(), None);
+    }
+
+    #[test]
+    fn parse_online_app_redirect_info_handles_offline_with_next_url_only() {
+        let body = r#"{
+            "result": "success",
+            "object": {
+                "isOnline": "no",
+                "roamingurl": "",
+                "nextUrl": "https://info.tsinghua.edu.cn/f/info/portal_fg/teacher/yyfwxxappinfo?yyfwid=123"
+            }
+        }"#;
+        let info = parse_online_app_redirect_info(body).expect("offline redirect info");
+        assert!(!info.is_online());
+        assert!(info.roaming_url().is_none());
+        assert_eq!(
+            info.next_url(),
+            Some("https://info.tsinghua.edu.cn/f/info/portal_fg/teacher/yyfwxxappinfo?yyfwid=123")
+        );
+    }
+
+    #[test]
+    fn parse_online_app_redirect_info_rejects_login_and_business_failures() {
+        let login_err = r#"{"result":"error","msg":"请先登录"}"#;
+        assert_eq!(
+            parse_online_app_redirect_info(login_err),
+            Err(InfoError::LoginRequired)
+        );
+
+        let biz_err = r#"{"result":"error","msg":"应用已下线"}"#;
+        assert_eq!(
+            parse_online_app_redirect_info(biz_err),
+            Err(InfoError::ResultFailureWithMessage)
+        );
+    }
+
+    #[test]
+    fn build_roaming_to_app_path_supports_optional_bz() {
+        assert_eq!(
+            build_roaming_to_app_path("APP_01", None).expect("without bz"),
+            "/f/info/portal_fg/common/roamingToApp?yyfwid=APP_01"
+        );
+        assert_eq!(
+            build_roaming_to_app_path("APP_01", Some("   ")).expect("blank bz omitted"),
+            "/f/info/portal_fg/common/roamingToApp?yyfwid=APP_01"
+        );
+        assert_eq!(
+            build_roaming_to_app_path("APP_01", Some("source=home&tab=1")).expect("with bz"),
+            "/f/info/portal_fg/common/roamingToApp?yyfwid=APP_01&bz=source%3Dhome%26tab%3D1"
+        );
+        assert!(matches!(
+            build_roaming_to_app_path("", None),
+            Err(InfoError::EmptyValue { field: "yyfwid" })
+        ));
+        assert!(matches!(
+            build_roaming_to_app_path("APP_01", Some("bad\nval")),
+            Err(InfoError::InvalidValue { field: "bz" })
+        ));
     }
 }

@@ -7083,6 +7083,497 @@ impl InfoPortalClient<'_> {
             .await
             .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
     }
+
+    // --- Wave 2 Full INFO Portal Additions ---
+
+    pub async fn unified_search_counts_filtered(
+        &mut self,
+        keyword: &str,
+        fbdw: Option<&str>,
+        search_type: Option<&str>,
+        match_exact: Option<bool>,
+        dwnm: Option<&str>,
+        date_type: Option<&str>,
+    ) -> Result<crate::info_portal_apps::PortalUnifiedSearchCounts, Error> {
+        self.runtime
+            .load_info_unified_search_counts_filtered(
+                keyword,
+                fbdw,
+                search_type,
+                match_exact,
+                dwnm,
+                date_type,
+            )
+            .await
+            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
+    }
+
+    pub async fn xjg_departments(
+        &mut self,
+    ) -> Result<Vec<crate::xjgfwxx_read::XjgDepartmentSummary>, Error> {
+        self.runtime
+            .load_xjg_departments()
+            .await
+            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
+    }
+
+    pub async fn xjg_department_detail(
+        &mut self,
+        dwbh: &str,
+    ) -> Result<crate::xjgfwxx_read::XjgDepartmentDetail, Error> {
+        self.runtime
+            .load_xjg_department_detail(dwbh)
+            .await
+            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
+    }
+
+    pub async fn xjg_department_directory(
+        &mut self,
+        dwbh: &str,
+    ) -> Result<crate::xjgfwxx_read::XjgDepartmentDirectory, Error> {
+        self.runtime
+            .load_xjg_department_directory(dwbh)
+            .await
+            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
+    }
+
+    pub async fn search_xjg_services(
+        &mut self,
+        condition: &str,
+    ) -> Result<crate::xjgfwxx_read::XjgServiceSearchResult, Error> {
+        self.runtime
+            .search_xjg_services(condition)
+            .await
+            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
+    }
+
+    pub async fn info_meeting_rooms(
+        &mut self,
+    ) -> Result<crate::info_meeting_room_read::InfoMeetingRoomList, Error> {
+        self.runtime
+            .load_info_meeting_rooms()
+            .await
+            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
+    }
+
+    pub async fn info_meeting_rooms_with_query(
+        &mut self,
+        query: &[(&str, &str)],
+    ) -> Result<crate::info_meeting_room_read::InfoMeetingRoomList, Error> {
+        self.runtime
+            .load_info_meeting_rooms_with_query(query)
+            .await
+            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
+    }
+
+    pub async fn graduate_personal_plan(
+        &mut self,
+    ) -> Result<crate::program_read::GraduatePersonalPlan, Error> {
+        self.runtime
+            .load_graduate_personal_plan()
+            .await
+            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
+    }
+
+    pub async fn official_info_school_calendar(
+        &mut self,
+    ) -> Result<crate::school_calendar::OfficialSchoolCalendarInfo, Error> {
+        self.runtime
+            .load_official_info_school_calendar()
+            .await
+            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
+    }
+
+    pub async fn portal_app_size(
+        &mut self,
+        query: &crate::info_portal_apps::PortalAppListQuery,
+    ) -> Result<usize, Error> {
+        self.runtime
+            .load_info_portal_app_size(query)
+            .await
+            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
+    }
+
+    pub async fn portal_app_detail_info(
+        &mut self,
+        yyfw_id: &str,
+    ) -> Result<crate::info_portal_apps::PortalAppDetailInfo, Error> {
+        self.runtime
+            .load_info_portal_app_detail_info(yyfw_id)
+            .await
+            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
+    }
+
+    pub async fn check_portal_login(&mut self) -> Result<bool, Error> {
+        self.runtime
+            .check_info_portal_login()
+            .await
+            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
+    }
+
+    pub async fn common_apps_by_category(
+        &mut self,
+        ywlbm: &str,
+    ) -> Result<Vec<crate::info_portal_apps::PortalAppCategoryGroup>, Error> {
+        self.runtime
+            .load_info_common_apps_by_category(ywlbm)
+            .await
+            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
+    }
+
+    pub async fn submit_service_hall_feedback(
+        &mut self,
+        sxid: &str,
+        rating: crate::info_service_hall::ServiceHallFeedbackRating,
+        comment: Option<&str>,
+    ) -> Result<(), Error> {
+        self.runtime
+            .submit_info_service_hall_feedback(sxid, rating, comment)
+            .await
+            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
+    }
+
+    pub async fn record_service_hall_detail_log(
+        &mut self,
+        sxid: &str,
+        url: Option<&str>,
+        reqtype: Option<&str>,
+    ) -> Result<(), Error> {
+        self.runtime
+            .record_info_service_hall_detail_log(sxid, url, reqtype)
+            .await
+            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
+    }
+
+    pub async fn resolve_service_hall_online_launch(
+        &mut self,
+        yyfw_id: &str,
+    ) -> Result<crate::info_service_hall::InfoServiceHallOnlineLaunch, Error> {
+        self.runtime
+            .resolve_info_service_hall_online_launch(yyfw_id)
+            .await
+            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
+    }
+
+    pub async fn events_month_flat(
+        &mut self,
+        month: &str,
+        filter: &crate::info_events::InfoEventFilter,
+    ) -> Result<Vec<crate::info_events::InfoEventItem>, Error> {
+        self.runtime
+            .load_info_events_month_flat(month, filter)
+            .await
+            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
+    }
+
+    pub async fn subscribe_event_types(
+        &mut self,
+        department_code: Option<&str>,
+    ) -> Result<Vec<crate::info_events::InfoEventCategoryOption>, Error> {
+        self.runtime
+            .load_info_subscribe_event_types(department_code)
+            .await
+            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
+    }
+
+    pub async fn subscribe_event_units(
+        &mut self,
+        category_code: Option<&str>,
+    ) -> Result<Vec<crate::info_events::InfoEventDepartmentOption>, Error> {
+        self.runtime
+            .load_info_subscribe_event_units(category_code)
+            .await
+            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
+    }
+
+    pub async fn event_hot_tags(
+        &mut self,
+        category_code: Option<&str>,
+    ) -> Result<Vec<String>, Error> {
+        self.runtime
+            .load_info_event_hot_tags(category_code)
+            .await
+            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
+    }
+
+    pub async fn edit_event_subscription(
+        &mut self,
+        dyid: &str,
+        category_code: Option<&str>,
+        department_code: Option<&str>,
+        keyword: Option<&str>,
+    ) -> Result<crate::info_events::InfoEventWriteResult, Error> {
+        self.runtime
+            .edit_info_event_subscription(dyid, category_code, department_code, keyword)
+            .await
+            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
+    }
+
+    pub async fn student_main_columns(
+        &mut self,
+        lmids: &[&str],
+    ) -> Result<Vec<crate::info_news::NewsColumnItem>, Error> {
+        self.runtime
+            .load_info_student_main_columns(lmids)
+            .await
+            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
+    }
+
+    pub async fn student_right_sections(
+        &mut self,
+        lmid: &str,
+    ) -> Result<Vec<crate::info_news::NewsStudentRightItem>, Error> {
+        self.runtime
+            .load_info_student_right_sections(lmid)
+            .await
+            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
+    }
+
+    pub async fn subscribe_departments_by_column(
+        &mut self,
+        lmid: &str,
+    ) -> Result<Vec<crate::info_news::NewsDepartmentOption>, Error> {
+        self.runtime
+            .load_info_subscribe_departments_by_column(lmid)
+            .await
+            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
+    }
+
+    pub async fn subscribe_columns_by_department(
+        &mut self,
+        dwh: &str,
+    ) -> Result<Vec<crate::info_news::NewsColumnItem>, Error> {
+        self.runtime
+            .load_info_subscribe_columns_by_department(dwh)
+            .await
+            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
+    }
+
+    pub async fn today_office_notices(
+        &mut self,
+    ) -> Result<Vec<crate::info_news::NewsTodayOfficeNotice>, Error> {
+        self.runtime
+            .load_info_today_office_notices()
+            .await
+            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
+    }
+
+    pub async fn submit_ai_translate_feedback(
+        &mut self,
+        ywid: &str,
+        results: &str,
+        suggestion: Option<&str>,
+    ) -> Result<crate::info_news::NewsWriteOutcome, Error> {
+        self.runtime
+            .submit_info_ai_translate_feedback(ywid, results, suggestion)
+            .await
+            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
+    }
+
+    pub async fn workbench_favorite_news_preview(
+        &mut self,
+    ) -> Result<Vec<crate::info_workbench::InfoWorkbenchNewsPreviewItem>, Error> {
+        self.runtime
+            .load_info_workbench_favorite_news_preview()
+            .await
+            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
+    }
+
+    pub async fn workbench_subscribed_news_preview(
+        &mut self,
+    ) -> Result<Vec<crate::info_workbench::InfoWorkbenchNewsPreviewItem>, Error> {
+        self.runtime
+            .load_info_workbench_subscribed_news_preview()
+            .await
+            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
+    }
+
+    pub async fn workbench_favorite_event_count(
+        &mut self,
+        window: crate::info_workbench::InfoFavoriteEventWindow,
+    ) -> Result<usize, Error> {
+        self.runtime
+            .load_info_workbench_favorite_event_count(window)
+            .await
+            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
+    }
+
+    pub async fn workbench_subscribed_events_preview(
+        &mut self,
+    ) -> Result<Vec<crate::info_workbench::InfoWorkbenchEventPreviewItem>, Error> {
+        self.runtime
+            .load_info_workbench_subscribed_events_preview()
+            .await
+            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
+    }
+
+    pub async fn search_all_sum_size(
+        &mut self,
+        query: &crate::info_workbench::InfoSearchQuery,
+    ) -> Result<crate::info_workbench::InfoSearchAllSumSize, Error> {
+        self.runtime
+            .load_info_search_all_sum_size(query)
+            .await
+            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
+    }
+
+    pub async fn search_facets_xnzx_types(
+        &mut self,
+        query: &crate::info_workbench::InfoSearchQuery,
+    ) -> Result<Vec<crate::info_workbench::InfoSearchFacetBucket>, Error> {
+        self.runtime
+            .load_info_search_facets_xnzx_types(query)
+            .await
+            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
+    }
+
+    pub async fn search_facets_xnzx_departments(
+        &mut self,
+        query: &crate::info_workbench::InfoSearchQuery,
+    ) -> Result<Vec<crate::info_workbench::InfoSearchFacetBucket>, Error> {
+        self.runtime
+            .load_info_search_facets_xnzx_departments(query)
+            .await
+            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
+    }
+
+    pub async fn search_facets_hdrc_types(
+        &mut self,
+        query: &crate::info_workbench::InfoSearchQuery,
+    ) -> Result<Vec<crate::info_workbench::InfoSearchFacetBucket>, Error> {
+        self.runtime
+            .load_info_search_facets_hdrc_types(query)
+            .await
+            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
+    }
+
+    pub async fn search_facets_hdrc_departments(
+        &mut self,
+        query: &crate::info_workbench::InfoSearchQuery,
+    ) -> Result<Vec<crate::info_workbench::InfoSearchFacetBucket>, Error> {
+        self.runtime
+            .load_info_search_facets_hdrc_departments(query)
+            .await
+            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
+    }
+
+    pub async fn search_facets_yyfw_types(
+        &mut self,
+        query: &crate::info_workbench::InfoSearchQuery,
+    ) -> Result<Vec<crate::info_workbench::InfoSearchFacetBucket>, Error> {
+        self.runtime
+            .load_info_search_facets_yyfw_types(query)
+            .await
+            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
+    }
+
+    pub async fn search_facets_yyfw_departments(
+        &mut self,
+        query: &crate::info_workbench::InfoSearchQuery,
+    ) -> Result<Vec<crate::info_workbench::InfoSearchFacetBucket>, Error> {
+        self.runtime
+            .load_info_search_facets_yyfw_departments(query)
+            .await
+            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
+    }
+
+    pub async fn search_facets_personal_types(
+        &mut self,
+        query: &crate::info_workbench::InfoSearchQuery,
+    ) -> Result<Vec<crate::info_workbench::InfoSearchFacetBucket>, Error> {
+        self.runtime
+            .load_info_search_facets_personal_types(query)
+            .await
+            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
+    }
+
+    pub async fn search_facets_personal_departments(
+        &mut self,
+        query: &crate::info_workbench::InfoSearchQuery,
+    ) -> Result<Vec<crate::info_workbench::InfoSearchFacetBucket>, Error> {
+        self.runtime
+            .load_info_search_facets_personal_departments(query)
+            .await
+            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
+    }
+
+    pub async fn set_homepage_preference(
+        &mut self,
+        homepage: &crate::info_workbench::InfoHomepagePreference,
+    ) -> Result<(), Error> {
+        self.runtime
+            .set_info_homepage_preference(homepage)
+            .await
+            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
+    }
+
+    pub async fn resolve_department_route(
+        &mut self,
+        route_id_or_url: &str,
+    ) -> Result<crate::info_department::DepartmentRouteResolution, Error> {
+        self.runtime
+            .resolve_info_department_route(route_id_or_url)
+            .await
+            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
+    }
+
+    pub async fn department_template(
+        &mut self,
+        code: &str,
+    ) -> Result<crate::info_department::DepartmentTemplate, Error> {
+        self.runtime
+            .load_info_department_template(code)
+            .await
+            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
+    }
+
+    pub async fn department_sidebar_links(
+        &mut self,
+        xxids: &[String],
+    ) -> Result<Vec<crate::info_department::DepartmentSidebarLink>, Error> {
+        self.runtime
+            .load_info_department_sidebar_links(xxids)
+            .await
+            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
+    }
+
+    pub async fn department_column_articles(
+        &mut self,
+        code: &str,
+        lmid: &str,
+        lmmc: &str,
+        dwh: &str,
+    ) -> Result<Vec<crate::info_department::DepartmentColumnArticle>, Error> {
+        self.runtime
+            .load_info_department_column_articles(code, lmid, lmmc, dwh)
+            .await
+            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
+    }
+
+    pub async fn department_news_page(
+        &mut self,
+        code: &str,
+        lmid: Option<&str>,
+        current_page: u32,
+        length: u32,
+        xxflid: Option<&str>,
+    ) -> Result<crate::info_department::DepartmentNewsPage, Error> {
+        self.runtime
+            .load_info_department_news_page(code, lmid, current_page, length, xxflid)
+            .await
+            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
+    }
+
+    pub async fn department_apps_page(
+        &mut self,
+        code: &str,
+        current_page: u32,
+    ) -> Result<crate::info_department::DepartmentAppsPage, Error> {
+        self.runtime
+            .load_info_department_apps_page(code, current_page)
+            .await
+            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
+    }
 }
 
 /// Public & logistics campus read-only client facade.

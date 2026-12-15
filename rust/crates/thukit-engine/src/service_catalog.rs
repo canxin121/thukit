@@ -902,6 +902,38 @@ pub enum CampusWebViewFlow {
     StudentActivityApply,
     SecondTranscriptPortal,
     ElectronicBillDownload,
+    ThuGitHosting,
+    ThuOverleafLatex,
+    AudioTranscriptionAssistant,
+    TunaMirrors,
+    ItFaultRepair,
+    EduroamGuest,
+    TranscriptPrintApply,
+    EnrollmentCertPrintApply,
+    DeferredExamApply,
+    LibraryStudyRoomBooking,
+    LibraryBorrowingPermission,
+    StudentHonorAwardApply,
+    StudentSocialPractice,
+    IdeologicalPracticePlatform,
+    OverseasShortTermStudy,
+    DormHousingApply,
+    GraduateOffCampusSubsidy,
+    CampusCardAccessAuth,
+    InfoMeetingRoomBooking,
+    MabeiSportsCompetition,
+    HistoryMuseumBooking,
+    CampusGroupVisitBooking,
+    ThuIptv,
+    FinanceComprehensivePortal,
+    LabReagentManagement,
+    StateAssetsManagement,
+    PartyMemberManagement,
+    ThuSurveyPlatform,
+    PresidentMailbox,
+    BanshiServiceSearch,
+    PersonalInfoMaintenance,
+    AuthwebFullLoginLog,
 }
 
 /// Complete ordered list of canonical WebView-only campus flows.
@@ -952,6 +984,38 @@ pub const ALL_CAMPUS_WEBVIEW_FLOWS: &[CampusWebViewFlow] = &[
     CampusWebViewFlow::StudentActivityApply,
     CampusWebViewFlow::SecondTranscriptPortal,
     CampusWebViewFlow::ElectronicBillDownload,
+    CampusWebViewFlow::ThuGitHosting,
+    CampusWebViewFlow::ThuOverleafLatex,
+    CampusWebViewFlow::AudioTranscriptionAssistant,
+    CampusWebViewFlow::TunaMirrors,
+    CampusWebViewFlow::ItFaultRepair,
+    CampusWebViewFlow::EduroamGuest,
+    CampusWebViewFlow::TranscriptPrintApply,
+    CampusWebViewFlow::EnrollmentCertPrintApply,
+    CampusWebViewFlow::DeferredExamApply,
+    CampusWebViewFlow::LibraryStudyRoomBooking,
+    CampusWebViewFlow::LibraryBorrowingPermission,
+    CampusWebViewFlow::StudentHonorAwardApply,
+    CampusWebViewFlow::StudentSocialPractice,
+    CampusWebViewFlow::IdeologicalPracticePlatform,
+    CampusWebViewFlow::OverseasShortTermStudy,
+    CampusWebViewFlow::DormHousingApply,
+    CampusWebViewFlow::GraduateOffCampusSubsidy,
+    CampusWebViewFlow::CampusCardAccessAuth,
+    CampusWebViewFlow::InfoMeetingRoomBooking,
+    CampusWebViewFlow::MabeiSportsCompetition,
+    CampusWebViewFlow::HistoryMuseumBooking,
+    CampusWebViewFlow::CampusGroupVisitBooking,
+    CampusWebViewFlow::ThuIptv,
+    CampusWebViewFlow::FinanceComprehensivePortal,
+    CampusWebViewFlow::LabReagentManagement,
+    CampusWebViewFlow::StateAssetsManagement,
+    CampusWebViewFlow::PartyMemberManagement,
+    CampusWebViewFlow::ThuSurveyPlatform,
+    CampusWebViewFlow::PresidentMailbox,
+    CampusWebViewFlow::BanshiServiceSearch,
+    CampusWebViewFlow::PersonalInfoMaintenance,
+    CampusWebViewFlow::AuthwebFullLoginLog,
 ];
 
 impl CampusWebViewFlow {
@@ -1003,6 +1067,38 @@ impl CampusWebViewFlow {
             Self::StudentActivityApply => "student_activity_apply",
             Self::SecondTranscriptPortal => "second_transcript_portal",
             Self::ElectronicBillDownload => "electronic_bill_download",
+            Self::ThuGitHosting => "thu_git_hosting",
+            Self::ThuOverleafLatex => "thu_overleaf_latex",
+            Self::AudioTranscriptionAssistant => "audio_transcription_assistant",
+            Self::TunaMirrors => "tuna_mirrors",
+            Self::ItFaultRepair => "it_fault_repair",
+            Self::EduroamGuest => "eduroam_guest",
+            Self::TranscriptPrintApply => "transcript_print_apply",
+            Self::EnrollmentCertPrintApply => "enrollment_cert_print_apply",
+            Self::DeferredExamApply => "deferred_exam_apply",
+            Self::LibraryStudyRoomBooking => "library_study_room_booking",
+            Self::LibraryBorrowingPermission => "library_borrowing_permission",
+            Self::StudentHonorAwardApply => "student_honor_award_apply",
+            Self::StudentSocialPractice => "student_social_practice",
+            Self::IdeologicalPracticePlatform => "ideological_practice_platform",
+            Self::OverseasShortTermStudy => "overseas_short_term_study",
+            Self::DormHousingApply => "dorm_housing_apply",
+            Self::GraduateOffCampusSubsidy => "graduate_off_campus_subsidy",
+            Self::CampusCardAccessAuth => "campus_card_access_auth",
+            Self::InfoMeetingRoomBooking => "info_meeting_room_booking",
+            Self::MabeiSportsCompetition => "mabei_sports_competition",
+            Self::HistoryMuseumBooking => "history_museum_booking",
+            Self::CampusGroupVisitBooking => "campus_group_visit_booking",
+            Self::ThuIptv => "thu_iptv",
+            Self::FinanceComprehensivePortal => "finance_comprehensive_portal",
+            Self::LabReagentManagement => "lab_reagent_management",
+            Self::StateAssetsManagement => "state_assets_management",
+            Self::PartyMemberManagement => "party_member_management",
+            Self::ThuSurveyPlatform => "thu_survey_platform",
+            Self::PresidentMailbox => "president_mailbox",
+            Self::BanshiServiceSearch => "banshi_service_search",
+            Self::PersonalInfoMaintenance => "personal_info_maintenance",
+            Self::AuthwebFullLoginLog => "authweb_full_login_log",
         }
     }
 
@@ -1403,6 +1499,262 @@ pub const CANONICAL_WEBVIEW_ENTRIES: &[CampusWebViewEntry] = &[
         category: ServiceCategory::Campus,
         url: "https://dzpj.tsinghua.edu.cn/",
     },
+    CampusWebViewEntry {
+        flow: CampusWebViewFlow::ThuGitHosting,
+        key: CampusWebViewFlow::ThuGitHosting.as_str(),
+        display_name: "代码托管服务/清华 Git",
+        display_name_key: "webview.learning.thu_git_hosting",
+        category: ServiceCategory::Learning,
+        url: "https://oauth.tsinghua.edu.cn/thu-oauth/inforoam?appid=DMTGFW&seq=0",
+    },
+    CampusWebViewEntry {
+        flow: CampusWebViewFlow::ThuOverleafLatex,
+        key: CampusWebViewFlow::ThuOverleafLatex.as_str(),
+        display_name: "在线协作 LaTeX/清华 Overleaf",
+        display_name_key: "webview.learning.thu_overleaf_latex",
+        category: ServiceCategory::Learning,
+        url: "https://oauth.tsinghua.edu.cn/oidc/inforoam?appid=OVERLEAF&seq=0",
+    },
+    CampusWebViewEntry {
+        flow: CampusWebViewFlow::AudioTranscriptionAssistant,
+        key: CampusWebViewFlow::AudioTranscriptionAssistant.as_str(),
+        display_name: "录音转文本及摘要助手",
+        display_name_key: "webview.learning.audio_transcription_assistant",
+        category: ServiceCategory::Learning,
+        url: "https://lyzwbjzyzs.tsinghua.edu.cn/",
+    },
+    CampusWebViewEntry {
+        flow: CampusWebViewFlow::TunaMirrors,
+        key: CampusWebViewFlow::TunaMirrors.as_str(),
+        display_name: "开源软件下载 TUNA 镜像站",
+        display_name_key: "webview.network.tuna_mirrors",
+        category: ServiceCategory::Network,
+        url: "https://mirrors.tuna.tsinghua.edu.cn",
+    },
+    CampusWebViewEntry {
+        flow: CampusWebViewFlow::ItFaultRepair,
+        key: CampusWebViewFlow::ItFaultRepair.as_str(),
+        display_name: "信息化业务咨询和故障报修",
+        display_name_key: "webview.network.it_fault_repair",
+        category: ServiceCategory::Network,
+        url: "https://service.tsinghua.edu.cn/relax/sso/login",
+    },
+    CampusWebViewEntry {
+        flow: CampusWebViewFlow::EduroamGuest,
+        key: CampusWebViewFlow::EduroamGuest.as_str(),
+        display_name: "eduroam 访客系统",
+        display_name_key: "webview.network.eduroam_guest",
+        category: ServiceCategory::Network,
+        url: "https://oauth.tsinghua.edu.cn/thu-oauth/inforoam?appid=EDUROAM",
+    },
+    CampusWebViewEntry {
+        flow: CampusWebViewFlow::TranscriptPrintApply,
+        key: CampusWebViewFlow::TranscriptPrintApply.as_str(),
+        display_name: "打印成绩单申请",
+        display_name_key: "webview.academic.transcript_print_apply",
+        category: ServiceCategory::Academic,
+        url: "https://zhjw.cic.tsinghua.edu.cn/cjddyb.v_zzfw_zzdy_yjsdysq_yjs.do",
+    },
+    CampusWebViewEntry {
+        flow: CampusWebViewFlow::EnrollmentCertPrintApply,
+        key: CampusWebViewFlow::EnrollmentCertPrintApply.as_str(),
+        display_name: "打印在读证明申请",
+        display_name_key: "webview.academic.enrollment_cert_print_apply",
+        category: ServiceCategory::Academic,
+        url: "https://zhjw.cic.tsinghua.edu.cn/cjddyb.v_zzfw_zzdy_zdzm_yjsdysq_yjs.do",
+    },
+    CampusWebViewEntry {
+        flow: CampusWebViewFlow::DeferredExamApply,
+        key: CampusWebViewFlow::DeferredExamApply.as_str(),
+        display_name: "缓考申请",
+        display_name_key: "webview.academic.deferred_exam_apply",
+        category: ServiceCategory::Academic,
+        url: "https://thos.tsinghua.edu.cn/fp/visitService?service_id=d5f1531e-fc6f-484a-8fff-9d8869b4a5c7",
+    },
+    CampusWebViewEntry {
+        flow: CampusWebViewFlow::LibraryStudyRoomBooking,
+        key: CampusWebViewFlow::LibraryStudyRoomBooking.as_str(),
+        display_name: "图书馆研读间/研讨间预约",
+        display_name_key: "webview.library.study_room_booking",
+        category: ServiceCategory::Library,
+        url: "https://cab.lib.tsinghua.edu.cn",
+    },
+    CampusWebViewEntry {
+        flow: CampusWebViewFlow::LibraryBorrowingPermission,
+        key: CampusWebViewFlow::LibraryBorrowingPermission.as_str(),
+        display_name: "图书馆借书权限开通",
+        display_name_key: "webview.library.borrowing_permission",
+        category: ServiceCategory::Library,
+        url: "https://tempcard.lib.tsinghua.edu.cn/dispatcher?classid=perApply",
+    },
+    CampusWebViewEntry {
+        flow: CampusWebViewFlow::StudentHonorAwardApply,
+        key: CampusWebViewFlow::StudentHonorAwardApply.as_str(),
+        display_name: "学生荣誉奖励申请系统",
+        display_name_key: "webview.academic.student_honor_award_apply",
+        category: ServiceCategory::Academic,
+        url: "https://thos.tsinghua.edu.cn/fp/visitService?service_id=4447287880101888",
+    },
+    CampusWebViewEntry {
+        flow: CampusWebViewFlow::StudentSocialPractice,
+        key: CampusWebViewFlow::StudentSocialPractice.as_str(),
+        display_name: "研究生社会实践",
+        display_name_key: "webview.academic.student_social_practice",
+        category: ServiceCategory::Academic,
+        url: "http://thshijian.tsinghua.edu.cn/",
+    },
+    CampusWebViewEntry {
+        flow: CampusWebViewFlow::IdeologicalPracticePlatform,
+        key: CampusWebViewFlow::IdeologicalPracticePlatform.as_str(),
+        display_name: "思政实践课程平台",
+        display_name_key: "webview.learning.ideological_practice_platform",
+        category: ServiceCategory::Learning,
+        url: "https://szsj.tsinghua.edu.cn/",
+    },
+    CampusWebViewEntry {
+        flow: CampusWebViewFlow::OverseasShortTermStudy,
+        key: CampusWebViewFlow::OverseasShortTermStudy.as_str(),
+        display_name: "学生海外学习短期项目申请",
+        display_name_key: "webview.academic.overseas_short_term_study",
+        category: ServiceCategory::Academic,
+        url: "https://thos.tsinghua.edu.cn/fp/visitService?service_id=e48dfbbf-8284-4e85-a05a-320055264f45",
+    },
+    CampusWebViewEntry {
+        flow: CampusWebViewFlow::DormHousingApply,
+        key: CampusWebViewFlow::DormHousingApply.as_str(),
+        display_name: "国内学生住宿申请及调整",
+        display_name_key: "webview.campus.dorm_housing_apply",
+        category: ServiceCategory::Campus,
+        url: "https://thos.tsinghua.edu.cn/fp/visitService?service_id=2146834331111424",
+    },
+    CampusWebViewEntry {
+        flow: CampusWebViewFlow::GraduateOffCampusSubsidy,
+        key: CampusWebViewFlow::GraduateOffCampusSubsidy.as_str(),
+        display_name: "研究生不住宿专项补助申请",
+        display_name_key: "webview.campus.graduate_off_campus_subsidy",
+        category: ServiceCategory::Campus,
+        url: "https://thos.tsinghua.edu.cn/fp/visitService?service_id=629348058488832",
+    },
+    CampusWebViewEntry {
+        flow: CampusWebViewFlow::CampusCardAccessAuth,
+        key: CampusWebViewFlow::CampusCardAccessAuth.as_str(),
+        display_name: "校园卡门禁数据授权申请",
+        display_name_key: "webview.campus_card.access_auth",
+        category: ServiceCategory::CampusCard,
+        url: "https://thos.tsinghua.edu.cn/fp/visitService?service_id=10075733977296896",
+    },
+    CampusWebViewEntry {
+        flow: CampusWebViewFlow::InfoMeetingRoomBooking,
+        key: CampusWebViewFlow::InfoMeetingRoomBooking.as_str(),
+        display_name: "会议室预定",
+        display_name_key: "webview.campus.info_meeting_room_booking",
+        category: ServiceCategory::Campus,
+        url: "https://info.tsinghua.edu.cn/f/info/hysyd_fg/hysyd_hysb/list",
+    },
+    CampusWebViewEntry {
+        flow: CampusWebViewFlow::MabeiSportsCompetition,
+        key: CampusWebViewFlow::MabeiSportsCompetition.as_str(),
+        display_name: "马杯体育竞赛系统",
+        display_name_key: "webview.campus.mabei_sports_competition",
+        category: ServiceCategory::Campus,
+        url: "https://mbdxjf.tsinghua.edu.cn/login",
+    },
+    CampusWebViewEntry {
+        flow: CampusWebViewFlow::HistoryMuseumBooking,
+        key: CampusWebViewFlow::HistoryMuseumBooking.as_str(),
+        display_name: "校史馆预约服务",
+        display_name_key: "webview.campus.history_museum_booking",
+        category: ServiceCategory::Campus,
+        url: "https://thos.tsinghua.edu.cn/fp/visitService?service_id=2307907971641344",
+    },
+    CampusWebViewEntry {
+        flow: CampusWebViewFlow::CampusGroupVisitBooking,
+        key: CampusWebViewFlow::CampusGroupVisitBooking.as_str(),
+        display_name: "校园参观团队预约",
+        display_name_key: "webview.campus.campus_group_visit_booking",
+        category: ServiceCategory::Campus,
+        url: "https://campusvisit.tsinghua.edu.cn",
+    },
+    CampusWebViewEntry {
+        flow: CampusWebViewFlow::ThuIptv,
+        key: CampusWebViewFlow::ThuIptv.as_str(),
+        display_name: "清华 IPTV 电视观看",
+        display_name_key: "webview.campus.thu_iptv",
+        category: ServiceCategory::Campus,
+        url: "https://iptv.tsinghua.edu.cn",
+    },
+    CampusWebViewEntry {
+        flow: CampusWebViewFlow::FinanceComprehensivePortal,
+        key: CampusWebViewFlow::FinanceComprehensivePortal.as_str(),
+        display_name: "财务综合服务平台",
+        display_name_key: "webview.campus.finance_comprehensive_portal",
+        category: ServiceCategory::Campus,
+        url: "https://cwc.tsinghua.edu.cn/cwjcpt/",
+    },
+    CampusWebViewEntry {
+        flow: CampusWebViewFlow::LabReagentManagement,
+        key: CampusWebViewFlow::LabReagentManagement.as_str(),
+        display_name: "试剂材料信息管理系统",
+        display_name_key: "webview.academic.lab_reagent_management",
+        category: ServiceCategory::Academic,
+        url: "https://sjclxxgl.tsinghua.edu.cn/",
+    },
+    CampusWebViewEntry {
+        flow: CampusWebViewFlow::StateAssetsManagement,
+        key: CampusWebViewFlow::StateAssetsManagement.as_str(),
+        display_name: "国有资产管理系统",
+        display_name_key: "webview.campus.state_assets_management",
+        category: ServiceCategory::Campus,
+        url: "https://gyzcglxt.tsinghua.edu.cn/",
+    },
+    CampusWebViewEntry {
+        flow: CampusWebViewFlow::PartyMemberManagement,
+        key: CampusWebViewFlow::PartyMemberManagement.as_str(),
+        display_name: "党员管理",
+        display_name_key: "webview.campus.party_member_management",
+        category: ServiceCategory::Campus,
+        url: "http://dygl.cic.tsinghua.edu.cn/",
+    },
+    CampusWebViewEntry {
+        flow: CampusWebViewFlow::ThuSurveyPlatform,
+        key: CampusWebViewFlow::ThuSurveyPlatform.as_str(),
+        display_name: "清华调查问卷系统",
+        display_name_key: "webview.information.thu_survey_platform",
+        category: ServiceCategory::Information,
+        url: "https://wenjuan.tsinghua.edu.cn/",
+    },
+    CampusWebViewEntry {
+        flow: CampusWebViewFlow::PresidentMailbox,
+        key: CampusWebViewFlow::PresidentMailbox.as_str(),
+        display_name: "校领导信箱",
+        display_name_key: "webview.information.president_mailbox",
+        category: ServiceCategory::Information,
+        url: "https://info.tsinghua.edu.cn/f/info/protal/route/P_JSSY_ZCDH_YJYFK_XLDXX",
+    },
+    CampusWebViewEntry {
+        flow: CampusWebViewFlow::BanshiServiceSearch,
+        key: CampusWebViewFlow::BanshiServiceSearch.as_str(),
+        display_name: "清华办事检索",
+        display_name_key: "webview.information.banshi_service_search",
+        category: ServiceCategory::Information,
+        url: "https://banshi.tsinghua.edu.cn/retrievepro_user",
+    },
+    CampusWebViewEntry {
+        flow: CampusWebViewFlow::PersonalInfoMaintenance,
+        key: CampusWebViewFlow::PersonalInfoMaintenance.as_str(),
+        display_name: "个人信息维护",
+        display_name_key: "webview.identity.personal_info_maintenance",
+        category: ServiceCategory::Identity,
+        url: "https://info.tsinghua.edu.cn/f/info/portal_fg/teacher/roamingToApp?yyfwid=96949577F3AA95150F9FA86B817291F5",
+    },
+    CampusWebViewEntry {
+        flow: CampusWebViewFlow::AuthwebFullLoginLog,
+        key: CampusWebViewFlow::AuthwebFullLoginLog.as_str(),
+        display_name: "统一身份全量登录日志",
+        display_name_key: "webview.identity.authweb_full_login_log",
+        category: ServiceCategory::Identity,
+        url: "https://info.tsinghua.edu.cn/f/info/portal_fg/teacher/roamingToApp?appid=AUTHWEB&target=/f/account/loginLog",
+    },
 ];
 
 /// Returns all canonical WebView-only entries for high-risk campus flows.
@@ -1465,6 +1817,38 @@ pub const fn canonical_webview_entry(flow: CampusWebViewFlow) -> &'static Campus
         CampusWebViewFlow::StudentActivityApply => &CANONICAL_WEBVIEW_ENTRIES[43],
         CampusWebViewFlow::SecondTranscriptPortal => &CANONICAL_WEBVIEW_ENTRIES[44],
         CampusWebViewFlow::ElectronicBillDownload => &CANONICAL_WEBVIEW_ENTRIES[45],
+        CampusWebViewFlow::ThuGitHosting => &CANONICAL_WEBVIEW_ENTRIES[46],
+        CampusWebViewFlow::ThuOverleafLatex => &CANONICAL_WEBVIEW_ENTRIES[47],
+        CampusWebViewFlow::AudioTranscriptionAssistant => &CANONICAL_WEBVIEW_ENTRIES[48],
+        CampusWebViewFlow::TunaMirrors => &CANONICAL_WEBVIEW_ENTRIES[49],
+        CampusWebViewFlow::ItFaultRepair => &CANONICAL_WEBVIEW_ENTRIES[50],
+        CampusWebViewFlow::EduroamGuest => &CANONICAL_WEBVIEW_ENTRIES[51],
+        CampusWebViewFlow::TranscriptPrintApply => &CANONICAL_WEBVIEW_ENTRIES[52],
+        CampusWebViewFlow::EnrollmentCertPrintApply => &CANONICAL_WEBVIEW_ENTRIES[53],
+        CampusWebViewFlow::DeferredExamApply => &CANONICAL_WEBVIEW_ENTRIES[54],
+        CampusWebViewFlow::LibraryStudyRoomBooking => &CANONICAL_WEBVIEW_ENTRIES[55],
+        CampusWebViewFlow::LibraryBorrowingPermission => &CANONICAL_WEBVIEW_ENTRIES[56],
+        CampusWebViewFlow::StudentHonorAwardApply => &CANONICAL_WEBVIEW_ENTRIES[57],
+        CampusWebViewFlow::StudentSocialPractice => &CANONICAL_WEBVIEW_ENTRIES[58],
+        CampusWebViewFlow::IdeologicalPracticePlatform => &CANONICAL_WEBVIEW_ENTRIES[59],
+        CampusWebViewFlow::OverseasShortTermStudy => &CANONICAL_WEBVIEW_ENTRIES[60],
+        CampusWebViewFlow::DormHousingApply => &CANONICAL_WEBVIEW_ENTRIES[61],
+        CampusWebViewFlow::GraduateOffCampusSubsidy => &CANONICAL_WEBVIEW_ENTRIES[62],
+        CampusWebViewFlow::CampusCardAccessAuth => &CANONICAL_WEBVIEW_ENTRIES[63],
+        CampusWebViewFlow::InfoMeetingRoomBooking => &CANONICAL_WEBVIEW_ENTRIES[64],
+        CampusWebViewFlow::MabeiSportsCompetition => &CANONICAL_WEBVIEW_ENTRIES[65],
+        CampusWebViewFlow::HistoryMuseumBooking => &CANONICAL_WEBVIEW_ENTRIES[66],
+        CampusWebViewFlow::CampusGroupVisitBooking => &CANONICAL_WEBVIEW_ENTRIES[67],
+        CampusWebViewFlow::ThuIptv => &CANONICAL_WEBVIEW_ENTRIES[68],
+        CampusWebViewFlow::FinanceComprehensivePortal => &CANONICAL_WEBVIEW_ENTRIES[69],
+        CampusWebViewFlow::LabReagentManagement => &CANONICAL_WEBVIEW_ENTRIES[70],
+        CampusWebViewFlow::StateAssetsManagement => &CANONICAL_WEBVIEW_ENTRIES[71],
+        CampusWebViewFlow::PartyMemberManagement => &CANONICAL_WEBVIEW_ENTRIES[72],
+        CampusWebViewFlow::ThuSurveyPlatform => &CANONICAL_WEBVIEW_ENTRIES[73],
+        CampusWebViewFlow::PresidentMailbox => &CANONICAL_WEBVIEW_ENTRIES[74],
+        CampusWebViewFlow::BanshiServiceSearch => &CANONICAL_WEBVIEW_ENTRIES[75],
+        CampusWebViewFlow::PersonalInfoMaintenance => &CANONICAL_WEBVIEW_ENTRIES[76],
+        CampusWebViewFlow::AuthwebFullLoginLog => &CANONICAL_WEBVIEW_ENTRIES[77],
     }
 }
 
@@ -1486,7 +1870,7 @@ mod webview_catalog_tests {
     #[test]
     fn every_high_risk_flow_has_a_unique_canonical_entry_and_valid_tsinghua_https_url() {
         assert_eq!(ALL_CAMPUS_WEBVIEW_FLOWS.len(), CANONICAL_WEBVIEW_ENTRIES.len());
-        assert_eq!(high_risk_webview_flows().len(), 46);
+        assert_eq!(high_risk_webview_flows().len(), 78);
         let mut keys = HashSet::new();
         for &flow in ALL_CAMPUS_WEBVIEW_FLOWS {
             let entry = canonical_webview_entry(flow);
@@ -1501,7 +1885,10 @@ mod webview_catalog_tests {
 
             if matches!(
                 flow,
-                CampusWebViewFlow::HealthCheckupReport | CampusWebViewFlow::ArchiveDestinationQuery
+                CampusWebViewFlow::HealthCheckupReport
+                    | CampusWebViewFlow::ArchiveDestinationQuery
+                    | CampusWebViewFlow::StudentSocialPractice
+                    | CampusWebViewFlow::PartyMemberManagement
             ) {
                 let parsed = reqwest::Url::parse(entry.url)
                     .expect("legacy HTTP campus portal URL must parse cleanly");
@@ -1626,5 +2013,133 @@ mod webview_catalog_tests {
             "https://zhjw.cic.tsinghua.edu.cn/cicmain.do?m=zyss_index"
         );
         assert!(canonical_webview_entry_by_key("unknown_flow").is_none());
+        assert_eq!(
+            canonical_webview_url(CampusWebViewFlow::ThuGitHosting),
+            "https://oauth.tsinghua.edu.cn/thu-oauth/inforoam?appid=DMTGFW&seq=0"
+        );
+        assert_eq!(
+            canonical_webview_url(CampusWebViewFlow::ThuOverleafLatex),
+            "https://oauth.tsinghua.edu.cn/oidc/inforoam?appid=OVERLEAF&seq=0"
+        );
+        assert_eq!(
+            canonical_webview_url(CampusWebViewFlow::AudioTranscriptionAssistant),
+            "https://lyzwbjzyzs.tsinghua.edu.cn/"
+        );
+        assert_eq!(
+            canonical_webview_url(CampusWebViewFlow::TunaMirrors),
+            "https://mirrors.tuna.tsinghua.edu.cn"
+        );
+        assert_eq!(
+            canonical_webview_url(CampusWebViewFlow::ItFaultRepair),
+            "https://service.tsinghua.edu.cn/relax/sso/login"
+        );
+        assert_eq!(
+            canonical_webview_url(CampusWebViewFlow::EduroamGuest),
+            "https://oauth.tsinghua.edu.cn/thu-oauth/inforoam?appid=EDUROAM"
+        );
+        assert_eq!(
+            canonical_webview_url(CampusWebViewFlow::TranscriptPrintApply),
+            "https://zhjw.cic.tsinghua.edu.cn/cjddyb.v_zzfw_zzdy_yjsdysq_yjs.do"
+        );
+        assert_eq!(
+            canonical_webview_url(CampusWebViewFlow::EnrollmentCertPrintApply),
+            "https://zhjw.cic.tsinghua.edu.cn/cjddyb.v_zzfw_zzdy_zdzm_yjsdysq_yjs.do"
+        );
+        assert_eq!(
+            canonical_webview_url(CampusWebViewFlow::DeferredExamApply),
+            "https://thos.tsinghua.edu.cn/fp/visitService?service_id=d5f1531e-fc6f-484a-8fff-9d8869b4a5c7"
+        );
+        assert_eq!(
+            canonical_webview_url(CampusWebViewFlow::LibraryStudyRoomBooking),
+            "https://cab.lib.tsinghua.edu.cn"
+        );
+        assert_eq!(
+            canonical_webview_url(CampusWebViewFlow::LibraryBorrowingPermission),
+            "https://tempcard.lib.tsinghua.edu.cn/dispatcher?classid=perApply"
+        );
+        assert_eq!(
+            canonical_webview_url(CampusWebViewFlow::StudentHonorAwardApply),
+            "https://thos.tsinghua.edu.cn/fp/visitService?service_id=4447287880101888"
+        );
+        assert_eq!(
+            canonical_webview_url(CampusWebViewFlow::StudentSocialPractice),
+            "http://thshijian.tsinghua.edu.cn/"
+        );
+        assert_eq!(
+            canonical_webview_url(CampusWebViewFlow::IdeologicalPracticePlatform),
+            "https://szsj.tsinghua.edu.cn/"
+        );
+        assert_eq!(
+            canonical_webview_url(CampusWebViewFlow::OverseasShortTermStudy),
+            "https://thos.tsinghua.edu.cn/fp/visitService?service_id=e48dfbbf-8284-4e85-a05a-320055264f45"
+        );
+        assert_eq!(
+            canonical_webview_url(CampusWebViewFlow::DormHousingApply),
+            "https://thos.tsinghua.edu.cn/fp/visitService?service_id=2146834331111424"
+        );
+        assert_eq!(
+            canonical_webview_url(CampusWebViewFlow::GraduateOffCampusSubsidy),
+            "https://thos.tsinghua.edu.cn/fp/visitService?service_id=629348058488832"
+        );
+        assert_eq!(
+            canonical_webview_url(CampusWebViewFlow::CampusCardAccessAuth),
+            "https://thos.tsinghua.edu.cn/fp/visitService?service_id=10075733977296896"
+        );
+        assert_eq!(
+            canonical_webview_url(CampusWebViewFlow::InfoMeetingRoomBooking),
+            "https://info.tsinghua.edu.cn/f/info/hysyd_fg/hysyd_hysb/list"
+        );
+        assert_eq!(
+            canonical_webview_url(CampusWebViewFlow::MabeiSportsCompetition),
+            "https://mbdxjf.tsinghua.edu.cn/login"
+        );
+        assert_eq!(
+            canonical_webview_url(CampusWebViewFlow::HistoryMuseumBooking),
+            "https://thos.tsinghua.edu.cn/fp/visitService?service_id=2307907971641344"
+        );
+        assert_eq!(
+            canonical_webview_url(CampusWebViewFlow::CampusGroupVisitBooking),
+            "https://campusvisit.tsinghua.edu.cn"
+        );
+        assert_eq!(
+            canonical_webview_url(CampusWebViewFlow::ThuIptv),
+            "https://iptv.tsinghua.edu.cn"
+        );
+        assert_eq!(
+            canonical_webview_url(CampusWebViewFlow::FinanceComprehensivePortal),
+            "https://cwc.tsinghua.edu.cn/cwjcpt/"
+        );
+        assert_eq!(
+            canonical_webview_url(CampusWebViewFlow::LabReagentManagement),
+            "https://sjclxxgl.tsinghua.edu.cn/"
+        );
+        assert_eq!(
+            canonical_webview_url(CampusWebViewFlow::StateAssetsManagement),
+            "https://gyzcglxt.tsinghua.edu.cn/"
+        );
+        assert_eq!(
+            canonical_webview_url(CampusWebViewFlow::PartyMemberManagement),
+            "http://dygl.cic.tsinghua.edu.cn/"
+        );
+        assert_eq!(
+            canonical_webview_url(CampusWebViewFlow::ThuSurveyPlatform),
+            "https://wenjuan.tsinghua.edu.cn/"
+        );
+        assert_eq!(
+            canonical_webview_url(CampusWebViewFlow::PresidentMailbox),
+            "https://info.tsinghua.edu.cn/f/info/protal/route/P_JSSY_ZCDH_YJYFK_XLDXX"
+        );
+        assert_eq!(
+            canonical_webview_url(CampusWebViewFlow::BanshiServiceSearch),
+            "https://banshi.tsinghua.edu.cn/retrievepro_user"
+        );
+        assert_eq!(
+            canonical_webview_url(CampusWebViewFlow::PersonalInfoMaintenance),
+            "https://info.tsinghua.edu.cn/f/info/portal_fg/teacher/roamingToApp?yyfwid=96949577F3AA95150F9FA86B817291F5"
+        );
+        assert_eq!(
+            canonical_webview_url(CampusWebViewFlow::AuthwebFullLoginLog),
+            "https://info.tsinghua.edu.cn/f/info/portal_fg/teacher/roamingToApp?appid=AUTHWEB&target=/f/account/loginLog"
+        );
     }
 }

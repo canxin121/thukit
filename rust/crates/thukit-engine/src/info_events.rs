@@ -8,7 +8,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use chrono::{Duration, FixedOffset, NaiveDate, NaiveDateTime, NaiveTime, TimeZone};
+use chrono::{Datelike, Duration, FixedOffset, NaiveDate, NaiveDateTime, NaiveTime, TimeZone};
 use scraper::{ElementRef, Html, Selector};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -27,13 +27,19 @@ pub const EVENTS_ALL_PATH: &str = "/b/hdrc_fg/index/all";
 /// Monthly calendar event-count summary endpoint.
 pub const EVENTS_MONTH_CALENDAR_PATH: &str = "/b/hdrc_fg/index/month/calendar";
 
+/// Monthly flat events listing endpoint (`POST ?cjf=-1&month=YYYY-MM`).
+pub const EVENTS_MONTH_FLAT_PATH: &str = "/b/hdrc_fg/index/month";
+
 /// Weekly calendar event summary/listing endpoint.
 pub const EVENTS_WEEK_CALENDAR_PATH: &str = "/b/hdrc_fg/index/week/calendar";
 
-/// Event attachment download URL lookup endpoint (`GET ?wjid={wjid}`).
+/// Prefix for view-specific filter condition endpoints (`/b/hdrc_fg/index/{view}/condition/{hdlx,fbdw}`).
+pub const EVENTS_VIEW_FILTER_PREFIX: &str = "/b/hdrc_fg/index";
+
+/// Event attachment/video download URL lookup endpoint (`POST ?wjid={wjid}&id={id}`).
 pub const EVENTS_ATTACHMENT_URL_PATH: &str = "/b/hdrc_fg/hd_hdrcb/uploadFile/getUrl";
 
-/// Batch event image/video media lookup endpoint (`GET ?hdrcIds={csv}`).
+/// Batch event image/video media lookup endpoint (`POST ?hdrcIds={csv}`).
 pub const EVENTS_MEDIA_PATH: &str = "/b/hdrc_fg/index/getHdrcImageOrVideo";
 
 /// Favorited events for a single day prefix (`/{day}`).
@@ -111,11 +117,17 @@ pub const EVENTS_SUBSCRIBE_HOT_TAGS_PATH: &str = "/b/info/gxfw_fg/common/queryHo
 /// Add subscription condition POST path (`mkid=HDRC`, `dygz=...`).
 pub const EVENTS_ADD_SUBSCRIBE_PATH: &str = "/b/info/gxfw_fg/common/addSubscribeCondition";
 
+/// Edit subscription condition POST path (`dyid=...`, `dygz=...`).
+pub const EVENTS_EDIT_SUBSCRIBE_PATH: &str = "/b/info/gxfw_fg/common/editSubscribeCondition";
+
 /// Delete subscription condition path prefix (`{prefix}/{rule_id}/HDRC`).
 pub const EVENTS_DEL_SUBSCRIBE_PREFIX: &str = "/b/info/gxfw_fg/common/deleteSubscribeCondition";
 
 /// Module identifier (`mkid`) used by `gxfw_fg` endpoints for campus events.
 pub const EVENTS_MODULE_ID: &str = "HDRC";
+
+/// Default `cjf` filter value sent to `hdrc_fg/index/*` endpoints.
+pub const EVENTS_DEFAULT_CJF: &str = "-1";
 
 /// Maximum accepted response payload size (8 MiB) for JSON/HTML parsing.
 const MAX_PAYLOAD_BYTES: usize = 8 * 1024 * 1024;
@@ -183,11 +195,15 @@ pub struct InfoEventItem {
     /// Chinese title (`bt`).
     pub title: String,
     /// Optional English title (`bt_en`).
+    #[serde(default)]
     pub title_en: Option<String>,
     /// Event category code (`hdlxm`).
     pub category_code: Option<String>,
     /// Event category display name (`hdlxmc`).
     pub category_name: Option<String>,
+    /// Optional English event category name (`hdlxmc_en` / `eventTypeEn`).
+    #[serde(default)]
+    pub event_type_en: Option<String>,
     /// Event date in `YYYY-MM-DD` format (`hdrq`).
     pub date: String,
     /// Start time (`kssj`), e.g. `"14:00"`.
@@ -204,6 +220,9 @@ pub struct InfoEventItem {
     pub publisher_code: Option<String>,
     /// Publishing department name (`fbdwmc`).
     pub publisher_name: Option<String>,
+    /// Optional English department/organizer name (`fbdwmc_en` / `zbdw_en`).
+    #[serde(default)]
+    pub department_en: Option<String>,
     /// Plain-text summary extracted from `jj_ch` (HTML-unescaped and stripped).
     pub summary_text: Option<String>,
     /// Event tags (`bqArray`).
@@ -211,9 +230,16 @@ pub struct InfoEventItem {
     /// Whether the current user has favorited this event (`sfgz`).
     pub is_favorited: bool,
     /// Whether this event matched a user subscription (`sfdy`).
+    #[serde(default)]
     pub is_subscribed: bool,
     /// Optional cover image file identifier (`btwjid`).
     pub cover_file_id: Option<String>,
+    /// Optional online stream / meeting URL (`onlineUrl`).
+    #[serde(default)]
+    pub online_url: Option<String>,
+    /// Optional handout / materials URL (`handOutUrl`).
+    #[serde(default)]
+    pub handout_url: Option<String>,
 }
 
 /// A group of events sharing a calendar date label.
@@ -239,6 +265,50 @@ pub struct InfoEventMonthDay {
     pub date: String,
     pub count: u32,
     pub has_events: bool,
+    #[serde(default)]
+    pub events: Vec<InfoEventItem>,
+}
+
+/// Optional query filters shared by `hdrc_fg/index/*` view endpoints.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InfoEventFilter {
+    /// Audience / view filter (`cjf`, defaults to `"-1"` when `None`).
+    #[serde(default)]
+    pub cjf: Option<String>,
+    /// Event category code (`hdlxm`).
+    #[serde(default)]
+    pub category_code: Option<String>,
+    /// Publishing department code (`fbdwnm`).
+    #[serde(default)]
+    pub department_code: Option<String>,
+}
+
+/// View scope for `/b/hdrc_fg/index/{view}/condition/{hdlx,fbdw}` endpoints.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum InfoEventViewKind {
+    All,
+    Month,
+    Week,
+    Day,
+}
+
+impl InfoEventViewKind {
+    pub fn as_path_segment(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::Month => "month",
+            Self::Week => "week",
+            Self::Day => "day",
+        }
+    }
+}
+
+/// Combined category and department filter options for a specific event view.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InfoEventViewFilters {
+    pub categories: Vec<InfoEventCategoryOption>,
+    pub departments: Vec<InfoEventDepartmentOption>,
 }
 
 /// Hierarchical event category filter option (`hdlx`).
@@ -265,6 +335,16 @@ pub struct InfoEventRelatedLink {
     pub date: Option<String>,
 }
 
+/// An attachment entry extracted from `<dl class="accessori">` on the SSR detail page.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InfoEventAttachment {
+    pub name: String,
+    #[serde(default)]
+    pub wjid: Option<String>,
+    #[serde(default)]
+    pub url: Option<String>,
+}
+
 /// Full parsed details of an event from the SSR detail page.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InfoEventDetail {
@@ -274,6 +354,9 @@ pub struct InfoEventDetail {
     /// External URLs found inside the event body (for WebView registration handoff).
     pub external_links: Vec<String>,
     pub related_events: Vec<InfoEventRelatedLink>,
+    /// Attachments extracted from `<dl class="accessori">`.
+    #[serde(default)]
+    pub attachments: Vec<InfoEventAttachment>,
 }
 
 /// A saved campus-event subscription rule (`gxfw_fg` / `HDRC`).
@@ -380,7 +463,8 @@ fn insert_all_search_fields(params: &mut Map<String, Value>, keyword: &str) {
 }
 
 /// Builds Info Portal's single-quoted `dygz` subscription condition string for
-/// [`EVENTS_ADD_SUBSCRIBE_PATH`], e.g. `{'hdlxm':'01','fbdwnm':'1001','bt':'AI'}`.
+/// [`EVENTS_ADD_SUBSCRIBE_PATH`] and [`EVENTS_EDIT_SUBSCRIBE_PATH`], e.g.
+/// `{'hdlxm':'01','zbdwm':'1001','bt':'AI'}`.
 ///
 /// Validates identifiers strictly and escapes backslashes and single quotes in
 /// keywords so arbitrary user input cannot break out of the single-quoted map.
@@ -408,12 +492,202 @@ pub fn build_event_subscription_dygz(
         entries.push(format!("'hdlxm':'{}'", escape_single_quoted(code)));
     }
     if let Some(code) = department {
-        entries.push(format!("'fbdwnm':'{}'", escape_single_quoted(code)));
+        entries.push(format!("'zbdwm':'{}'", escape_single_quoted(code)));
     }
     let kw_val = keyword_clean.map(escape_single_quoted).unwrap_or_default();
     entries.push(format!("'bt':'{kw_val}'"));
 
     Ok(format!("{{{}}}", entries.join(",")))
+}
+
+/// Computes the inclusive Monday–Sunday week range (`(weekStart, weekEnd)`)
+/// containing `date_str` (`YYYY-MM-DD`).
+pub fn week_bounds_for_date(date_str: &str) -> Result<(String, String), InfoEventsError> {
+    let trimmed = date_str.trim();
+    let date = NaiveDate::parse_from_str(trimmed, "%Y-%m-%d").map_err(|_| {
+        InfoEventsError::InvalidInput {
+            field: "date".to_owned(),
+            reason: "must be in YYYY-MM-DD format".to_owned(),
+        }
+    })?;
+    let days_from_monday = i64::from(date.weekday().num_days_from_monday());
+    let monday = date - Duration::days(days_from_monday);
+    let sunday = monday + Duration::days(6);
+    Ok((
+        monday.format("%Y-%m-%d").to_string(),
+        sunday.format("%Y-%m-%d").to_string(),
+    ))
+}
+
+fn validate_iso_date_strict(field: &str, raw: &str) -> Result<String, InfoEventsError> {
+    let trimmed = raw.trim();
+    let date = NaiveDate::parse_from_str(trimmed, "%Y-%m-%d").map_err(|_| {
+        InfoEventsError::InvalidInput {
+            field: field.to_owned(),
+            reason: "must be in YYYY-MM-DD format".to_owned(),
+        }
+    })?;
+    Ok(date.format("%Y-%m-%d").to_string())
+}
+
+fn validate_iso_month_strict(field: &str, raw: &str) -> Result<String, InfoEventsError> {
+    let trimmed = raw.trim();
+    let bytes = trimmed.as_bytes();
+    if bytes.len() != 7
+        || bytes[4] != b'-'
+        || !bytes[0..4].iter().all(u8::is_ascii_digit)
+        || !bytes[5..7].iter().all(u8::is_ascii_digit)
+    {
+        return Err(InfoEventsError::InvalidInput {
+            field: field.to_owned(),
+            reason: "must be in YYYY-MM format".to_owned(),
+        });
+    }
+    let year: i32 = trimmed[0..4].parse().unwrap_or(0);
+    let month: u32 = trimmed[5..7].parse().unwrap_or(0);
+    if !(1900..=2100).contains(&year) || !(1..=12).contains(&month) {
+        return Err(InfoEventsError::InvalidInput {
+            field: field.to_owned(),
+            reason: "year or month out of valid range".to_owned(),
+        });
+    }
+    Ok(format!("{year:04}-{month:02}"))
+}
+
+fn append_event_filter_params(
+    params: &mut Vec<(String, String)>,
+    filter: &InfoEventFilter,
+) -> Result<(), InfoEventsError> {
+    let cjf = clean_optional_code("cjf", filter.cjf.as_deref())?.unwrap_or(EVENTS_DEFAULT_CJF);
+    params.push(("cjf".to_owned(), cjf.to_owned()));
+    if let Some(cat) = clean_optional_code("hdlxm", filter.category_code.as_deref())? {
+        params.push(("hdlxm".to_owned(), cat.to_owned()));
+    }
+    if let Some(dept) = clean_optional_code("fbdwnm", filter.department_code.as_deref())? {
+        params.push(("fbdwnm".to_owned(), dept.to_owned()));
+    }
+    Ok(())
+}
+
+/// Builds query/form parameters for [`EVENTS_ALL_PATH`] (`/b/hdrc_fg/index/all`),
+/// defaulting `cjf` to `"-1"`.
+pub fn build_events_all_params(
+    page: u32,
+    filter: &InfoEventFilter,
+) -> Result<Vec<(String, String)>, InfoEventsError> {
+    if page == 0 {
+        return Err(InfoEventsError::InvalidPage);
+    }
+    let mut params = vec![("currentPage".to_owned(), page.to_string())];
+    append_event_filter_params(&mut params, filter)?;
+    Ok(params)
+}
+
+/// Builds query parameters for [`EVENTS_DAY_PATH`] (`day=YYYY-MM-DD`, `cjf`, optional `hdlxm`/`fbdwnm`).
+pub fn build_events_day_params(
+    day: &str,
+    filter: &InfoEventFilter,
+) -> Result<Vec<(String, String)>, InfoEventsError> {
+    let clean_day = validate_iso_date_strict("day", day)?;
+    let mut params = vec![("day".to_owned(), clean_day)];
+    append_event_filter_params(&mut params, filter)?;
+    Ok(params)
+}
+
+/// Builds query parameters for [`EVENTS_WEEK_CALENDAR_PATH`]
+/// (`weekStart=YYYY-MM-DD`, `weekEnd=YYYY-MM-DD`, `cjf`, optional `hdlxm`/`fbdwnm`).
+pub fn build_week_calendar_params(
+    week_start: &str,
+    week_end: &str,
+    filter: &InfoEventFilter,
+) -> Result<Vec<(String, String)>, InfoEventsError> {
+    let start = validate_iso_date_strict("weekStart", week_start)?;
+    let end = validate_iso_date_strict("weekEnd", week_end)?;
+    let mut params = vec![
+        ("weekStart".to_owned(), start),
+        ("weekEnd".to_owned(), end),
+    ];
+    append_event_filter_params(&mut params, filter)?;
+    Ok(params)
+}
+
+/// Builds query parameters for [`EVENTS_MONTH_CALENDAR_PATH`] and [`EVENTS_MONTH_FLAT_PATH`]
+/// (`cjf`, `month=YYYY-MM`, optional `hdlxm`/`fbdwnm`).
+pub fn build_events_month_params(
+    month: &str,
+    filter: &InfoEventFilter,
+) -> Result<Vec<(String, String)>, InfoEventsError> {
+    let clean_month = validate_iso_month_strict("month", month)?;
+    let mut params = Vec::with_capacity(4);
+    let cjf = clean_optional_code("cjf", filter.cjf.as_deref())?.unwrap_or(EVENTS_DEFAULT_CJF);
+    params.push(("cjf".to_owned(), cjf.to_owned()));
+    params.push(("month".to_owned(), clean_month));
+    if let Some(cat) = clean_optional_code("hdlxm", filter.category_code.as_deref())? {
+        params.push(("hdlxm".to_owned(), cat.to_owned()));
+    }
+    if let Some(dept) = clean_optional_code("fbdwnm", filter.department_code.as_deref())? {
+        params.push(("fbdwnm".to_owned(), dept.to_owned()));
+    }
+    Ok(params)
+}
+
+/// Builds query parameters for [`EVENTS_FAVORITE_FUTURE_PATH`] / [`EVENTS_FAVORITE_PAST_PATH`].
+pub fn build_favorite_events_page_params(
+    page: u32,
+) -> Result<Vec<(String, String)>, InfoEventsError> {
+    if page == 0 {
+        return Err(InfoEventsError::InvalidPage);
+    }
+    Ok(vec![("currentPage".to_owned(), page.to_string())])
+}
+
+/// Builds query parameters for [`EVENTS_SUBSCRIBE_FUTURE_PATH`] / [`EVENTS_SUBSCRIBE_PAST_PATH`],
+/// using `currentPage` and optional `dyid` filter.
+pub fn build_subscribed_events_page_params(
+    page: u32,
+    dyid: Option<&str>,
+) -> Result<Vec<(String, String)>, InfoEventsError> {
+    if page == 0 {
+        return Err(InfoEventsError::InvalidPage);
+    }
+    let mut params = vec![("currentPage".to_owned(), page.to_string())];
+    if let Some(id) = clean_optional_code("dyid", dyid)? {
+        params.push(("dyid".to_owned(), id.to_owned()));
+    }
+    Ok(params)
+}
+
+/// Builds the `(hdlx_path, fbdw_path)` pair for `/b/hdrc_fg/index/{view}/condition/{hdlx,fbdw}`.
+pub fn build_view_filter_paths(view: InfoEventViewKind) -> (String, String) {
+    let seg = view.as_path_segment();
+    (
+        format!("{EVENTS_VIEW_FILTER_PREFIX}/{seg}/condition/hdlx"),
+        format!("{EVENTS_VIEW_FILTER_PREFIX}/{seg}/condition/fbdw"),
+    )
+}
+
+/// Builds the query pair for [`EVENTS_SUBSCRIBE_TYPES_PATH`] (always includes `fbdw`, even when empty).
+pub fn build_subscribe_event_types_query(
+    department_code: Option<&str>,
+) -> Result<[(&'static str, String); 1], InfoEventsError> {
+    let code = clean_optional_code("fbdw", department_code)?.unwrap_or("");
+    Ok([("fbdw", code.to_owned())])
+}
+
+/// Builds the query pair for [`EVENTS_SUBSCRIBE_UNITS_PATH`] (always includes `hdlxm`, even when empty).
+pub fn build_subscribe_event_units_query(
+    category_code: Option<&str>,
+) -> Result<[(&'static str, String); 1], InfoEventsError> {
+    let code = clean_optional_code("hdlxm", category_code)?.unwrap_or("");
+    Ok([("hdlxm", code.to_owned())])
+}
+
+/// Builds the query pair for [`EVENTS_SUBSCRIBE_HOT_TAGS_PATH`] (always includes `hdlxm`, even when empty).
+pub fn build_event_hot_tags_query(
+    category_code: Option<&str>,
+) -> Result<[(&'static str, String); 1], InfoEventsError> {
+    let code = clean_optional_code("hdlxm", category_code)?.unwrap_or("");
+    Ok([("hdlxm", code.to_owned())])
 }
 
 fn validate_text_input(
@@ -554,11 +828,13 @@ pub fn parse_events_day(body: &str) -> Result<Vec<InfoEventItem>, InfoEventsErro
         arr
     } else if let Some(obj) = container.as_object() {
         obj.get("resultList")
+            .or_else(|| obj.get("hdrcList"))
             .or_else(|| obj.get("hdList"))
             .or_else(|| obj.get("daylist"))
             .or_else(|| obj.get("dayList"))
             .or_else(|| obj.get("list"))
             .or_else(|| obj.get("events"))
+            .or_else(|| obj.get("items"))
             .and_then(Value::as_array)
             .ok_or_else(|| malformed(CTX, "missing event array in day response"))?
     } else {
@@ -569,13 +845,47 @@ pub fn parse_events_day(body: &str) -> Result<Vec<InfoEventItem>, InfoEventsErro
     Ok(groups.into_iter().flat_map(|g| g.events).collect())
 }
 
-/// Parses a monthly calendar summary response from [`EVENTS_MONTH_CALENDAR_PATH`].
+/// Parses a flat single-month events response from [`EVENTS_MONTH_FLAT_PATH`].
+pub fn parse_events_month_flat(body: &str) -> Result<Vec<InfoEventItem>, InfoEventsError> {
+    const CTX: &str = "events_month_flat";
+    let root = parse_json_envelope(body, CTX)?;
+    let container = unwrap_object_container(&root);
+
+    let entries = if let Some(arr) = container.as_array() {
+        arr
+    } else if let Some(obj) = container.as_object() {
+        obj.get("resultList")
+            .or_else(|| obj.get("hdrcList"))
+            .or_else(|| obj.get("hdList"))
+            .or_else(|| obj.get("dataList"))
+            .or_else(|| obj.get("list"))
+            .or_else(|| obj.get("events"))
+            .or_else(|| obj.get("items"))
+            .and_then(Value::as_array)
+            .ok_or_else(|| malformed(CTX, "missing event array in month flat response"))?
+    } else {
+        return Err(malformed(
+            CTX,
+            "expected array or object in month flat response",
+        ));
+    };
+
+    let groups = parse_date_groups_or_flat_items(entries, false, CTX)?;
+    Ok(groups.into_iter().flat_map(|g| g.events).collect())
+}
+
+/// Parses a monthly calendar response from [`EVENTS_MONTH_CALENDAR_PATH`].
+///
+/// Supports both:
+/// - FullCalendar event arrays (`[{start, end, title, hdrcid, content: {...}}]`),
+///   aggregated by date with per-day count and event items; and
+/// - Legacy per-day summary arrays/maps (`[{rq, sl}]` or `{"YYYY-MM-DD": count}`).
 pub fn parse_events_month_calendar(body: &str) -> Result<Vec<InfoEventMonthDay>, InfoEventsError> {
     const CTX: &str = "events_month_calendar";
     let root = parse_json_envelope(body, CTX)?;
     let container = unwrap_object_container(&root);
 
-    let mut days = BTreeMap::<String, u32>::new();
+    let mut days = BTreeMap::<String, (u32, Vec<InfoEventItem>)>::new();
 
     if let Some(arr) = container.as_array() {
         collect_month_calendar_array(arr, &mut days, CTX)?;
@@ -594,17 +904,41 @@ pub fn parse_events_month_calendar(body: &str) -> Result<Vec<InfoEventMonthDay>,
                 let Some(date) = normalize_date_str(key) else {
                     continue;
                 };
-                let count = match val {
-                    Value::Number(n) => n.as_u64().and_then(|c| u32::try_from(c).ok()).unwrap_or(0),
-                    Value::Bool(b) => u32::from(*b),
-                    Value::Array(items) => u32::try_from(items.len()).unwrap_or(u32::MAX),
-                    Value::String(s) => s.trim().parse::<u32>().unwrap_or(0),
-                    Value::Object(inner) => extract_u64(inner, &["count", "sl", "num", "total"])
-                        .and_then(|c| u32::try_from(c).ok())
-                        .unwrap_or(1),
-                    Value::Null => 0,
-                };
-                days.insert(date, count);
+                match val {
+                    Value::Number(n) => {
+                        let count = n.as_u64().and_then(|c| u32::try_from(c).ok()).unwrap_or(0);
+                        days.insert(date, (count, Vec::new()));
+                    }
+                    Value::Bool(b) => {
+                        days.insert(date, (u32::from(*b), Vec::new()));
+                    }
+                    Value::Array(items) => {
+                        let mut events = Vec::new();
+                        for item in items {
+                            if let Ok(mut ev) = parse_event_or_wrapped_item(item, &date, CTX) {
+                                if ev.date.is_empty() {
+                                    ev.date = date.clone();
+                                }
+                                events.push(ev);
+                            }
+                        }
+                        let count = u32::try_from(items.len()).unwrap_or(u32::MAX);
+                        days.insert(date, (count, events));
+                    }
+                    Value::String(s) => {
+                        let count = s.trim().parse::<u32>().unwrap_or(0);
+                        days.insert(date, (count, Vec::new()));
+                    }
+                    Value::Object(inner) => {
+                        let count = extract_u64(inner, &["count", "sl", "num", "total"])
+                            .and_then(|c| u32::try_from(c).ok())
+                            .unwrap_or(1);
+                        days.insert(date, (count, Vec::new()));
+                    }
+                    Value::Null => {
+                        days.insert(date, (0, Vec::new()));
+                    }
+                }
             }
         }
     } else {
@@ -613,41 +947,124 @@ pub fn parse_events_month_calendar(body: &str) -> Result<Vec<InfoEventMonthDay>,
 
     Ok(days
         .into_iter()
-        .map(|(date, count)| InfoEventMonthDay {
+        .map(|(date, (count, events))| InfoEventMonthDay {
             date,
             count,
             has_events: count > 0,
+            events,
         })
         .collect())
 }
 
+fn is_fullcalendar_event_object(obj: &Map<String, Value>) -> bool {
+    obj.contains_key("start")
+        || obj.get("content").is_some_and(Value::is_object)
+        || ((obj.contains_key("hdrcid") || obj.contains_key("id"))
+            && (obj.contains_key("title") || obj.contains_key("bt")))
+}
+
+fn parse_fullcalendar_event_item(
+    obj: &Map<String, Value>,
+    ctx: &'static str,
+) -> Result<(String, InfoEventItem), InfoEventsError> {
+    let content_obj = obj.get("content").and_then(Value::as_object);
+
+    let start_raw = extract_str(obj, &["start", "kssj", "hdrq", "date"])
+        .or_else(|| content_obj.and_then(|c| extract_str(c, &["hdrq", "kssj", "start", "date"])));
+    let end_raw = extract_str(obj, &["end", "jssj"])
+        .or_else(|| content_obj.and_then(|c| extract_str(c, &["jssj", "end"])));
+
+    let date = start_raw
+        .as_deref()
+        .and_then(normalize_date_str)
+        .or_else(|| {
+            content_obj
+                .and_then(|c| extract_str(c, &["hdrq", "date", "rq"]))
+                .and_then(|s| normalize_date_str(&s))
+        })
+        .or_else(|| {
+            extract_str(obj, &["date", "rq", "hdrq", "day"]).and_then(|s| normalize_date_str(&s))
+        })
+        .ok_or_else(|| malformed(ctx, "FullCalendar event missing valid date/start"))?;
+
+    let mut item = if let Some(content) = content_obj {
+        let mut merged = content.clone();
+        if extract_str(&merged, &["hdrcid", "id", "hdid"]).is_none() {
+            if let Some(id) = extract_str(obj, &["hdrcid", "id", "hdid"]) {
+                merged.insert("hdrcid".to_owned(), Value::String(id));
+            }
+        }
+        if extract_str(&merged, &["bt", "title"]).is_none() {
+            if let Some(title) = extract_str(obj, &["title", "bt"]) {
+                merged.insert("bt".to_owned(), Value::String(title));
+            }
+        }
+        if extract_str(&merged, &["hdrq", "date"]).is_none() {
+            merged.insert("hdrq".to_owned(), Value::String(date.clone()));
+        }
+        parse_event_item(&Value::Object(merged), ctx)?
+    } else {
+        let mut merged = obj.clone();
+        if extract_str(&merged, &["hdrq", "date"]).is_none() {
+            merged.insert("hdrq".to_owned(), Value::String(date.clone()));
+        }
+        parse_event_item(&Value::Object(merged), ctx)?
+    };
+
+    if item.date.is_empty() {
+        item.date = date.clone();
+    }
+    if item.start_time.is_none() {
+        item.start_time = start_raw.as_deref().and_then(normalize_time_str);
+    }
+    if item.end_time.is_none() {
+        item.end_time = end_raw.as_deref().and_then(normalize_time_str);
+    }
+    if item.online_url.is_none() {
+        item.online_url = extract_str(obj, &["onlineUrl", "online_url", "zblj", "liveUrl"]);
+    }
+    if item.handout_url.is_none() {
+        item.handout_url = extract_str(obj, &["handOutUrl", "handoutUrl", "handout_url", "zllj"]);
+    }
+
+    Ok((date, item))
+}
+
 fn collect_month_calendar_array(
     arr: &[Value],
-    days: &mut BTreeMap<String, u32>,
+    days: &mut BTreeMap<String, (u32, Vec<InfoEventItem>)>,
     ctx: &'static str,
 ) -> Result<(), InfoEventsError> {
     for entry in arr {
         match entry {
             Value::String(raw) => {
                 if let Some(date) = normalize_date_str(raw) {
-                    *days.entry(date).or_insert(0) += 1;
+                    let slot = days.entry(date).or_insert_with(|| (0, Vec::new()));
+                    slot.0 = slot.0.saturating_add(1);
                 }
             }
             Value::Object(obj) => {
-                let raw_date = extract_str(obj, &["date", "rq", "hdrq", "day"])
-                    .ok_or_else(|| malformed(ctx, "calendar entry missing date field"))?;
-                let date = normalize_date_str(&raw_date)
-                    .ok_or_else(|| malformed(ctx, "calendar entry has invalid date"))?;
-                let count = extract_u64(obj, &["count", "sl", "num", "total"])
-                    .and_then(|c| u32::try_from(c).ok())
-                    .or_else(|| {
-                        obj.get("hasEvents")
-                            .or_else(|| obj.get("hasEvent"))
-                            .and_then(value_as_bool)
-                            .map(u32::from)
-                    })
-                    .unwrap_or(1);
-                days.insert(date, count);
+                if is_fullcalendar_event_object(obj) {
+                    let (date, item) = parse_fullcalendar_event_item(obj, ctx)?;
+                    let slot = days.entry(date).or_insert_with(|| (0, Vec::new()));
+                    slot.0 = slot.0.saturating_add(1);
+                    slot.1.push(item);
+                } else {
+                    let raw_date = extract_str(obj, &["date", "rq", "hdrq", "day"])
+                        .ok_or_else(|| malformed(ctx, "calendar entry missing date field"))?;
+                    let date = normalize_date_str(&raw_date)
+                        .ok_or_else(|| malformed(ctx, "calendar entry has invalid date"))?;
+                    let count = extract_u64(obj, &["count", "sl", "num", "total"])
+                        .and_then(|c| u32::try_from(c).ok())
+                        .or_else(|| {
+                            obj.get("hasEvents")
+                                .or_else(|| obj.get("hasEvent"))
+                                .and_then(value_as_bool)
+                                .map(u32::from)
+                        })
+                        .unwrap_or(1);
+                    days.insert(date, (count, Vec::new()));
+                }
             }
             _ => {
                 return Err(malformed(
@@ -815,7 +1232,16 @@ pub fn parse_event_subscription_rules(
             obj,
             &["hdlxmcList", "hdlxList", "lmmcList", "categories"],
         );
-        let departments = extract_string_list(obj, &["fbdwmcList", "fbdwList", "departments"]);
+        let departments = extract_string_list(
+            obj,
+            &[
+                "fbdwmcList",
+                "fbdwList",
+                "zbdwmcList",
+                "zbdwmList",
+                "departments",
+            ],
+        );
         let keyword = extract_str(obj, &["bt", "keyword"])
             .map(|s| clean_plain_text(&s))
             .filter(|s| !s.is_empty());
@@ -828,6 +1254,51 @@ pub fn parse_event_subscription_rules(
         });
     }
     Ok(rules)
+}
+
+/// Parses hot tag suggestions returned by [`EVENTS_SUBSCRIBE_HOT_TAGS_PATH`].
+pub fn parse_event_hot_tags(body: &str) -> Result<Vec<String>, InfoEventsError> {
+    const CTX: &str = "event_hot_tags";
+    let root = parse_json_envelope(body, CTX)?;
+    let container = unwrap_object_container(&root);
+
+    let rows = if container.is_null()
+        || root
+            .as_object()
+            .is_some_and(|o| o.get("object").is_some_and(Value::is_null))
+    {
+        return Ok(Vec::new());
+    } else if let Some(arr) = container.as_array() {
+        arr
+    } else if let Some(obj) = container.as_object() {
+        obj.get("resultList")
+            .or_else(|| obj.get("list"))
+            .or_else(|| obj.get("data"))
+            .or_else(|| obj.get("bqList"))
+            .and_then(Value::as_array)
+            .ok_or_else(|| malformed(CTX, "missing hot tags array"))?
+    } else {
+        return Err(malformed(CTX, "expected array or object for hot tags"));
+    };
+
+    let mut out = Vec::with_capacity(rows.len());
+    let mut seen = HashSet::new();
+    for row in rows {
+        let maybe_tag = match row {
+            Value::String(s) => Some(clean_plain_text(s)),
+            Value::Object(obj) => {
+                extract_str(obj, &["bq", "bqmc", "name", "mc", "text", "label", "value"])
+                    .map(|s| clean_plain_text(&s))
+            }
+            _ => None,
+        };
+        if let Some(tag) = maybe_tag.filter(|s| !s.is_empty()) {
+            if seen.insert(tag.clone()) {
+                out.push(tag);
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// Parses the JSON response returned by event write endpoints (favorite, like,
@@ -982,7 +1453,10 @@ pub fn parse_event_detail_html(
     let is_favorited = select_first_attr(&document, &["#sfgz", "[data-sfgz]"], &["value", "data-sfgz"])
         .as_deref()
         .map(str_as_bool)
-        .unwrap_or(false);
+        .unwrap_or(false)
+        || Selector::parse(".fbtn.collect.focus")
+            .ok()
+            .is_some_and(|sel| document.select(&sel).next().is_some());
     let is_subscribed = select_first_attr(&document, &["#sfdy", "[data-sfdy]"], &["value", "data-sfdy"])
         .as_deref()
         .map(str_as_bool)
@@ -990,14 +1464,18 @@ pub fn parse_event_detail_html(
 
     let mut tags = extract_html_tags(&document);
 
-    // Extract metadata from labeled rows/items (e.g. "活动时间：2026-10-20 14:00-16:00").
+    // Extract metadata from labeled rows/items (e.g. "活动时间：2026-10-20 14:00-16:00"
+    // or `<div class="items"><div class="item"><div class="name">...</div><div class="name_inf">...</div></div></div>`).
     for (label, value) in extract_labeled_metadata(&document) {
         let label_clean = label.trim();
         let value_clean = clean_plain_text(&value);
         if value_clean.is_empty() {
             continue;
         }
-        if matches_any_label(label_clean, &["活动时间", "时间", "日期", "Time", "Date"]) {
+        if matches_any_label(
+            label_clean,
+            &["活动时间", "报告时间", "答辩时间", "时间", "日期", "Time", "Date"],
+        ) {
             let (parsed_date, parsed_start, parsed_end) = parse_datetime_range(&value_clean);
             if date.is_empty() {
                 if let Some(d) = parsed_date {
@@ -1011,15 +1489,24 @@ pub fn parse_event_detail_html(
                 end_time = parsed_end;
             }
         } else if location.is_none()
-            && matches_any_label(label_clean, &["活动地点", "地点", "场地", "Location", "Venue"])
+            && matches_any_label(
+                label_clean,
+                &["活动地点", "报告地点", "答辩地点", "地点", "场地", "Location", "Venue"],
+            )
         {
             location = Some(value_clean);
         } else if speaker.is_none()
-            && matches_any_label(label_clean, &["主讲人", "报告人", "演讲人", "嘉宾", "Speaker"])
+            && matches_any_label(
+                label_clean,
+                &["主讲人", "报告人", "答辩人", "演讲人", "嘉宾", "Speaker"],
+            )
         {
             speaker = Some(value_clean);
         } else if organizer.is_none()
-            && matches_any_label(label_clean, &["主办单位", "主办方", "承办单位", "Organizer"])
+            && matches_any_label(
+                label_clean,
+                &["主办单位", "培养单位", "主办方", "承办单位", "Organizer"],
+            )
         {
             organizer = Some(value_clean);
         } else if publisher_name.is_none()
@@ -1039,6 +1526,7 @@ pub fn parse_event_detail_html(
     let (body_html, body_text) = extract_detail_body(&document);
     let external_links = extract_external_links(&body_html, &body_text);
     let related_events = extract_related_events(&document, clean_id);
+    let attachments = extract_detail_attachments(&document);
 
     let summary_text = if body_text.is_empty() {
         None
@@ -1052,6 +1540,7 @@ pub fn parse_event_detail_html(
         title_en,
         category_code,
         category_name,
+        event_type_en: None,
         date,
         start_time,
         end_time,
@@ -1060,11 +1549,14 @@ pub fn parse_event_detail_html(
         organizer,
         publisher_code,
         publisher_name,
+        department_en: None,
         summary_text,
         tags,
         is_favorited,
         is_subscribed,
         cover_file_id,
+        online_url: None,
+        handout_url: None,
     };
 
     Ok(InfoEventDetail {
@@ -1073,6 +1565,7 @@ pub fn parse_event_detail_html(
         body_html,
         external_links,
         related_events,
+        attachments,
     })
 }
 
@@ -1392,7 +1885,8 @@ fn parse_date_groups_or_flat_items(
     }
 
     let first_is_group = entries.first().and_then(Value::as_object).is_some_and(|o| {
-        o.contains_key("hdList")
+        o.contains_key("hdrcList")
+            || o.contains_key("hdList")
             || o.contains_key("eventList")
             || o.contains_key("list")
             || o.contains_key("events")
@@ -1409,7 +1903,8 @@ fn parse_date_groups_or_flat_items(
                 .map(|s| normalize_date_str(&s).unwrap_or(s))
                 .unwrap_or_default();
             let raw_items = obj
-                .get("hdList")
+                .get("hdrcList")
+                .or_else(|| obj.get("hdList"))
                 .or_else(|| obj.get("list"))
                 .or_else(|| obj.get("eventList"))
                 .or_else(|| obj.get("events"))
@@ -1419,7 +1914,7 @@ fn parse_date_groups_or_flat_items(
 
             let mut events = Vec::with_capacity(raw_items.len());
             for item_val in raw_items {
-                let mut item = parse_event_item(item_val, ctx)?;
+                let mut item = parse_event_or_wrapped_item(item_val, &date_label, ctx)?;
                 if item.date.is_empty() && !date_label.is_empty() {
                     item.date = date_label.clone();
                 }
@@ -1436,7 +1931,7 @@ fn parse_date_groups_or_flat_items(
         std::collections::HashMap::new();
 
     for entry in entries {
-        let item = parse_event_item(entry, ctx)?;
+        let item = parse_event_or_wrapped_item(entry, "", ctx)?;
         let key = item.date.clone();
         if let Some(&idx) = index_by_date.get(&key) {
             groups[idx].events.push(item);
@@ -1453,6 +1948,66 @@ fn parse_date_groups_or_flat_items(
     Ok(groups)
 }
 
+/// Parses either a flat event JSON object or a wrapper object containing a
+/// nested `tipitem` object (e.g. `week/calendar` `items[].tipitem`), merging
+/// outer fields such as `onlineUrl`, `handOutUrl`, `start`, `end`, `title`,
+/// and `hdrcid` when absent from the inner object.
+fn parse_event_or_wrapped_item(
+    value: &Value,
+    fallback_date: &str,
+    ctx: &'static str,
+) -> Result<InfoEventItem, InfoEventsError> {
+    let obj = value
+        .as_object()
+        .ok_or_else(|| malformed(ctx, "event item must be a JSON object"))?;
+
+    if let Some(tip_obj) = obj.get("tipitem").and_then(Value::as_object) {
+        let mut merged = tip_obj.clone();
+        if extract_str(&merged, &["hdrcid", "id", "hdid"]).is_none() {
+            if let Some(id) = extract_str(obj, &["hdrcid", "id", "hdid"]) {
+                merged.insert("hdrcid".to_owned(), Value::String(id));
+            }
+        }
+        if extract_str(&merged, &["bt", "title"]).is_none() {
+            if let Some(title) = extract_str(obj, &["bt", "title"]) {
+                merged.insert("bt".to_owned(), Value::String(title));
+            }
+        }
+        let mut item = parse_event_item(&Value::Object(merged), ctx)?;
+        if item.date.is_empty() {
+            if let Some(d) = extract_str(obj, &["hdrq", "date", "start", "kssj"])
+                .and_then(|s| normalize_date_str(&s))
+            {
+                item.date = d;
+            } else if !fallback_date.is_empty() {
+                item.date = fallback_date.to_owned();
+            }
+        }
+        if item.start_time.is_none() {
+            item.start_time = extract_str(obj, &["kssj", "start", "startTime"])
+                .and_then(|s| normalize_time_str(&s));
+        }
+        if item.end_time.is_none() {
+            item.end_time = extract_str(obj, &["jssj", "end", "endTime"])
+                .and_then(|s| normalize_time_str(&s));
+        }
+        if item.online_url.is_none() {
+            item.online_url = extract_str(obj, &["onlineUrl", "online_url", "zblj", "liveUrl"]);
+        }
+        if item.handout_url.is_none() {
+            item.handout_url =
+                extract_str(obj, &["handOutUrl", "handoutUrl", "handout_url", "zllj"]);
+        }
+        return Ok(item);
+    }
+
+    let mut item = parse_event_item(value, ctx)?;
+    if item.date.is_empty() && !fallback_date.is_empty() {
+        item.date = fallback_date.to_owned();
+    }
+    Ok(item)
+}
+
 fn parse_event_item(value: &Value, ctx: &'static str) -> Result<InfoEventItem, InfoEventsError> {
     let obj = value
         .as_object()
@@ -1464,7 +2019,7 @@ fn parse_event_item(value: &Value, ctx: &'static str) -> Result<InfoEventItem, I
         .ok_or_else(|| malformed(ctx, "event item missing `bt`/`title`"))?;
     let title = clean_plain_text(&title_raw);
 
-    let title_en = extract_str(obj, &["bt_en", "btEn", "titleEn"])
+    let title_en = extract_str(obj, &["bt_en", "btEn", "titleEn", "title_en"])
         .map(|s| clean_plain_text(&s))
         .filter(|s| !s.is_empty());
 
@@ -1472,15 +2027,28 @@ fn parse_event_item(value: &Value, ctx: &'static str) -> Result<InfoEventItem, I
     let category_name = extract_str(obj, &["hdlxmc", "categoryName"])
         .map(|s| clean_plain_text(&s))
         .filter(|s| !s.is_empty());
+    let event_type_en = extract_str(
+        obj,
+        &[
+            "hdlxmc_en",
+            "hdlxmcEn",
+            "hdlxEn",
+            "eventTypeEn",
+            "event_type_en",
+            "categoryNameEn",
+        ],
+    )
+    .map(|s| clean_plain_text(&s))
+    .filter(|s| !s.is_empty());
 
-    let date = extract_str(obj, &["hdrq", "date", "kssj_rq"])
+    let date = extract_str(obj, &["hdrq", "date", "kssj_rq", "start"])
         .map(|s| normalize_date_str(&s).unwrap_or(s))
         .unwrap_or_default();
 
-    let start_time = extract_str(obj, &["kssj", "startTime"])
+    let start_time = extract_str(obj, &["kssj", "startTime", "start"])
         .and_then(|s| normalize_time_str(&s));
-    let end_time = extract_str(obj, &["jssj", "endTime"])
-        .and_then(|s| normalize_time_str(&s));
+    let end_time =
+        extract_str(obj, &["jssj", "endTime", "end"]).and_then(|s| normalize_time_str(&s));
 
     let location = extract_str(obj, &["hddd", "location"])
         .map(|s| clean_plain_text(&s))
@@ -1495,6 +2063,20 @@ fn parse_event_item(value: &Value, ctx: &'static str) -> Result<InfoEventItem, I
     let publisher_name = extract_str(obj, &["fbdwmc", "publisherName"])
         .map(|s| clean_plain_text(&s))
         .filter(|s| !s.is_empty());
+    let department_en = extract_str(
+        obj,
+        &[
+            "fbdwmc_en",
+            "fbdwmcEn",
+            "zbdw_en",
+            "zbdwEn",
+            "departmentEn",
+            "department_en",
+            "publisherNameEn",
+        ],
+    )
+    .map(|s| clean_plain_text(&s))
+    .filter(|s| !s.is_empty());
 
     let summary_text = extract_str(obj, &["jj_ch", "jjCh", "summary"])
         .map(|raw| html_fragment_to_plain_text(&unescape_html_entities(&raw)))
@@ -1514,6 +2096,8 @@ fn parse_event_item(value: &Value, ctx: &'static str) -> Result<InfoEventItem, I
         .unwrap_or(false);
 
     let cover_file_id = extract_str(obj, &["btwjid", "coverFileId"]);
+    let online_url = extract_str(obj, &["onlineUrl", "online_url", "zblj", "liveUrl"]);
+    let handout_url = extract_str(obj, &["handOutUrl", "handoutUrl", "handout_url", "zllj"]);
 
     Ok(InfoEventItem {
         id,
@@ -1521,6 +2105,7 @@ fn parse_event_item(value: &Value, ctx: &'static str) -> Result<InfoEventItem, I
         title_en,
         category_code,
         category_name,
+        event_type_en,
         date,
         start_time,
         end_time,
@@ -1529,11 +2114,14 @@ fn parse_event_item(value: &Value, ctx: &'static str) -> Result<InfoEventItem, I
         organizer,
         publisher_code,
         publisher_name,
+        department_en,
         summary_text,
         tags,
         is_favorited,
         is_subscribed,
         cover_file_id,
+        online_url,
+        handout_url,
     })
 }
 
@@ -1682,6 +2270,39 @@ fn normalize_date_str(raw: &str) -> Option<String> {
             );
             if NaiveDate::parse_from_str(&candidate, "%Y-%m-%d").is_ok() {
                 return Some(candidate);
+            }
+        }
+    }
+    // Also handle Chinese date format YYYY年M月D日.
+    if let Some(y_pos) = trimmed.find('年') {
+        let before_y = &trimmed[..y_pos];
+        let year_str: String = before_y
+            .chars()
+            .rev()
+            .take_while(char::is_ascii_digit)
+            .collect::<String>()
+            .chars()
+            .rev()
+            .collect();
+        if year_str.len() == 4 {
+            let after_y = &trimmed[y_pos + '年'.len_utf8()..];
+            if let Some(m_pos) = after_y.find('月') {
+                let month_str = after_y[..m_pos].trim();
+                let after_m = &after_y[m_pos + '月'.len_utf8()..];
+                let day_str: String = after_m
+                    .trim_start()
+                    .chars()
+                    .take_while(char::is_ascii_digit)
+                    .collect();
+                if let (Ok(y), Ok(m), Ok(d)) = (
+                    year_str.parse::<i32>(),
+                    month_str.parse::<u32>(),
+                    day_str.parse::<u32>(),
+                ) {
+                    if let Some(date) = NaiveDate::from_ymd_opt(y, m, d) {
+                        return Some(date.format("%Y-%m-%d").to_string());
+                    }
+                }
             }
         }
     }
@@ -1950,7 +2571,13 @@ fn strip_site_title_suffix(title: &str) -> String {
 fn extract_html_tags(document: &Html) -> Vec<String> {
     let mut tags = Vec::new();
     let mut seen = HashSet::new();
-    for sel_str in [".tag-item", ".bq-item", ".hd-tags span", ".event-tags span"] {
+    for sel_str in [
+        ".type .tags span",
+        ".tag-item",
+        ".bq-item",
+        ".hd-tags span",
+        ".event-tags span",
+    ] {
         let Ok(selector) = Selector::parse(sel_str) else {
             continue;
         };
@@ -1966,6 +2593,31 @@ fn extract_html_tags(document: &Html) -> Vec<String> {
 
 fn extract_labeled_metadata(document: &Html) -> Vec<(String, String)> {
     let mut pairs = Vec::new();
+
+    // 0. Info Portal SSR detail card items:
+    //    `<div class="items ..."><div class="item ..."><div class="name">...</div><div class="name_inf">...</div></div></div>`
+    if let (Ok(item_sel), Ok(name_sel), Ok(val_sel)) = (
+        Selector::parse(".items .item"),
+        Selector::parse(".name"),
+        Selector::parse(".name_inf"),
+    ) {
+        for item in document.select(&item_sel) {
+            let label = item
+                .select(&name_sel)
+                .next()
+                .map(|el| clean_plain_text(&el.text().collect::<Vec<_>>().join(" ")))
+                .map(|s| s.trim_end_matches([':', '：']).trim().to_owned())
+                .unwrap_or_default();
+            let value = item
+                .select(&val_sel)
+                .next()
+                .map(|el| clean_plain_text(&el.text().collect::<Vec<_>>().join(" ")))
+                .unwrap_or_default();
+            if !label.is_empty() && !value.is_empty() {
+                pairs.push((label, value));
+            }
+        }
+    }
 
     // 1. Table rows with <th>/<td> or <td>/<td> pairs.
     if let Ok(tr_sel) = Selector::parse("tr") {
@@ -1994,6 +2646,81 @@ fn extract_labeled_metadata(document: &Html) -> Vec<(String, String)> {
     }
 
     pairs
+}
+
+fn extract_detail_attachments(document: &Html) -> Vec<InfoEventAttachment> {
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+
+    let Ok(a_sel) = Selector::parse("dl.accessori dd a, dl.accessori a") else {
+        return out;
+    };
+
+    for a in document.select(&a_sel) {
+        let name = clean_plain_text(&a.text().collect::<Vec<_>>().join(" "));
+        let name = if name.is_empty() {
+            a.value()
+                .attr("title")
+                .map(clean_plain_text)
+                .unwrap_or_default()
+        } else {
+            name
+        };
+        if name.is_empty() {
+            continue;
+        }
+
+        let href = a.value().attr("href").map(str::trim).unwrap_or("");
+        let url = if !href.is_empty()
+            && href != "#"
+            && !href.to_ascii_lowercase().starts_with("javascript:")
+        {
+            Some(href.to_owned())
+        } else {
+            None
+        };
+
+        let wjid = ["data-wjid", "wjid", "data-id"]
+            .iter()
+            .find_map(|attr| {
+                a.value()
+                    .attr(attr)
+                    .map(str::trim)
+                    .filter(|v| !v.is_empty())
+                    .map(str::to_owned)
+            })
+            .or_else(|| extract_query_param(href, "wjid"))
+            .or_else(|| {
+                a.value()
+                    .attr("onclick")
+                    .and_then(extract_first_js_string_arg)
+            });
+
+        let dedup_key = (name.clone(), wjid.clone(), url.clone());
+        if seen.insert(dedup_key) {
+            out.push(InfoEventAttachment { name, wjid, url });
+        }
+    }
+
+    out
+}
+
+fn extract_first_js_string_arg(onclick: &str) -> Option<String> {
+    for quote in ['\'', '"'] {
+        if let Some(start) = onclick.find(quote) {
+            let rest = &onclick[start + 1..];
+            if let Some(end) = rest.find(quote) {
+                let candidate = rest[..end].trim();
+                if !candidate.is_empty()
+                    && candidate.len() <= 128
+                    && !candidate.chars().any(char::is_whitespace)
+                {
+                    return Some(candidate.to_owned());
+                }
+            }
+        }
+    }
+    None
 }
 
 fn split_label_value(text: &str) -> Option<(String, String)> {
@@ -2034,9 +2761,12 @@ fn extract_detail_body(document: &Html) -> (String, String) {
             if trimmed_inner.is_empty() {
                 continue;
             }
-            // If Info SSR double-escaped the HTML inside `#jj_ch` (e.g. `&lt;p&gt;...`),
-            // unescape it so both `body_html` and `body_text` reflect the real markup.
-            let body_html = if trimmed_inner.contains("&lt;") && !trimmed_inner.contains('<') {
+            // If Info SSR escaped or double-escaped the HTML inside `#jj_ch`
+            // (e.g. `&lt;p&gt;...` or `&amp;lt;p&amp;gt;...`), unescape it so both
+            // `body_html` and `body_text` reflect the real markup.
+            let body_html = if (trimmed_inner.contains("&lt;") || trimmed_inner.contains("&amp;lt;"))
+                && !trimmed_inner.contains('<')
+            {
                 unescape_html_entities(trimmed_inner)
             } else {
                 trimmed_inner.to_owned()
@@ -2190,6 +2920,12 @@ pub struct InfoEventMediaItem {
     pub url: String,
     pub cover_url: Option<String>,
     pub title: Option<String>,
+    /// Underlying file identifier (`btwjid`) when returned by `getHdrcImageOrVideo`.
+    #[serde(default)]
+    pub file_id: Option<String>,
+    /// Raw file type code (`btwjlx`, where `"2"` denotes video and other values denote poster image).
+    #[serde(default)]
+    pub raw_file_type: Option<String>,
 }
 
 fn validate_event_path_token(field: &str, raw: &str) -> Result<String, InfoEventsError> {
@@ -2225,6 +2961,36 @@ pub fn build_favorite_events_month_path(month: &str) -> Result<String, InfoEvent
     Ok(format!("{EVENTS_FAVORITE_MONTH_PREFIX}/{month}"))
 }
 
+fn parse_week_day_entry(
+    item: &Value,
+    ctx: &'static str,
+) -> Result<InfoEventWeekDay, InfoEventsError> {
+    let obj = item
+        .as_object()
+        .ok_or_else(|| malformed(ctx, "week calendar entry must be an object"))?;
+    let raw_date = extract_str(obj, &["date", "rq", "day", "hdDate", "kssj"])
+        .ok_or_else(|| malformed(ctx, "week calendar entry missing date"))?;
+    let date = normalize_date_str(&raw_date).unwrap_or(raw_date);
+    let weekday = extract_str(obj, &["week", "weekday", "xq", "weekDay"]);
+    let mut events = Vec::new();
+    for list_key in ["items", "hdrcList", "list", "hdList", "dataList", "events"] {
+        if let Some(arr_val) = obj.get(list_key).and_then(Value::as_array) {
+            for ev in arr_val {
+                events.push(parse_event_or_wrapped_item(ev, &date, ctx)?);
+            }
+            break;
+        }
+    }
+    let count = extract_u64(obj, &["count", "num", "total", "hdCount", "sl"])
+        .unwrap_or(events.len() as u64);
+    Ok(InfoEventWeekDay {
+        date,
+        count,
+        weekday,
+        events,
+    })
+}
+
 /// Parses weekly calendar entries from [`EVENTS_WEEK_CALENDAR_PATH`].
 pub fn parse_events_week_calendar(body: &str) -> Result<Vec<InfoEventWeekDay>, InfoEventsError> {
     const CTX: &str = "events_week_calendar";
@@ -2235,65 +3001,20 @@ pub fn parse_events_week_calendar(body: &str) -> Result<Vec<InfoEventWeekDay>, I
     match container {
         Value::Array(arr) => {
             for item in arr {
-                let obj = item
-                    .as_object()
-                    .ok_or_else(|| malformed(CTX, "week calendar entry must be an object"))?;
-                let raw_date = extract_str(obj, &["date", "rq", "day", "hdDate", "kssj"])
-                    .ok_or_else(|| malformed(CTX, "week calendar entry missing date"))?;
-                let date = normalize_date_str(&raw_date).unwrap_or(raw_date);
-                let weekday = extract_str(obj, &["week", "weekday", "xq", "weekDay"]);
-                let mut events = Vec::new();
-                for list_key in ["list", "hdList", "dataList", "events", "items"] {
-                    if let Some(arr_val) = obj.get(list_key).and_then(Value::as_array) {
-                        for ev in arr_val {
-                            events.push(parse_event_item(ev, CTX)?);
-                        }
-                        break;
-                    }
-                }
-                let count = extract_u64(obj, &["count", "num", "total", "hdCount", "sl"])
-                    .unwrap_or(events.len() as u64);
-                out.push(InfoEventWeekDay {
-                    date,
-                    count,
-                    weekday,
-                    events,
-                });
+                out.push(parse_week_day_entry(item, CTX)?);
             }
         }
         Value::Object(map) => {
             if let Some(arr) = map
                 .get("weekList")
                 .or_else(|| map.get("dataList"))
+                .or_else(|| map.get("resultList"))
                 .or_else(|| map.get("list"))
                 .or_else(|| map.get("days"))
                 .and_then(Value::as_array)
             {
                 for item in arr {
-                    let obj = item
-                        .as_object()
-                        .ok_or_else(|| malformed(CTX, "week calendar entry must be an object"))?;
-                    let raw_date = extract_str(obj, &["date", "rq", "day", "hdDate"])
-                        .ok_or_else(|| malformed(CTX, "week calendar entry missing date"))?;
-                    let date = normalize_date_str(&raw_date).unwrap_or(raw_date);
-                    let weekday = extract_str(obj, &["week", "weekday", "xq", "weekDay"]);
-                    let mut events = Vec::new();
-                    for list_key in ["list", "hdList", "dataList", "events", "items"] {
-                        if let Some(arr_val) = obj.get(list_key).and_then(Value::as_array) {
-                            for ev in arr_val {
-                                events.push(parse_event_item(ev, CTX)?);
-                            }
-                            break;
-                        }
-                    }
-                    let count = extract_u64(obj, &["count", "num", "total", "hdCount", "sl"])
-                        .unwrap_or(events.len() as u64);
-                    out.push(InfoEventWeekDay {
-                        date,
-                        count,
-                        weekday,
-                        events,
-                    });
+                    out.push(parse_week_day_entry(item, CTX)?);
                 }
             } else {
                 // Map keyed by date string -> count or list of events.
@@ -2307,7 +3028,7 @@ pub fn parse_events_week_calendar(body: &str) -> Result<Vec<InfoEventWeekDay>, I
                         Value::Array(arr) => {
                             let mut events = Vec::with_capacity(arr.len());
                             for ev in arr {
-                                events.push(parse_event_item(ev, CTX)?);
+                                events.push(parse_event_or_wrapped_item(ev, &date, CTX)?);
                             }
                             let count = events.len() as u64;
                             out.push(InfoEventWeekDay {
@@ -2328,12 +3049,22 @@ pub fn parse_events_week_calendar(body: &str) -> Result<Vec<InfoEventWeekDay>, I
                         }
                         Value::Object(obj) => {
                             let weekday = extract_str(obj, &["week", "weekday", "xq"]);
-                            let count = extract_u64(obj, &["count", "num", "total"]).unwrap_or(0);
+                            let mut events = Vec::new();
+                            for list_key in ["items", "hdrcList", "list", "hdList", "events"] {
+                                if let Some(arr_val) = obj.get(list_key).and_then(Value::as_array) {
+                                    for ev in arr_val {
+                                        events.push(parse_event_or_wrapped_item(ev, &date, CTX)?);
+                                    }
+                                    break;
+                                }
+                            }
+                            let count = extract_u64(obj, &["count", "num", "total"])
+                                .unwrap_or(events.len() as u64);
                             out.push(InfoEventWeekDay {
                                 date,
                                 count,
                                 weekday,
-                                events: Vec::new(),
+                                events,
                             });
                         }
                         _ => {}
@@ -2395,19 +3126,52 @@ fn push_event_media_entry(
     let hdrc_id = extract_str(obj, &["hdrcId", "hdrcid", "hdrc_id", "ywId", "id"])
         .or_else(|| fallback_id.map(str::to_owned))
         .unwrap_or_default();
-    let url = extract_str(
+    let file_id = extract_str(obj, &["btwjid", "wjid", "fileId"]);
+    let raw_file_type = extract_str(obj, &["btwjlx", "wjlx", "fileType"]);
+    let explicit_url = extract_str(
         obj,
-        &["url", "wjlj", "tplj", "videoUrl", "imgUrl", "src", "path", "fileUrl"],
-    )
-    .ok_or_else(|| malformed(CTX, "media item missing url"))?;
-    let media_type = extract_str(obj, &["mediaType", "type", "wjlx", "lx"]).unwrap_or_else(|| {
-        let lower = url.to_ascii_lowercase();
-        if lower.ends_with(".mp4") || lower.ends_with(".m3u8") || lower.contains("video") {
-            "video".to_owned()
+        &[
+            "url",
+            "wjlj",
+            "tplj",
+            "videoUrl",
+            "imgUrl",
+            "src",
+            "path",
+            "fileUrl",
+        ],
+    );
+
+    let (url, inferred_type) = if let Some(u) = explicit_url {
+        let lower = u.to_ascii_lowercase();
+        let kind = if raw_file_type.as_deref() == Some("2")
+            || lower.ends_with(".mp4")
+            || lower.ends_with(".m3u8")
+            || lower.contains("video")
+        {
+            "video"
         } else {
-            "image".to_owned()
+            "image"
+        };
+        (u, kind)
+    } else if let Some(ref fid) = file_id {
+        if raw_file_type.as_deref() == Some("2") {
+            // Stage-1 video entry: `wjlj` must be resolved via
+            // `POST /b/hdrc_fg/hd_hdrcb/uploadFile/getUrl?wjid={btwjid}&id={id}`.
+            (String::new(), "video")
+        } else {
+            // Poster image: directly served at `/f/image/{btwjid}`.
+            (format!("/f/image/{fid}"), "image")
         }
-    });
+    } else {
+        return Err(malformed(CTX, "media item missing url or btwjid"));
+    };
+
+    let media_type = if raw_file_type.as_deref() == Some("2") {
+        "video".to_owned()
+    } else {
+        extract_str(obj, &["mediaType", "type", "lx"]).unwrap_or_else(|| inferred_type.to_owned())
+    };
     let cover_url = extract_str(obj, &["coverUrl", "fmtp", "poster", "thumbUrl", "slt"]);
     let title = extract_str(obj, &["bt", "title", "wjmc", "name"]);
     out.push(InfoEventMediaItem {
@@ -2416,6 +3180,8 @@ fn push_event_media_entry(
         url,
         cover_url,
         title,
+        file_id,
+        raw_file_type,
     });
     Ok(())
 }
@@ -2460,6 +3226,8 @@ pub fn parse_event_media(body: &str) -> Result<Vec<InfoEventMediaItem>, InfoEven
                                 url: url.trim().to_owned(),
                                 cover_url: None,
                                 title: None,
+                                file_id: None,
+                                raw_file_type: None,
                             });
                         }
                         Value::Null => {}
@@ -2496,25 +3264,213 @@ pub fn parse_favorite_events_list(body: &str) -> Result<Vec<InfoEventItem>, Info
     Ok(groups.into_iter().flat_map(|g| g.events).collect())
 }
 
-/// Fetches the weekly campus events calendar via `/b/hdrc_fg/index/week/calendar`.
+/// Fetches paginated all-events listing via `POST /b/hdrc_fg/index/all`,
+/// supporting optional `cjf` (defaults to `"-1"`), `hdlxm`, and `fbdwnm`.
+pub async fn fetch_events_all(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    page: u32,
+    filter: &InfoEventFilter,
+) -> Result<InfoEventPage, InfoEventsError> {
+    let params = build_events_all_params(page, filter)?;
+    let query_refs: Vec<(&str, &str)> = params
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    let body = session
+        .post_portal_form(coordinator, EVENTS_ALL_PATH, &[], &query_refs)
+        .await
+        .map_err(|err| InfoEventsError::Session {
+            message: err.to_string(),
+        })?;
+    parse_events_page(&body)
+}
+
+/// Fetches single-day campus events via `POST /b/hdrc_fg/index/day?day=YYYY-MM-DD`.
+pub async fn fetch_events_day(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    day: &str,
+    filter: &InfoEventFilter,
+) -> Result<Vec<InfoEventItem>, InfoEventsError> {
+    let params = build_events_day_params(day, filter)?;
+    let query_refs: Vec<(&str, &str)> = params
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    let body = session
+        .post_portal_form(coordinator, EVENTS_DAY_PATH, &[], &query_refs)
+        .await
+        .map_err(|err| InfoEventsError::Session {
+            message: err.to_string(),
+        })?;
+    parse_events_day(&body)
+}
+
+/// Fetches the weekly campus events calendar via `/b/hdrc_fg/index/week/calendar`,
+/// automatically computing the Monday–Sunday range containing `date_str`.
 pub async fn fetch_week_calendar(
     session: &InfoSessionAdapter,
     coordinator: &SessionCoordinator,
     date_str: &str,
 ) -> Result<Vec<InfoEventWeekDay>, InfoEventsError> {
-    let date = validate_event_path_token("date", date_str)?;
+    let (week_start, week_end) = week_bounds_for_date(date_str)?;
+    fetch_week_calendar_range(
+        session,
+        coordinator,
+        &week_start,
+        &week_end,
+        &InfoEventFilter::default(),
+    )
+    .await
+}
+
+/// Fetches the weekly campus events calendar via
+/// `POST /b/hdrc_fg/index/week/calendar?weekStart=YYYY-MM-DD&weekEnd=YYYY-MM-DD`.
+pub async fn fetch_week_calendar_range(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    week_start: &str,
+    week_end: &str,
+    filter: &InfoEventFilter,
+) -> Result<Vec<InfoEventWeekDay>, InfoEventsError> {
+    let params = build_week_calendar_params(week_start, week_end, filter)?;
+    let query_refs: Vec<(&str, &str)> = params
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
     let body = session
-        .post_portal_form(
-            coordinator,
-            EVENTS_WEEK_CALENDAR_PATH,
-            &[("rq", date.as_str()), ("date", date.as_str())],
-            &[],
-        )
+        .post_portal_form(coordinator, EVENTS_WEEK_CALENDAR_PATH, &[], &query_refs)
         .await
         .map_err(|err| InfoEventsError::Session {
             message: err.to_string(),
         })?;
     parse_events_week_calendar(&body)
+}
+
+/// Fetches the monthly calendar view via
+/// `POST /b/hdrc_fg/index/month/calendar?cjf={cjf}&month={YYYY-MM}`.
+pub async fn fetch_events_month_calendar(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    month: &str,
+    filter: &InfoEventFilter,
+) -> Result<Vec<InfoEventMonthDay>, InfoEventsError> {
+    let params = build_events_month_params(month, filter)?;
+    let query_refs: Vec<(&str, &str)> = params
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    let body = session
+        .post_portal_form(coordinator, EVENTS_MONTH_CALENDAR_PATH, &[], &query_refs)
+        .await
+        .map_err(|err| InfoEventsError::Session {
+            message: err.to_string(),
+        })?;
+    parse_events_month_calendar(&body)
+}
+
+/// Fetches the flat single-month event list via
+/// `POST /b/hdrc_fg/index/month?cjf={cjf}&month={YYYY-MM}&hdlxm=...&fbdwnm=...`.
+pub async fn fetch_events_month_flat(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    month: &str,
+    filter: &InfoEventFilter,
+) -> Result<Vec<InfoEventItem>, InfoEventsError> {
+    let params = build_events_month_params(month, filter)?;
+    let query_refs: Vec<(&str, &str)> = params
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    let body = session
+        .post_portal_form(coordinator, EVENTS_MONTH_FLAT_PATH, &[], &query_refs)
+        .await
+        .map_err(|err| InfoEventsError::Session {
+            message: err.to_string(),
+        })?;
+    parse_events_month_flat(&body)
+}
+
+/// Fetches view-scoped category (`hdlx`) and department (`fbdw`) filter options
+/// via `POST /b/hdrc_fg/index/{all,month,week,day}/condition/{hdlx,fbdw}`.
+pub async fn fetch_view_event_filters(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    view: InfoEventViewKind,
+) -> Result<InfoEventViewFilters, InfoEventsError> {
+    let (hdlx_path, fbdw_path) = build_view_filter_paths(view);
+    let hdlx_body = session
+        .post_portal_form(coordinator, &hdlx_path, &[], &[])
+        .await
+        .map_err(|err| InfoEventsError::Session {
+            message: err.to_string(),
+        })?;
+    let fbdw_body = session
+        .post_portal_form(coordinator, &fbdw_path, &[], &[])
+        .await
+        .map_err(|err| InfoEventsError::Session {
+            message: err.to_string(),
+        })?;
+    Ok(InfoEventViewFilters {
+        categories: parse_event_categories(&hdlx_body)?,
+        departments: parse_event_departments(&fbdw_body)?,
+    })
+}
+
+/// Fetches paginated favorited events via `queryFavoriteEventPageList/{future,past}`
+/// using `currentPage`.
+pub async fn fetch_favorite_events_page(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    past: bool,
+    page: u32,
+) -> Result<InfoEventPage, InfoEventsError> {
+    let params = build_favorite_events_page_params(page)?;
+    let query_refs: Vec<(&str, &str)> = params
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    let path = if past {
+        EVENTS_FAVORITE_PAST_PATH
+    } else {
+        EVENTS_FAVORITE_FUTURE_PATH
+    };
+    let body = session
+        .post_portal_form(coordinator, path, &[], &query_refs)
+        .await
+        .map_err(|err| InfoEventsError::Session {
+            message: err.to_string(),
+        })?;
+    parse_events_page(&body)
+}
+
+/// Fetches paginated subscribed events via `querySubscribeEventPageList/{future,past}`
+/// using `currentPage` and optional `dyid` filter.
+pub async fn fetch_subscribed_events_page(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    past: bool,
+    page: u32,
+    dyid: Option<&str>,
+) -> Result<InfoEventPage, InfoEventsError> {
+    let params = build_subscribed_events_page_params(page, dyid)?;
+    let query_refs: Vec<(&str, &str)> = params
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    let path = if past {
+        EVENTS_SUBSCRIBE_PAST_PATH
+    } else {
+        EVENTS_SUBSCRIBE_FUTURE_PATH
+    };
+    let body = session
+        .post_portal_form(coordinator, path, &[], &query_refs)
+        .await
+        .map_err(|err| InfoEventsError::Session {
+            message: err.to_string(),
+        })?;
+    parse_events_page(&body)
 }
 
 /// Fetches a downloadable URL for an event attachment via
@@ -2524,23 +3480,33 @@ pub async fn fetch_event_attachment_url(
     coordinator: &SessionCoordinator,
     wjid: &str,
 ) -> Result<InfoEventAttachmentUrl, InfoEventsError> {
+    fetch_event_attachment_url_with_id(session, coordinator, wjid, None).await
+}
+
+/// Fetches a downloadable URL for an event attachment or video via
+/// `POST /b/hdrc_fg/hd_hdrcb/uploadFile/getUrl?wjid={wjid}&id={id}` (with GET fallback).
+pub async fn fetch_event_attachment_url_with_id(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    wjid: &str,
+    event_id: Option<&str>,
+) -> Result<InfoEventAttachmentUrl, InfoEventsError> {
     let wjid = validate_event_path_token("wjid", wjid)?;
+    let clean_event_id = match event_id.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(id) => Some(validate_event_path_token("id", id)?),
+        None => None,
+    };
+    let mut query: Vec<(&str, &str)> = vec![("wjid", wjid.as_str())];
+    if let Some(ref id) = clean_event_id {
+        query.push(("id", id.as_str()));
+    }
     let body = match session
-        .post_portal_form(
-            coordinator,
-            EVENTS_ATTACHMENT_URL_PATH,
-            &[("wjid", wjid.as_str())],
-            &[],
-        )
+        .post_portal_form(coordinator, EVENTS_ATTACHMENT_URL_PATH, &[], &query)
         .await
     {
         Ok(body) => body,
         Err(_) => session
-            .get_portal_page(
-                coordinator,
-                EVENTS_ATTACHMENT_URL_PATH,
-                &[("wjid", wjid.as_str())],
-            )
+            .get_portal_page(coordinator, EVENTS_ATTACHMENT_URL_PATH, &query)
             .await
             .map_err(|err| InfoEventsError::Session {
                 message: err.to_string(),
@@ -2610,8 +3576,8 @@ pub async fn ai_translate_event(
         .post_portal_form(
             coordinator,
             EVENTS_AI_TRANSLATE_PATH,
-            &[("hdrcid", clean_id.as_str())],
             &[],
+            &[("hdrcid", clean_id.as_str())],
         )
         .await
         .map_err(|err| InfoEventsError::Session {
@@ -2660,7 +3626,12 @@ pub async fn fetch_event_summaries(
     }
     let csv = clean_ids.join(",");
     let body = session
-        .post_portal_form(coordinator, EVENTS_SUMMARIES_PATH, &[("hdIds", csv.as_str())], &[])
+        .post_portal_form(
+            coordinator,
+            EVENTS_SUMMARIES_PATH,
+            &[],
+            &[("hdIds", csv.as_str())],
+        )
         .await
         .map_err(|err| InfoEventsError::Session {
             message: err.to_string(),
@@ -2706,7 +3677,11 @@ pub fn parse_event_summaries(body: &str) -> Result<BTreeMap<String, String>, Inf
 }
 
 /// Fetches image/video media metadata for one or more event IDs via
-/// `/b/hdrc_fg/index/getHdrcImageOrVideo?hdrcIds={csv}`.
+/// `POST /b/hdrc_fg/index/getHdrcImageOrVideo?hdrcIds={csv}`.
+///
+/// For poster images (`btwjlx != "2"`), the URL is constructed directly as
+/// `/f/image/{btwjid}`. For videos (`btwjlx == "2"`), stage 2 resolves `wjlj`
+/// via `POST /b/hdrc_fg/hd_hdrcb/uploadFile/getUrl?wjid={btwjid}&id={id}`.
 pub async fn fetch_event_media(
     session: &InfoSessionAdapter,
     coordinator: &SessionCoordinator,
@@ -2724,12 +3699,115 @@ pub async fn fetch_event_media(
     }
     let csv = cleaned.join(",");
     let body = session
-        .get_portal_page(coordinator, EVENTS_MEDIA_PATH, &[("hdrcIds", csv.as_str())])
+        .post_portal_form(
+            coordinator,
+            EVENTS_MEDIA_PATH,
+            &[],
+            &[("hdrcIds", csv.as_str())],
+        )
         .await
         .map_err(|err| InfoEventsError::Session {
             message: err.to_string(),
         })?;
-    parse_event_media(&body)
+    let mut items = parse_event_media(&body)?;
+    for item in &mut items {
+        if item.url.is_empty() && item.raw_file_type.as_deref() == Some("2") {
+            if let Some(wjid) = item.file_id.as_deref() {
+                let id_opt = (!item.hdrc_id.is_empty()).then_some(item.hdrc_id.as_str());
+                if let Ok(resolved) =
+                    fetch_event_attachment_url_with_id(session, coordinator, wjid, id_opt).await
+                {
+                    if !resolved.url.is_empty() {
+                        item.url = resolved.url;
+                    }
+                }
+            }
+        }
+    }
+    Ok(items)
+}
+
+/// Fetches subscribable event types via
+/// `POST /b/info/gxfw_fg/common/querySubscribeEventTypeList?fbdw={code}`
+/// (always includes `fbdw=`, even when `department_code` is `None`).
+pub async fn fetch_subscribe_event_types(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    department_code: Option<&str>,
+) -> Result<Vec<InfoEventCategoryOption>, InfoEventsError> {
+    let query = build_subscribe_event_types_query(department_code)?;
+    let query_refs: [(&str, &str); 1] = [(query[0].0, query[0].1.as_str())];
+    let body = session
+        .post_portal_form(coordinator, EVENTS_SUBSCRIBE_TYPES_PATH, &[], &query_refs)
+        .await
+        .map_err(|err| InfoEventsError::Session {
+            message: err.to_string(),
+        })?;
+    parse_event_categories(&body)
+}
+
+/// Fetches subscribable publisher units via
+/// `POST /b/info/gxfw_fg/common/querySubscribeUnitList?hdlxm={code}`
+/// (always includes `hdlxm=`, even when `category_code` is `None`).
+pub async fn fetch_subscribe_event_units(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    category_code: Option<&str>,
+) -> Result<Vec<InfoEventDepartmentOption>, InfoEventsError> {
+    let query = build_subscribe_event_units_query(category_code)?;
+    let query_refs: [(&str, &str); 1] = [(query[0].0, query[0].1.as_str())];
+    let body = session
+        .post_portal_form(coordinator, EVENTS_SUBSCRIBE_UNITS_PATH, &[], &query_refs)
+        .await
+        .map_err(|err| InfoEventsError::Session {
+            message: err.to_string(),
+        })?;
+    parse_event_departments(&body)
+}
+
+/// Fetches hot event tags via
+/// `POST /b/info/gxfw_fg/common/queryHotBq?hdlxm={code}`
+/// (always includes `hdlxm=`, even when `category_code` is `None`).
+pub async fn fetch_event_hot_tags(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    category_code: Option<&str>,
+) -> Result<Vec<String>, InfoEventsError> {
+    let query = build_event_hot_tags_query(category_code)?;
+    let query_refs: [(&str, &str); 1] = [(query[0].0, query[0].1.as_str())];
+    let body = session
+        .post_portal_form(coordinator, EVENTS_SUBSCRIBE_HOT_TAGS_PATH, &[], &query_refs)
+        .await
+        .map_err(|err| InfoEventsError::Session {
+            message: err.to_string(),
+        })?;
+    parse_event_hot_tags(&body)
+}
+
+/// Edits an existing campus-event subscription rule via
+/// `POST /b/info/gxfw_fg/common/editSubscribeCondition` (`dyid` + `dygz`).
+pub async fn edit_event_subscription(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    dyid: &str,
+    category_code: Option<&str>,
+    department_code: Option<&str>,
+    keyword: Option<&str>,
+) -> Result<InfoEventWriteResult, InfoEventsError> {
+    let clean_dyid = validate_event_path_token("dyid", dyid)?;
+    let dygz = build_event_subscription_dygz(category_code, department_code, keyword)?;
+    let body = session
+        .post_portal_write(
+            coordinator,
+            EVENTS_EDIT_SUBSCRIBE_PATH,
+            &[("dyid", clean_dyid.as_str()), ("dygz", dygz.as_str())],
+            &[],
+        )
+        .await
+        .map_err(|err| InfoEventsError::Session {
+            message: err.to_string(),
+        })?;
+    parse_event_write_result(&body)
 }
 
 /// Fetches favorited events on a specific day via
@@ -2781,6 +3859,7 @@ mod tests {
             title_en: Some("AI Frontier Lecture: LLMs and Scientific Computing".to_owned()),
             category_code: Some("01".to_owned()),
             category_name: Some("学术讲座".to_owned()),
+            event_type_en: Some("Academic Lecture".to_owned()),
             date: "2026-10-20".to_owned(),
             start_time: Some("14:00".to_owned()),
             end_time: Some("16:00".to_owned()),
@@ -2789,11 +3868,14 @@ mod tests {
             organizer: Some("计算机系".to_owned()),
             publisher_code: Some("1001".to_owned()),
             publisher_name: Some("计算机科学与技术系".to_owned()),
+            department_en: Some("Department of Computer Science and Technology".to_owned()),
             summary_text: Some("探讨大语言模型在基础科学研究中的应用。\n欢迎全校师生参加。".to_owned()),
             tags: vec!["AI".to_owned(), "讲座".to_owned()],
             is_favorited: true,
             is_subscribed: false,
             cover_file_id: Some("file-998".to_owned()),
+            online_url: None,
+            handout_url: None,
         }
     }
 
@@ -3067,7 +4149,7 @@ mod tests {
 
         let dygz = build_event_subscription_dygz(Some("01"), Some("1001"), Some("AI's\\Lab"))
             .expect("valid dygz");
-        assert_eq!(dygz, "{'hdlxm':'01','fbdwnm':'1001','bt':'AI\\'s\\\\Lab'}");
+        assert_eq!(dygz, "{'hdlxm':'01','zbdwm':'1001','bt':'AI\\'s\\\\Lab'}");
 
         assert_eq!(
             build_event_subscription_dygz(None, None, None),
@@ -3247,5 +4329,375 @@ mod tests {
         .unwrap();
         assert_eq!(summaries.get("ev1").map(String::as_str), Some("Summary 1"));
         assert_eq!(summaries.get("ev2").map(String::as_str), Some("Summary 2"));
+    }
+
+    #[test]
+    fn parse_events_page_handles_hdrc_list_and_enriched_item_fields() {
+        let json = r#"{
+            "result": "success",
+            "object": {
+                "currentPage": 1,
+                "totalPages": 2,
+                "totalRows": 10,
+                "resultList": [
+                    {
+                        "date": "2026-11-05",
+                        "hdrcList": [
+                            {
+                                "hdrcid": "hdrc-901",
+                                "bt": "清华论坛",
+                                "bt_en": "Tsinghua Forum",
+                                "hdlxm": "01",
+                                "hdlxmc": "学术讲座",
+                                "hdlxmc_en": "Academic Lecture",
+                                "fbdwnm": "1001",
+                                "fbdwmc": "计算机系",
+                                "fbdwmc_en": "Dept. of CS",
+                                "kssj": "15:00",
+                                "jssj": "17:00",
+                                "sfdy": "1",
+                                "onlineUrl": "https://meeting.tsinghua.edu.cn/j/123",
+                                "handOutUrl": "https://info.tsinghua.edu.cn/handout/901.pdf"
+                            }
+                        ]
+                    }
+                ]
+            }
+        }"#;
+        let page = parse_events_page(json).expect("should parse hdrcList groups");
+        assert_eq!(page.groups.len(), 1);
+        assert_eq!(page.groups[0].date_label, "2026-11-05");
+        let ev = &page.groups[0].events[0];
+        assert_eq!(ev.id, "hdrc-901");
+        assert_eq!(ev.date, "2026-11-05");
+        assert_eq!(ev.title_en.as_deref(), Some("Tsinghua Forum"));
+        assert_eq!(ev.event_type_en.as_deref(), Some("Academic Lecture"));
+        assert_eq!(ev.department_en.as_deref(), Some("Dept. of CS"));
+        assert!(ev.is_subscribed);
+        assert_eq!(
+            ev.online_url.as_deref(),
+            Some("https://meeting.tsinghua.edu.cn/j/123")
+        );
+        assert_eq!(
+            ev.handout_url.as_deref(),
+            Some("https://info.tsinghua.edu.cn/handout/901.pdf")
+        );
+
+        let default_params =
+            build_events_all_params(1, &InfoEventFilter::default()).expect("default all params");
+        assert_eq!(
+            default_params,
+            vec![
+                ("currentPage".to_owned(), "1".to_owned()),
+                ("cjf".to_owned(), "-1".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn day_week_month_params_and_parsers_handle_production_shapes() {
+        let filter = InfoEventFilter {
+            cjf: Some("1".to_owned()),
+            category_code: Some("01".to_owned()),
+            department_code: Some("1001".to_owned()),
+        };
+
+        // Day params
+        let day_params = build_events_day_params("2026-04-08", &filter).expect("day params");
+        assert_eq!(
+            day_params,
+            vec![
+                ("day".to_owned(), "2026-04-08".to_owned()),
+                ("cjf".to_owned(), "1".to_owned()),
+                ("hdlxm".to_owned(), "01".to_owned()),
+                ("fbdwnm".to_owned(), "1001".to_owned()),
+            ]
+        );
+
+        // Week bounds (2026-04-08 is Wednesday -> Mon 2026-04-06 .. Sun 2026-04-12)
+        let (ws, we) = week_bounds_for_date("2026-04-08").expect("week bounds");
+        assert_eq!(ws, "2026-04-06");
+        assert_eq!(we, "2026-04-12");
+        assert_eq!(
+            week_bounds_for_date("2026-04-12").expect("sunday bounds"),
+            ("2026-04-06".to_owned(), "2026-04-12".to_owned())
+        );
+
+        let week_params =
+            build_week_calendar_params(&ws, &we, &InfoEventFilter::default()).expect("week params");
+        assert_eq!(
+            week_params,
+            vec![
+                ("weekStart".to_owned(), "2026-04-06".to_owned()),
+                ("weekEnd".to_owned(), "2026-04-12".to_owned()),
+                ("cjf".to_owned(), "-1".to_owned()),
+            ]
+        );
+
+        // Week calendar with items[].tipitem + onlineUrl / handOutUrl
+        let week_json = r#"{
+            "result": "success",
+            "object": [
+                {
+                    "date": "2026-04-08",
+                    "week": "周三",
+                    "items": [
+                        {
+                            "onlineUrl": "https://zoom.us/j/999",
+                            "handOutUrl": "https://info.tsinghua.edu.cn/slides.pdf",
+                            "tipitem": {
+                                "hdrcid": "wk-1",
+                                "bt": "系统结构研讨",
+                                "kssj": "14:00",
+                                "jssj": "15:30",
+                                "hddd": "FIT 1-312"
+                            }
+                        }
+                    ]
+                }
+            ]
+        }"#;
+        let week_days = parse_events_week_calendar(week_json).expect("week tipitem");
+        assert_eq!(week_days.len(), 1);
+        assert_eq!(week_days[0].events.len(), 1);
+        let wk_ev = &week_days[0].events[0];
+        assert_eq!(wk_ev.id, "wk-1");
+        assert_eq!(wk_ev.date, "2026-04-08");
+        assert_eq!(wk_ev.online_url.as_deref(), Some("https://zoom.us/j/999"));
+        assert_eq!(
+            wk_ev.handout_url.as_deref(),
+            Some("https://info.tsinghua.edu.cn/slides.pdf")
+        );
+
+        // Month params
+        let month_params = build_events_month_params("2026-04", &filter).expect("month params");
+        assert_eq!(
+            month_params,
+            vec![
+                ("cjf".to_owned(), "1".to_owned()),
+                ("month".to_owned(), "2026-04".to_owned()),
+                ("hdlxm".to_owned(), "01".to_owned()),
+                ("fbdwnm".to_owned(), "1001".to_owned()),
+            ]
+        );
+
+        // FullCalendar month calendar array aggregated by date
+        let fc_json = r#"{
+            "result": "success",
+            "object": [
+                {
+                    "start": "2026-04-10 10:00:00",
+                    "end": "2026-04-10 12:00:00",
+                    "title": "报告一",
+                    "hdrcid": "fc-1",
+                    "content": {
+                        "hddd": "主楼327",
+                        "bgr": "赵六",
+                        "onlineUrl": "https://live.tsinghua.edu.cn/1"
+                    }
+                },
+                {
+                    "start": "2026-04-10 14:30:00",
+                    "end": "2026-04-10 16:00:00",
+                    "title": "报告二",
+                    "hdrcid": "fc-2",
+                    "content": {
+                        "hddd": "六教6A201"
+                    }
+                },
+                {
+                    "start": "2026-04-12 09:00:00",
+                    "title": "报告三",
+                    "hdrcid": "fc-3"
+                }
+            ]
+        }"#;
+        let cal = parse_events_month_calendar(fc_json).expect("FullCalendar month");
+        assert_eq!(cal.len(), 2);
+        assert_eq!(cal[0].date, "2026-04-10");
+        assert_eq!(cal[0].count, 2);
+        assert!(cal[0].has_events);
+        assert_eq!(cal[0].events.len(), 2);
+        assert_eq!(cal[0].events[0].id, "fc-1");
+        assert_eq!(cal[0].events[0].start_time.as_deref(), Some("10:00:00"));
+        assert_eq!(cal[0].events[0].end_time.as_deref(), Some("12:00:00"));
+        assert_eq!(cal[0].events[0].location.as_deref(), Some("主楼327"));
+        assert_eq!(
+            cal[0].events[0].online_url.as_deref(),
+            Some("https://live.tsinghua.edu.cn/1")
+        );
+        assert_eq!(cal[1].date, "2026-04-12");
+        assert_eq!(cal[1].count, 1);
+        assert_eq!(cal[1].events[0].id, "fc-3");
+    }
+
+    #[test]
+    fn parse_event_detail_html_supports_ssr_items_thesis_defense_attachments_tags_and_double_escape()
+    {
+        // 1. Academic event with `.items .item .name/.name_inf`, `<dl class="accessori">`,
+        //    `.type .tags span`, `.fbtn.collect.focus`, and double-escaped `#jj_ch`.
+        let academic_html = r#"<!DOCTYPE html>
+        <html>
+        <body>
+            <h1 class="detail-title">计算机前沿论坛</h1>
+            <div class="type">
+                <div class="tags"><span>系统</span><span>AI</span></div>
+            </div>
+            <a class="fbtn collect focus" href="javascript:void(0)">已收藏</a>
+            <div class="items detail-card">
+                <div class="item"><div class="name">报告人</div><div class="name_inf">陈教授</div></div>
+                <div class="item"><div class="name">主办单位</div><div class="name_inf">计算机系</div></div>
+                <div class="item"><div class="name">发布单位</div><div class="name_inf">信息学院</div></div>
+                <div class="item"><div class="name">报告地点</div><div class="name_inf">FIT楼二层</div></div>
+                <div class="item"><div class="name">报告时间</div><div class="name_inf">2026-05-10 14:00-16:00</div></div>
+            </div>
+            <dl class="accessori">
+                <dt>附件</dt>
+                <dd><a href="/b/hdrc_fg/hd_hdrcb/uploadFile/getUrl?wjid=att-101">会议议程.pdf</a></dd>
+                <dd><a href="javascript:void(0)" onclick="downloadFile('att-102')">海报.png</a></dd>
+            </dl>
+            <div id="jj_ch">&amp;lt;p&amp;gt;双重转义正文内容&amp;lt;/p&amp;gt;&amp;lt;p&amp;gt;欢迎参加&amp;lt;/p&amp;gt;</div>
+        </body>
+        </html>"#;
+
+        let detail = parse_event_detail_html("ev-ssr-1", academic_html).expect("ssr academic");
+        assert_eq!(detail.event.speaker.as_deref(), Some("陈教授"));
+        assert_eq!(detail.event.organizer.as_deref(), Some("计算机系"));
+        assert_eq!(detail.event.publisher_name.as_deref(), Some("信息学院"));
+        assert_eq!(detail.event.location.as_deref(), Some("FIT楼二层"));
+        assert_eq!(detail.event.date, "2026-05-10");
+        assert_eq!(detail.event.start_time.as_deref(), Some("14:00"));
+        assert_eq!(detail.event.end_time.as_deref(), Some("16:00"));
+        assert_eq!(detail.event.tags, vec!["系统", "AI"]);
+        assert!(detail.event.is_favorited);
+        assert_eq!(detail.attachments.len(), 2);
+        assert_eq!(detail.attachments[0].name, "会议议程.pdf");
+        assert_eq!(detail.attachments[0].wjid.as_deref(), Some("att-101"));
+        assert_eq!(detail.attachments[1].name, "海报.png");
+        assert_eq!(detail.attachments[1].wjid.as_deref(), Some("att-102"));
+        assert_eq!(detail.body_html, "<p>双重转义正文内容</p><p>欢迎参加</p>");
+        assert_eq!(detail.body_text, "双重转义正文内容\n欢迎参加");
+
+        // 2. Thesis defense event labels: 答辩人 / 培养单位 / 答辩地点 / 答辩时间
+        let defense_html = r#"<!DOCTYPE html>
+        <html>
+        <body>
+            <h1>博士学位论文答辩</h1>
+            <div class="items">
+                <div class="item"><div class="name">答辩人：</div><div class="name_inf">林同学</div></div>
+                <div class="item"><div class="name">培养单位：</div><div class="name_inf">自动化系</div></div>
+                <div class="item"><div class="name">答辩地点：</div><div class="name_inf">中央主楼511</div></div>
+                <div class="item"><div class="name">答辩时间：</div><div class="name_inf">2026年5月18日 09:00-11:30</div></div>
+            </div>
+        </body>
+        </html>"#;
+
+        let defense = parse_event_detail_html("ev-def-1", defense_html).expect("ssr defense");
+        assert_eq!(defense.event.speaker.as_deref(), Some("林同学"));
+        assert_eq!(defense.event.organizer.as_deref(), Some("自动化系"));
+        assert_eq!(defense.event.location.as_deref(), Some("中央主楼511"));
+        assert_eq!(defense.event.date, "2026-05-18");
+        assert_eq!(defense.event.start_time.as_deref(), Some("09:00"));
+        assert_eq!(defense.event.end_time.as_deref(), Some("11:30"));
+        assert!(!defense.event.is_favorited);
+    }
+
+    #[test]
+    fn parses_two_stage_media_and_wave2_builders_and_parsers() {
+        // Two-stage media: poster image (`btwjlx != "2"`) -> `/f/image/{btwjid}`,
+        // video (`btwjlx == "2"`) -> empty url with `file_id` + `raw_file_type == "2"` for stage-2 `getUrl`.
+        let media_json = r#"{
+            "result": "success",
+            "object": [
+                {"hdrcid": "ev-img", "btwjid": "img-file-1", "btwjlx": "1", "bt": "Poster"},
+                {"hdrcid": "ev-vid", "btwjid": "vid-file-2", "btwjlx": "2", "bt": "Promo"}
+            ]
+        }"#;
+        let media = parse_event_media(media_json).expect("two-stage media");
+        assert_eq!(media.len(), 2);
+        assert_eq!(media[0].hdrc_id, "ev-img");
+        assert_eq!(media[0].media_type, "image");
+        assert_eq!(media[0].url, "/f/image/img-file-1");
+        assert_eq!(media[0].file_id.as_deref(), Some("img-file-1"));
+
+        assert_eq!(media[1].hdrc_id, "ev-vid");
+        assert_eq!(media[1].media_type, "video");
+        assert_eq!(media[1].url, "");
+        assert_eq!(media[1].file_id.as_deref(), Some("vid-file-2"));
+        assert_eq!(media[1].raw_file_type.as_deref(), Some("2"));
+
+        // Favorite & subscribe pagination params (`currentPage` + optional `dyid`)
+        assert_eq!(
+            build_favorite_events_page_params(2).unwrap(),
+            vec![("currentPage".to_owned(), "2".to_owned())]
+        );
+        assert_eq!(
+            build_subscribed_events_page_params(3, Some("dy-99")).unwrap(),
+            vec![
+                ("currentPage".to_owned(), "3".to_owned()),
+                ("dyid".to_owned(), "dy-99".to_owned()),
+            ]
+        );
+        assert_eq!(
+            build_subscribed_events_page_params(1, None).unwrap(),
+            vec![("currentPage".to_owned(), "1".to_owned())]
+        );
+
+        // View filter paths
+        assert_eq!(
+            build_view_filter_paths(InfoEventViewKind::Month),
+            (
+                "/b/hdrc_fg/index/month/condition/hdlx".to_owned(),
+                "/b/hdrc_fg/index/month/condition/fbdw".to_owned(),
+            )
+        );
+        assert_eq!(
+            build_view_filter_paths(InfoEventViewKind::Week),
+            (
+                "/b/hdrc_fg/index/week/condition/hdlx".to_owned(),
+                "/b/hdrc_fg/index/week/condition/fbdw".to_owned(),
+            )
+        );
+        assert_eq!(
+            build_view_filter_paths(InfoEventViewKind::Day),
+            (
+                "/b/hdrc_fg/index/day/condition/hdlx".to_owned(),
+                "/b/hdrc_fg/index/day/condition/fbdw".to_owned(),
+            )
+        );
+
+        // Subscription dictionary queries must include key even when empty
+        assert_eq!(
+            build_subscribe_event_types_query(None).unwrap(),
+            [("fbdw", "".to_owned())]
+        );
+        assert_eq!(
+            build_subscribe_event_types_query(Some("1001")).unwrap(),
+            [("fbdw", "1001".to_owned())]
+        );
+        assert_eq!(
+            build_subscribe_event_units_query(None).unwrap(),
+            [("hdlxm", "".to_owned())]
+        );
+        assert_eq!(
+            build_event_hot_tags_query(None).unwrap(),
+            [("hdlxm", "".to_owned())]
+        );
+
+        // Hot tags parser
+        let hot_tags = parse_event_hot_tags(
+            r#"{"result":"success","object":[{"bq":"人工智能"},{"bqmc":"讲座"},"音乐会"]}"#,
+        )
+        .expect("hot tags");
+        assert_eq!(hot_tags, vec!["人工智能", "讲座", "音乐会"]);
+
+        // Month flat parser
+        let flat = parse_events_month_flat(
+            r#"{"result":"success","object":[{"hdrcid":"m-1","bt":"月度活动","hdrq":"2026-04-15"}]}"#,
+        )
+        .expect("month flat");
+        assert_eq!(flat.len(), 1);
+        assert_eq!(flat[0].id, "m-1");
+        assert_eq!(flat[0].date, "2026-04-15");
     }
 }

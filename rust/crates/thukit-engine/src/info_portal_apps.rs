@@ -106,16 +106,44 @@ pub const DEPT_GUIDE_SEARCH_PATH: &str = "/b/xjgfwcx/index/query_sx";
 /// Relative roaming path prefix for launching a portal app by `yyfwid`.
 pub const PORTAL_APP_ROAMING_PATH_PREFIX: &str = "/f/info/portal_fg/common/roamingToApp";
 
-/// Secondary app subcategories for a business category (`POST ?ywlbm={code}`).
+/// Grouped common app directory prefix (`POST /{ywlbm}`, e.g. `xsAll`, `10`, `20`, `130`).
+pub const PORTAL_APP_COMMON_LIST_PREFIX: &str =
+    "/b/yyfw/vyyfwxx/info/portal_fg/common/getCyAppList";
+
+/// Filtered app total count endpoint (`POST JSON`).
+pub const PORTAL_APP_SIZE_PATH: &str = "/b/yyfw/vyyfwxx/info/portal_fg/common/getAppSize";
+
+/// Detailed application info HTML page (`GET ?yyfwid={yyfwid}`).
+pub const PORTAL_APP_DETAIL_INFO_PATH: &str = "/f/info/portal_fg/teacher/yyfwxxappinfo";
+
+/// Portal session login check endpoint (`POST`).
+pub const PORTAL_CHECK_LOGIN_PATH: &str = "/b/yyfw/vyyfwxx/info/portal_fg/common/checkLogin";
+
+/// Secondary app subcategories for a business category (`POST JSON`).
 pub const PORTAL_APP_SUBCATEGORIES_PATH: &str = "/b/yyfw/vyyfwxx/info/portal_fg/common/getEjfl";
 
-/// Responsible departments scoped by business category (`POST ?ywlbm={code}`).
+/// Responsible departments scoped by business category (`POST JSON`).
 pub const PORTAL_APP_DEPTS_BY_CATEGORY_PATH: &str =
     "/b/yyfw/vyyfwxx/info/portal_fg/common/getFzbmListByYwlb";
 
-/// App menu list for a category/department (`POST`).
+/// App menu list for a category/department (`POST JSON`).
 pub const PORTAL_APP_MENU_LIST_PATH: &str =
     "/b/yyfw/vyyfwxx/info/portal_fg/common/getAppMenuList";
+
+/// Default hot-app audience type (`tjlxm`) for students.
+pub const PORTAL_HOT_APP_TYPE_STUDENT: &str = "11";
+
+/// Hot-app audience type (`tjlxm`) for faculty/staff.
+pub const PORTAL_HOT_APP_TYPE_STAFF: &str = "10";
+
+/// Default preset sort order for `getAppList`.
+pub const PORTAL_APP_ORDER_DEFAULT: &str = "yuzhipaixu";
+
+/// Popularity sort order for `getAppList`.
+pub const PORTAL_APP_ORDER_HOT: &str = "rmpx";
+
+/// Alphabetical sort order for `getAppList`.
+pub const PORTAL_APP_ORDER_ALPHA: &str = "szmpx";
 
 /// Personal search paginated items (`POST`).
 pub const PORTAL_PERSONAL_SEARCH_PATH: &str = "/b/search/personal/getMobilePageList";
@@ -214,6 +242,76 @@ pub struct PortalAppEntry {
     pub mobile_friendly: bool,
     pub is_favorited: bool,
     pub roaming_path: String,
+    #[serde(default)]
+    pub device_support: Option<String>,
+    #[serde(default)]
+    pub icon_id: Option<String>,
+    #[serde(default)]
+    pub subcategory_code: Option<String>,
+    #[serde(default)]
+    pub english_name: Option<String>,
+}
+
+/// Backward-compatible alias for [`PortalAppEntry`].
+pub type InfoPortalApp = PortalAppEntry;
+
+fn default_current_page() -> u32 {
+    1
+}
+
+/// Filter, role, pagination, and sort options for `getAppList` and `getAppSize`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PortalAppListQuery {
+    #[serde(default)]
+    pub category_codes: Vec<String>,
+    #[serde(default)]
+    pub department_codes: Vec<String>,
+    #[serde(default)]
+    pub subcategory_codes: Vec<String>,
+    #[serde(default)]
+    pub role_code: Option<String>,
+    #[serde(default)]
+    pub keyword: Option<String>,
+    #[serde(default = "default_current_page")]
+    pub current_page: u32,
+    #[serde(default)]
+    pub page_size: Option<u32>,
+    #[serde(default)]
+    pub order: Option<String>,
+}
+
+impl Default for PortalAppListQuery {
+    fn default() -> Self {
+        Self {
+            category_codes: Vec::new(),
+            department_codes: Vec::new(),
+            subcategory_codes: Vec::new(),
+            role_code: None,
+            keyword: None,
+            current_page: 1,
+            page_size: None,
+            order: None,
+        }
+    }
+}
+
+/// Related attachment link inside `.xgwj` on an application detail page.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PortalAppAttachment {
+    pub title: String,
+    pub url: String,
+}
+
+/// Detailed application information parsed from
+/// `/f/info/portal_fg/teacher/yyfwxxappinfo?yyfwid={yyfwid}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PortalAppDetailInfo {
+    pub yyfw_id: String,
+    pub name: Option<String>,
+    pub description: Option<String>,
+    pub department_name: Option<String>,
+    pub contact_phone: Option<String>,
+    pub attachments: Vec<PortalAppAttachment>,
 }
 
 /// Category group of applications returned by `getCyAppList/xsAll`.
@@ -310,8 +408,55 @@ pub struct PortalWriteResult {
 
 /// Computes the relative roaming path for a validated `yyfw_id`.
 pub fn build_roaming_path(yyfw_id: &str) -> Result<String, InfoPortalAppsError> {
+    build_roaming_path_with_bz(yyfw_id, None)
+}
+
+/// Computes the relative roaming path for a validated `yyfw_id` with an optional
+/// `&bz=` query parameter.
+pub fn build_roaming_path_with_bz(
+    yyfw_id: &str,
+    bz: Option<&str>,
+) -> Result<String, InfoPortalAppsError> {
     let clean = validate_identifier(yyfw_id, "yyfw_id")?;
-    Ok(format!("{PORTAL_APP_ROAMING_PATH_PREFIX}?yyfwid={clean}"))
+    let mut url = reqwest::Url::parse("https://info.invalid")
+        .expect("static placeholder origin is valid");
+    url.set_path(PORTAL_APP_ROAMING_PATH_PREFIX);
+    {
+        let mut pairs = url.query_pairs_mut();
+        pairs.append_pair("yyfwid", &clean);
+        if let Some(raw_bz) = bz {
+            let trimmed = raw_bz.trim();
+            if !trimmed.is_empty() {
+                if trimmed.chars().count() > MAX_KEYWORD_CHARS {
+                    return Err(InfoPortalAppsError::InvalidInput {
+                        field: "bz",
+                        detail: "exceeds maximum length",
+                    });
+                }
+                if trimmed.chars().any(char::is_control) {
+                    return Err(InfoPortalAppsError::InvalidInput {
+                        field: "bz",
+                        detail: "contains control characters",
+                    });
+                }
+                pairs.append_pair("bz", trimmed);
+            }
+        }
+    }
+    let query = url.query().unwrap_or_default();
+    Ok(format!("{PORTAL_APP_ROAMING_PATH_PREFIX}?{query}"))
+}
+
+/// Builds the path for `/b/yyfw/vyyfwxx/info/portal_fg/common/getCyAppList/{ywlbm}`.
+pub fn build_common_apps_category_path(ywlbm: &str) -> Result<String, InfoPortalAppsError> {
+    let clean = validate_identifier(ywlbm, "ywlbm")?;
+    Ok(format!("{PORTAL_APP_COMMON_LIST_PREFIX}/{clean}"))
+}
+
+/// Builds the path for `/f/info/portal_fg/teacher/yyfwxxappinfo?yyfwid={yyfwid}`.
+pub fn build_app_detail_info_path(yyfw_id: &str) -> Result<String, InfoPortalAppsError> {
+    let clean = validate_identifier(yyfw_id, "yyfw_id")?;
+    Ok(format!("{PORTAL_APP_DETAIL_INFO_PATH}?yyfwid={clean}"))
 }
 
 /// Builds the path for adding an app favorite.
@@ -338,7 +483,9 @@ pub fn build_del_like_path(yyfw_id: &str) -> Result<String, InfoPortalAppsError>
     Ok(format!("{PORTAL_APP_DEL_LIKE_PREFIX}/{clean}"))
 }
 
-/// Builds the JSON query payload for [`PORTAL_APP_LIST_PATH`].
+/// Builds the JSON query payload for [`PORTAL_APP_LIST_PATH`] and
+/// [`PORTAL_APP_SIZE_PATH`] using the live portal array contract:
+/// `{"ywlbmArray":[...],"fzbmmArray":[...],"fwejflmArray":[...],"jsm":"...","currentPage":1,"order":"yuzhipaixu"}`.
 ///
 /// Validates pagination bounds (`page >= 1`, `1..=200` for `page_size`) and
 /// rejects control characters in optional filter fields.
@@ -349,34 +496,149 @@ pub fn build_app_list_query_json(
     page: u32,
     page_size: u32,
 ) -> Result<String, InfoPortalAppsError> {
-    if page == 0 {
+    let ywlbm = validate_optional_query_value(category_code, "category_code")?;
+    let fzbmm = validate_optional_query_value(department_code, "department_code")?;
+    let kw = validate_optional_query_value(keyword, "keyword")?;
+
+    let query = PortalAppListQuery {
+        category_codes: if ywlbm.is_empty() {
+            Vec::new()
+        } else {
+            vec![ywlbm]
+        },
+        department_codes: if fzbmm.is_empty() {
+            Vec::new()
+        } else {
+            vec![fzbmm]
+        },
+        subcategory_codes: Vec::new(),
+        role_code: None,
+        keyword: if kw.is_empty() { None } else { Some(kw) },
+        current_page: page,
+        page_size: Some(page_size),
+        order: None,
+    };
+    build_app_list_query_json_ext(&query)
+}
+
+/// Builds the extended JSON query payload for [`PORTAL_APP_LIST_PATH`] and
+/// [`PORTAL_APP_SIZE_PATH`], supporting multiple category/department/subcategory
+/// codes (`ywlbmArray`, `fzbmmArray`, `fwejflmArray`), role (`jsm`), and sort
+/// order (`"yuzhipaixu"` | `"rmpx"` | `"szmpx"`).
+pub fn build_app_list_query_json_ext(
+    query: &PortalAppListQuery,
+) -> Result<String, InfoPortalAppsError> {
+    if query.current_page == 0 {
         return Err(InfoPortalAppsError::InvalidInput {
             field: "page",
             detail: "page must be at least 1",
         });
     }
-    if page_size == 0 || page_size > MAX_PAGE_SIZE {
+    if let Some(page_size) = query.page_size
+        && (page_size == 0 || page_size > MAX_PAGE_SIZE)
+    {
         return Err(InfoPortalAppsError::InvalidInput {
             field: "page_size",
             detail: "page_size must be between 1 and 200",
         });
     }
 
-    let ywlbm = validate_optional_query_value(category_code, "category_code")?;
-    let fzbmm = validate_optional_query_value(department_code, "department_code")?;
-    let kw = validate_optional_query_value(keyword, "keyword")?;
+    let ywlbm_array = validate_query_code_list(&query.category_codes, "category_code")?;
+    let fzbmm_array = validate_query_code_list(&query.department_codes, "department_code")?;
+    let fwejflm_array = validate_query_code_list(&query.subcategory_codes, "subcategory_code")?;
+    let jsm = validate_optional_query_value(query.role_code.as_deref(), "jsm")?;
+    let kw = validate_optional_query_value(query.keyword.as_deref(), "keyword")?;
+    let order = validate_app_list_order(query.order.as_deref())?;
+
+    let mut map = Map::new();
+    map.insert("ywlbmArray".to_owned(), json!(ywlbm_array));
+    map.insert("fzbmmArray".to_owned(), json!(fzbmm_array));
+    map.insert("fwejflmArray".to_owned(), json!(fwejflm_array));
+    map.insert("jsm".to_owned(), Value::String(jsm));
+    map.insert("currentPage".to_owned(), json!(query.current_page));
+    map.insert("order".to_owned(), Value::String(order.to_owned()));
+    if let Some(page_size) = query.page_size {
+        map.insert("pageSize".to_owned(), json!(page_size));
+    }
+    if !kw.is_empty() {
+        map.insert("yyfwmc".to_owned(), Value::String(kw.clone()));
+        map.insert("keyword".to_owned(), Value::String(kw));
+    }
+
+    serde_json::to_string(&Value::Object(map)).map_err(|err| InfoPortalAppsError::InvalidJson {
+        message: err.to_string(),
+    })
+}
+
+/// Builds the JSON filter scope payload for `getEjfl`, `getFzbmListByYwlb`,
+/// and filtered `getAppMenuList` requests.
+pub fn build_app_filter_scope_json(
+    category_codes: &[&str],
+    department_codes: &[&str],
+    subcategory_codes: &[&str],
+    role_code: Option<&str>,
+) -> Result<String, InfoPortalAppsError> {
+    let ywlbm_array = validate_query_code_slice(category_codes, "category_code")?;
+    let fzbmm_array = validate_query_code_slice(department_codes, "department_code")?;
+    let fwejflm_array = validate_query_code_slice(subcategory_codes, "subcategory_code")?;
+    let jsm = validate_optional_query_value(role_code, "jsm")?;
 
     let payload = json!({
-        "ywlbm": ywlbm,
-        "fzbmm": fzbmm,
-        "yyfwmc": kw,
-        "keyword": kw,
-        "currentPage": page,
-        "pageSize": page_size,
+        "ywlbmArray": ywlbm_array,
+        "fzbmmArray": fzbmm_array,
+        "fwejflmArray": fwejflm_array,
+        "jsm": jsm,
     });
     serde_json::to_string(&payload).map_err(|err| InfoPortalAppsError::InvalidJson {
         message: err.to_string(),
     })
+}
+
+fn validate_query_code_list(
+    values: &[String],
+    field: &'static str,
+) -> Result<Vec<String>, InfoPortalAppsError> {
+    let mut out = Vec::with_capacity(values.len());
+    for raw in values {
+        let cleaned = validate_optional_query_value(Some(raw.as_str()), field)?;
+        if !cleaned.is_empty() {
+            out.push(cleaned);
+        }
+    }
+    Ok(out)
+}
+
+fn validate_query_code_slice(
+    values: &[&str],
+    field: &'static str,
+) -> Result<Vec<String>, InfoPortalAppsError> {
+    let mut out = Vec::with_capacity(values.len());
+    for raw in values {
+        let cleaned = validate_optional_query_value(Some(raw), field)?;
+        if !cleaned.is_empty() {
+            out.push(cleaned);
+        }
+    }
+    Ok(out)
+}
+
+fn validate_app_list_order(order: Option<&str>) -> Result<&'static str, InfoPortalAppsError> {
+    let Some(raw) = order else {
+        return Ok(PORTAL_APP_ORDER_DEFAULT);
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(PORTAL_APP_ORDER_DEFAULT);
+    }
+    match trimmed {
+        PORTAL_APP_ORDER_DEFAULT => Ok(PORTAL_APP_ORDER_DEFAULT),
+        PORTAL_APP_ORDER_HOT => Ok(PORTAL_APP_ORDER_HOT),
+        PORTAL_APP_ORDER_ALPHA => Ok(PORTAL_APP_ORDER_ALPHA),
+        _ => Err(InfoPortalAppsError::InvalidInput {
+            field: "order",
+            detail: "order must be one of yuzhipaixu, rmpx, or szmpx",
+        }),
+    }
 }
 
 /// Builds the form/query key-value payload for [`PORTAL_APP_SEARCH_PATH`].
@@ -1655,12 +1917,16 @@ fn parse_app_entry(
         required_string_field(row, &["yyfwmc", "name", "title"], context, "yyfwmc")?;
     let name_en = optional_string_field(row, &["yyfwmcen", "nameEn", "enName"]);
     let category_name = optional_string_field(row, &["ywlbmc", "categoryName"]);
-    let subcategory_name = optional_string_field(row, &["fwejlbmc", "subcategoryName"]);
-    let department_name = optional_string_field(row, &["fzbmmc", "departmentName"]);
+    let subcategory_code = optional_string_field(row, &["fwejflm", "ejflm", "subcategoryCode"]);
+    let subcategory_name = optional_string_field(row, &["fwejlbmc", "ejflmc", "subcategoryName"]);
+    let department_name = optional_string_field(row, &["fzbmmc", "departmentName", "fzbm"]);
     let target_url = optional_string_field(row, &["href", "url", "appUrl"]);
+    let device_support = optional_string_field(row, &["sbsp", "deviceSupport"]);
+    let icon_id = optional_string_field(row, &["svg", "iconId", "icon"]);
     let mobile_friendly = parse_mobile_friendly(first_value_field(row, &["sbsp", "mobileFriendly"]));
     let is_favorited = parse_bool_flag(first_value_field(row, &["sfsc", "isFavorited", "focused"]));
     let roaming_path = format!("{PORTAL_APP_ROAMING_PATH_PREFIX}?yyfwid={yyfw_id}");
+    let english_name = name_en.clone();
 
     Ok(PortalAppEntry {
         yyfw_id,
@@ -1673,6 +1939,10 @@ fn parse_app_entry(
         mobile_friendly,
         is_favorited,
         roaming_path,
+        device_support,
+        icon_id,
+        subcategory_code,
+        english_name,
     })
 }
 
@@ -2237,14 +2507,32 @@ fn map_phonebook_row_by_headers(headers: &[String], cells: &[String]) -> Departm
 // Extended Portal App endpoints: recommended, hot, dept hot, liked, history
 // ---------------------------------------------------------------------------
 
-/// Builds the form payload for [`PORTAL_APP_DEPT_HOT_LIST_PATH`].
+/// Builds the form payload for [`PORTAL_APP_HOT_LIST_PATH`] (`tjlxm`: `"11"` student / `"10"` staff).
+pub fn build_hot_apps_form(tjlxm: &str) -> Result<Vec<(String, String)>, InfoPortalAppsError> {
+    let cleaned = validate_identifier(tjlxm, "tjlxm")?;
+    Ok(vec![("tjlxm".to_owned(), cleaned)])
+}
+
+/// Builds the form payload for [`PORTAL_APP_DEPT_HOT_LIST_PATH`] using default
+/// student `tjlxm` (`"11"`).
 pub fn build_dept_hot_apps_form(
     dwnm: &str,
 ) -> Result<Vec<(String, String)>, InfoPortalAppsError> {
-    let cleaned = validate_identifier(dwnm, "dwnm")?;
+    build_dept_hot_apps_form_with_type(dwnm, PORTAL_HOT_APP_TYPE_STUDENT)
+}
+
+/// Builds the form payload for [`PORTAL_APP_DEPT_HOT_LIST_PATH`] with an explicit
+/// `tjlxm` audience type (`"11"` student / `"10"` staff).
+pub fn build_dept_hot_apps_form_with_type(
+    dwnm: &str,
+    tjlxm: &str,
+) -> Result<Vec<(String, String)>, InfoPortalAppsError> {
+    let cleaned_dwnm = validate_identifier(dwnm, "dwnm")?;
+    let cleaned_tjlxm = validate_identifier(tjlxm, "tjlxm")?;
     Ok(vec![
-        ("dwnm".to_owned(), cleaned.clone()),
-        ("fzbm".to_owned(), cleaned),
+        ("dwnm".to_owned(), cleaned_dwnm.clone()),
+        ("fzbm".to_owned(), cleaned_dwnm),
+        ("tjlxm".to_owned(), cleaned_tjlxm),
     ])
 }
 
@@ -2342,13 +2630,30 @@ pub async fn fetch_recommended_apps(
 }
 
 /// Fetches campus-wide hot/popular apps via
-/// `/b/yyfw/vyyfwxx/info/portal_fg/common/getHotAppList`.
+/// `POST /b/yyfw/vyyfwxx/info/portal_fg/common/getHotAppList` using the default
+/// student `tjlxm` (`"11"`).
 pub async fn fetch_hot_apps(
     session: &InfoSessionAdapter,
     coordinator: &SessionCoordinator,
 ) -> Result<Vec<PortalAppEntry>, InfoPortalAppsError> {
+    fetch_hot_apps_with_type(session, coordinator, PORTAL_HOT_APP_TYPE_STUDENT).await
+}
+
+/// Fetches campus-wide hot/popular apps via
+/// `POST /b/yyfw/vyyfwxx/info/portal_fg/common/getHotAppList` with an explicit
+/// `tjlxm` audience type (`"11"` student / `"10"` staff).
+pub async fn fetch_hot_apps_with_type(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    tjlxm: &str,
+) -> Result<Vec<PortalAppEntry>, InfoPortalAppsError> {
+    let form_owned = build_hot_apps_form(tjlxm)?;
+    let form_refs: Vec<(&str, &str)> = form_owned
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
     let body = session
-        .get_portal_page(coordinator, PORTAL_APP_HOT_LIST_PATH, &[])
+        .post_portal_form(coordinator, PORTAL_APP_HOT_LIST_PATH, &form_refs, &[])
         .await
         .map_err(|err| InfoPortalAppsError::Session {
             message: err.to_string(),
@@ -2357,13 +2662,26 @@ pub async fn fetch_hot_apps(
 }
 
 /// Fetches department-scoped hot/popular apps via
-/// `/b/yyfw/vyyfwxx/info/portal_fg/common/getBmHotAppList`.
+/// `POST /b/yyfw/vyyfwxx/info/portal_fg/common/getBmHotAppList` using the
+/// default student `tjlxm` (`"11"`).
 pub async fn fetch_dept_hot_apps(
     session: &InfoSessionAdapter,
     coordinator: &SessionCoordinator,
     dwnm: &str,
 ) -> Result<Vec<PortalAppEntry>, InfoPortalAppsError> {
-    let form_owned = build_dept_hot_apps_form(dwnm)?;
+    fetch_dept_hot_apps_with_type(session, coordinator, dwnm, PORTAL_HOT_APP_TYPE_STUDENT).await
+}
+
+/// Fetches department-scoped hot/popular apps via
+/// `POST /b/yyfw/vyyfwxx/info/portal_fg/common/getBmHotAppList` with an
+/// explicit `tjlxm` audience type (`"11"` student / `"10"` staff).
+pub async fn fetch_dept_hot_apps_with_type(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    dwnm: &str,
+    tjlxm: &str,
+) -> Result<Vec<PortalAppEntry>, InfoPortalAppsError> {
+    let form_owned = build_dept_hot_apps_form_with_type(dwnm, tjlxm)?;
     let form_refs: Vec<(&str, &str)> = form_owned
         .iter()
         .map(|(k, v)| (k.as_str(), v.as_str()))
@@ -2428,7 +2746,20 @@ pub fn parse_portal_app_subcategories(
     body: &str,
 ) -> Result<Vec<PortalAppCategoryOption>, InfoPortalAppsError> {
     let payload = parse_info_json_payload(body, "portal app subcategories")?;
-    let Some(items) = payload.as_array() else {
+    let items = if let Some(arr) = payload.as_array() {
+        arr
+    } else if let Some(arr) = payload
+        .as_object()
+        .and_then(|o| {
+            o.get("rows")
+                .or_else(|| o.get("list"))
+                .or_else(|| o.get("dataList"))
+                .or_else(|| o.get("resultList"))
+        })
+        .and_then(Value::as_array)
+    {
+        arr
+    } else {
         return Ok(Vec::new());
     };
     let mut out = Vec::with_capacity(items.len());
@@ -2436,10 +2767,13 @@ pub fn parse_portal_app_subcategories(
         let Some(obj) = item.as_object() else {
             continue;
         };
-        let code = first_str_opt(obj, &["ejflm", "ywlbm", "code", "id", "dm"])
+        let code = first_str_opt(obj, &["fwejflm", "ejflm", "ywlbm", "code", "id", "dm"])
             .unwrap_or_default();
-        let name = first_str_opt(obj, &["ejflmc", "ywlbmc", "name", "mc", "label"])
-            .unwrap_or_default();
+        let name = first_str_opt(
+            obj,
+            &["fwejlbmc", "ejflmc", "ywlbmc", "name", "mc", "label"],
+        )
+        .unwrap_or_default();
         if !code.is_empty() && !name.is_empty() {
             out.push(PortalAppCategoryOption { code, name });
         }
@@ -2470,8 +2804,11 @@ pub fn parse_portal_app_departments(
         };
         let code = first_str_opt(obj, &["fzbmm", "dwnm", "dwh", "departmentCode", "code", "id"])
             .unwrap_or_default();
-        let name = first_str_opt(obj, &["fzbm", "dwjc", "dwmc", "departmentName", "name", "mc"])
-            .unwrap_or_default();
+        let name = first_str_opt(
+            obj,
+            &["fzbmmc", "fzbm", "dwjc", "dwmc", "departmentName", "name", "mc"],
+        )
+        .unwrap_or_default();
         if !code.is_empty() && !name.is_empty() {
             out.push(PortalAppDepartmentOption { code, name });
         }
@@ -2480,7 +2817,7 @@ pub fn parse_portal_app_departments(
 }
 
 /// Fetches secondary subcategories for a primary category via
-/// `/b/yyfw/vyyfwxx/info/portal_fg/common/getEjfl?ywlbm={category_code}`.
+/// `POST JSON /b/yyfw/vyyfwxx/info/portal_fg/common/getEjfl`.
 pub async fn fetch_portal_app_subcategories(
     session: &InfoSessionAdapter,
     coordinator: &SessionCoordinator,
@@ -2493,13 +2830,21 @@ pub async fn fetch_portal_app_subcategories(
             detail: "must not be empty",
         });
     }
+    fetch_portal_app_subcategories_ext(session, coordinator, &[code], &[], None).await
+}
+
+/// Fetches secondary subcategories via `POST JSON /b/yyfw/vyyfwxx/info/portal_fg/common/getEjfl`
+/// with full filter arrays (`ywlbmArray`, `fzbmmArray`, `jsm`).
+pub async fn fetch_portal_app_subcategories_ext(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    category_codes: &[&str],
+    department_codes: &[&str],
+    role_code: Option<&str>,
+) -> Result<Vec<PortalAppCategoryOption>, InfoPortalAppsError> {
+    let payload = build_app_filter_scope_json(category_codes, department_codes, &[], role_code)?;
     let body = session
-        .post_portal_form(
-            coordinator,
-            PORTAL_APP_SUBCATEGORIES_PATH,
-            &[("ywlbm", code)],
-            &[("ywlbm", code)],
-        )
+        .post_portal_json(coordinator, PORTAL_APP_SUBCATEGORIES_PATH, &payload)
         .await
         .map_err(|err| InfoPortalAppsError::Session {
             message: err.to_string(),
@@ -2508,7 +2853,7 @@ pub async fn fetch_portal_app_subcategories(
 }
 
 /// Fetches responsible departments filtered by primary category via
-/// `/b/yyfw/vyyfwxx/info/portal_fg/common/getFzbmListByYwlb?ywlbm={category_code}`.
+/// `POST JSON /b/yyfw/vyyfwxx/info/portal_fg/common/getFzbmListByYwlb`.
 pub async fn fetch_portal_app_departments_by_category(
     session: &InfoSessionAdapter,
     coordinator: &SessionCoordinator,
@@ -2521,13 +2866,21 @@ pub async fn fetch_portal_app_departments_by_category(
             detail: "must not be empty",
         });
     }
+    fetch_portal_app_departments_by_category_ext(session, coordinator, &[code], &[], None).await
+}
+
+/// Fetches responsible departments via `POST JSON /b/yyfw/vyyfwxx/info/portal_fg/common/getFzbmListByYwlb`
+/// with full filter arrays (`ywlbmArray`, `fwejflmArray`, `jsm`).
+pub async fn fetch_portal_app_departments_by_category_ext(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    category_codes: &[&str],
+    subcategory_codes: &[&str],
+    role_code: Option<&str>,
+) -> Result<Vec<PortalAppDepartmentOption>, InfoPortalAppsError> {
+    let payload = build_app_filter_scope_json(category_codes, &[], subcategory_codes, role_code)?;
     let body = session
-        .post_portal_form(
-            coordinator,
-            PORTAL_APP_DEPTS_BY_CATEGORY_PATH,
-            &[("ywlbm", code)],
-            &[("ywlbm", code)],
-        )
+        .post_portal_json(coordinator, PORTAL_APP_DEPTS_BY_CATEGORY_PATH, &payload)
         .await
         .map_err(|err| InfoPortalAppsError::Session {
             message: err.to_string(),
@@ -2536,23 +2889,49 @@ pub async fn fetch_portal_app_departments_by_category(
 }
 
 /// Fetches the portal application menu list via
-/// `/b/yyfw/vyyfwxx/info/portal_fg/common/getAppMenuList`.
+/// `POST JSON /b/yyfw/vyyfwxx/info/portal_fg/common/getAppMenuList` with `{}`.
 pub async fn fetch_portal_app_menu_list(
     session: &InfoSessionAdapter,
     coordinator: &SessionCoordinator,
 ) -> Result<Vec<PortalAppCategoryGroup>, InfoPortalAppsError> {
     let body = session
-        .post_portal_form(coordinator, PORTAL_APP_MENU_LIST_PATH, &[], &[])
+        .post_portal_json(coordinator, PORTAL_APP_MENU_LIST_PATH, "{}")
         .await
         .map_err(|err| InfoPortalAppsError::Session {
             message: err.to_string(),
         })?;
-    if let Ok(groups) = parse_portal_apps_grouped(&body) {
-        if !groups.is_empty() {
-            return Ok(groups);
-        }
+    parse_menu_list_groups(&body)
+}
+
+/// Fetches the portal application menu list via
+/// `POST JSON /b/yyfw/vyyfwxx/info/portal_fg/common/getAppMenuList` with explicit
+/// filter arrays (`ywlbmArray`, `fzbmmArray`, `fwejflmArray`, `jsm`).
+pub async fn fetch_portal_app_menu_list_with_filter(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    category_codes: &[&str],
+    department_codes: &[&str],
+    subcategory_codes: &[&str],
+    role_code: Option<&str>,
+) -> Result<Vec<PortalAppCategoryGroup>, InfoPortalAppsError> {
+    let payload =
+        build_app_filter_scope_json(category_codes, department_codes, subcategory_codes, role_code)?;
+    let body = session
+        .post_portal_json(coordinator, PORTAL_APP_MENU_LIST_PATH, &payload)
+        .await
+        .map_err(|err| InfoPortalAppsError::Session {
+            message: err.to_string(),
+        })?;
+    parse_menu_list_groups(&body)
+}
+
+fn parse_menu_list_groups(body: &str) -> Result<Vec<PortalAppCategoryGroup>, InfoPortalAppsError> {
+    if let Ok(groups) = parse_portal_apps_grouped(body)
+        && !groups.is_empty()
+    {
+        return Ok(groups);
     }
-    let apps = parse_portal_apps_list(&body)?;
+    let apps = parse_portal_apps_list(body)?;
     if apps.is_empty() {
         return Ok(Vec::new());
     }
@@ -2560,6 +2939,403 @@ pub async fn fetch_portal_app_menu_list(
         category_name: "常用应用".to_owned(),
         apps,
     }])
+}
+
+/// Fetches filtered/paginated applications via
+/// `POST JSON /b/yyfw/vyyfwxx/info/portal_fg/common/getAppList`.
+pub async fn fetch_portal_app_list(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    query: &PortalAppListQuery,
+) -> Result<Vec<PortalAppEntry>, InfoPortalAppsError> {
+    let payload = build_app_list_query_json_ext(query)?;
+    let body = session
+        .post_portal_json(coordinator, PORTAL_APP_LIST_PATH, &payload)
+        .await
+        .map_err(|err| InfoPortalAppsError::Session {
+            message: err.to_string(),
+        })?;
+    parse_portal_apps_list(&body)
+}
+
+/// Parses the total application count returned by
+/// `POST JSON /b/yyfw/vyyfwxx/info/portal_fg/common/getAppSize`.
+pub fn parse_portal_app_size(body: &str) -> Result<usize, InfoPortalAppsError> {
+    const CONTEXT: &str = "portal_app_size";
+    let root = parse_info_json_payload(body, CONTEXT)?;
+    let count = match &root {
+        Value::Number(n) => n.as_u64(),
+        Value::String(s) => s.trim().parse::<u64>().ok(),
+        Value::Object(map) => optional_u64_field(
+            map,
+            &["size", "total", "count", "totalCount", "appSize", "sum", "value"],
+        ),
+        _ => None,
+    }
+    .ok_or_else(|| malformed(CONTEXT, "expected non-negative integer app count"))?;
+
+    usize::try_from(count).map_err(|_| malformed(CONTEXT, "app count overflows usize"))
+}
+
+/// Fetches the total matching application count via
+/// `POST JSON /b/yyfw/vyyfwxx/info/portal_fg/common/getAppSize`.
+pub async fn fetch_portal_app_size(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    query: &PortalAppListQuery,
+) -> Result<usize, InfoPortalAppsError> {
+    let payload = build_app_list_query_json_ext(query)?;
+    let body = session
+        .post_portal_json(coordinator, PORTAL_APP_SIZE_PATH, &payload)
+        .await
+        .map_err(|err| InfoPortalAppsError::Session {
+            message: err.to_string(),
+        })?;
+    parse_portal_app_size(&body)
+}
+
+/// Parses detailed application introduction and `.xgwj` attachments from
+/// `GET /f/info/portal_fg/teacher/yyfwxxappinfo?yyfwid={yyfwid}`.
+pub fn parse_portal_app_detail_info(
+    yyfw_id: &str,
+    body: &str,
+) -> Result<PortalAppDetailInfo, InfoPortalAppsError> {
+    const CONTEXT: &str = "portal_app_detail_info";
+    let clean_id = validate_identifier(yyfw_id, "yyfw_id")?;
+    check_body_limits(body)?;
+    if looks_like_html_login_page(body) {
+        return Err(InfoPortalAppsError::HtmlLoginPage);
+    }
+    let trimmed = body.trim_start_matches('\u{feff}').trim();
+    if !looks_like_html(trimmed) && !trimmed.contains('<') {
+        return Err(malformed(CONTEXT, "expected HTML application detail page"));
+    }
+
+    let document = Html::parse_document(trimmed);
+
+    let name = first_matching_element_text(
+        &document,
+        &[
+            ".yyfwmc",
+            ".app-name",
+            ".app-title",
+            ".detail-title",
+            "h1",
+            "h2",
+            "h3",
+            "title",
+        ],
+    );
+
+    let mut description = first_matching_multiline_text(
+        &document,
+        &[
+            ".yyfwjj",
+            ".fwjj",
+            ".app-intro",
+            ".app-desc",
+            ".intro",
+            ".desc",
+            ".detail-content",
+            ".yyfw-desc",
+        ],
+    );
+
+    let mut department_name =
+        first_matching_element_text(&document, &[".fzbmmc", ".fzbm", ".dept-name"]);
+    let mut contact_phone =
+        first_matching_element_text(&document, &[".lxdh", ".contact-phone", ".phone"]);
+
+    // Scan labeled table rows / definition lists for intro, department, and phone.
+    if let Ok(tr_sel) = Selector::parse("tr")
+        && let Ok(cell_sel) = Selector::parse("th, td")
+    {
+        for row in document.select(&tr_sel) {
+            let cells: Vec<String> = row.select(&cell_sel).map(element_text).collect();
+            if cells.len() >= 2 {
+                let label = cells[0].as_str();
+                let val = cells[1].trim();
+                if val.is_empty() {
+                    continue;
+                }
+                if description.is_none()
+                    && (label.contains("简介") || label.contains("介绍") || label.contains("说明"))
+                {
+                    description = Some(val.to_owned());
+                } else if department_name.is_none()
+                    && (label.contains("负责部门")
+                        || label.contains("责任单位")
+                        || label.contains("主管部门")
+                        || label.contains("部门"))
+                {
+                    department_name = Some(val.to_owned());
+                } else if contact_phone.is_none()
+                    && (label.contains("联系电话") || label.contains("咨询电话") || label.contains("电话"))
+                {
+                    contact_phone = Some(val.to_owned());
+                }
+            }
+        }
+    }
+
+    if description.is_none()
+        && let Ok(p_sel) = Selector::parse("p")
+    {
+        let paras: Vec<String> = document
+            .select(&p_sel)
+            .filter(|el| !has_ancestor_with_class(*el, "xgwj"))
+            .map(element_text)
+            .filter(|t| !t.is_empty())
+            .collect();
+        if !paras.is_empty() {
+            description = Some(paras.join("\n"));
+        }
+    }
+
+    let mut attachments = Vec::new();
+    let mut seen_attachments = HashSet::new();
+    if let Ok(att_sel) = Selector::parse(".xgwj a[href]") {
+        for anchor in document.select(&att_sel) {
+            let Some(raw_href) = anchor.value().attr("href") else {
+                continue;
+            };
+            let url = raw_href.trim().replace("&amp;", "&");
+            if url.is_empty() || url.starts_with("javascript:") || url == "#" {
+                continue;
+            }
+            let title = {
+                let text = element_text(anchor);
+                if !text.is_empty() {
+                    text
+                } else if let Some(attr_title) =
+                    anchor.value().attr("title").map(clean_text).filter(|s| !s.is_empty())
+                {
+                    attr_title
+                } else {
+                    url.rsplit('/').next().unwrap_or(&url).to_owned()
+                }
+            };
+            if seen_attachments.insert((title.clone(), url.clone())) {
+                attachments.push(PortalAppAttachment { title, url });
+            }
+        }
+    }
+
+    Ok(PortalAppDetailInfo {
+        yyfw_id: clean_id,
+        name,
+        description,
+        department_name,
+        contact_phone,
+        attachments,
+    })
+}
+
+fn first_matching_element_text(document: &Html, selectors: &[&str]) -> Option<String> {
+    for raw in selectors {
+        let Ok(sel) = Selector::parse(raw) else {
+            continue;
+        };
+        for el in document.select(&sel) {
+            let text = element_text(el);
+            if !text.is_empty() {
+                return Some(text);
+            }
+        }
+    }
+    None
+}
+
+fn first_matching_multiline_text(document: &Html, selectors: &[&str]) -> Option<String> {
+    for raw in selectors {
+        let Ok(sel) = Selector::parse(raw) else {
+            continue;
+        };
+        for el in document.select(&sel) {
+            if let Ok(p_sel) = Selector::parse("p") {
+                let paras: Vec<String> = el
+                    .select(&p_sel)
+                    .map(element_text)
+                    .filter(|t| !t.is_empty())
+                    .collect();
+                if !paras.is_empty() {
+                    return Some(paras.join("\n"));
+                }
+            }
+            let text = element_text(el);
+            if !text.is_empty() {
+                return Some(text);
+            }
+        }
+    }
+    None
+}
+
+fn has_ancestor_with_class(el: ElementRef<'_>, class_name: &str) -> bool {
+    let mut current = el.parent();
+    while let Some(node) = current {
+        if let Some(parent_el) = ElementRef::wrap(node)
+            && parent_el
+                .value()
+                .classes()
+                .any(|c| c.eq_ignore_ascii_case(class_name))
+        {
+            return true;
+        }
+        current = node.parent();
+    }
+    false
+}
+
+/// Fetches detailed application info via
+/// `GET /f/info/portal_fg/teacher/yyfwxxappinfo?yyfwid={yyfwid}`.
+pub async fn fetch_portal_app_detail_info(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    yyfw_id: &str,
+) -> Result<PortalAppDetailInfo, InfoPortalAppsError> {
+    let clean_id = validate_identifier(yyfw_id, "yyfw_id")?;
+    let body = session
+        .get_portal_page(
+            coordinator,
+            PORTAL_APP_DETAIL_INFO_PATH,
+            &[("yyfwid", clean_id.as_str())],
+        )
+        .await
+        .map_err(|err| InfoPortalAppsError::Session {
+            message: err.to_string(),
+        })?;
+    parse_portal_app_detail_info(&clean_id, &body)
+}
+
+/// Parses the login status response returned by
+/// `POST /b/yyfw/vyyfwxx/info/portal_fg/common/checkLogin`.
+pub fn parse_portal_check_login(body: &str) -> Result<bool, InfoPortalAppsError> {
+    const CONTEXT: &str = "portal_check_login";
+    check_body_limits(body)?;
+    if looks_like_html_login_page(body) {
+        return Ok(false);
+    }
+    let trimmed = body.trim_start_matches('\u{feff}').trim();
+    if looks_like_html(trimmed) {
+        return Err(InfoPortalAppsError::UnexpectedHtmlPage);
+    }
+
+    let lower_plain = trimmed.to_ascii_lowercase();
+    if matches!(lower_plain.as_str(), "true" | "1" | "yes") {
+        return Ok(true);
+    }
+    if matches!(lower_plain.as_str(), "false" | "0" | "no" | "nologin") {
+        return Ok(false);
+    }
+
+    let value: Value =
+        serde_json::from_str(trimmed).map_err(|err| InfoPortalAppsError::InvalidJson {
+            message: err.to_string(),
+        })?;
+
+    if let Some(flag) = interpret_login_value(&value) {
+        return Ok(flag);
+    }
+
+    let Some(root) = value.as_object() else {
+        return Err(malformed(CONTEXT, "expected boolean, string, or JSON object"));
+    };
+
+    if let Some(obj_val) = root.get("object")
+        && let Some(flag) = interpret_login_value(obj_val)
+    {
+        return Ok(flag);
+    }
+
+    for key in ["isLogin", "is_login", "loggedIn", "login", "authenticated"] {
+        if let Some(v) = root.get(key)
+            && let Some(flag) = interpret_login_value(v)
+        {
+            return Ok(flag);
+        }
+    }
+
+    if let Some(result_val) = root.get("result")
+        && let Some(flag) = interpret_login_value(result_val)
+    {
+        return Ok(flag);
+    }
+
+    if let Some(success_val) = root.get("success")
+        && let Some(flag) = interpret_login_value(success_val)
+    {
+        return Ok(flag);
+    }
+
+    Err(malformed(
+        CONTEXT,
+        "missing recognizable login status field",
+    ))
+}
+
+fn interpret_login_value(value: &Value) -> Option<bool> {
+    match value {
+        Value::Bool(b) => Some(*b),
+        Value::Number(n) => n.as_i64().map(|v| v != 0),
+        Value::String(s) => {
+            let lower = s.trim().to_ascii_lowercase();
+            if matches!(lower.as_str(), "true" | "1" | "yes" | "y" | "success" | "ok") {
+                Some(true)
+            } else if matches!(
+                lower.as_str(),
+                "false" | "0" | "no" | "n" | "nologin" | "fail" | "failed" | "error" | "unauthorized"
+            ) {
+                Some(false)
+            } else {
+                None
+            }
+        }
+        Value::Object(map) => {
+            for key in ["isLogin", "is_login", "loggedIn", "login", "authenticated", "status"] {
+                if let Some(v) = map.get(key)
+                    && let Some(flag) = interpret_login_value(v)
+                {
+                    return Some(flag);
+                }
+            }
+            None
+        }
+        _ => None,
+    }
+}
+
+/// Checks whether the current INFO portal session is logged in via
+/// `POST /b/yyfw/vyyfwxx/info/portal_fg/common/checkLogin`.
+pub async fn check_portal_login(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+) -> Result<bool, InfoPortalAppsError> {
+    let body = session
+        .post_portal_form(coordinator, PORTAL_CHECK_LOGIN_PATH, &[], &[])
+        .await
+        .map_err(|err| InfoPortalAppsError::Session {
+            message: err.to_string(),
+        })?;
+    parse_portal_check_login(&body)
+}
+
+/// Fetches grouped common applications for any business category code (`xsAll`,
+/// `10`, `20`, `130`, etc.) via
+/// `POST /b/yyfw/vyyfwxx/info/portal_fg/common/getCyAppList/{ywlbm}`.
+pub async fn fetch_common_apps_by_category(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    ywlbm: &str,
+) -> Result<Vec<PortalAppCategoryGroup>, InfoPortalAppsError> {
+    let path = build_common_apps_category_path(ywlbm)?;
+    let body = session
+        .post_portal_form(coordinator, &path, &[], &[])
+        .await
+        .map_err(|err| InfoPortalAppsError::Session {
+            message: err.to_string(),
+        })?;
+    parse_portal_apps_grouped(&body)
 }
 
 /// Searches the authenticated user's personal applications via
@@ -3067,11 +3843,25 @@ mod tests {
         let json_str = build_app_list_query_json(Some("01"), Some("100"), Some("学堂"), 2, 20)
             .expect("valid query json");
         let parsed: Value = serde_json::from_str(&json_str).expect("valid json");
-        assert_eq!(parsed["ywlbm"], "01");
-        assert_eq!(parsed["fzbmm"], "100");
+        assert_eq!(parsed["ywlbmArray"], json!(["01"]));
+        assert_eq!(parsed["fzbmmArray"], json!(["100"]));
+        assert_eq!(parsed["fwejflmArray"], json!([]));
+        assert_eq!(parsed["jsm"], "");
+        assert_eq!(parsed["order"], "yuzhipaixu");
         assert_eq!(parsed["keyword"], "学堂");
+        assert_eq!(parsed["yyfwmc"], "学堂");
         assert_eq!(parsed["currentPage"], 2);
         assert_eq!(parsed["pageSize"], 20);
+
+        let empty_filters =
+            build_app_list_query_json(None, None, None, 1, 10).expect("empty filters");
+        let empty_parsed: Value = serde_json::from_str(&empty_filters).expect("valid json");
+        assert_eq!(empty_parsed["ywlbmArray"], json!([]));
+        assert_eq!(empty_parsed["fzbmmArray"], json!([]));
+        assert_eq!(empty_parsed["fwejflmArray"], json!([]));
+        assert_eq!(empty_parsed["jsm"], "");
+        assert_eq!(empty_parsed["order"], "yuzhipaixu");
+        assert!(empty_parsed.get("keyword").is_none());
 
         assert!(matches!(
             build_app_list_query_json(None, None, None, 0, 20),
@@ -3107,6 +3897,14 @@ mod tests {
         );
         assert_eq!(
             build_roaming_path("APP_1").expect("roaming path"),
+            "/f/info/portal_fg/common/roamingToApp?yyfwid=APP_1"
+        );
+        assert_eq!(
+            build_roaming_path_with_bz("APP_1", Some("tab=home&x=1")).expect("roaming with bz"),
+            "/f/info/portal_fg/common/roamingToApp?yyfwid=APP_1&bz=tab%3Dhome%26x%3D1"
+        );
+        assert_eq!(
+            build_roaming_path_with_bz("APP_1", Some("   ")).expect("blank bz omitted"),
             "/f/info/portal_fg/common/roamingToApp?yyfwid=APP_1"
         );
         assert!(matches!(
@@ -3248,6 +4046,265 @@ mod tests {
         let apps = parse_portal_apps_list(body).expect("hot apps");
         assert_eq!(apps.len(), 2);
         assert_eq!(apps[0].yyfw_id, "REC-1");
+        assert_eq!(apps[0].department_name.as_deref(), Some("信息化技术中心"));
         assert_eq!(apps[1].name, "教务选课");
+    }
+
+    #[test]
+    fn builds_extended_app_list_query_and_filter_scope_json() {
+        let query = PortalAppListQuery {
+            category_codes: vec!["10".to_owned(), "20".to_owned()],
+            department_codes: vec!["0001".to_owned()],
+            subcategory_codes: vec!["1001".to_owned()],
+            role_code: Some("xs".to_owned()),
+            keyword: None,
+            current_page: 3,
+            page_size: None,
+            order: Some("rmpx".to_owned()),
+        };
+        let raw = build_app_list_query_json_ext(&query).expect("ext query");
+        let parsed: Value = serde_json::from_str(&raw).expect("valid json");
+        assert_eq!(parsed["ywlbmArray"], json!(["10", "20"]));
+        assert_eq!(parsed["fzbmmArray"], json!(["0001"]));
+        assert_eq!(parsed["fwejflmArray"], json!(["1001"]));
+        assert_eq!(parsed["jsm"], "xs");
+        assert_eq!(parsed["currentPage"], 3);
+        assert_eq!(parsed["order"], "rmpx");
+        assert!(parsed.get("pageSize").is_none());
+
+        let alpha = PortalAppListQuery {
+            order: Some("szmpx".to_owned()),
+            ..Default::default()
+        };
+        let alpha_val: Value =
+            serde_json::from_str(&build_app_list_query_json_ext(&alpha).expect("alpha"))
+                .expect("json");
+        assert_eq!(alpha_val["order"], "szmpx");
+        assert_eq!(alpha_val["currentPage"], 1);
+
+        let bad_order = PortalAppListQuery {
+            order: Some("invalid_sort".to_owned()),
+            ..Default::default()
+        };
+        assert!(matches!(
+            build_app_list_query_json_ext(&bad_order),
+            Err(InfoPortalAppsError::InvalidInput { field: "order", .. })
+        ));
+
+        let scope = build_app_filter_scope_json(&["10"], &["0001"], &["1001"], Some("jg"))
+            .expect("filter scope");
+        let scope_val: Value = serde_json::from_str(&scope).expect("scope json");
+        assert_eq!(scope_val["ywlbmArray"], json!(["10"]));
+        assert_eq!(scope_val["fzbmmArray"], json!(["0001"]));
+        assert_eq!(scope_val["fwejflmArray"], json!(["1001"]));
+        assert_eq!(scope_val["jsm"], "jg");
+    }
+
+    #[test]
+    fn builds_hot_apps_and_dept_hot_apps_forms_with_tjlxm() {
+        let student_hot = build_hot_apps_form(PORTAL_HOT_APP_TYPE_STUDENT).expect("student hot");
+        assert_eq!(student_hot, vec![("tjlxm".to_owned(), "11".to_owned())]);
+
+        let staff_hot = build_hot_apps_form(PORTAL_HOT_APP_TYPE_STAFF).expect("staff hot");
+        assert_eq!(staff_hot, vec![("tjlxm".to_owned(), "10".to_owned())]);
+        assert!(build_hot_apps_form("").is_err());
+
+        let dept_default = build_dept_hot_apps_form("0101").expect("dept default");
+        assert_eq!(
+            dept_default,
+            vec![
+                ("dwnm".to_owned(), "0101".to_owned()),
+                ("fzbm".to_owned(), "0101".to_owned()),
+                ("tjlxm".to_owned(), "11".to_owned()),
+            ]
+        );
+
+        let dept_staff =
+            build_dept_hot_apps_form_with_type("0101", PORTAL_HOT_APP_TYPE_STAFF).expect("staff");
+        assert_eq!(dept_staff[2], ("tjlxm".to_owned(), "10".to_owned()));
+    }
+
+    #[test]
+    fn builds_common_apps_category_and_detail_paths() {
+        assert_eq!(
+            build_common_apps_category_path("xsAll").expect("xsAll"),
+            "/b/yyfw/vyyfwxx/info/portal_fg/common/getCyAppList/xsAll"
+        );
+        assert_eq!(
+            build_common_apps_category_path("130").expect("130"),
+            "/b/yyfw/vyyfwxx/info/portal_fg/common/getCyAppList/130"
+        );
+        assert!(build_common_apps_category_path("../bad").is_err());
+
+        assert_eq!(
+            build_app_detail_info_path("YYFW_42").expect("detail path"),
+            "/f/info/portal_fg/teacher/yyfwxxappinfo?yyfwid=YYFW_42"
+        );
+        assert!(build_app_detail_info_path("").is_err());
+    }
+
+    #[test]
+    fn parses_portal_app_size_variants() {
+        assert_eq!(
+            parse_portal_app_size(r#"{"result":"success","object":128}"#).expect("num"),
+            128
+        );
+        assert_eq!(
+            parse_portal_app_size(r#"{"result":"success","object":"42"}"#).expect("str"),
+            42
+        );
+        assert_eq!(
+            parse_portal_app_size(r#"{"result":"success","object":{"totalCount":77}}"#)
+                .expect("obj"),
+            77
+        );
+        assert_eq!(
+            parse_portal_app_size(r#"{"result":"nologin"}"#),
+            Err(InfoPortalAppsError::LoginRequired)
+        );
+        assert!(matches!(
+            parse_portal_app_size(r#"{"result":"success","object":{"foo":"bar"}}"#),
+            Err(InfoPortalAppsError::MalformedPayload { .. })
+        ));
+    }
+
+    #[test]
+    fn parses_portal_app_detail_info_and_xgwj_attachments() {
+        let html = r#"
+            <!DOCTYPE html>
+            <html>
+              <head><title>网络学堂</title></head>
+              <body>
+                <h2 class="yyfwmc">网络学堂</h2>
+                <div class="yyfwjj">
+                  <p>清华大学在线教学综合平台，支持课程资料、作业提交与成绩查询。</p>
+                  <p>面向全校师生开放。</p>
+                </div>
+                <table>
+                  <tr><th>负责部门</th><td>信息化技术中心</td></tr>
+                  <tr><th>联系电话</th><td>62784859</td></tr>
+                </table>
+                <div class="xgwj">
+                  <ul>
+                    <li><a href="/download/manual.pdf?id=1&amp;v=2">使用手册.pdf</a></li>
+                    <li><a href="/download/faq.docx" title="常见问题解答"></a></li>
+                    <li><a href="/download/manual.pdf?id=1&amp;v=2">使用手册.pdf</a></li>
+                    <li><a href="javascript:void(0)">忽略链接</a></li>
+                  </ul>
+                </div>
+              </body>
+            </html>
+        "#;
+        let detail = parse_portal_app_detail_info("APP_WLXT", html).expect("detail html");
+        assert_eq!(detail.yyfw_id, "APP_WLXT");
+        assert_eq!(detail.name.as_deref(), Some("网络学堂"));
+        assert_eq!(
+            detail.description.as_deref(),
+            Some("清华大学在线教学综合平台，支持课程资料、作业提交与成绩查询。\n面向全校师生开放。")
+        );
+        assert_eq!(detail.department_name.as_deref(), Some("信息化技术中心"));
+        assert_eq!(detail.contact_phone.as_deref(), Some("62784859"));
+        assert_eq!(
+            detail.attachments,
+            vec![
+                PortalAppAttachment {
+                    title: "使用手册.pdf".to_owned(),
+                    url: "/download/manual.pdf?id=1&v=2".to_owned(),
+                },
+                PortalAppAttachment {
+                    title: "常见问题解答".to_owned(),
+                    url: "/download/faq.docx".to_owned(),
+                },
+            ]
+        );
+
+        let login_html = "<html><body>统一身份认证 id.tsinghua.edu.cn</body></html>";
+        assert_eq!(
+            parse_portal_app_detail_info("APP_WLXT", login_html),
+            Err(InfoPortalAppsError::HtmlLoginPage)
+        );
+    }
+
+    #[test]
+    fn parses_portal_check_login_variants() {
+        assert!(parse_portal_check_login("true").expect("plain true"));
+        assert!(!parse_portal_check_login("false").expect("plain false"));
+        assert!(parse_portal_check_login(r#"{"result":"success","object":true}"#).expect("obj true"));
+        assert!(!parse_portal_check_login(r#"{"result":"success","object":false}"#).expect("obj false"));
+        assert!(parse_portal_check_login(r#"{"result":"success","object":{"isLogin":"1"}}"#).expect("nested true"));
+        assert!(!parse_portal_check_login(r#"{"result":"nologin"}"#).expect("nologin"));
+        assert!(
+            !parse_portal_check_login("<html><body>id.tsinghua.edu.cn 统一身份认证</body></html>")
+                .expect("login html returns false")
+        );
+    }
+
+    #[test]
+    fn parses_enriched_portal_app_entry_fields_and_serde_compat() {
+        let body = r#"{
+            "result": "success",
+            "object": [
+                {
+                    "yyfwid": "APP_99",
+                    "yyfwmc": "成绩查询",
+                    "yyfwmcen": "Grade Inquiry",
+                    "ywlbmc": "教学服务",
+                    "fwejflm": "1002",
+                    "fwejlbmc": "成绩与学籍",
+                    "fzbmmc": "教务处",
+                    "sbsp": "PC,手机",
+                    "svg": "icon-grade-01",
+                    "sfsc": "1"
+                }
+            ]
+        }"#;
+        let apps = parse_portal_apps_list(body).expect("enriched apps");
+        assert_eq!(apps.len(), 1);
+        let app = &apps[0];
+        assert_eq!(app.device_support.as_deref(), Some("PC,手机"));
+        assert_eq!(app.icon_id.as_deref(), Some("icon-grade-01"));
+        assert_eq!(app.subcategory_code.as_deref(), Some("1002"));
+        assert_eq!(app.subcategory_name.as_deref(), Some("成绩与学籍"));
+        assert_eq!(app.english_name.as_deref(), Some("Grade Inquiry"));
+        assert_eq!(app.name_en.as_deref(), Some("Grade Inquiry"));
+        assert!(app.mobile_friendly);
+
+        // Backward compatibility: deserialize old JSON without the new fields.
+        let legacy_json = r#"{
+            "yyfw_id": "OLD_1",
+            "name": "旧版应用",
+            "name_en": null,
+            "category_name": null,
+            "subcategory_name": null,
+            "department_name": null,
+            "target_url": null,
+            "mobile_friendly": false,
+            "is_favorited": false,
+            "roaming_path": "/f/info/portal_fg/common/roamingToApp?yyfwid=OLD_1"
+        }"#;
+        let decoded: PortalAppEntry =
+            serde_json::from_str(legacy_json).expect("legacy json should deserialize");
+        assert_eq!(decoded.yyfw_id, "OLD_1");
+        assert_eq!(decoded.device_support, None);
+        assert_eq!(decoded.icon_id, None);
+        assert_eq!(decoded.subcategory_code, None);
+        assert_eq!(decoded.english_name, None);
+    }
+
+    #[test]
+    fn parses_subcategories_with_fwejflm_and_wrapped_rows() {
+        let body = r#"{
+            "result": "success",
+            "object": {
+                "dataList": [
+                    {"fwejflm": "1001", "fwejlbmc": "选课管理"},
+                    {"fwejflm": "1002", "fwejlbmc": "成绩管理"}
+                ]
+            }
+        }"#;
+        let subs = parse_portal_app_subcategories(body).expect("fwejflm subcategories");
+        assert_eq!(subs.len(), 2);
+        assert_eq!(subs[0].code, "1001");
+        assert_eq!(subs[0].name, "选课管理");
     }
 }

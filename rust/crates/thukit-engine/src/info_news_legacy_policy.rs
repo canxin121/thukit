@@ -84,6 +84,7 @@ pub(crate) fn parse_news_legacy_detail_for_url(
         content_html,
         summary,
         attachments: Vec::new(),
+        ..NewsDetail::default()
     })
 }
 

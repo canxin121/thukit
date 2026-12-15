@@ -54,6 +54,15 @@ pub const SERVICE_HALL_DEL_FAVORITE_PREFIX: &str = "/b/service/yzs_sxb/delFavori
 /// Download an INFO portal file attachment (`GET /{wjid}`).
 pub const SERVICE_HALL_FILE_DOWNLOAD_PREFIX: &str = "/b/info/wj/download";
 
+/// Preview an INFO portal file attachment in a new window (`GET ?fileId={wjid}`).
+pub const SERVICE_HALL_FILE_PREVIEW_PATH: &str = "/f/wj/openNewWindow";
+
+/// Submit user feedback for a service hall item (`POST` form: `sxid`, `fknr`, `fkbc`).
+pub const SERVICE_HALL_FEEDBACK_PATH: &str = "/b/service/Yzs_log_sxfk/add";
+
+/// Record a service hall detail page view log (`POST` form: `sxid`, `url`, `reqtype`).
+pub const SERVICE_HALL_DETAIL_LOG_PATH: &str = "/b/service/yzs_sxb/addDetailLog";
+
 /// Resolve department short/full name by unit code (`POST /{dwh}`).
 pub const SERVICE_HALL_DEPT_NAME_PREFIX: &str = "/b/service/yzs_sxb/queryDwmc";
 
@@ -69,6 +78,10 @@ pub const SERVICE_HALL_NOTICES_LMID: &str = "LM_XJ_SSZHFWDTTZ";
 /// Portal app description endpoint (`GET ?yyfwid={yyfwid}`).
 pub const PORTAL_APP_DESCRIPTION_PATH: &str = "/b/yyfw/vyyfwxx/info/portal_fg/teacher/getYyfwjs";
 
+/// Portal online application redirect endpoint (`GET ?yyfwid={yyfwid}&machine=p`).
+pub const PORTAL_ONLINE_APP_REDIRECT_PATH: &str =
+    "/b/yyfw/vyyfwxx/info/portal_fg/common/onlineAppRedirect";
+
 /// User's recent portal search history endpoint (`GET`).
 pub const PORTAL_SEARCH_HISTORY_PATH: &str = "/b/usersearch_fg/user_search_records/getSearchData";
 
@@ -83,6 +96,7 @@ const MAX_RESPONSE_BODY_BYTES: usize = 4 * 1024 * 1024;
 const MAX_PAGE_SIZE: u32 = 200;
 const MAX_KEYWORD_CHARS: usize = 256;
 const MAX_ID_CHARS: usize = 128;
+const MAX_FEEDBACK_COMMENT_CHARS: usize = 200;
 
 // ---------------------------------------------------------------------------
 // Error type
@@ -172,6 +186,55 @@ impl Default for InfoServiceHallQuery {
     }
 }
 
+/// Structured service counter / window badge parsed from `ckmc`
+/// (e.g. `"窗口服务区&amp;C5&amp;"` -> `{ area: "窗口服务区", window_code: Some("C5") }`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServiceHallWindowBadge {
+    pub area: String,
+    #[serde(default)]
+    pub window_code: Option<String>,
+}
+
+/// Handling availability status parsed from upstream `blzt`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ServiceHallHandlingStatus {
+    /// `"1"` — Guide only (仅指南).
+    GuideOnly,
+    /// `"2"` — Entry disabled / temporarily unavailable (入口禁用).
+    EntryDisabled,
+    /// `"3"` — Available for immediate handling (可立即办理).
+    Available,
+    /// Any other non-empty raw status code.
+    Unknown(String),
+}
+
+impl ServiceHallHandlingStatus {
+    /// Parses upstream `blzt` code into a typed handling status.
+    pub fn from_blzt(raw: &str) -> Option<Self> {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("null") {
+            return None;
+        }
+        Some(match trimmed {
+            "1" => Self::GuideOnly,
+            "2" => Self::EntryDisabled,
+            "3" => Self::Available,
+            other => Self::Unknown(other.to_owned()),
+        })
+    }
+
+    /// Returns the raw upstream `blzt` code string.
+    pub fn as_code(&self) -> &str {
+        match self {
+            Self::GuideOnly => "1",
+            Self::EntryDisabled => "2",
+            Self::Available => "3",
+            Self::Unknown(code) => code.as_str(),
+        }
+    }
+}
+
 /// One service item in 师生综合服务大厅 (`queryServiceList`,
 /// `queryCommonServiceList`, `queryFavoritesServiceList`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -200,8 +263,14 @@ pub struct InfoServiceHallItem {
     pub app_id: Option<String>,
     /// Service window / counter location (`ckmc`), HTML-unescaped.
     pub window_location: Option<String>,
+    /// Structured window badges parsed from `ckmc` (e.g. `窗口服务区&amp;C5&amp;`).
+    #[serde(default)]
+    pub window_badges: Vec<ServiceHallWindowBadge>,
     /// Handling status code (`blzt`), e.g. `"3"`.
     pub status: Option<String>,
+    /// Typed handling availability status parsed from `blzt`.
+    #[serde(default)]
+    pub handling_status: Option<ServiceHallHandlingStatus>,
     /// Canonical read-only detail page URL (`https://info.tsinghua.edu.cn/f/service/detail/{sxid}`).
     pub detail_url: String,
 }
@@ -299,6 +368,80 @@ pub fn build_app_description_query(
 ) -> Result<Vec<(String, String)>, InfoServiceHallError> {
     let clean = validate_identifier(yyfw_id, "yyfwid")?;
     Ok(vec![("yyfwid".to_owned(), clean)])
+}
+
+/// Validates `yyfwid` and returns the query pairs for
+/// `onlineAppRedirect?yyfwid={yyfwid}&machine=p`.
+pub fn build_online_app_redirect_query(
+    yyfw_id: &str,
+) -> Result<Vec<(String, String)>, InfoServiceHallError> {
+    let clean = validate_identifier(yyfw_id, "yyfwid")?;
+    Ok(vec![
+        ("yyfwid".to_owned(), clean),
+        ("machine".to_owned(), "p".to_owned()),
+    ])
+}
+
+/// Validates optional `yhlbm` and builds form parameters for
+/// `/b/service/yzs_sxb/queryServiceInitCode`.
+pub fn build_service_init_code_form(
+    role_code: Option<&str>,
+) -> Result<Vec<(String, String)>, InfoServiceHallError> {
+    let mut form = Vec::new();
+    if let Some(role) = validate_optional_code(role_code, "yhlbm")? {
+        form.push(("yhlbm".to_owned(), role));
+    }
+    Ok(form)
+}
+
+/// Validates a search-tips query (`wd`). Empty string is allowed so callers
+/// can fetch default hot queries (`djcs`), recent searches (`zjss`), and
+/// common services (`cyfw`).
+pub fn validate_search_tips_query(query: &str) -> Result<&str, InfoServiceHallError> {
+    let trimmed = query.trim();
+    if trimmed.chars().count() > MAX_KEYWORD_CHARS {
+        return Err(InfoServiceHallError::InvalidInput {
+            field: "query",
+            detail: "exceeds maximum length",
+        });
+    }
+    if trimmed.chars().any(char::is_control) {
+        return Err(InfoServiceHallError::InvalidInput {
+            field: "query",
+            detail: "contains control characters",
+        });
+    }
+    Ok(trimmed)
+}
+
+/// Validates and builds `(form, query)` pairs for `POST /b/service/search?wd={encoded}`.
+///
+/// Matches live `search.js` where `wd` is sent in the URL query string and
+/// pagination (`page`, `rows`) is sent in the form body.
+pub fn build_service_search_request(
+    keyword: &str,
+    page: u32,
+    per_page: u32,
+) -> Result<(Vec<(String, String)>, Vec<(String, String)>), InfoServiceHallError> {
+    let trimmed = validate_optional_text(Some(keyword), "keyword")?.ok_or(
+        InfoServiceHallError::InvalidInput {
+            field: "keyword",
+            detail: "must not be empty",
+        },
+    )?;
+    if page == 0 {
+        return Err(InfoServiceHallError::InvalidInput {
+            field: "page",
+            detail: "must be at least 1",
+        });
+    }
+    let rows = per_page.clamp(1, MAX_PAGE_SIZE);
+    let form = vec![
+        ("page".to_owned(), page.to_string()),
+        ("rows".to_owned(), rows.to_string()),
+    ];
+    let query = vec![("wd".to_owned(), trimmed)];
+    Ok((form, query))
 }
 
 /// Returns the canonical query pairs for `getYwlbAndFzbm?sbsp=p`.
@@ -727,6 +870,17 @@ fn parse_service_item_value(
     let detail_url = info_service_hall_detail_url(&sxid)
         .unwrap_or_else(|_| format!("{SERVICE_HALL_DETAIL_URL_PREFIX}{sxid}"));
 
+    let window_location = first_string_field(row, &["ckmc", "windowLocation"])
+        .map(|s| decode_basic_html_entities(&s));
+    let window_badges = window_location
+        .as_deref()
+        .map(parse_window_badges)
+        .unwrap_or_default();
+    let status = first_string_field(row, &["blzt", "status"]);
+    let handling_status = status
+        .as_deref()
+        .and_then(ServiceHallHandlingStatus::from_blzt);
+
     Ok(InfoServiceHallItem {
         sxid,
         id: first_string_field(row, &["id"]),
@@ -742,9 +896,10 @@ fn parse_service_item_value(
         raw_user_role_codes,
         views: first_u64_field(row, &["fwl", "views", "viewCount"]).unwrap_or(0),
         app_id: first_string_field(row, &["yyfwid", "yyfwId", "appId"]),
-        window_location: first_string_field(row, &["ckmc", "windowLocation"])
-            .map(|s| decode_basic_html_entities(&s)),
-        status: first_string_field(row, &["blzt", "status"]),
+        window_location,
+        window_badges,
+        status,
+        handling_status,
         detail_url,
     })
 }
@@ -1024,14 +1179,22 @@ fn looks_like_login_message(msg: &str) -> bool {
         || msg.contains("重新登录")
 }
 
+fn clean_nullable_text(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("null") {
+        None
+    } else {
+        Some(trimmed.to_owned())
+    }
+}
+
 fn first_string_field(obj: &Map<String, Value>, keys: &[&str]) -> Option<String> {
     for key in keys {
         if let Some(val) = obj.get(*key) {
             match val {
                 Value::String(s) => {
-                    let trimmed = s.trim();
-                    if !trimmed.is_empty() {
-                        return Some(trimmed.to_owned());
+                    if let Some(clean) = clean_nullable_text(s) {
+                        return Some(clean);
                     }
                 }
                 Value::Number(n) => return Some(n.to_string()),
@@ -1040,6 +1203,102 @@ fn first_string_field(obj: &Map<String, Value>, keys: &[&str]) -> Option<String>
         }
     }
     None
+}
+
+fn first_bool_like_field(obj: &Map<String, Value>, keys: &[&str]) -> Option<bool> {
+    for key in keys {
+        if let Some(val) = obj.get(*key) {
+            match val {
+                Value::Bool(b) => return Some(*b),
+                Value::Number(n) => {
+                    if let Some(i) = n.as_i64() {
+                        return Some(i != 0);
+                    }
+                }
+                Value::String(s) => {
+                    let low = s.trim().to_ascii_lowercase();
+                    if low.is_empty() || low == "null" {
+                        continue;
+                    }
+                    if matches!(low.as_str(), "1" | "true" | "y" | "yes" | "是") {
+                        return Some(true);
+                    }
+                    if matches!(low.as_str(), "0" | "false" | "n" | "no" | "否") {
+                        return Some(false);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    None
+}
+
+fn resolve_primary_or_other_field(
+    obj: &Map<String, Value>,
+    primary_key: &str,
+    other_key: &str,
+    fallback_keys: &[&str],
+) -> Option<String> {
+    let primary = first_string_field(obj, &[primary_key]).map(|s| decode_basic_html_entities(&s));
+    let other = first_string_field(obj, &[other_key]).map(|s| decode_basic_html_entities(&s));
+    match (primary, other) {
+        (Some(p), Some(o)) if p == "其他" || p.eq_ignore_ascii_case("other") => Some(o),
+        (Some(p), _) => Some(p),
+        (None, Some(o)) => Some(o),
+        (None, None) => {
+            first_string_field(obj, fallback_keys).map(|s| decode_basic_html_entities(&s))
+        }
+    }
+}
+
+/// Parses raw or HTML-decoded `ckmc` text into structured window badges.
+///
+/// Live upstream values commonly encode area and counter code separated by
+/// `&amp;` / `&`, e.g. `"窗口服务区&amp;C5&amp;"` -> `area="窗口服务区"`,
+/// `window_code=Some("C5")`. Plain location names without `&` yield
+/// `window_code: None`.
+pub fn parse_window_badges(raw: &str) -> Vec<ServiceHallWindowBadge> {
+    let Some(clean) = clean_nullable_text(raw) else {
+        return Vec::new();
+    };
+    let decoded = decode_basic_html_entities(&clean);
+    let mut out = Vec::new();
+
+    for segment in decoded.split([',', '，', ';', '；', '、', '\n']) {
+        let seg = segment.trim();
+        if seg.is_empty() || seg.eq_ignore_ascii_case("null") {
+            continue;
+        }
+        if seg.contains('&') {
+            let parts: Vec<&str> = seg.split('&').map(str::trim).collect();
+            let mut idx = 0;
+            while idx < parts.len() {
+                let area = parts[idx];
+                let code = parts.get(idx + 1).copied().unwrap_or("");
+                if area.is_empty() && code.is_empty() {
+                    idx += 1;
+                    continue;
+                }
+                let window_code = clean_nullable_text(code);
+                let area_clean = clean_nullable_text(area).unwrap_or_default();
+                if !area_clean.is_empty() || window_code.is_some() {
+                    out.push(ServiceHallWindowBadge {
+                        area: area_clean,
+                        window_code,
+                    });
+                }
+                idx += 2;
+            }
+        } else {
+            out.push(ServiceHallWindowBadge {
+                area: seg.to_owned(),
+                window_code: None,
+            });
+        }
+    }
+
+    out
 }
 
 fn first_u64_field(obj: &Map<String, Value>, keys: &[&str]) -> Option<u64> {
@@ -1084,6 +1343,13 @@ fn decode_basic_html_entities(input: &str) -> String {
         .replace("&#39;", "'")
         .replace("&apos;", "'")
         .replace("&nbsp;", " ")
+        .replace("&ldquo;", "\u{201C}")
+        .replace("&rdquo;", "\u{201D}")
+        .replace("&lsquo;", "\u{2018}")
+        .replace("&rsquo;", "\u{2019}")
+        .replace("&mdash;", "\u{2014}")
+        .replace("&ndash;", "\u{2013}")
+        .replace("&hellip;", "\u{2026}")
 }
 
 fn validate_identifier(value: &str, field: &'static str) -> Result<String, InfoServiceHallError> {
@@ -1189,16 +1455,88 @@ pub struct InfoServiceHallNotice {
 /// One handling step inside a structured service hall guide (`getYfbDetail`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InfoServiceHallDetailStep {
+    /// Step record ID (`sxbzid`).
+    #[serde(default)]
+    pub id: Option<String>,
+    /// Display order (`sxh`).
+    #[serde(default)]
+    pub order: Option<u32>,
+    /// Step title (`bzbt` / legacy `bzmc`).
     pub title: String,
+    /// Step detail content (`bznr` / legacy `bzsm`).
     pub description: Option<String>,
+    /// Optional English step title (`bzywbt`).
+    #[serde(default)]
+    pub english_title: Option<String>,
+    /// Optional English step description (`bzywnr`).
+    #[serde(default)]
+    pub english_description: Option<String>,
 }
 
-/// One downloadable attachment inside a service hall guide (`getYfbDetail`).
+/// Attachment category parsed from upstream `wjlb`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ServiceHallAttachmentCategory {
+    /// `"1"` — Application material template (申请材料模板).
+    MaterialTemplate,
+    /// `"2"` — Reference document (参考文件).
+    ReferenceDocument,
+    /// Any other non-empty raw category code.
+    Unknown(String),
+}
+
+impl ServiceHallAttachmentCategory {
+    pub fn from_wjlb(raw: &str) -> Option<Self> {
+        let clean = clean_nullable_text(raw)?;
+        Some(match clean.as_str() {
+            "1" => Self::MaterialTemplate,
+            "2" => Self::ReferenceDocument,
+            other => Self::Unknown(other.to_owned()),
+        })
+    }
+}
+
+/// Attachment delivery kind parsed from upstream `wjlx`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ServiceHallAttachmentKind {
+    /// `"1"` — Online external link (`url`).
+    OnlineLink,
+    /// `"2"` — Hosted file download (`/b/info/wj/download/{wjid}`) & preview.
+    FileDownload,
+    /// Any other non-empty raw kind code.
+    Unknown(String),
+}
+
+impl ServiceHallAttachmentKind {
+    pub fn from_wjlx(raw: &str) -> Option<Self> {
+        let clean = clean_nullable_text(raw)?;
+        Some(match clean.as_str() {
+            "1" => Self::OnlineLink,
+            "2" => Self::FileDownload,
+            other => Self::Unknown(other.to_owned()),
+        })
+    }
+}
+
+/// One downloadable or external-link attachment inside a service hall guide (`getYfbDetail`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InfoServiceHallAttachment {
     pub file_id: String,
     pub name: String,
     pub download_url: String,
+    /// Preview URL (`/f/wj/openNewWindow?fileId={wjid}`) for hosted files (`wjlx == "2"`).
+    #[serde(default)]
+    pub preview_url: Option<String>,
+    /// Attachment category (`wjlb`: `"1"` template, `"2"` reference).
+    #[serde(default)]
+    pub category: Option<ServiceHallAttachmentCategory>,
+    /// Attachment kind (`wjlx`: `"1"` online link, `"2"` file download).
+    #[serde(default)]
+    pub kind: Option<ServiceHallAttachmentKind>,
+    /// Explicit external URL (`url`) when provided.
+    #[serde(default)]
+    pub external_url: Option<String>,
 }
 
 /// Structured service guide returned by `POST /b/service/yzs_sxb/getYfbDetail`.
@@ -1211,17 +1549,93 @@ pub struct InfoServiceHallDetail {
     pub department: Option<String>,
     pub handling_mode: Option<String>,
     pub window_location: Option<String>,
+    #[serde(default)]
+    pub window_badges: Vec<ServiceHallWindowBadge>,
     pub phone: Option<String>,
     pub online_url: Option<String>,
     pub app_id: Option<String>,
     pub summary: Option<String>,
+    #[serde(default)]
+    pub english_summary: Option<String>,
     pub conditions: Option<String>,
     pub materials: Option<String>,
+    #[serde(default)]
+    pub english_materials: Option<String>,
+    #[serde(default)]
+    pub full_guide_html: Option<String>,
+    #[serde(default)]
+    pub notes: Option<String>,
+    #[serde(default)]
+    pub processing_time_limit: Option<String>,
+    #[serde(default)]
+    pub working_hours: Option<String>,
+    #[serde(default)]
+    pub assisting_departments: Vec<String>,
+    #[serde(default)]
+    pub target_roles: Vec<String>,
+    #[serde(default)]
+    pub business_categories: Vec<String>,
+    #[serde(default)]
+    pub updated_at: Option<String>,
+    #[serde(default)]
+    pub handling_status: Option<ServiceHallHandlingStatus>,
     pub process_steps: Vec<InfoServiceHallDetailStep>,
     pub attachments: Vec<InfoServiceHallAttachment>,
     pub is_favorited: bool,
     pub views: u64,
     pub detail_url: String,
+}
+
+/// Feedback rating choice for `POST /b/service/Yzs_log_sxfk/add` (`fknr`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ServiceHallFeedbackRating {
+    Good,
+    Okay,
+    Complex,
+    Improve,
+    Other,
+}
+
+impl ServiceHallFeedbackRating {
+    /// Returns the wire `fknr` value expected by `/b/service/Yzs_log_sxfk/add`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Good => "good",
+            Self::Okay => "okay",
+            Self::Complex => "complex",
+            Self::Improve => "improve",
+            Self::Other => "other",
+        }
+    }
+
+    /// Parses a wire `fknr` code into a [`ServiceHallFeedbackRating`].
+    pub fn from_wire(raw: &str) -> Result<Self, InfoServiceHallError> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "good" => Ok(Self::Good),
+            "okay" => Ok(Self::Okay),
+            "complex" => Ok(Self::Complex),
+            "improve" => Ok(Self::Improve),
+            "other" => Ok(Self::Other),
+            _ => Err(InfoServiceHallError::InvalidInput {
+                field: "fknr",
+                detail: "must be one of good, okay, complex, improve, other",
+            }),
+        }
+    }
+}
+
+/// Resolved online launch information for a service hall linked app (`yyfwid`),
+/// combining `getYyfwjs` and `onlineAppRedirect?yyfwid={yyfwid}&machine=p`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InfoServiceHallOnlineLaunch {
+    pub app_id: String,
+    pub is_online: bool,
+    pub roaming_url: Option<String>,
+    pub next_url: Option<String>,
+    pub intro_url: Option<String>,
+    #[serde(default)]
+    pub app_description: Option<InfoPortalAppDescription>,
 }
 
 /// Parses search autocomplete tips from [`SERVICE_HALL_SEARCH_TIP_PATH`].
@@ -1375,6 +1789,36 @@ pub fn parse_service_departments(
     Ok(out)
 }
 
+fn parse_detail_label_list(
+    root: &Map<String, Value>,
+    obj: &Map<String, Value>,
+    array_keys: &[&str],
+    item_name_keys: &[&str],
+) -> Vec<String> {
+    let Some(arr) =
+        first_array_field(root, array_keys).or_else(|| first_array_field(obj, array_keys))
+    else {
+        return Vec::new();
+    };
+    let mut out = Vec::with_capacity(arr.len());
+    let mut seen = HashSet::new();
+    for entry in arr {
+        let maybe_label = match entry {
+            Value::String(s) => clean_nullable_text(s).map(|t| decode_basic_html_entities(&t)),
+            Value::Object(row) => {
+                first_string_field(row, item_name_keys).map(|t| decode_basic_html_entities(&t))
+            }
+            _ => None,
+        };
+        if let Some(label) = maybe_label {
+            if !label.is_empty() && seen.insert(label.clone()) {
+                out.push(label);
+            }
+        }
+    }
+    out
+}
+
 /// Parses structured service hall guide detail from [`SERVICE_HALL_DETAIL_API_PATH`].
 pub fn parse_service_hall_detail(
     sxid: &str,
@@ -1401,28 +1845,62 @@ pub fn parse_service_hall_detail(
     let mut process_steps = Vec::new();
     if let Some(arr) = first_array_field(
         root,
-        &["blbzList", "lcList", "steps", "processSteps", "hjList"],
+        &[
+            "bzbList",
+            "blbzList",
+            "lcList",
+            "steps",
+            "processSteps",
+            "hjList",
+        ],
     )
-    .or_else(|| first_array_field(obj, &["blbzList", "lcList", "steps", "processSteps"]))
-    {
+    .or_else(|| {
+        first_array_field(
+            obj,
+            &["bzbList", "blbzList", "lcList", "steps", "processSteps"],
+        )
+    }) {
         for step in arr {
             if let Some(s) = step.as_str() {
-                let t = decode_basic_html_entities(s.trim());
-                if !t.is_empty() {
+                if let Some(clean) = clean_nullable_text(s) {
+                    let t = decode_basic_html_entities(&clean);
                     process_steps.push(InfoServiceHallDetailStep {
+                        id: None,
+                        order: None,
                         title: t,
                         description: None,
+                        english_title: None,
+                        english_description: None,
                     });
                 }
             } else if let Some(s_obj) = step.as_object() {
-                if let Some(t) = first_string_field(s_obj, &["bzmc", "hjmc", "mc", "title", "name"])
-                    .map(|s| decode_basic_html_entities(&s))
-                {
-                    let desc = first_string_field(s_obj, &["bzsm", "sm", "nr", "description", "desc"])
-                        .map(|s| decode_basic_html_entities(&s));
+                let english_title = first_string_field(s_obj, &["bzywbt", "englishTitle"])
+                    .map(|s| decode_basic_html_entities(&s));
+                let title = first_string_field(
+                    s_obj,
+                    &["bzbt", "bzmc", "hjmc", "mc", "title", "name"],
+                )
+                .map(|s| decode_basic_html_entities(&s))
+                .or_else(|| english_title.clone());
+                if let Some(t) = title {
+                    let desc = first_string_field(
+                        s_obj,
+                        &["bznr", "bzsm", "sm", "nr", "description", "desc"],
+                    )
+                    .map(|s| decode_basic_html_entities(&s));
+                    let english_description =
+                        first_string_field(s_obj, &["bzywnr", "englishDescription"])
+                            .map(|s| decode_basic_html_entities(&s));
+                    let id = first_string_field(s_obj, &["sxbzid", "bzid", "id"]);
+                    let order = first_u64_field(s_obj, &["sxh", "xh", "order", "sort"])
+                        .map(|n| n.min(u32::MAX as u64) as u32);
                     process_steps.push(InfoServiceHallDetailStep {
+                        id,
+                        order,
                         title: t,
                         description: desc,
+                        english_title,
+                        english_description,
                     });
                 }
             }
@@ -1432,35 +1910,129 @@ pub fn parse_service_hall_detail(
     let mut attachments = Vec::new();
     if let Some(arr) = first_array_field(
         root,
-        &["fjList", "wjList", "files", "attachments", "clList"],
+        &[
+            "wjlbList",
+            "fjList",
+            "wjList",
+            "files",
+            "attachments",
+            "clList",
+        ],
     )
-    .or_else(|| first_array_field(obj, &["fjList", "wjList", "files", "attachments"]))
-    {
+    .or_else(|| {
+        first_array_field(
+            obj,
+            &["wjlbList", "fjList", "wjList", "files", "attachments"],
+        )
+    }) {
         for file in arr {
             if let Some(f_obj) = file.as_object() {
-                if let Some(fid) = first_string_field(f_obj, &["wjid", "fjid", "fileId", "id"]) {
-                    let fname = first_string_field(f_obj, &["wjmc", "fjmc", "fileName", "name", "mc"])
-                        .map(|s| decode_basic_html_entities(&s))
-                        .unwrap_or_else(|| fid.clone());
-                    let download_url = format!(
-                        "https://info.tsinghua.edu.cn{SERVICE_HALL_FILE_DOWNLOAD_PREFIX}/{fid}"
-                    );
-                    attachments.push(InfoServiceHallAttachment {
-                        file_id: fid,
-                        name: fname,
-                        download_url,
+                let fid = first_string_field(f_obj, &["wjid", "fjid", "fileId", "id"]);
+                let raw_url = first_string_field(f_obj, &["url", "wjurl", "href", "link"]);
+                let category = first_string_field(f_obj, &["wjlb", "category"])
+                    .and_then(|raw| ServiceHallAttachmentCategory::from_wjlb(&raw));
+                let kind = first_string_field(f_obj, &["wjlx", "fileType", "type"])
+                    .and_then(|raw| ServiceHallAttachmentKind::from_wjlx(&raw));
+
+                let (file_id, download_url, preview_url, external_url) = match kind {
+                    Some(ServiceHallAttachmentKind::OnlineLink) => {
+                        if let Some(ext_url) = raw_url {
+                            (
+                                fid.unwrap_or_default(),
+                                ext_url.clone(),
+                                None,
+                                Some(ext_url),
+                            )
+                        } else if let Some(fid_val) = fid {
+                            let dl = format!(
+                                "https://info.tsinghua.edu.cn{SERVICE_HALL_FILE_DOWNLOAD_PREFIX}/{fid_val}"
+                            );
+                            let pv = format!(
+                                "https://info.tsinghua.edu.cn{SERVICE_HALL_FILE_PREVIEW_PATH}?fileId={fid_val}"
+                            );
+                            (fid_val, dl, Some(pv), None)
+                        } else {
+                            continue;
+                        }
+                    }
+                    _ => {
+                        if let Some(fid_val) = fid {
+                            let dl = format!(
+                                "https://info.tsinghua.edu.cn{SERVICE_HALL_FILE_DOWNLOAD_PREFIX}/{fid_val}"
+                            );
+                            let pv = format!(
+                                "https://info.tsinghua.edu.cn{SERVICE_HALL_FILE_PREVIEW_PATH}?fileId={fid_val}"
+                            );
+                            (fid_val, dl, Some(pv), raw_url)
+                        } else if let Some(ext_url) = raw_url {
+                            (String::new(), ext_url.clone(), None, Some(ext_url))
+                        } else {
+                            continue;
+                        }
+                    }
+                };
+
+                let fname = first_string_field(f_obj, &["wjmc", "fjmc", "fileName", "name", "mc"])
+                    .map(|s| decode_basic_html_entities(&s))
+                    .unwrap_or_else(|| {
+                        if !file_id.is_empty() {
+                            file_id.clone()
+                        } else {
+                            download_url.clone()
+                        }
                     });
-                }
+
+                attachments.push(InfoServiceHallAttachment {
+                    file_id,
+                    name: fname,
+                    download_url,
+                    preview_url,
+                    category,
+                    kind,
+                    external_url,
+                });
             }
         }
     }
 
-    let is_favorited = match root.get("sfsc").or_else(|| obj.get("sfsc")).or_else(|| obj.get("isFavorite")) {
-        Some(Value::Bool(b)) => *b,
-        Some(Value::Number(n)) => n.as_i64().unwrap_or(0) != 0,
-        Some(Value::String(s)) => matches!(s.trim().to_ascii_lowercase().as_str(), "1" | "true" | "y" | "yes" | "是"),
-        _ => false,
-    };
+    let is_favorited = first_bool_like_field(root, &["sc", "sfsc", "isFavorite"])
+        .or_else(|| first_bool_like_field(obj, &["sc", "sfsc", "isFavorite"]))
+        .unwrap_or(false);
+
+    let window_location = first_string_field(obj, &["ckmc", "bldd", "windowLocation"])
+        .map(|s| decode_basic_html_entities(&s));
+    let window_badges = window_location
+        .as_deref()
+        .map(parse_window_badges)
+        .unwrap_or_default();
+
+    let processing_time_limit =
+        resolve_primary_or_other_field(obj, "blsxmc", "blsxqtmc", &["processingTimeLimit"]);
+    let working_hours =
+        resolve_primary_or_other_field(obj, "blsjmc", "blsjqtmc", &["workingHours"]);
+
+    let assisting_departments = parse_detail_label_list(
+        root,
+        obj,
+        &["xzdwList", "assistingDepartments"],
+        &["dwjc", "dwmc", "xzdwmc", "mc", "name", "label", "text"],
+    );
+    let target_roles = parse_detail_label_list(
+        root,
+        obj,
+        &["yhlbList", "targetRoles"],
+        &["yhlbmc", "mc", "name", "label", "text"],
+    );
+    let business_categories = parse_detail_label_list(
+        root,
+        obj,
+        &["ywlbList", "businessCategories"],
+        &["ywlbmc", "mc", "name", "label", "text"],
+    );
+
+    let handling_status = first_string_field(obj, &["blzt", "status"])
+        .as_deref()
+        .and_then(ServiceHallHandlingStatus::from_blzt);
 
     let detail_url = info_service_hall_detail_url(&resolved_sxid)
         .unwrap_or_else(|_| format!("{SERVICE_HALL_DETAIL_URL_PREFIX}{resolved_sxid}"));
@@ -1475,17 +2047,34 @@ pub fn parse_service_hall_detail(
             .map(|s| decode_basic_html_entities(&s)),
         handling_mode: first_string_field(obj, &["blxsmc", "handlingMode"])
             .map(|s| decode_basic_html_entities(&s)),
-        window_location: first_string_field(obj, &["ckmc", "bldd", "windowLocation"])
-            .map(|s| decode_basic_html_entities(&s)),
-        phone: first_string_field(obj, &["lxdh", "zxdh", "phone", "tel"]),
+        window_location,
+        window_badges,
+        phone: first_string_field(obj, &["zxdh", "lxdh", "phone", "tel"]),
         online_url: first_string_field(obj, &["blurl", "wsblurl", "url", "onlineUrl"]),
         app_id: first_string_field(obj, &["yyfwid", "yyfwId", "appId"]),
-        summary: first_string_field(obj, &["sxjj", "fwjj", "jj", "summary", "description"])
+        summary: first_string_field(
+            obj,
+            &["sxsm", "sxjj", "fwjj", "jj", "summary", "description"],
+        )
+        .map(|s| decode_basic_html_entities(&s)),
+        english_summary: first_string_field(obj, &["sxywsm", "englishSummary"])
             .map(|s| decode_basic_html_entities(&s)),
         conditions: first_string_field(obj, &["bltj", "sqtj", "conditions"])
             .map(|s| decode_basic_html_entities(&s)),
-        materials: first_string_field(obj, &["blcl", "sqcl", "materials"])
+        materials: first_string_field(obj, &["clqd", "blcl", "sqcl", "materials"])
             .map(|s| decode_basic_html_entities(&s)),
+        english_materials: first_string_field(obj, &["clqdyw", "englishMaterials"])
+            .map(|s| decode_basic_html_entities(&s)),
+        full_guide_html: first_string_field(obj, &["sxxxsm", "fullGuideHtml"]),
+        notes: first_string_field(obj, &["zysx", "notes", "remark"])
+            .map(|s| decode_basic_html_entities(&s)),
+        processing_time_limit,
+        working_hours,
+        assisting_departments,
+        target_roles,
+        business_categories,
+        updated_at: first_string_field(obj, &["zhxgsj", "xgsj", "updatedAt", "updateTime"]),
+        handling_status,
         process_steps,
         attachments,
         is_favorited,
@@ -1567,30 +2156,15 @@ pub fn parse_service_hall_notices(
 }
 
 /// Fetches service hall search autocomplete tips via `POST /b/service/searchtip`.
+///
+/// Passing an empty string (`""`) is allowed and returns the default hot
+/// searches (`djcs`), recent searches (`zjss`), and common services (`cyfw`).
 pub async fn fetch_service_search_tips(
     session: &InfoSessionAdapter,
     coordinator: &SessionCoordinator,
     query: &str,
 ) -> Result<Vec<InfoServiceSearchTip>, InfoServiceHallError> {
-    let trimmed = query.trim();
-    if trimmed.is_empty() {
-        return Err(InfoServiceHallError::InvalidInput {
-            field: "query",
-            detail: "must not be empty",
-        });
-    }
-    if trimmed.chars().count() > MAX_KEYWORD_CHARS {
-        return Err(InfoServiceHallError::InvalidInput {
-            field: "query",
-            detail: "exceeds maximum length",
-        });
-    }
-    if trimmed.chars().any(char::is_control) {
-        return Err(InfoServiceHallError::InvalidInput {
-            field: "query",
-            detail: "contains control characters",
-        });
-    }
+    let trimmed = validate_search_tips_query(query)?;
     let body = session
         .post_portal_form(
             coordinator,
@@ -1613,27 +2187,19 @@ pub async fn search_service_hall(
     page: u32,
     per_page: u32,
 ) -> Result<InfoServiceHallPage, InfoServiceHallError> {
-    let trimmed = validate_optional_text(Some(keyword), "keyword")?.ok_or(
-        InfoServiceHallError::InvalidInput {
-            field: "keyword",
-            detail: "must not be empty",
-        },
-    )?;
-    if page == 0 {
-        return Err(InfoServiceHallError::InvalidInput {
-            field: "page",
-            detail: "must be at least 1",
-        });
-    }
+    let (form, query) = build_service_search_request(keyword, page, per_page)?;
     let rows = per_page.clamp(1, MAX_PAGE_SIZE);
-    let page_s = page.to_string();
-    let rows_s = rows.to_string();
+    let form_refs: Vec<(&str, &str)> = form.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    let query_refs: Vec<(&str, &str)> = query
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
     let body = session
         .post_portal_form(
             coordinator,
             SERVICE_HALL_SEARCH_PATH,
-            &[("wd", trimmed.as_str())],
-            &[("page", page_s.as_str()), ("rows", rows_s.as_str())],
+            &form_refs,
+            &query_refs,
         )
         .await
         .map_err(|err| InfoServiceHallError::Session {
@@ -1653,6 +2219,33 @@ pub async fn search_service_hall(
             })
         }
     }
+}
+
+/// Fetches service hall filter dictionary codes via
+/// `POST /b/service/yzs_sxb/queryServiceInitCode` without a role filter.
+pub async fn fetch_service_init_codes(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+) -> Result<InfoServiceHallInitCodes, InfoServiceHallError> {
+    fetch_service_init_codes_for_role(session, coordinator, None).await
+}
+
+/// Fetches service hall filter dictionary codes via
+/// `POST /b/service/yzs_sxb/queryServiceInitCode`, optionally scoped by `yhlbm`.
+pub async fn fetch_service_init_codes_for_role(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    role_code: Option<&str>,
+) -> Result<InfoServiceHallInitCodes, InfoServiceHallError> {
+    let form = build_service_init_code_form(role_code)?;
+    let form_refs: Vec<(&str, &str)> = form.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    let body = session
+        .post_portal_form(coordinator, SERVICE_HALL_INIT_CODE_PATH, &form_refs, &[])
+        .await
+        .map_err(|err| InfoServiceHallError::Session {
+            message: err.to_string(),
+        })?;
+    parse_service_init_codes(&body)
 }
 
 /// Fetches structured service guide detail via `POST /b/service/yzs_sxb/getYfbDetail`.
@@ -1796,6 +2389,255 @@ pub async fn fetch_service_hall_notices(
 }
 
 // ---------------------------------------------------------------------------
+// Wave 2 endpoints: feedback, detail view log, online launch resolution
+// ---------------------------------------------------------------------------
+
+/// Validates and builds form parameters for `POST /b/service/Yzs_log_sxfk/add`.
+///
+/// Enforces `fknr` ∈ `{good, okay, complex, improve, other}` and `fkbc` ≤ 200 chars.
+pub fn build_service_hall_feedback_form(
+    sxid: &str,
+    rating: ServiceHallFeedbackRating,
+    comment: Option<&str>,
+) -> Result<Vec<(String, String)>, InfoServiceHallError> {
+    let clean_sxid = validate_identifier(sxid, "sxid")?;
+    let clean_comment = match comment {
+        Some(raw) => {
+            let trimmed = raw.trim();
+            if trimmed.chars().count() > MAX_FEEDBACK_COMMENT_CHARS {
+                return Err(InfoServiceHallError::InvalidInput {
+                    field: "fkbc",
+                    detail: "must not exceed 200 characters",
+                });
+            }
+            if trimmed
+                .chars()
+                .any(|c| c.is_control() && c != '\n' && c != '\r' && c != '\t')
+            {
+                return Err(InfoServiceHallError::InvalidInput {
+                    field: "fkbc",
+                    detail: "contains control characters",
+                });
+            }
+            trimmed.to_owned()
+        }
+        None => String::new(),
+    };
+    Ok(vec![
+        ("sxid".to_owned(), clean_sxid),
+        ("fknr".to_owned(), rating.as_str().to_owned()),
+        ("fkbc".to_owned(), clean_comment),
+    ])
+}
+
+/// Submits user feedback for a service hall item via
+/// `POST /b/service/Yzs_log_sxfk/add`.
+pub async fn submit_service_hall_feedback(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    sxid: &str,
+    rating: ServiceHallFeedbackRating,
+    comment: Option<&str>,
+) -> Result<(), InfoServiceHallError> {
+    let form = build_service_hall_feedback_form(sxid, rating, comment)?;
+    let form_refs: Vec<(&str, &str)> = form.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    let body = session
+        .post_portal_write(coordinator, SERVICE_HALL_FEEDBACK_PATH, &form_refs, &[])
+        .await
+        .map_err(|err| InfoServiceHallError::Session {
+            message: err.to_string(),
+        })?;
+    let _ = parse_info_json_payload(&body, "service_hall_feedback")?;
+    Ok(())
+}
+
+/// Validates and builds form parameters for
+/// `POST /b/service/yzs_sxb/addDetailLog` (`sxid`, `url`, `reqtype`).
+pub fn build_service_hall_detail_log_form(
+    sxid: &str,
+    url: Option<&str>,
+    reqtype: Option<&str>,
+) -> Result<Vec<(String, String)>, InfoServiceHallError> {
+    let clean_sxid = validate_identifier(sxid, "sxid")?;
+    let resolved_url = match url.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(raw) => {
+            if raw.len() > 2048 || raw.chars().any(char::is_control) {
+                return Err(InfoServiceHallError::InvalidInput {
+                    field: "url",
+                    detail: "contains control characters or exceeds length limit",
+                });
+            }
+            raw.to_owned()
+        }
+        None => info_service_hall_detail_url(&clean_sxid)?,
+    };
+    let resolved_reqtype =
+        validate_optional_code(reqtype, "reqtype")?.unwrap_or_else(|| "pc".to_owned());
+    Ok(vec![
+        ("sxid".to_owned(), clean_sxid),
+        ("url".to_owned(), resolved_url),
+        ("reqtype".to_owned(), resolved_reqtype),
+    ])
+}
+
+/// Records a service hall detail page visit via
+/// `POST /b/service/yzs_sxb/addDetailLog`.
+pub async fn record_service_hall_detail_log(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    sxid: &str,
+    url: Option<&str>,
+    reqtype: Option<&str>,
+) -> Result<(), InfoServiceHallError> {
+    let form = build_service_hall_detail_log_form(sxid, url, reqtype)?;
+    let form_refs: Vec<(&str, &str)> = form.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    let body = session
+        .post_portal_write(coordinator, SERVICE_HALL_DETAIL_LOG_PATH, &form_refs, &[])
+        .await
+        .map_err(|err| InfoServiceHallError::Session {
+            message: err.to_string(),
+        })?;
+    let _ = parse_info_json_payload(&body, "service_hall_detail_log")?;
+    Ok(())
+}
+
+/// Combines raw response bodies from `getYyfwjs` and
+/// `onlineAppRedirect?yyfwid={yyfwid}&machine=p` into an
+/// [`InfoServiceHallOnlineLaunch`].
+pub fn parse_service_hall_online_launch(
+    yyfw_id: &str,
+    app_desc_body: Option<&str>,
+    redirect_body: Option<&str>,
+) -> Result<InfoServiceHallOnlineLaunch, InfoServiceHallError> {
+    const CTX: &str = "service_hall_online_launch";
+    let clean_id = validate_identifier(yyfw_id, "yyfwid")?;
+
+    let mut intro_url = Some(format!(
+        "https://info.tsinghua.edu.cn{PORTAL_APP_DESCRIPTION_PATH}?yyfwid={clean_id}"
+    ));
+    let mut app_description = None;
+    let mut desc_online_hint = None;
+
+    if let Some(desc_raw) = app_desc_body {
+        app_description = Some(parse_portal_app_description(&clean_id, desc_raw)?);
+        if let Ok(Value::Object(obj)) = parse_info_json_payload(desc_raw, "portal_app_description") {
+            if let Some(url) =
+                first_string_field(&obj, &["introurl", "introUrl", "jsurl", "jsUrl", "fwjsurl"])
+            {
+                intro_url = Some(url);
+            }
+            desc_online_hint = first_bool_like_field(&obj, &["isOnline", "is_online", "sfzx", "sfsx"]);
+        }
+    }
+
+    let mut roaming_url = None;
+    let mut next_url = None;
+    let mut redirect_online_hint = None;
+
+    if let Some(redir_raw) = redirect_body {
+        let payload = parse_info_json_payload(redir_raw, CTX)?;
+        match payload {
+            Value::Object(obj) => {
+                roaming_url = first_string_field(
+                    &obj,
+                    &[
+                        "roamingurl",
+                        "roamingUrl",
+                        "roaming_url",
+                        "redirectUrl",
+                        "url",
+                    ],
+                );
+                next_url = first_string_field(
+                    &obj,
+                    &["nexturl", "nextUrl", "next_url", "targetUrl", "jumpUrl"],
+                );
+                if let Some(url) = first_string_field(
+                    &obj,
+                    &["introurl", "introUrl", "intro_url", "jsurl", "jsUrl"],
+                ) {
+                    intro_url = Some(url);
+                }
+                redirect_online_hint =
+                    first_bool_like_field(&obj, &["isOnline", "is_online", "online", "sfzx", "sfsx"]);
+            }
+            Value::String(s) => {
+                roaming_url = clean_nullable_text(&s);
+            }
+            Value::Null => {}
+            _ => return Err(malformed(CTX, "expected JSON object, string, or null")),
+        }
+    }
+
+    let is_online = redirect_online_hint
+        .or_else(|| {
+            if roaming_url.is_some() || next_url.is_some() {
+                Some(true)
+            } else {
+                None
+            }
+        })
+        .or(desc_online_hint)
+        .unwrap_or(false);
+
+    Ok(InfoServiceHallOnlineLaunch {
+        app_id: clean_id,
+        is_online,
+        roaming_url,
+        next_url,
+        intro_url,
+        app_description,
+    })
+}
+
+/// Resolves online launch metadata for a service hall linked app (`yyfwid`) by
+/// chaining `GET getYyfwjs?yyfwid={yyfwid}` and
+/// `GET onlineAppRedirect?yyfwid={yyfwid}&machine=p`.
+///
+/// If `onlineAppRedirect` returns a non-auth business failure (for example,
+/// when the application is offline or guide-only), this function still returns
+/// `Ok(InfoServiceHallOnlineLaunch)` with `is_online: false` and the resolved
+/// `intro_url` / `app_description`.
+pub async fn resolve_service_hall_online_launch(
+    session: &InfoSessionAdapter,
+    coordinator: &SessionCoordinator,
+    yyfw_id: &str,
+) -> Result<InfoServiceHallOnlineLaunch, InfoServiceHallError> {
+    let clean_id = validate_identifier(yyfw_id, "yyfwid")?;
+    let desc_query = build_app_description_query(&clean_id)?;
+    let desc_refs: Vec<(&str, &str)> = desc_query
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    let app_desc_body = session
+        .get_portal_page(coordinator, PORTAL_APP_DESCRIPTION_PATH, &desc_refs)
+        .await
+        .map_err(|err| InfoServiceHallError::Session {
+            message: err.to_string(),
+        })?;
+
+    let redirect_query = build_online_app_redirect_query(&clean_id)?;
+    let redirect_refs: Vec<(&str, &str)> = redirect_query
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    let redirect_body = session
+        .get_portal_page(coordinator, PORTAL_ONLINE_APP_REDIRECT_PATH, &redirect_refs)
+        .await
+        .map_err(|err| InfoServiceHallError::Session {
+            message: err.to_string(),
+        })?;
+
+    match parse_service_hall_online_launch(&clean_id, Some(&app_desc_body), Some(&redirect_body)) {
+        Ok(launch) => Ok(launch),
+        Err(InfoServiceHallError::BusinessFailure { .. }) => {
+            parse_service_hall_online_launch(&clean_id, Some(&app_desc_body), None)
+        }
+        Err(err) => Err(err),
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Unit tests
 // ---------------------------------------------------------------------------
 
@@ -1863,7 +2705,18 @@ mod tests {
         assert_eq!(item.views, 293);
         assert_eq!(item.app_id.as_deref(), Some("yyfw_999"));
         assert_eq!(item.window_location.as_deref(), Some("窗口服务区&C5&"));
+        assert_eq!(
+            item.window_badges,
+            vec![ServiceHallWindowBadge {
+                area: "窗口服务区".to_owned(),
+                window_code: Some("C5".to_owned()),
+            }]
+        );
         assert_eq!(item.status.as_deref(), Some("3"));
+        assert_eq!(
+            item.handling_status,
+            Some(ServiceHallHandlingStatus::Available)
+        );
         assert_eq!(
             item.detail_url,
             "https://info.tsinghua.edu.cn/f/service/detail/sx_abc123"
@@ -2130,5 +2983,432 @@ mod tests {
         assert_eq!(notices[0].id, "TZ-01");
         assert!(notices[0].topped);
         assert_eq!(notices[0].source.as_deref(), Some("师生综合服务大厅"));
+    }
+
+    #[test]
+    fn parses_live_service_hall_detail_with_real_online_keys() {
+        let body = r#"{
+            "result":"success",
+            "msg":null,
+            "object":{
+                "sc":true,
+                "sxb":{
+                    "sxid":"sx_live_01",
+                    "sxbh":"L0252ZN007",
+                    "sxmc":"学生&ldquo;在校证明&rdquo;办理",
+                    "sxywmc":"Enrollment Certificate",
+                    "dwjc":"党政办",
+                    "blxsmc":"线上申请、线下办理",
+                    "ckmc":"窗口服务区&amp;C5&amp;",
+                    "zxdh":"null",
+                    "blurl":"https://info.tsinghua.edu.cn/online/cert",
+                    "yyfwid":"yyfw_cert_01",
+                    "sxsm":"用于证明学生在校学籍状态&hellip;",
+                    "sxywsm":"Proof of active enrollment.",
+                    "bltj":"在籍全日制学生",
+                    "clqd":"学生证原件&nbsp;或身份证",
+                    "clqdyw":"Student ID or National ID",
+                    "sxxxsm":"<p>详细办事指南内容</p>",
+                    "zysx":"请提前&mdash;预约",
+                    "blsxmc":"其他",
+                    "blsxqtmc":"2个工作日内",
+                    "blsjmc":"null",
+                    "blsjqtmc":"周一至周五 8:00-17:00",
+                    "zhxgsj":"2026-11-20 14:30:00",
+                    "blzt":"3",
+                    "fwl":512
+                },
+                "bzbList":[
+                    {
+                        "sxbzid":"step_01",
+                        "sxh":1,
+                        "bzbt":"在线提交申请",
+                        "bznr":"登录服务大厅填写表单",
+                        "bzywbt":"Submit Online",
+                        "bzywnr":"Fill in the online form"
+                    },
+                    {
+                        "sxbzid":"step_02",
+                        "sxh":2,
+                        "bzbt":"窗口领取",
+                        "bznr":"携带证件至C5窗口领取"
+                    }
+                ],
+                "wjlbList":[
+                    {
+                        "wjid":"file_tpl_1",
+                        "wjmc":"在校证明申请表.docx",
+                        "wjlb":"1",
+                        "wjlx":"2",
+                        "url":null
+                    },
+                    {
+                        "wjid":"file_ext_2",
+                        "wjmc":"管理办法参考",
+                        "wjlb":"2",
+                        "wjlx":"1",
+                        "url":"https://www.tsinghua.edu.cn/guide/policy"
+                    }
+                ],
+                "xzdwList":[{"dwjc":"教务处"},{"dwmc":"研究生院"}],
+                "yhlbList":[{"yhlbmc":"本科生"},{"yhlbmc":"研究生"}],
+                "ywlbList":[{"ywlbmc":"学籍证明"}]
+            }
+        }"#;
+
+        let detail = parse_service_hall_detail("sx_live_01", body).expect("valid live detail");
+        assert_eq!(detail.sxid, "sx_live_01");
+        assert_eq!(detail.name, "学生“在校证明”办理");
+        assert_eq!(detail.phone, None);
+        assert!(detail.is_favorited);
+        assert_eq!(detail.summary.as_deref(), Some("用于证明学生在校学籍状态…"));
+        assert_eq!(
+            detail.english_summary.as_deref(),
+            Some("Proof of active enrollment.")
+        );
+        assert_eq!(detail.materials.as_deref(), Some("学生证原件 或身份证"));
+        assert_eq!(
+            detail.english_materials.as_deref(),
+            Some("Student ID or National ID")
+        );
+        assert_eq!(
+            detail.full_guide_html.as_deref(),
+            Some("<p>详细办事指南内容</p>")
+        );
+        assert_eq!(detail.notes.as_deref(), Some("请提前—预约"));
+        assert_eq!(detail.processing_time_limit.as_deref(), Some("2个工作日内"));
+        assert_eq!(
+            detail.working_hours.as_deref(),
+            Some("周一至周五 8:00-17:00")
+        );
+        assert_eq!(detail.assisting_departments, vec!["教务处", "研究生院"]);
+        assert_eq!(detail.target_roles, vec!["本科生", "研究生"]);
+        assert_eq!(detail.business_categories, vec!["学籍证明"]);
+        assert_eq!(detail.updated_at.as_deref(), Some("2026-11-20 14:30:00"));
+        assert_eq!(
+            detail.handling_status,
+            Some(ServiceHallHandlingStatus::Available)
+        );
+        assert_eq!(
+            detail.window_badges,
+            vec![ServiceHallWindowBadge {
+                area: "窗口服务区".to_owned(),
+                window_code: Some("C5".to_owned()),
+            }]
+        );
+
+        assert_eq!(detail.process_steps.len(), 2);
+        assert_eq!(detail.process_steps[0].id.as_deref(), Some("step_01"));
+        assert_eq!(detail.process_steps[0].order, Some(1));
+        assert_eq!(detail.process_steps[0].title, "在线提交申请");
+        assert_eq!(
+            detail.process_steps[0].description.as_deref(),
+            Some("登录服务大厅填写表单")
+        );
+        assert_eq!(
+            detail.process_steps[0].english_title.as_deref(),
+            Some("Submit Online")
+        );
+        assert_eq!(
+            detail.process_steps[0].english_description.as_deref(),
+            Some("Fill in the online form")
+        );
+
+        assert_eq!(detail.attachments.len(), 2);
+        let tpl = &detail.attachments[0];
+        assert_eq!(tpl.file_id, "file_tpl_1");
+        assert_eq!(tpl.name, "在校证明申请表.docx");
+        assert_eq!(
+            tpl.category,
+            Some(ServiceHallAttachmentCategory::MaterialTemplate)
+        );
+        assert_eq!(tpl.kind, Some(ServiceHallAttachmentKind::FileDownload));
+        assert_eq!(
+            tpl.download_url,
+            "https://info.tsinghua.edu.cn/b/info/wj/download/file_tpl_1"
+        );
+        assert_eq!(
+            tpl.preview_url.as_deref(),
+            Some("https://info.tsinghua.edu.cn/f/wj/openNewWindow?fileId=file_tpl_1")
+        );
+
+        let ext = &detail.attachments[1];
+        assert_eq!(ext.file_id, "file_ext_2");
+        assert_eq!(ext.name, "管理办法参考");
+        assert_eq!(
+            ext.category,
+            Some(ServiceHallAttachmentCategory::ReferenceDocument)
+        );
+        assert_eq!(ext.kind, Some(ServiceHallAttachmentKind::OnlineLink));
+        assert_eq!(ext.download_url, "https://www.tsinghua.edu.cn/guide/policy");
+        assert_eq!(ext.preview_url, None);
+        assert_eq!(
+            ext.external_url.as_deref(),
+            Some("https://www.tsinghua.edu.cn/guide/policy")
+        );
+    }
+
+    #[test]
+    fn parses_legacy_service_hall_detail_keys_for_backward_compat() {
+        let legacy_body = r#"{
+            "result":"success",
+            "object":{
+                "sfsc":"1",
+                "sxid":"sx_legacy",
+                "sxmc":"旧版事项",
+                "sxjj":"旧版说明",
+                "blcl":"旧版材料",
+                "blzt":"1",
+                "blbzList":[{"bzmc":"步骤一","bzsm":"内容一"}],
+                "fjList":[{"fjid":"f1","fjmc":"附件一.pdf"}]
+            }
+        }"#;
+        let detail = parse_service_hall_detail("sx_legacy", legacy_body).expect("legacy detail");
+        assert!(detail.is_favorited);
+        assert_eq!(detail.summary.as_deref(), Some("旧版说明"));
+        assert_eq!(detail.materials.as_deref(), Some("旧版材料"));
+        assert_eq!(
+            detail.handling_status,
+            Some(ServiceHallHandlingStatus::GuideOnly)
+        );
+        assert_eq!(detail.process_steps.len(), 1);
+        assert_eq!(detail.process_steps[0].title, "步骤一");
+        assert_eq!(detail.attachments.len(), 1);
+        assert_eq!(
+            detail.attachments[0].download_url,
+            "https://info.tsinghua.edu.cn/b/info/wj/download/f1"
+        );
+    }
+
+    #[test]
+    fn allows_empty_query_for_search_tips_and_parses_live_groups() {
+        assert_eq!(validate_search_tips_query("").unwrap(), "");
+        assert_eq!(validate_search_tips_query("   ").unwrap(), "");
+        assert_eq!(validate_search_tips_query("  成绩单  ").unwrap(), "成绩单");
+        assert!(validate_search_tips_query("bad\nquery").is_err());
+
+        let live_empty_wd = r#"{
+            "result":"success",
+            "object":{
+                "cyfw":[{"sxid":"sx_1","sxmc":"成绩单打印"}],
+                "zjss":["校历"],
+                "djcs":["在读证明","校园卡"]
+            }
+        }"#;
+        let tips = parse_service_search_tips(live_empty_wd).expect("live grouped tips");
+        assert_eq!(tips.len(), 4);
+        assert_eq!(tips[0].category.as_deref(), Some("cyfw"));
+        assert_eq!(tips[0].id.as_deref(), Some("sx_1"));
+        assert_eq!(tips[1].category.as_deref(), Some("zjss"));
+        assert_eq!(tips[2].category.as_deref(), Some("djcs"));
+    }
+
+    #[test]
+    fn builds_service_search_request_with_wd_in_query() {
+        let (form, query) = build_service_search_request("成绩单", 2, 20).expect("valid search");
+        assert_eq!(
+            form,
+            vec![
+                ("page".to_owned(), "2".to_owned()),
+                ("rows".to_owned(), "20".to_owned()),
+            ]
+        );
+        assert_eq!(query, vec![("wd".to_owned(), "成绩单".to_owned())]);
+        assert!(build_service_search_request("   ", 1, 10).is_err());
+        assert!(build_service_search_request("成绩单", 0, 10).is_err());
+    }
+
+    #[test]
+    fn decodes_extended_html_entities() {
+        let raw = "&ldquo;清华&rdquo;&lsquo;服务&rsquo;&mdash;大厅&ndash;指南&hellip;&nbsp;v1";
+        assert_eq!(
+            decode_basic_html_entities(raw),
+            "“清华”‘服务’—大厅–指南… v1"
+        );
+    }
+
+    #[test]
+    fn parses_window_badges_and_handling_status() {
+        assert_eq!(
+            parse_window_badges("窗口服务区&amp;C5&amp;"),
+            vec![ServiceHallWindowBadge {
+                area: "窗口服务区".to_owned(),
+                window_code: Some("C5".to_owned()),
+            }]
+        );
+        assert_eq!(
+            parse_window_badges("窗口服务区&amp;C5&amp;，综合区&amp;A1&amp;"),
+            vec![
+                ServiceHallWindowBadge {
+                    area: "窗口服务区".to_owned(),
+                    window_code: Some("C5".to_owned()),
+                },
+                ServiceHallWindowBadge {
+                    area: "综合区".to_owned(),
+                    window_code: Some("A1".to_owned()),
+                },
+            ]
+        );
+        assert_eq!(
+            parse_window_badges("自助区"),
+            vec![ServiceHallWindowBadge {
+                area: "自助区".to_owned(),
+                window_code: None,
+            }]
+        );
+        assert!(parse_window_badges("null").is_empty());
+
+        assert_eq!(
+            ServiceHallHandlingStatus::from_blzt("1"),
+            Some(ServiceHallHandlingStatus::GuideOnly)
+        );
+        assert_eq!(
+            ServiceHallHandlingStatus::from_blzt("2"),
+            Some(ServiceHallHandlingStatus::EntryDisabled)
+        );
+        assert_eq!(
+            ServiceHallHandlingStatus::from_blzt("3"),
+            Some(ServiceHallHandlingStatus::Available)
+        );
+        assert_eq!(ServiceHallHandlingStatus::from_blzt("null"), None);
+    }
+
+    #[test]
+    fn builds_service_init_code_form_with_optional_yhlbm() {
+        assert_eq!(build_service_init_code_form(None).unwrap(), vec![]);
+        assert_eq!(build_service_init_code_form(Some("  ")).unwrap(), vec![]);
+        assert_eq!(
+            build_service_init_code_form(Some("01")).unwrap(),
+            vec![("yhlbm".to_owned(), "01".to_owned())]
+        );
+    }
+
+    #[test]
+    fn builds_and_validates_feedback_form() {
+        assert_eq!(
+            ServiceHallFeedbackRating::from_wire("complex").unwrap(),
+            ServiceHallFeedbackRating::Complex
+        );
+        assert!(ServiceHallFeedbackRating::from_wire("bad").is_err());
+
+        let form = build_service_hall_feedback_form(
+            "sx_01",
+            ServiceHallFeedbackRating::Good,
+            Some("流程清晰"),
+        )
+        .expect("valid feedback");
+        assert_eq!(
+            form,
+            vec![
+                ("sxid".to_owned(), "sx_01".to_owned()),
+                ("fknr".to_owned(), "good".to_owned()),
+                ("fkbc".to_owned(), "流程清晰".to_owned()),
+            ]
+        );
+
+        let exact_200 = "字".repeat(200);
+        assert!(
+            build_service_hall_feedback_form(
+                "sx_01",
+                ServiceHallFeedbackRating::Improve,
+                Some(&exact_200)
+            )
+            .is_ok()
+        );
+        let over_200 = "字".repeat(201);
+        assert!(matches!(
+            build_service_hall_feedback_form(
+                "sx_01",
+                ServiceHallFeedbackRating::Other,
+                Some(&over_200)
+            ),
+            Err(InfoServiceHallError::InvalidInput { field: "fkbc", .. })
+        ));
+    }
+
+    #[test]
+    fn builds_and_validates_detail_log_form() {
+        let default_form =
+            build_service_hall_detail_log_form("sx_01", None, None).expect("default log form");
+        assert_eq!(
+            default_form,
+            vec![
+                ("sxid".to_owned(), "sx_01".to_owned()),
+                (
+                    "url".to_owned(),
+                    "https://info.tsinghua.edu.cn/f/service/detail/sx_01".to_owned()
+                ),
+                ("reqtype".to_owned(), "pc".to_owned()),
+            ]
+        );
+
+        let custom_form = build_service_hall_detail_log_form(
+            "sx_01",
+            Some("https://info.tsinghua.edu.cn/f/service/detail/sx_01?from=search"),
+            Some("mobile"),
+        )
+        .expect("custom log form");
+        assert_eq!(custom_form[2], ("reqtype".to_owned(), "mobile".to_owned()));
+        assert!(build_service_hall_detail_log_form("../bad", None, None).is_err());
+    }
+
+    #[test]
+    fn parses_service_hall_online_launch_online_and_offline() {
+        let desc_json = r#"{
+            "result":"success",
+            "object":{
+                "yyfwid":"yyfw_100",
+                "yyfwmc":"在线证明系统",
+                "yyfwjs":"提供自助证明开具",
+                "fzbmmc":"教务处"
+            }
+        }"#;
+        let redirect_json = r#"{
+            "result":"success",
+            "object":{
+                "roamingurl":"https://info.tsinghua.edu.cn/roam?ticket=abc",
+                "nexturl":"https://cert.tsinghua.edu.cn/apply"
+            }
+        }"#;
+        let launch =
+            parse_service_hall_online_launch("yyfw_100", Some(desc_json), Some(redirect_json))
+                .expect("online launch");
+        assert_eq!(launch.app_id, "yyfw_100");
+        assert!(launch.is_online);
+        assert_eq!(
+            launch.roaming_url.as_deref(),
+            Some("https://info.tsinghua.edu.cn/roam?ticket=abc")
+        );
+        assert_eq!(
+            launch.next_url.as_deref(),
+            Some("https://cert.tsinghua.edu.cn/apply")
+        );
+        assert_eq!(
+            launch.intro_url.as_deref(),
+            Some("https://info.tsinghua.edu.cn/b/yyfw/vyyfwxx/info/portal_fg/teacher/getYyfwjs?yyfwid=yyfw_100")
+        );
+        assert_eq!(
+            launch
+                .app_description
+                .as_ref()
+                .and_then(|d| d.name.as_deref()),
+            Some("在线证明系统")
+        );
+
+        let offline = parse_service_hall_online_launch("yyfw_100", Some(desc_json), None)
+            .expect("offline fallback");
+        assert!(!offline.is_online);
+        assert_eq!(offline.roaming_url, None);
+        assert_eq!(offline.next_url, None);
+        assert!(offline.intro_url.is_some());
+
+        let redirect_q = build_online_app_redirect_query("yyfw_100").expect("redirect query");
+        assert_eq!(
+            redirect_q,
+            vec![
+                ("yyfwid".to_owned(), "yyfw_100".to_owned()),
+                ("machine".to_owned(), "p".to_owned()),
+            ]
+        );
     }
 }
