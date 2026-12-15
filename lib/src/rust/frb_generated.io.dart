@@ -780,6 +780,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<ProgramCourseSetDto> dco_decode_list_program_course_set_dto(dynamic raw);
 
   @protected
+  List<(String, String)> dco_decode_list_record_string_string(dynamic raw);
+
+  @protected
   List<ReservesBookDto> dco_decode_list_reserves_book_dto(dynamic raw);
 
   @protected
@@ -987,6 +990,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ReadSourceDto dco_decode_read_source_dto(dynamic raw);
+
+  @protected
+  (String, String) dco_decode_record_string_string(dynamic raw);
 
   @protected
   ReservesBookDto dco_decode_reserves_book_dto(dynamic raw);
@@ -2039,6 +2045,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  List<(String, String)> sse_decode_list_record_string_string(
+      SseDeserializer deserializer);
+
+  @protected
   List<ReservesBookDto> sse_decode_list_reserves_book_dto(
       SseDeserializer deserializer);
 
@@ -2276,6 +2286,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ReadSourceDto sse_decode_read_source_dto(SseDeserializer deserializer);
+
+  @protected
+  (String, String) sse_decode_record_string_string(
+      SseDeserializer deserializer);
 
   @protected
   ReservesBookDto sse_decode_reserves_book_dto(SseDeserializer deserializer);
@@ -3375,6 +3389,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       List<ProgramCourseSetDto> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_record_string_string(
+      List<(String, String)> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_reserves_book_dto(
       List<ReservesBookDto> self, SseSerializer serializer);
 
@@ -3616,6 +3634,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_read_source_dto(ReadSourceDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_record_string_string(
+      (String, String) self, SseSerializer serializer);
 
   @protected
   void sse_encode_reserves_book_dto(

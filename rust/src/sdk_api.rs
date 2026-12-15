@@ -8463,6 +8463,828 @@ impl ClientHandle {
     }
 
     // -----------------------------------------------------------------------
+    // Wave 2 Full INFO Portal Native Endpoints (47 Methods)
+    // -----------------------------------------------------------------------
+
+    /// Loads filtered unified search counts across news, events, services, and personal items as JSON.
+    pub async fn info_unified_search_counts_filtered_json(
+        &mut self,
+        keyword: String,
+        fbdw: Option<String>,
+        search_type: Option<String>,
+        match_exact: Option<bool>,
+        dwnm: Option<String>,
+        date_type: Option<String>,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .unified_search_counts_filtered(
+                &keyword,
+                fbdw.as_deref(),
+                search_type.as_deref(),
+                match_exact,
+                dwnm.as_deref(),
+                date_type.as_deref(),
+            )
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads all university administration (`xjgfwxx`) departments as JSON.
+    pub async fn info_xjg_departments_json(&mut self) -> Result<String, SdkErrorDto> {
+        let value = self.inner.info_portal().xjg_departments().await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads detailed university administration department guide (`xjgfwxx`) as JSON.
+    pub async fn info_xjg_department_detail_json(
+        &mut self,
+        dwbh: String,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .xjg_department_detail(&dwbh)
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads university administration department staff directory (`xjgfwxx`) as JSON.
+    pub async fn info_xjg_department_directory_json(
+        &mut self,
+        dwbh: String,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .xjg_department_directory(&dwbh)
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Searches university administration service guide (`xjgfwxx`) as JSON.
+    pub async fn info_search_xjg_services_json(
+        &mut self,
+        condition: String,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .search_xjg_services(&condition)
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads read-only INFO meeting rooms list as JSON.
+    pub async fn info_meeting_rooms_json(&mut self) -> Result<String, SdkErrorDto> {
+        let value = self.inner.info_portal().info_meeting_rooms().await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads read-only INFO meeting rooms list with query key-value pairs as JSON.
+    pub async fn info_meeting_rooms_with_query_json(
+        &mut self,
+        query: Vec<(String, String)>,
+    ) -> Result<String, SdkErrorDto> {
+        let refs: Vec<(&str, &str)> = query
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.as_str()))
+            .collect();
+        let value = self
+            .inner
+            .info_portal()
+            .info_meeting_rooms_with_query(&refs)
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads the graduate personal study plan (`个人培养计划`) as JSON.
+    pub async fn info_graduate_personal_plan_json(&mut self) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .graduate_personal_plan()
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads the official INFO school calendar article & notices as JSON.
+    pub async fn info_official_school_calendar_json(&mut self) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .official_info_school_calendar()
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Returns total matching portal application count for a filter query.
+    pub async fn info_portal_app_size(
+        &mut self,
+        category_codes: Vec<String>,
+        department_codes: Vec<String>,
+        subcategory_codes: Vec<String>,
+        role_code: Option<String>,
+        keyword: Option<String>,
+        current_page: u32,
+        page_size: Option<u32>,
+        order: Option<String>,
+    ) -> Result<u64, SdkErrorDto> {
+        let query = thukit_sdk::info_portal_apps::PortalAppListQuery {
+            category_codes,
+            department_codes,
+            subcategory_codes,
+            role_code,
+            keyword,
+            current_page,
+            page_size,
+            order,
+        };
+        let count = self.inner.info_portal().portal_app_size(&query).await?;
+        Ok(count as u64)
+    }
+
+    /// Loads detailed portal app info (`getYyfwInfo`) as JSON.
+    pub async fn info_portal_app_detail_info_json(
+        &mut self,
+        yyfw_id: String,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .portal_app_detail_info(&yyfw_id)
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Checks whether the current INFO portal session is logged in.
+    pub async fn info_check_portal_login(&mut self) -> Result<bool, SdkErrorDto> {
+        self.inner
+            .info_portal()
+            .check_portal_login()
+            .await
+            .map_err(Into::into)
+    }
+
+    /// Loads common portal apps grouped by category (`ywlbm`) as JSON.
+    pub async fn info_common_apps_by_category_json(
+        &mut self,
+        ywlbm: String,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .common_apps_by_category(&ywlbm)
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Submits service hall guide feedback (`good`, `okay`, `complex`, `improve`, `other`).
+    pub async fn info_service_hall_submit_feedback(
+        &mut self,
+        sxid: String,
+        rating: String,
+        comment: Option<String>,
+    ) -> Result<(), SdkErrorDto> {
+        let parsed = match rating.trim().to_ascii_lowercase().as_str() {
+            "good" => thukit_sdk::info_service_hall::ServiceHallFeedbackRating::Good,
+            "okay" => thukit_sdk::info_service_hall::ServiceHallFeedbackRating::Okay,
+            "complex" => thukit_sdk::info_service_hall::ServiceHallFeedbackRating::Complex,
+            "improve" => thukit_sdk::info_service_hall::ServiceHallFeedbackRating::Improve,
+            "other" => thukit_sdk::info_service_hall::ServiceHallFeedbackRating::Other,
+            _ => {
+                return Err(SdkErrorDto {
+                    service: "info_portal".to_owned(),
+                    code: "invalid_input".to_owned(),
+                    retry_after_ms: None,
+                    diagnostic_id: uuid::Uuid::new_v4().to_string(),
+                });
+            }
+        };
+        self.inner
+            .info_portal()
+            .submit_service_hall_feedback(&sxid, parsed, comment.as_deref())
+            .await
+            .map_err(Into::into)
+    }
+
+    /// Records a service hall detail view log entry.
+    pub async fn info_service_hall_record_detail_log(
+        &mut self,
+        sxid: String,
+        url: Option<String>,
+        reqtype: Option<String>,
+    ) -> Result<(), SdkErrorDto> {
+        self.inner
+            .info_portal()
+            .record_service_hall_detail_log(&sxid, url.as_deref(), reqtype.as_deref())
+            .await
+            .map_err(Into::into)
+    }
+
+    /// Resolves online launch / roaming details for a service hall app (`yyfw_id`) as JSON.
+    pub async fn info_service_hall_resolve_online_launch_json(
+        &mut self,
+        yyfw_id: String,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .resolve_service_hall_online_launch(&yyfw_id)
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads a flat list of campus events for a month (`YYYY-MM`) with optional filters as JSON.
+    pub async fn info_events_month_flat_json(
+        &mut self,
+        month: String,
+        cjf: Option<String>,
+        category_code: Option<String>,
+        department_code: Option<String>,
+    ) -> Result<String, SdkErrorDto> {
+        let filter = thukit_sdk::info_events::InfoEventFilter {
+            cjf,
+            category_code,
+            department_code,
+        };
+        let value = self
+            .inner
+            .info_portal()
+            .events_month_flat(&month, &filter)
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads subscribable campus event categories, optionally filtered by department code, as JSON.
+    pub async fn info_subscribe_event_types_json(
+        &mut self,
+        department_code: Option<String>,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .subscribe_event_types(department_code.as_deref())
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads subscribable campus event publishing units, optionally filtered by category code, as JSON.
+    pub async fn info_subscribe_event_units_json(
+        &mut self,
+        category_code: Option<String>,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .subscribe_event_units(category_code.as_deref())
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads hot tags for campus event subscriptions.
+    pub async fn info_event_hot_tags(
+        &mut self,
+        category_code: Option<String>,
+    ) -> Result<Vec<String>, SdkErrorDto> {
+        self.inner
+            .info_portal()
+            .event_hot_tags(category_code.as_deref())
+            .await
+            .map_err(Into::into)
+    }
+
+    /// Edits an existing campus event subscription rule (`dyid`) and returns the result as JSON.
+    pub async fn info_edit_event_subscription_json(
+        &mut self,
+        dyid: String,
+        category_code: Option<String>,
+        department_code: Option<String>,
+        keyword: Option<String>,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .edit_event_subscription(
+                &dyid,
+                category_code.as_deref(),
+                department_code.as_deref(),
+                keyword.as_deref(),
+            )
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads student news main columns (`lmids`) as JSON.
+    pub async fn info_student_main_columns_json(
+        &mut self,
+        lmids: Vec<String>,
+    ) -> Result<String, SdkErrorDto> {
+        let refs: Vec<&str> = lmids.iter().map(String::as_str).collect();
+        let value = self
+            .inner
+            .info_portal()
+            .student_main_columns(&refs)
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads student news right-rail sections for a column (`lmid`) as JSON.
+    pub async fn info_student_right_sections_json(
+        &mut self,
+        lmid: String,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .student_right_sections(&lmid)
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads subscribable news departments for a given column (`lmid`) as JSON.
+    pub async fn info_subscribe_departments_by_column_json(
+        &mut self,
+        lmid: String,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .subscribe_departments_by_column(&lmid)
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads subscribable news columns for a given department (`dwh`) as JSON.
+    pub async fn info_subscribe_columns_by_department_json(
+        &mut self,
+        dwh: String,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .subscribe_columns_by_department(&dwh)
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads today's office notices (`今日办公通知`) as JSON.
+    pub async fn info_today_office_notices_json(&mut self) -> Result<String, SdkErrorDto> {
+        let value = self.inner.info_portal().today_office_notices().await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Submits feedback on an INFO AI translation and returns the write outcome (`accepted`/`refused`/`login_required`/`unrecognized`).
+    pub async fn info_submit_ai_translate_feedback(
+        &mut self,
+        ywid: String,
+        results: String,
+        suggestion: Option<String>,
+    ) -> Result<String, SdkErrorDto> {
+        let outcome = self
+            .inner
+            .info_portal()
+            .submit_ai_translate_feedback(&ywid, &results, suggestion.as_deref())
+            .await?;
+        let label = match outcome {
+            thukit_sdk::info_news::NewsWriteOutcome::Accepted => "accepted",
+            thukit_sdk::info_news::NewsWriteOutcome::Refused => "refused",
+            thukit_sdk::info_news::NewsWriteOutcome::LoginRequired => "login_required",
+            thukit_sdk::info_news::NewsWriteOutcome::Unrecognized => "unrecognized",
+        };
+        Ok(label.to_owned())
+    }
+
+    /// Loads the workbench favorite news preview list as JSON.
+    pub async fn info_workbench_favorite_news_preview_json(
+        &mut self,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .workbench_favorite_news_preview()
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads the workbench subscribed news preview list as JSON.
+    pub async fn info_workbench_subscribed_news_preview_json(
+        &mut self,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .workbench_subscribed_news_preview()
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads the workbench favorite event count for `future` or `past`.
+    pub async fn info_workbench_favorite_event_count(
+        &mut self,
+        window: String,
+    ) -> Result<u64, SdkErrorDto> {
+        let parsed = match window.trim().to_ascii_lowercase().as_str() {
+            "future" => thukit_sdk::info_workbench::InfoFavoriteEventWindow::Future,
+            "past" => thukit_sdk::info_workbench::InfoFavoriteEventWindow::Past,
+            _ => {
+                return Err(SdkErrorDto {
+                    service: "info_portal".to_owned(),
+                    code: "invalid_input".to_owned(),
+                    retry_after_ms: None,
+                    diagnostic_id: uuid::Uuid::new_v4().to_string(),
+                });
+            }
+        };
+        let count = self
+            .inner
+            .info_portal()
+            .workbench_favorite_event_count(parsed)
+            .await?;
+        Ok(count as u64)
+    }
+
+    /// Loads the workbench subscribed events preview list as JSON.
+    pub async fn info_workbench_subscribed_events_preview_json(
+        &mut self,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .workbench_subscribed_events_preview()
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads unified search aggregate hit counts across all scopes as JSON.
+    pub async fn info_search_all_sum_size_json(
+        &mut self,
+        keyword: String,
+        match_exact: bool,
+        search_type: Option<String>,
+        sort_by_time: bool,
+        department_name: Option<String>,
+        department_code: Option<String>,
+        current_page: u32,
+    ) -> Result<String, SdkErrorDto> {
+        let query = build_info_search_query(
+            keyword,
+            match_exact,
+            search_type,
+            sort_by_time,
+            department_name,
+            department_code,
+            current_page,
+        );
+        let value = self
+            .inner
+            .info_portal()
+            .search_all_sum_size(&query)
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads unified search facet buckets for campus news (`XNZX`) types as JSON.
+    pub async fn info_search_facets_xnzx_types_json(
+        &mut self,
+        keyword: String,
+        match_exact: bool,
+        search_type: Option<String>,
+        sort_by_time: bool,
+        department_name: Option<String>,
+        department_code: Option<String>,
+        current_page: u32,
+    ) -> Result<String, SdkErrorDto> {
+        let query = build_info_search_query(
+            keyword,
+            match_exact,
+            search_type,
+            sort_by_time,
+            department_name,
+            department_code,
+            current_page,
+        );
+        let value = self
+            .inner
+            .info_portal()
+            .search_facets_xnzx_types(&query)
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads unified search facet buckets for campus news (`XNZX`) departments as JSON.
+    pub async fn info_search_facets_xnzx_departments_json(
+        &mut self,
+        keyword: String,
+        match_exact: bool,
+        search_type: Option<String>,
+        sort_by_time: bool,
+        department_name: Option<String>,
+        department_code: Option<String>,
+        current_page: u32,
+    ) -> Result<String, SdkErrorDto> {
+        let query = build_info_search_query(
+            keyword,
+            match_exact,
+            search_type,
+            sort_by_time,
+            department_name,
+            department_code,
+            current_page,
+        );
+        let value = self
+            .inner
+            .info_portal()
+            .search_facets_xnzx_departments(&query)
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads unified search facet buckets for campus events (`HDRC`) types as JSON.
+    pub async fn info_search_facets_hdrc_types_json(
+        &mut self,
+        keyword: String,
+        match_exact: bool,
+        search_type: Option<String>,
+        sort_by_time: bool,
+        department_name: Option<String>,
+        department_code: Option<String>,
+        current_page: u32,
+    ) -> Result<String, SdkErrorDto> {
+        let query = build_info_search_query(
+            keyword,
+            match_exact,
+            search_type,
+            sort_by_time,
+            department_name,
+            department_code,
+            current_page,
+        );
+        let value = self
+            .inner
+            .info_portal()
+            .search_facets_hdrc_types(&query)
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads unified search facet buckets for campus events (`HDRC`) departments as JSON.
+    pub async fn info_search_facets_hdrc_departments_json(
+        &mut self,
+        keyword: String,
+        match_exact: bool,
+        search_type: Option<String>,
+        sort_by_time: bool,
+        department_name: Option<String>,
+        department_code: Option<String>,
+        current_page: u32,
+    ) -> Result<String, SdkErrorDto> {
+        let query = build_info_search_query(
+            keyword,
+            match_exact,
+            search_type,
+            sort_by_time,
+            department_name,
+            department_code,
+            current_page,
+        );
+        let value = self
+            .inner
+            .info_portal()
+            .search_facets_hdrc_departments(&query)
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads unified search facet buckets for portal apps (`YYFW`) types as JSON.
+    pub async fn info_search_facets_yyfw_types_json(
+        &mut self,
+        keyword: String,
+        match_exact: bool,
+        search_type: Option<String>,
+        sort_by_time: bool,
+        department_name: Option<String>,
+        department_code: Option<String>,
+        current_page: u32,
+    ) -> Result<String, SdkErrorDto> {
+        let query = build_info_search_query(
+            keyword,
+            match_exact,
+            search_type,
+            sort_by_time,
+            department_name,
+            department_code,
+            current_page,
+        );
+        let value = self
+            .inner
+            .info_portal()
+            .search_facets_yyfw_types(&query)
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads unified search facet buckets for portal apps (`YYFW`) departments as JSON.
+    pub async fn info_search_facets_yyfw_departments_json(
+        &mut self,
+        keyword: String,
+        match_exact: bool,
+        search_type: Option<String>,
+        sort_by_time: bool,
+        department_name: Option<String>,
+        department_code: Option<String>,
+        current_page: u32,
+    ) -> Result<String, SdkErrorDto> {
+        let query = build_info_search_query(
+            keyword,
+            match_exact,
+            search_type,
+            sort_by_time,
+            department_name,
+            department_code,
+            current_page,
+        );
+        let value = self
+            .inner
+            .info_portal()
+            .search_facets_yyfw_departments(&query)
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads unified search facet buckets for personal scope types as JSON.
+    pub async fn info_search_facets_personal_types_json(
+        &mut self,
+        keyword: String,
+        match_exact: bool,
+        search_type: Option<String>,
+        sort_by_time: bool,
+        department_name: Option<String>,
+        department_code: Option<String>,
+        current_page: u32,
+    ) -> Result<String, SdkErrorDto> {
+        let query = build_info_search_query(
+            keyword,
+            match_exact,
+            search_type,
+            sort_by_time,
+            department_name,
+            department_code,
+            current_page,
+        );
+        let value = self
+            .inner
+            .info_portal()
+            .search_facets_personal_types(&query)
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads unified search facet buckets for personal scope departments as JSON.
+    pub async fn info_search_facets_personal_departments_json(
+        &mut self,
+        keyword: String,
+        match_exact: bool,
+        search_type: Option<String>,
+        sort_by_time: bool,
+        department_name: Option<String>,
+        department_code: Option<String>,
+        current_page: u32,
+    ) -> Result<String, SdkErrorDto> {
+        let query = build_info_search_query(
+            keyword,
+            match_exact,
+            search_type,
+            sort_by_time,
+            department_name,
+            department_code,
+            current_page,
+        );
+        let value = self
+            .inner
+            .info_portal()
+            .search_facets_personal_departments(&query)
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Sets the INFO portal homepage preference (`my_workbench`/`wdgzt`, `student_services`/`xsyyfw`, `default`/`1`, or custom).
+    pub async fn info_set_homepage_preference(
+        &mut self,
+        homepage: String,
+    ) -> Result<(), SdkErrorDto> {
+        let trimmed = homepage.trim();
+        let pref = match trimmed.to_ascii_lowercase().as_str() {
+            "my_workbench" | "wdgzt" => {
+                thukit_sdk::info_workbench::InfoHomepagePreference::MyWorkbench
+            }
+            "student_services" | "xsyyfw" => {
+                thukit_sdk::info_workbench::InfoHomepagePreference::StudentServices
+            }
+            "default" | "1" => thukit_sdk::info_workbench::InfoHomepagePreference::Default,
+            _ => thukit_sdk::info_workbench::InfoHomepagePreference::Custom(trimmed.to_owned()),
+        };
+        self.inner
+            .info_portal()
+            .set_homepage_preference(&pref)
+            .await
+            .map_err(Into::into)
+    }
+
+    /// Resolves a department sub-site route ID or URL as JSON.
+    pub async fn info_resolve_department_route_json(
+        &mut self,
+        route_id_or_url: String,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .resolve_department_route(&route_id_or_url)
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads a department sub-site template (`code`) as JSON.
+    pub async fn info_department_template_json(
+        &mut self,
+        code: String,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .department_template(&code)
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads department sub-site sidebar links for article IDs (`xxids`) as JSON.
+    pub async fn info_department_sidebar_links_json(
+        &mut self,
+        xxids: Vec<String>,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .department_sidebar_links(&xxids)
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads articles for a department sub-site column as JSON.
+    pub async fn info_department_column_articles_json(
+        &mut self,
+        code: String,
+        lmid: String,
+        lmmc: String,
+        dwh: String,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .department_column_articles(&code, &lmid, &lmmc, &dwh)
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads a paginated department sub-site news list as JSON.
+    pub async fn info_department_news_page_json(
+        &mut self,
+        code: String,
+        lmid: Option<String>,
+        current_page: u32,
+        length: u32,
+        xxflid: Option<String>,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .department_news_page(
+                &code,
+                lmid.as_deref(),
+                current_page,
+                length,
+                xxflid.as_deref(),
+            )
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Loads a paginated department sub-site apps list as JSON.
+    pub async fn info_department_apps_page_json(
+        &mut self,
+        code: String,
+        current_page: u32,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .info_portal()
+            .department_apps_page(&code, current_page)
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    // -----------------------------------------------------------------------
     // Wave 1 Extended Classroom, Assessment, and Finance (Bank) Reads
     // -----------------------------------------------------------------------
 
@@ -10133,7 +10955,7 @@ pub struct CampusWebViewEntryDto {
     pub url: String,
 }
 
-/// Returns all 10 canonical WebView-only entries for high-risk campus flows.
+/// Returns all 78 canonical WebView-only entries for high-risk campus flows.
 pub fn canonical_webview_entries() -> Vec<CampusWebViewEntryDto> {
     thukit_sdk::webview::canonical_webview_entries()
         .iter()
@@ -10234,6 +11056,34 @@ fn serialize_portal_json<T: serde::Serialize>(value: &T) -> Result<String, SdkEr
         retry_after_ms: None,
         diagnostic_id: uuid::Uuid::new_v4().to_string(),
     })
+}
+
+fn build_info_search_query(
+    keyword: String,
+    match_exact: bool,
+    search_type: Option<String>,
+    sort_by_time: bool,
+    department_name: Option<String>,
+    department_code: Option<String>,
+    current_page: u32,
+) -> thukit_sdk::info_workbench::InfoSearchQuery {
+    let parsed_type = match search_type
+        .as_deref()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("title") | Some("btsearch") => thukit_sdk::info_workbench::InfoSearchType::Title,
+        _ => thukit_sdk::info_workbench::InfoSearchType::FullText,
+    };
+    thukit_sdk::info_workbench::InfoSearchQuery {
+        keyword,
+        match_exact,
+        search_type: parsed_type,
+        sort_by_time,
+        department_name,
+        department_code,
+        current_page: if current_page == 0 { 1 } else { current_page },
+    }
 }
 
 /// One laundry building as the bridge reports it.

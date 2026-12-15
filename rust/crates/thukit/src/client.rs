@@ -2786,6 +2786,372 @@ impl InfoPortalClient<'_> {
     ) -> Result<Vec<crate::info_department::DepartmentDirectoryEntry>, Error> {
         self.inner.department_directory().await
     }
+
+    // --- Wave 2 Full INFO Portal Additions ---
+
+    pub async fn unified_search_counts_filtered(
+        &mut self,
+        keyword: &str,
+        fbdw: Option<&str>,
+        search_type: Option<&str>,
+        match_exact: Option<bool>,
+        dwnm: Option<&str>,
+        date_type: Option<&str>,
+    ) -> Result<crate::info_portal_apps::PortalUnifiedSearchCounts, Error> {
+        self.inner
+            .unified_search_counts_filtered(
+                keyword,
+                fbdw,
+                search_type,
+                match_exact,
+                dwnm,
+                date_type,
+            )
+            .await
+    }
+
+    pub async fn xjg_departments(
+        &mut self,
+    ) -> Result<Vec<crate::xjgfwxx_read::XjgDepartmentSummary>, Error> {
+        self.inner.xjg_departments().await
+    }
+
+    pub async fn xjg_department_detail(
+        &mut self,
+        dwbh: &str,
+    ) -> Result<crate::xjgfwxx_read::XjgDepartmentDetail, Error> {
+        self.inner.xjg_department_detail(dwbh).await
+    }
+
+    pub async fn xjg_department_directory(
+        &mut self,
+        dwbh: &str,
+    ) -> Result<crate::xjgfwxx_read::XjgDepartmentDirectory, Error> {
+        self.inner.xjg_department_directory(dwbh).await
+    }
+
+    pub async fn search_xjg_services(
+        &mut self,
+        condition: &str,
+    ) -> Result<crate::xjgfwxx_read::XjgServiceSearchResult, Error> {
+        self.inner.search_xjg_services(condition).await
+    }
+
+    pub async fn info_meeting_rooms(
+        &mut self,
+    ) -> Result<crate::info_meeting_room_read::InfoMeetingRoomList, Error> {
+        self.inner.info_meeting_rooms().await
+    }
+
+    pub async fn info_meeting_rooms_with_query(
+        &mut self,
+        query: &[(&str, &str)],
+    ) -> Result<crate::info_meeting_room_read::InfoMeetingRoomList, Error> {
+        self.inner.info_meeting_rooms_with_query(query).await
+    }
+
+    pub async fn graduate_personal_plan(
+        &mut self,
+    ) -> Result<crate::program::GraduatePersonalPlan, Error> {
+        self.inner.graduate_personal_plan().await
+    }
+
+    pub async fn official_info_school_calendar(
+        &mut self,
+    ) -> Result<crate::school_calendar::OfficialSchoolCalendarInfo, Error> {
+        self.inner.official_info_school_calendar().await
+    }
+
+    pub async fn portal_app_size(
+        &mut self,
+        query: &crate::info_portal_apps::PortalAppListQuery,
+    ) -> Result<usize, Error> {
+        self.inner.portal_app_size(query).await
+    }
+
+    pub async fn portal_app_detail_info(
+        &mut self,
+        yyfw_id: &str,
+    ) -> Result<crate::info_portal_apps::PortalAppDetailInfo, Error> {
+        self.inner.portal_app_detail_info(yyfw_id).await
+    }
+
+    pub async fn check_portal_login(&mut self) -> Result<bool, Error> {
+        self.inner.check_portal_login().await
+    }
+
+    pub async fn common_apps_by_category(
+        &mut self,
+        ywlbm: &str,
+    ) -> Result<Vec<crate::info_portal_apps::PortalAppCategoryGroup>, Error> {
+        self.inner.common_apps_by_category(ywlbm).await
+    }
+
+    pub async fn submit_service_hall_feedback(
+        &mut self,
+        sxid: &str,
+        rating: crate::info_service_hall::ServiceHallFeedbackRating,
+        comment: Option<&str>,
+    ) -> Result<(), Error> {
+        self.inner
+            .submit_service_hall_feedback(sxid, rating, comment)
+            .await
+    }
+
+    pub async fn record_service_hall_detail_log(
+        &mut self,
+        sxid: &str,
+        url: Option<&str>,
+        reqtype: Option<&str>,
+    ) -> Result<(), Error> {
+        self.inner
+            .record_service_hall_detail_log(sxid, url, reqtype)
+            .await
+    }
+
+    pub async fn resolve_service_hall_online_launch(
+        &mut self,
+        yyfw_id: &str,
+    ) -> Result<crate::info_service_hall::InfoServiceHallOnlineLaunch, Error> {
+        self.inner
+            .resolve_service_hall_online_launch(yyfw_id)
+            .await
+    }
+
+    pub async fn events_month_flat(
+        &mut self,
+        month: &str,
+        filter: &crate::info_events::InfoEventFilter,
+    ) -> Result<Vec<crate::info_events::InfoEventItem>, Error> {
+        self.inner.events_month_flat(month, filter).await
+    }
+
+    pub async fn subscribe_event_types(
+        &mut self,
+        department_code: Option<&str>,
+    ) -> Result<Vec<crate::info_events::InfoEventCategoryOption>, Error> {
+        self.inner.subscribe_event_types(department_code).await
+    }
+
+    pub async fn subscribe_event_units(
+        &mut self,
+        category_code: Option<&str>,
+    ) -> Result<Vec<crate::info_events::InfoEventDepartmentOption>, Error> {
+        self.inner.subscribe_event_units(category_code).await
+    }
+
+    pub async fn event_hot_tags(
+        &mut self,
+        category_code: Option<&str>,
+    ) -> Result<Vec<String>, Error> {
+        self.inner.event_hot_tags(category_code).await
+    }
+
+    pub async fn edit_event_subscription(
+        &mut self,
+        dyid: &str,
+        category_code: Option<&str>,
+        department_code: Option<&str>,
+        keyword: Option<&str>,
+    ) -> Result<crate::info_events::InfoEventWriteResult, Error> {
+        self.inner
+            .edit_event_subscription(dyid, category_code, department_code, keyword)
+            .await
+    }
+
+    pub async fn student_main_columns(
+        &mut self,
+        lmids: &[&str],
+    ) -> Result<Vec<crate::info_news::NewsColumnItem>, Error> {
+        self.inner.student_main_columns(lmids).await
+    }
+
+    pub async fn student_right_sections(
+        &mut self,
+        lmid: &str,
+    ) -> Result<Vec<crate::info_news::NewsStudentRightItem>, Error> {
+        self.inner.student_right_sections(lmid).await
+    }
+
+    pub async fn subscribe_departments_by_column(
+        &mut self,
+        lmid: &str,
+    ) -> Result<Vec<crate::info_news::NewsDepartmentOption>, Error> {
+        self.inner.subscribe_departments_by_column(lmid).await
+    }
+
+    pub async fn subscribe_columns_by_department(
+        &mut self,
+        dwh: &str,
+    ) -> Result<Vec<crate::info_news::NewsColumnItem>, Error> {
+        self.inner.subscribe_columns_by_department(dwh).await
+    }
+
+    pub async fn today_office_notices(
+        &mut self,
+    ) -> Result<Vec<crate::info_news::NewsTodayOfficeNotice>, Error> {
+        self.inner.today_office_notices().await
+    }
+
+    pub async fn submit_ai_translate_feedback(
+        &mut self,
+        ywid: &str,
+        results: &str,
+        suggestion: Option<&str>,
+    ) -> Result<crate::info_news::NewsWriteOutcome, Error> {
+        self.inner
+            .submit_ai_translate_feedback(ywid, results, suggestion)
+            .await
+    }
+
+    pub async fn workbench_favorite_news_preview(
+        &mut self,
+    ) -> Result<Vec<crate::info_workbench::InfoWorkbenchNewsPreviewItem>, Error> {
+        self.inner.workbench_favorite_news_preview().await
+    }
+
+    pub async fn workbench_subscribed_news_preview(
+        &mut self,
+    ) -> Result<Vec<crate::info_workbench::InfoWorkbenchNewsPreviewItem>, Error> {
+        self.inner.workbench_subscribed_news_preview().await
+    }
+
+    pub async fn workbench_favorite_event_count(
+        &mut self,
+        window: crate::info_workbench::InfoFavoriteEventWindow,
+    ) -> Result<usize, Error> {
+        self.inner.workbench_favorite_event_count(window).await
+    }
+
+    pub async fn workbench_subscribed_events_preview(
+        &mut self,
+    ) -> Result<Vec<crate::info_workbench::InfoWorkbenchEventPreviewItem>, Error> {
+        self.inner.workbench_subscribed_events_preview().await
+    }
+
+    pub async fn search_all_sum_size(
+        &mut self,
+        query: &crate::info_workbench::InfoSearchQuery,
+    ) -> Result<crate::info_workbench::InfoSearchAllSumSize, Error> {
+        self.inner.search_all_sum_size(query).await
+    }
+
+    pub async fn search_facets_xnzx_types(
+        &mut self,
+        query: &crate::info_workbench::InfoSearchQuery,
+    ) -> Result<Vec<crate::info_workbench::InfoSearchFacetBucket>, Error> {
+        self.inner.search_facets_xnzx_types(query).await
+    }
+
+    pub async fn search_facets_xnzx_departments(
+        &mut self,
+        query: &crate::info_workbench::InfoSearchQuery,
+    ) -> Result<Vec<crate::info_workbench::InfoSearchFacetBucket>, Error> {
+        self.inner.search_facets_xnzx_departments(query).await
+    }
+
+    pub async fn search_facets_hdrc_types(
+        &mut self,
+        query: &crate::info_workbench::InfoSearchQuery,
+    ) -> Result<Vec<crate::info_workbench::InfoSearchFacetBucket>, Error> {
+        self.inner.search_facets_hdrc_types(query).await
+    }
+
+    pub async fn search_facets_hdrc_departments(
+        &mut self,
+        query: &crate::info_workbench::InfoSearchQuery,
+    ) -> Result<Vec<crate::info_workbench::InfoSearchFacetBucket>, Error> {
+        self.inner.search_facets_hdrc_departments(query).await
+    }
+
+    pub async fn search_facets_yyfw_types(
+        &mut self,
+        query: &crate::info_workbench::InfoSearchQuery,
+    ) -> Result<Vec<crate::info_workbench::InfoSearchFacetBucket>, Error> {
+        self.inner.search_facets_yyfw_types(query).await
+    }
+
+    pub async fn search_facets_yyfw_departments(
+        &mut self,
+        query: &crate::info_workbench::InfoSearchQuery,
+    ) -> Result<Vec<crate::info_workbench::InfoSearchFacetBucket>, Error> {
+        self.inner.search_facets_yyfw_departments(query).await
+    }
+
+    pub async fn search_facets_personal_types(
+        &mut self,
+        query: &crate::info_workbench::InfoSearchQuery,
+    ) -> Result<Vec<crate::info_workbench::InfoSearchFacetBucket>, Error> {
+        self.inner.search_facets_personal_types(query).await
+    }
+
+    pub async fn search_facets_personal_departments(
+        &mut self,
+        query: &crate::info_workbench::InfoSearchQuery,
+    ) -> Result<Vec<crate::info_workbench::InfoSearchFacetBucket>, Error> {
+        self.inner.search_facets_personal_departments(query).await
+    }
+
+    pub async fn set_homepage_preference(
+        &mut self,
+        homepage: &crate::info_workbench::InfoHomepagePreference,
+    ) -> Result<(), Error> {
+        self.inner.set_homepage_preference(homepage).await
+    }
+
+    pub async fn resolve_department_route(
+        &mut self,
+        route_id_or_url: &str,
+    ) -> Result<crate::info_department::DepartmentRouteResolution, Error> {
+        self.inner.resolve_department_route(route_id_or_url).await
+    }
+
+    pub async fn department_template(
+        &mut self,
+        code: &str,
+    ) -> Result<crate::info_department::DepartmentTemplate, Error> {
+        self.inner.department_template(code).await
+    }
+
+    pub async fn department_sidebar_links(
+        &mut self,
+        xxids: &[String],
+    ) -> Result<Vec<crate::info_department::DepartmentSidebarLink>, Error> {
+        self.inner.department_sidebar_links(xxids).await
+    }
+
+    pub async fn department_column_articles(
+        &mut self,
+        code: &str,
+        lmid: &str,
+        lmmc: &str,
+        dwh: &str,
+    ) -> Result<Vec<crate::info_department::DepartmentColumnArticle>, Error> {
+        self.inner
+            .department_column_articles(code, lmid, lmmc, dwh)
+            .await
+    }
+
+    pub async fn department_news_page(
+        &mut self,
+        code: &str,
+        lmid: Option<&str>,
+        current_page: u32,
+        length: u32,
+        xxflid: Option<&str>,
+    ) -> Result<crate::info_department::DepartmentNewsPage, Error> {
+        self.inner
+            .department_news_page(code, lmid, current_page, length, xxflid)
+            .await
+    }
+
+    pub async fn department_apps_page(
+        &mut self,
+        code: &str,
+        current_page: u32,
+    ) -> Result<crate::info_department::DepartmentAppsPage, Error> {
+        self.inner.department_apps_page(code, current_page).await
+    }
 }
 
 /// Public & logistics campus read-only client facade.

@@ -342,7 +342,8 @@ pub mod program {
     pub use crate::client::ProgramClient;
     pub use thukit_engine::program_read::{
         CourseCompletion, CourseFull, CourseSetCompletion, CourseSetFull, CourseSetKind,
-        CourseState, FullProgram, ProgramCompletion,
+        CourseState, FullProgram, GraduatePersonalPlan, GraduatePersonalPlanCourse,
+        ProgramCompletion,
     };
 }
 
@@ -808,6 +809,28 @@ pub mod campus_extras_read {
 /// search history, and filter tree types, URL helpers, and parsers.
 pub mod info_service_hall {
     pub use thukit_engine::info_service_hall::*;
+}
+
+/// INFO Portal news column, office notice, and write-outcome types.
+pub mod info_news {
+    pub use thukit_engine::info_news::*;
+}
+
+/// Tsinghua university administration service guide & directory (`xjgfwxx.tsinghua.edu.cn`).
+pub mod xjgfwxx_read {
+    pub use thukit_engine::xjgfwxx_read::*;
+}
+
+/// INFO Portal read-only meeting room directory types.
+pub mod info_meeting_room_read {
+    pub use thukit_engine::info_meeting_room_read::*;
+}
+
+/// Official INFO school calendar article & notice types.
+pub mod school_calendar {
+    pub use thukit_engine::school_calendar::{
+        OfficialSchoolCalendarInfo, OfficialSchoolCalendarNotice,
+    };
 }
 
 /// INFO Portal client facade.

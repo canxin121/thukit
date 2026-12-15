@@ -70,6 +70,9 @@ class InfoWorkbenchTodoGroup {
     required this.count,
     required this.updatedAt,
     required List<InfoWorkbenchTodoItem> items,
+    this.todoType = '',
+    this.moduleId = '',
+    this.iconId = '',
   }) : items = List.unmodifiable(items);
 
   factory InfoWorkbenchTodoGroup.fromJson(Map<String, dynamic> json) =>
@@ -82,6 +85,9 @@ class InfoWorkbenchTodoGroup {
         count: (json['count'] as num?)?.toInt() ?? 0,
         updatedAt: json['updated_at'] as String? ?? '',
         items: _decodeList(json['items'], InfoWorkbenchTodoItem.fromJson),
+        todoType: json['todo_type'] as String? ?? '',
+        moduleId: json['module_id'] as String? ?? '',
+        iconId: json['icon_id'] as String? ?? '',
       );
 
   final String id;
@@ -92,6 +98,9 @@ class InfoWorkbenchTodoGroup {
   final int count;
   final String updatedAt;
   final List<InfoWorkbenchTodoItem> items;
+  final String todoType;
+  final String moduleId;
+  final String iconId;
 }
 
 /// A countdown/deadline entry on the INFO workbench.
@@ -103,6 +112,15 @@ class InfoWorkbenchDeadline {
     required this.daysRemaining,
     required this.datePrefix,
     required this.dateSuffix,
+    this.id = '',
+    this.titleEn = '',
+    this.contentEn = '',
+    this.urlEn = '',
+    this.departmentCode = '',
+    this.startRemindAtMs,
+    this.startAtMs,
+    this.inProgressDeadlineMs,
+    this.deadlineMs,
   });
 
   factory InfoWorkbenchDeadline.fromJson(Map<String, dynamic> json) =>
@@ -113,6 +131,16 @@ class InfoWorkbenchDeadline {
         daysRemaining: (json['days_remaining'] as num?)?.toInt() ?? 0,
         datePrefix: json['date_prefix'] as String? ?? '',
         dateSuffix: json['date_suffix'] as String? ?? '',
+        id: json['id'] as String? ?? '',
+        titleEn: json['title_en'] as String? ?? '',
+        contentEn: json['content_en'] as String? ?? '',
+        urlEn: json['url_en'] as String? ?? '',
+        departmentCode: json['department_code'] as String? ?? '',
+        startRemindAtMs: (json['start_remind_at_ms'] as num?)?.toInt(),
+        startAtMs: (json['start_at_ms'] as num?)?.toInt(),
+        inProgressDeadlineMs:
+            (json['in_progress_deadline_ms'] as num?)?.toInt(),
+        deadlineMs: (json['deadline_ms'] as num?)?.toInt(),
       );
 
   final String title;
@@ -121,6 +149,15 @@ class InfoWorkbenchDeadline {
   final int daysRemaining;
   final String datePrefix;
   final String dateSuffix;
+  final String id;
+  final String titleEn;
+  final String contentEn;
+  final String urlEn;
+  final String departmentCode;
+  final int? startRemindAtMs;
+  final int? startAtMs;
+  final int? inProgressDeadlineMs;
+  final int? deadlineMs;
 }
 
 /// One portal message summary entry.
@@ -338,11 +375,15 @@ class InfoEventItem {
     this.organizer,
     this.publisherCode,
     this.publisherName,
+    this.departmentEn,
     this.summaryText,
     List<String> tags = const <String>[],
     this.isFavorited = false,
     this.isSubscribed = false,
     this.coverFileId,
+    this.eventTypeEn,
+    this.onlineUrl,
+    this.handoutUrl,
   }) : tags = List.unmodifiable(tags);
 
   factory InfoEventItem.fromJson(Map<String, dynamic> json) => InfoEventItem(
@@ -351,6 +392,7 @@ class InfoEventItem {
         titleEn: json['title_en'] as String?,
         categoryCode: json['category_code'] as String?,
         categoryName: json['category_name'] as String?,
+        eventTypeEn: json['event_type_en'] as String?,
         date: json['date'] as String? ?? '',
         startTime: json['start_time'] as String?,
         endTime: json['end_time'] as String?,
@@ -359,11 +401,14 @@ class InfoEventItem {
         organizer: json['organizer'] as String?,
         publisherCode: json['publisher_code'] as String?,
         publisherName: json['publisher_name'] as String?,
+        departmentEn: json['department_en'] as String?,
         summaryText: json['summary_text'] as String?,
         tags: _decodeStringList(json['tags']),
         isFavorited: json['is_favorited'] as bool? ?? false,
         isSubscribed: json['is_subscribed'] as bool? ?? false,
         coverFileId: json['cover_file_id'] as String?,
+        onlineUrl: json['online_url'] as String?,
+        handoutUrl: json['handout_url'] as String?,
       );
 
   Map<String, dynamic> toJson() => <String, dynamic>{
@@ -372,6 +417,7 @@ class InfoEventItem {
         'title_en': titleEn,
         'category_code': categoryCode,
         'category_name': categoryName,
+        'event_type_en': eventTypeEn,
         'date': date,
         'start_time': startTime,
         'end_time': endTime,
@@ -380,11 +426,14 @@ class InfoEventItem {
         'organizer': organizer,
         'publisher_code': publisherCode,
         'publisher_name': publisherName,
+        'department_en': departmentEn,
         'summary_text': summaryText,
         'tags': tags,
         'is_favorited': isFavorited,
         'is_subscribed': isSubscribed,
         'cover_file_id': coverFileId,
+        'online_url': onlineUrl,
+        'handout_url': handoutUrl,
       };
 
   final String id;
@@ -392,6 +441,7 @@ class InfoEventItem {
   final String? titleEn;
   final String? categoryCode;
   final String? categoryName;
+  final String? eventTypeEn;
   final String date;
   final String? startTime;
   final String? endTime;
@@ -400,11 +450,14 @@ class InfoEventItem {
   final String? organizer;
   final String? publisherCode;
   final String? publisherName;
+  final String? departmentEn;
   final String? summaryText;
   final List<String> tags;
   final bool isFavorited;
   final bool isSubscribed;
   final String? coverFileId;
+  final String? onlineUrl;
+  final String? handoutUrl;
 }
 
 /// A group of campus events sharing a date label.
@@ -532,6 +585,26 @@ class InfoEventRelatedLink {
   final String? date;
 }
 
+/// An attachment extracted from a campus event detail page.
+class InfoEventAttachment {
+  const InfoEventAttachment({
+    required this.name,
+    this.wjid,
+    this.url,
+  });
+
+  factory InfoEventAttachment.fromJson(Map<String, dynamic> json) =>
+      InfoEventAttachment(
+        name: json['name'] as String? ?? '',
+        wjid: json['wjid'] as String?,
+        url: json['url'] as String?,
+      );
+
+  final String name;
+  final String? wjid;
+  final String? url;
+}
+
 /// Full parsed details of a campus event.
 class InfoEventDetail {
   InfoEventDetail({
@@ -540,8 +613,10 @@ class InfoEventDetail {
     required this.bodyHtml,
     required List<String> externalLinks,
     required List<InfoEventRelatedLink> relatedEvents,
+    List<InfoEventAttachment> attachments = const <InfoEventAttachment>[],
   })  : externalLinks = List.unmodifiable(externalLinks),
-        relatedEvents = List.unmodifiable(relatedEvents);
+        relatedEvents = List.unmodifiable(relatedEvents),
+        attachments = List.unmodifiable(attachments);
 
   factory InfoEventDetail.fromJson(Map<String, dynamic> json) =>
       InfoEventDetail(
@@ -555,6 +630,10 @@ class InfoEventDetail {
           json['related_events'],
           InfoEventRelatedLink.fromJson,
         ),
+        attachments: _decodeList(
+          json['attachments'],
+          InfoEventAttachment.fromJson,
+        ),
       );
 
   final InfoEventItem event;
@@ -562,6 +641,7 @@ class InfoEventDetail {
   final String bodyHtml;
   final List<String> externalLinks;
   final List<InfoEventRelatedLink> relatedEvents;
+  final List<InfoEventAttachment> attachments;
 }
 
 // ---------------------------------------------------------------------------
@@ -627,12 +707,16 @@ class PortalAppEntry {
     required this.mobileFriendly,
     required this.isFavorited,
     required this.roamingPath,
+    this.deviceSupport,
+    this.iconId,
+    this.subcategoryCode,
+    this.englishName,
   });
 
   factory PortalAppEntry.fromJson(Map<String, dynamic> json) => PortalAppEntry(
         yyfwId: json['yyfw_id'] as String? ?? '',
         name: json['name'] as String? ?? '',
-        nameEn: json['name_en'] as String?,
+        nameEn: json['name_en'] as String? ?? json['english_name'] as String?,
         categoryName: json['category_name'] as String?,
         subcategoryName: json['subcategory_name'] as String?,
         departmentName: json['department_name'] as String?,
@@ -640,6 +724,11 @@ class PortalAppEntry {
         mobileFriendly: json['mobile_friendly'] as bool? ?? false,
         isFavorited: json['is_favorited'] as bool? ?? false,
         roamingPath: json['roaming_path'] as String? ?? '',
+        deviceSupport: json['device_support'] as String?,
+        iconId: json['icon_id'] as String?,
+        subcategoryCode: json['subcategory_code'] as String?,
+        englishName:
+            json['english_name'] as String? ?? json['name_en'] as String?,
       );
 
   final String yyfwId;
@@ -652,6 +741,10 @@ class PortalAppEntry {
   final bool mobileFriendly;
   final bool isFavorited;
   final String roamingPath;
+  final String? deviceSupport;
+  final String? iconId;
+  final String? subcategoryCode;
+  final String? englishName;
 }
 
 class PortalAppCategoryGroup {
@@ -915,22 +1008,25 @@ class InfoFavoriteDepartment {
 }
 
 class InfoEventMonthDay {
-  const InfoEventMonthDay({
+  InfoEventMonthDay({
     required this.date,
     required this.count,
     required this.hasEvents,
-  });
+    List<InfoEventItem> events = const <InfoEventItem>[],
+  }) : events = List.unmodifiable(events);
 
   factory InfoEventMonthDay.fromJson(Map<String, dynamic> json) =>
       InfoEventMonthDay(
         date: json['date'] as String? ?? '',
         count: (json['count'] as num?)?.toInt() ?? 0,
         hasEvents: json['has_events'] as bool? ?? false,
+        events: _decodeList(json['events'], InfoEventItem.fromJson),
       );
 
   final String date;
   final int count;
   final bool hasEvents;
+  final List<InfoEventItem> events;
 }
 
 class InfoEventSubscriptionRule {
@@ -2559,6 +2655,608 @@ class InfoPortalClient {
     final raw = await _sdkCall(() => _handle.infoDepartmentDirectoryJson());
     return _decodeList(jsonDecode(raw), DepartmentDirectoryEntry.fromJson);
   }
+
+  // -------------------------------------------------------------------------
+  // Wave 2 Full INFO Portal Client Methods (47 Methods)
+  // -------------------------------------------------------------------------
+
+  /// Loads filtered unified search counts across news, events, services, and personal items.
+  Future<PortalUnifiedSearchCounts> unifiedSearchCountsFiltered(
+    String keyword, {
+    String? fbdw,
+    String? searchType,
+    bool? matchExact,
+    String? dwnm,
+    String? dateType,
+  }) async {
+    final raw = await _sdkCall(
+      () => _handle.infoUnifiedSearchCountsFilteredJson(
+        keyword: keyword,
+        fbdw: fbdw,
+        searchType: searchType,
+        matchExact: matchExact,
+        dwnm: dwnm,
+        dateType: dateType,
+      ),
+    );
+    return PortalUnifiedSearchCounts.fromJson(_decodeJsonMap(jsonDecode(raw)));
+  }
+
+  /// Loads all university administration (`xjgfwxx`) departments.
+  Future<List<XjgDepartmentSummary>> xjgDepartments() async {
+    final raw = await _sdkCall(() => _handle.infoXjgDepartmentsJson());
+    return _decodeList(jsonDecode(raw), XjgDepartmentSummary.fromJson);
+  }
+
+  /// Loads detailed university administration department guide (`xjgfwxx`).
+  Future<XjgDepartmentDetail> xjgDepartmentDetail(String dwbh) async {
+    final raw = await _sdkCall(
+      () => _handle.infoXjgDepartmentDetailJson(dwbh: dwbh),
+    );
+    return XjgDepartmentDetail.fromJson(_decodeJsonMap(jsonDecode(raw)));
+  }
+
+  /// Loads university administration department staff directory (`xjgfwxx`).
+  Future<XjgDepartmentDirectory> xjgDepartmentDirectory(String dwbh) async {
+    final raw = await _sdkCall(
+      () => _handle.infoXjgDepartmentDirectoryJson(dwbh: dwbh),
+    );
+    return XjgDepartmentDirectory.fromJson(_decodeJsonMap(jsonDecode(raw)));
+  }
+
+  /// Searches university administration service guide (`xjgfwxx`).
+  Future<XjgServiceSearchResult> searchXjgServices(String condition) async {
+    final raw = await _sdkCall(
+      () => _handle.infoSearchXjgServicesJson(condition: condition),
+    );
+    return XjgServiceSearchResult.fromJson(_decodeJsonMap(jsonDecode(raw)));
+  }
+
+  /// Loads read-only INFO meeting rooms list.
+  Future<InfoMeetingRoomList> infoMeetingRooms() async {
+    final raw = await _sdkCall(() => _handle.infoMeetingRoomsJson());
+    return InfoMeetingRoomList.fromJson(_decodeJsonMap(jsonDecode(raw)));
+  }
+
+  /// Loads read-only INFO meeting rooms list with query parameters.
+  Future<InfoMeetingRoomList> infoMeetingRoomsWithQuery(
+    Map<String, String> query,
+  ) async {
+    final pairs = query.entries.map((e) => (e.key, e.value)).toList();
+    final raw = await _sdkCall(
+      () => _handle.infoMeetingRoomsWithQueryJson(query: pairs),
+    );
+    return InfoMeetingRoomList.fromJson(_decodeJsonMap(jsonDecode(raw)));
+  }
+
+  /// Loads the graduate personal study plan (`个人培养计划`).
+  Future<GraduatePersonalPlan> graduatePersonalPlan() async {
+    final raw = await _sdkCall(() => _handle.infoGraduatePersonalPlanJson());
+    return GraduatePersonalPlan.fromJson(_decodeJsonMap(jsonDecode(raw)));
+  }
+
+  /// Loads the official INFO school calendar article & notices.
+  Future<OfficialSchoolCalendarInfo> officialInfoSchoolCalendar() async {
+    final raw = await _sdkCall(() => _handle.infoOfficialSchoolCalendarJson());
+    return OfficialSchoolCalendarInfo.fromJson(_decodeJsonMap(jsonDecode(raw)));
+  }
+
+  /// Returns total matching portal application count for a filter query.
+  Future<int> portalAppSize({
+    List<String> categoryCodes = const <String>[],
+    List<String> departmentCodes = const <String>[],
+    List<String> subcategoryCodes = const <String>[],
+    String? roleCode,
+    String? keyword,
+    int currentPage = 1,
+    int? pageSize,
+    String? order,
+  }) async {
+    final count = await _sdkCall(
+      () => _handle.infoPortalAppSize(
+        categoryCodes: categoryCodes,
+        departmentCodes: departmentCodes,
+        subcategoryCodes: subcategoryCodes,
+        roleCode: roleCode,
+        keyword: keyword,
+        currentPage: currentPage,
+        pageSize: pageSize,
+        order: order,
+      ),
+    );
+    return count.toInt();
+  }
+
+  /// Loads detailed portal app info (`getYyfwInfo`).
+  Future<PortalAppDetailInfo> portalAppDetailInfo(String yyfwId) async {
+    final raw = await _sdkCall(
+      () => _handle.infoPortalAppDetailInfoJson(yyfwId: yyfwId),
+    );
+    return PortalAppDetailInfo.fromJson(_decodeJsonMap(jsonDecode(raw)));
+  }
+
+  /// Checks whether the current INFO portal session is logged in.
+  Future<bool> checkPortalLogin() =>
+      _sdkCall(() => _handle.infoCheckPortalLogin());
+
+  /// Loads common portal apps grouped by category (`ywlbm`).
+  Future<List<PortalAppCategoryGroup>> commonAppsByCategory(
+    String ywlbm,
+  ) async {
+    final raw = await _sdkCall(
+      () => _handle.infoCommonAppsByCategoryJson(ywlbm: ywlbm),
+    );
+    return _decodeList(jsonDecode(raw), PortalAppCategoryGroup.fromJson);
+  }
+
+  /// Submits service hall guide feedback (`good`, `okay`, `complex`, `improve`, `other`).
+  Future<void> submitServiceHallFeedback(
+    String sxid, {
+    required String rating,
+    String? comment,
+  }) =>
+      _sdkCall(
+        () => _handle.infoServiceHallSubmitFeedback(
+          sxid: sxid,
+          rating: rating,
+          comment: comment,
+        ),
+      );
+
+  /// Records a service hall detail view log entry.
+  Future<void> recordServiceHallDetailLog(
+    String sxid, {
+    String? url,
+    String? reqtype,
+  }) =>
+      _sdkCall(
+        () => _handle.infoServiceHallRecordDetailLog(
+          sxid: sxid,
+          url: url,
+          reqtype: reqtype,
+        ),
+      );
+
+  /// Resolves online launch / roaming details for a service hall app (`yyfwId`).
+  Future<InfoServiceHallOnlineLaunch> resolveServiceHallOnlineLaunch(
+    String yyfwId,
+  ) async {
+    final raw = await _sdkCall(
+      () => _handle.infoServiceHallResolveOnlineLaunchJson(yyfwId: yyfwId),
+    );
+    return InfoServiceHallOnlineLaunch.fromJson(
+      _decodeJsonMap(jsonDecode(raw)),
+    );
+  }
+
+  /// Loads a flat list of campus events for a month (`YYYY-MM`) with optional filters.
+  Future<List<InfoEventItem>> eventsMonthFlat(
+    String month, {
+    String? cjf,
+    String? categoryCode,
+    String? departmentCode,
+  }) async {
+    final raw = await _sdkCall(
+      () => _handle.infoEventsMonthFlatJson(
+        month: month,
+        cjf: cjf,
+        categoryCode: categoryCode,
+        departmentCode: departmentCode,
+      ),
+    );
+    return _decodeList(jsonDecode(raw), InfoEventItem.fromJson);
+  }
+
+  /// Loads subscribable campus event categories, optionally filtered by department code.
+  Future<List<InfoEventCategoryOption>> subscribeEventTypes({
+    String? departmentCode,
+  }) async {
+    final raw = await _sdkCall(
+      () => _handle.infoSubscribeEventTypesJson(departmentCode: departmentCode),
+    );
+    return _decodeList(jsonDecode(raw), InfoEventCategoryOption.fromJson);
+  }
+
+  /// Loads subscribable campus event publishing units, optionally filtered by category code.
+  Future<List<InfoEventDepartmentOption>> subscribeEventUnits({
+    String? categoryCode,
+  }) async {
+    final raw = await _sdkCall(
+      () => _handle.infoSubscribeEventUnitsJson(categoryCode: categoryCode),
+    );
+    return _decodeList(jsonDecode(raw), InfoEventDepartmentOption.fromJson);
+  }
+
+  /// Loads hot tags for campus event subscriptions.
+  Future<List<String>> eventHotTags({String? categoryCode}) => _sdkCall(
+        () => _handle.infoEventHotTags(categoryCode: categoryCode),
+      );
+
+  /// Edits an existing campus event subscription rule (`dyid`).
+  Future<InfoEventWriteResult> editEventSubscription(
+    String dyid, {
+    String? categoryCode,
+    String? departmentCode,
+    String? keyword,
+  }) async {
+    final raw = await _sdkCall(
+      () => _handle.infoEditEventSubscriptionJson(
+        dyid: dyid,
+        categoryCode: categoryCode,
+        departmentCode: departmentCode,
+        keyword: keyword,
+      ),
+    );
+    return InfoEventWriteResult.fromJson(_decodeJsonMap(jsonDecode(raw)));
+  }
+
+  /// Loads student news main columns (`lmids`).
+  Future<List<InfoNewsColumnItem>> studentMainColumns(
+    List<String> lmids,
+  ) async {
+    final raw = await _sdkCall(
+      () => _handle.infoStudentMainColumnsJson(lmids: lmids),
+    );
+    return _decodeList(jsonDecode(raw), InfoNewsColumnItem.fromJson);
+  }
+
+  /// Loads student news right-rail sections for a column (`lmid`).
+  Future<List<InfoNewsStudentRightItem>> studentRightSections(
+    String lmid,
+  ) async {
+    final raw = await _sdkCall(
+      () => _handle.infoStudentRightSectionsJson(lmid: lmid),
+    );
+    return _decodeList(jsonDecode(raw), InfoNewsStudentRightItem.fromJson);
+  }
+
+  /// Loads subscribable news departments for a given column (`lmid`).
+  Future<List<InfoNewsDepartmentOption>> subscribeDepartmentsByColumn(
+    String lmid,
+  ) async {
+    final raw = await _sdkCall(
+      () => _handle.infoSubscribeDepartmentsByColumnJson(lmid: lmid),
+    );
+    return _decodeList(jsonDecode(raw), InfoNewsDepartmentOption.fromJson);
+  }
+
+  /// Loads subscribable news columns for a given department (`dwh`).
+  Future<List<InfoNewsColumnItem>> subscribeColumnsByDepartment(
+    String dwh,
+  ) async {
+    final raw = await _sdkCall(
+      () => _handle.infoSubscribeColumnsByDepartmentJson(dwh: dwh),
+    );
+    return _decodeList(jsonDecode(raw), InfoNewsColumnItem.fromJson);
+  }
+
+  /// Loads today's office notices (`今日办公通知`).
+  Future<List<InfoNewsTodayOfficeNotice>> todayOfficeNotices() async {
+    final raw = await _sdkCall(() => _handle.infoTodayOfficeNoticesJson());
+    return _decodeList(jsonDecode(raw), InfoNewsTodayOfficeNotice.fromJson);
+  }
+
+  /// Submits feedback on an INFO AI translation.
+  /// Returns `'accepted'`, `'refused'`, `'login_required'`, or `'unrecognized'`.
+  Future<String> submitAiTranslateFeedback(
+    String ywid, {
+    required String results,
+    String? suggestion,
+  }) =>
+      _sdkCall(
+        () => _handle.infoSubmitAiTranslateFeedback(
+          ywid: ywid,
+          results: results,
+          suggestion: suggestion,
+        ),
+      );
+
+  /// Loads the workbench favorite news preview list.
+  Future<List<InfoWorkbenchNewsPreviewItem>>
+      workbenchFavoriteNewsPreview() async {
+    final raw = await _sdkCall(
+      () => _handle.infoWorkbenchFavoriteNewsPreviewJson(),
+    );
+    return _decodeList(
+      jsonDecode(raw),
+      InfoWorkbenchNewsPreviewItem.fromJson,
+    );
+  }
+
+  /// Loads the workbench subscribed news preview list.
+  Future<List<InfoWorkbenchNewsPreviewItem>>
+      workbenchSubscribedNewsPreview() async {
+    final raw = await _sdkCall(
+      () => _handle.infoWorkbenchSubscribedNewsPreviewJson(),
+    );
+    return _decodeList(
+      jsonDecode(raw),
+      InfoWorkbenchNewsPreviewItem.fromJson,
+    );
+  }
+
+  /// Loads the workbench favorite event count for `window` (`'future'` or `'past'`).
+  Future<int> workbenchFavoriteEventCount({String window = 'future'}) async {
+    final count = await _sdkCall(
+      () => _handle.infoWorkbenchFavoriteEventCount(window: window),
+    );
+    return count.toInt();
+  }
+
+  /// Loads the workbench subscribed events preview list.
+  Future<List<InfoWorkbenchEventPreviewItem>>
+      workbenchSubscribedEventsPreview() async {
+    final raw = await _sdkCall(
+      () => _handle.infoWorkbenchSubscribedEventsPreviewJson(),
+    );
+    return _decodeList(
+      jsonDecode(raw),
+      InfoWorkbenchEventPreviewItem.fromJson,
+    );
+  }
+
+  /// Loads unified search aggregate hit counts across all scopes.
+  Future<InfoSearchAllSumSize> searchAllSumSize(InfoSearchQuery query) async {
+    final raw = await _sdkCall(
+      () => _handle.infoSearchAllSumSizeJson(
+        keyword: query.keyword,
+        matchExact: query.matchExact,
+        searchType: query.searchType,
+        sortByTime: query.sortByTime,
+        departmentName: query.departmentName,
+        departmentCode: query.departmentCode,
+        currentPage: query.currentPage,
+      ),
+    );
+    return InfoSearchAllSumSize.fromJson(_decodeJsonMap(jsonDecode(raw)));
+  }
+
+  /// Loads unified search facet buckets for campus news (`XNZX`) types.
+  Future<List<InfoSearchFacetBucket>> searchFacetsXnzxTypes(
+    InfoSearchQuery query,
+  ) async {
+    final raw = await _sdkCall(
+      () => _handle.infoSearchFacetsXnzxTypesJson(
+        keyword: query.keyword,
+        matchExact: query.matchExact,
+        searchType: query.searchType,
+        sortByTime: query.sortByTime,
+        departmentName: query.departmentName,
+        departmentCode: query.departmentCode,
+        currentPage: query.currentPage,
+      ),
+    );
+    return _decodeList(jsonDecode(raw), InfoSearchFacetBucket.fromJson);
+  }
+
+  /// Loads unified search facet buckets for campus news (`XNZX`) departments.
+  Future<List<InfoSearchFacetBucket>> searchFacetsXnzxDepartments(
+    InfoSearchQuery query,
+  ) async {
+    final raw = await _sdkCall(
+      () => _handle.infoSearchFacetsXnzxDepartmentsJson(
+        keyword: query.keyword,
+        matchExact: query.matchExact,
+        searchType: query.searchType,
+        sortByTime: query.sortByTime,
+        departmentName: query.departmentName,
+        departmentCode: query.departmentCode,
+        currentPage: query.currentPage,
+      ),
+    );
+    return _decodeList(jsonDecode(raw), InfoSearchFacetBucket.fromJson);
+  }
+
+  /// Loads unified search facet buckets for campus events (`HDRC`) types.
+  Future<List<InfoSearchFacetBucket>> searchFacetsHdrcTypes(
+    InfoSearchQuery query,
+  ) async {
+    final raw = await _sdkCall(
+      () => _handle.infoSearchFacetsHdrcTypesJson(
+        keyword: query.keyword,
+        matchExact: query.matchExact,
+        searchType: query.searchType,
+        sortByTime: query.sortByTime,
+        departmentName: query.departmentName,
+        departmentCode: query.departmentCode,
+        currentPage: query.currentPage,
+      ),
+    );
+    return _decodeList(jsonDecode(raw), InfoSearchFacetBucket.fromJson);
+  }
+
+  /// Loads unified search facet buckets for campus events (`HDRC`) departments.
+  Future<List<InfoSearchFacetBucket>> searchFacetsHdrcDepartments(
+    InfoSearchQuery query,
+  ) async {
+    final raw = await _sdkCall(
+      () => _handle.infoSearchFacetsHdrcDepartmentsJson(
+        keyword: query.keyword,
+        matchExact: query.matchExact,
+        searchType: query.searchType,
+        sortByTime: query.sortByTime,
+        departmentName: query.departmentName,
+        departmentCode: query.departmentCode,
+        currentPage: query.currentPage,
+      ),
+    );
+    return _decodeList(jsonDecode(raw), InfoSearchFacetBucket.fromJson);
+  }
+
+  /// Loads unified search facet buckets for portal apps (`YYFW`) types.
+  Future<List<InfoSearchFacetBucket>> searchFacetsYyfwTypes(
+    InfoSearchQuery query,
+  ) async {
+    final raw = await _sdkCall(
+      () => _handle.infoSearchFacetsYyfwTypesJson(
+        keyword: query.keyword,
+        matchExact: query.matchExact,
+        searchType: query.searchType,
+        sortByTime: query.sortByTime,
+        departmentName: query.departmentName,
+        departmentCode: query.departmentCode,
+        currentPage: query.currentPage,
+      ),
+    );
+    return _decodeList(jsonDecode(raw), InfoSearchFacetBucket.fromJson);
+  }
+
+  /// Loads unified search facet buckets for portal apps (`YYFW`) departments.
+  Future<List<InfoSearchFacetBucket>> searchFacetsYyfwDepartments(
+    InfoSearchQuery query,
+  ) async {
+    final raw = await _sdkCall(
+      () => _handle.infoSearchFacetsYyfwDepartmentsJson(
+        keyword: query.keyword,
+        matchExact: query.matchExact,
+        searchType: query.searchType,
+        sortByTime: query.sortByTime,
+        departmentName: query.departmentName,
+        departmentCode: query.departmentCode,
+        currentPage: query.currentPage,
+      ),
+    );
+    return _decodeList(jsonDecode(raw), InfoSearchFacetBucket.fromJson);
+  }
+
+  /// Loads unified search facet buckets for personal scope types.
+  Future<List<InfoSearchFacetBucket>> searchFacetsPersonalTypes(
+    InfoSearchQuery query,
+  ) async {
+    final raw = await _sdkCall(
+      () => _handle.infoSearchFacetsPersonalTypesJson(
+        keyword: query.keyword,
+        matchExact: query.matchExact,
+        searchType: query.searchType,
+        sortByTime: query.sortByTime,
+        departmentName: query.departmentName,
+        departmentCode: query.departmentCode,
+        currentPage: query.currentPage,
+      ),
+    );
+    return _decodeList(jsonDecode(raw), InfoSearchFacetBucket.fromJson);
+  }
+
+  /// Loads unified search facet buckets for personal scope departments.
+  Future<List<InfoSearchFacetBucket>> searchFacetsPersonalDepartments(
+    InfoSearchQuery query,
+  ) async {
+    final raw = await _sdkCall(
+      () => _handle.infoSearchFacetsPersonalDepartmentsJson(
+        keyword: query.keyword,
+        matchExact: query.matchExact,
+        searchType: query.searchType,
+        sortByTime: query.sortByTime,
+        departmentName: query.departmentName,
+        departmentCode: query.departmentCode,
+        currentPage: query.currentPage,
+      ),
+    );
+    return _decodeList(jsonDecode(raw), InfoSearchFacetBucket.fromJson);
+  }
+
+  /// Sets the INFO portal homepage preference (`'my_workbench'`/`'wdgzt'`, `'student_services'`/`'xsyyfw'`, `'default'`/`'1'`, or custom).
+  Future<void> setHomepagePreference(String homepage) =>
+      _sdkCall(() => _handle.infoSetHomepagePreference(homepage: homepage));
+
+  /// Resolves a department sub-site route ID or URL.
+  Future<DepartmentRouteResolution> resolveDepartmentRoute(
+    String routeIdOrUrl,
+  ) async {
+    final raw = await _sdkCall(
+      () => _handle.infoResolveDepartmentRouteJson(
+        routeIdOrUrl: routeIdOrUrl,
+      ),
+    );
+    return DepartmentRouteResolution.fromJson(_decodeJsonMap(jsonDecode(raw)));
+  }
+
+  /// Loads a department sub-site template (`code`).
+  Future<DepartmentTemplate> departmentTemplate(String code) async {
+    final raw = await _sdkCall(
+      () => _handle.infoDepartmentTemplateJson(code: code),
+    );
+    return DepartmentTemplate.fromJson(_decodeJsonMap(jsonDecode(raw)));
+  }
+
+  /// Loads department sub-site sidebar links for article IDs (`xxids`).
+  Future<List<DepartmentSidebarLink>> departmentSidebarLinks(
+    List<String> xxids,
+  ) async {
+    final raw = await _sdkCall(
+      () => _handle.infoDepartmentSidebarLinksJson(xxids: xxids),
+    );
+    return _decodeList(jsonDecode(raw), DepartmentSidebarLink.fromJson);
+  }
+
+  /// Loads articles for a department sub-site column.
+  Future<List<DepartmentColumnArticle>> departmentColumnArticles({
+    required String code,
+    required String lmid,
+    required String lmmc,
+    required String dwh,
+  }) async {
+    final raw = await _sdkCall(
+      () => _handle.infoDepartmentColumnArticlesJson(
+        code: code,
+        lmid: lmid,
+        lmmc: lmmc,
+        dwh: dwh,
+      ),
+    );
+    return _decodeList(jsonDecode(raw), DepartmentColumnArticle.fromJson);
+  }
+
+  /// Loads a paginated department sub-site news list.
+  Future<DepartmentNewsPage> departmentNewsPage(
+    String code, {
+    String? lmid,
+    int currentPage = 1,
+    int length = 20,
+    String? xxflid,
+  }) async {
+    final raw = await _sdkCall(
+      () => _handle.infoDepartmentNewsPageJson(
+        code: code,
+        lmid: lmid,
+        currentPage: currentPage,
+        length: length,
+        xxflid: xxflid,
+      ),
+    );
+    return DepartmentNewsPage.fromJson(_decodeJsonMap(jsonDecode(raw)));
+  }
+
+  /// Loads a paginated department sub-site apps list.
+  Future<DepartmentAppsPage> departmentAppsPage(
+    String code, {
+    int currentPage = 1,
+  }) async {
+    final raw = await _sdkCall(
+      () => _handle.infoDepartmentAppsPageJson(
+        code: code,
+        currentPage: currentPage,
+      ),
+    );
+    return DepartmentAppsPage.fromJson(_decodeJsonMap(jsonDecode(raw)));
+  }
+}
+
+/// Window badge displayed on a service hall guide.
+class ServiceHallWindowBadge {
+  const ServiceHallWindowBadge({
+    required this.area,
+    this.windowCode,
+  });
+
+  factory ServiceHallWindowBadge.fromJson(Map<String, dynamic> json) =>
+      ServiceHallWindowBadge(
+        area: json['area'] as String? ?? '',
+        windowCode: json['window_code'] as String?,
+      );
+
+  final String area;
+  final String? windowCode;
 }
 
 /// One processing step inside a structured service hall guide.
@@ -2566,22 +3264,33 @@ class InfoServiceHallDetailStep {
   const InfoServiceHallDetailStep({
     required this.stepOrder,
     required this.title,
+    this.id,
     this.description,
     this.department,
+    this.englishTitle,
+    this.englishDescription,
   });
 
   factory InfoServiceHallDetailStep.fromJson(Map<String, dynamic> json) =>
       InfoServiceHallDetailStep(
-        stepOrder: (json['step_order'] as num?)?.toInt() ?? 0,
+        id: json['id'] as String?,
+        stepOrder: (json['order'] as num?)?.toInt() ??
+            (json['step_order'] as num?)?.toInt() ??
+            0,
         title: json['title'] as String? ?? '',
         description: json['description'] as String?,
         department: json['department'] as String?,
+        englishTitle: json['english_title'] as String?,
+        englishDescription: json['english_description'] as String?,
       );
 
+  final String? id;
   final int stepOrder;
   final String title;
   final String? description;
   final String? department;
+  final String? englishTitle;
+  final String? englishDescription;
 }
 
 /// One downloadable attachment inside a structured service hall guide.
@@ -2590,18 +3299,35 @@ class InfoServiceHallAttachment {
     required this.fileId,
     required this.name,
     this.downloadPath,
+    this.downloadUrl,
+    this.previewUrl,
+    this.category,
+    this.kind,
+    this.externalUrl,
   });
 
   factory InfoServiceHallAttachment.fromJson(Map<String, dynamic> json) =>
       InfoServiceHallAttachment(
         fileId: json['file_id'] as String? ?? '',
         name: json['name'] as String? ?? '',
-        downloadPath: json['download_path'] as String?,
+        downloadPath:
+            json['download_path'] as String? ?? json['download_url'] as String?,
+        downloadUrl:
+            json['download_url'] as String? ?? json['download_path'] as String?,
+        previewUrl: json['preview_url'] as String?,
+        category: _decodeEnumOrString(json['category']),
+        kind: _decodeEnumOrString(json['kind']),
+        externalUrl: json['external_url'] as String?,
       );
 
   final String fileId;
   final String name;
   final String? downloadPath;
+  final String? downloadUrl;
+  final String? previewUrl;
+  final String? category;
+  final String? kind;
+  final String? externalUrl;
 }
 
 /// Structured service hall guide detail returned by `getYfbDetail`.
@@ -2610,43 +3336,88 @@ class InfoServiceHallDetail {
     required this.id,
     required this.title,
     this.code,
+    this.englishName,
     this.departmentName,
     this.departmentCode,
     this.serviceType,
     this.handlingMode,
     this.contactPhone,
     this.contactLocation,
+    List<ServiceHallWindowBadge> windowBadges = const [],
     this.workingHours,
     this.legalBasis,
     this.eligibility,
     this.materials,
+    this.englishMaterials,
     this.description,
+    this.englishSummary,
+    this.fullGuideHtml,
+    this.notes,
+    this.processingTimeLimit,
+    List<String> assistingDepartments = const [],
+    List<String> targetRoles = const [],
+    List<String> businessCategories = const [],
+    this.updatedAt,
+    this.handlingStatus,
     this.onlineUrl,
+    this.appId,
     this.isFavorited = false,
+    this.views = 0,
+    this.detailUrl,
     List<InfoServiceHallDetailStep> steps = const [],
     List<InfoServiceHallAttachment> attachments = const [],
-  }) : steps = List.unmodifiable(steps),
-       attachments = List.unmodifiable(attachments);
+  })  : windowBadges = List.unmodifiable(windowBadges),
+        assistingDepartments = List.unmodifiable(assistingDepartments),
+        targetRoles = List.unmodifiable(targetRoles),
+        businessCategories = List.unmodifiable(businessCategories),
+        steps = List.unmodifiable(steps),
+        attachments = List.unmodifiable(attachments);
 
   factory InfoServiceHallDetail.fromJson(Map<String, dynamic> json) =>
       InfoServiceHallDetail(
-        id: json['id'] as String? ?? '',
-        title: json['title'] as String? ?? '',
+        id: json['sxid'] as String? ?? json['id'] as String? ?? '',
+        title: json['name'] as String? ?? json['title'] as String? ?? '',
         code: json['code'] as String?,
-        departmentName: json['department_name'] as String?,
+        englishName: json['english_name'] as String?,
+        departmentName:
+            json['department'] as String? ?? json['department_name'] as String?,
         departmentCode: json['department_code'] as String?,
         serviceType: json['service_type'] as String?,
         handlingMode: json['handling_mode'] as String?,
-        contactPhone: json['contact_phone'] as String?,
-        contactLocation: json['contact_location'] as String?,
+        contactPhone:
+            json['phone'] as String? ?? json['contact_phone'] as String?,
+        contactLocation: json['window_location'] as String? ??
+            json['contact_location'] as String?,
+        windowBadges: _decodeList(
+          json['window_badges'],
+          ServiceHallWindowBadge.fromJson,
+        ),
         workingHours: json['working_hours'] as String?,
         legalBasis: json['legal_basis'] as String?,
-        eligibility: json['eligibility'] as String?,
+        eligibility:
+            json['conditions'] as String? ?? json['eligibility'] as String?,
         materials: json['materials'] as String?,
-        description: json['description'] as String?,
+        englishMaterials: json['english_materials'] as String?,
+        description:
+            json['summary'] as String? ?? json['description'] as String?,
+        englishSummary: json['english_summary'] as String?,
+        fullGuideHtml: json['full_guide_html'] as String?,
+        notes: json['notes'] as String?,
+        processingTimeLimit: json['processing_time_limit'] as String?,
+        assistingDepartments: _decodeStringList(json['assisting_departments']),
+        targetRoles: _decodeStringList(json['target_roles']),
+        businessCategories: _decodeStringList(json['business_categories']),
+        updatedAt: json['updated_at'] as String?,
+        handlingStatus: _decodeEnumOrString(json['handling_status']),
         onlineUrl: json['online_url'] as String?,
+        appId: json['app_id'] as String?,
         isFavorited: json['is_favorited'] as bool? ?? false,
-        steps: _decodeList(json['steps'], InfoServiceHallDetailStep.fromJson),
+        views: (json['views'] as num?)?.toInt() ?? 0,
+        detailUrl: json['detail_url'] as String?,
+        steps: _decodeList(
+          json['process_steps'] ?? json['steps'],
+          InfoServiceHallDetailStep.fromJson,
+        ),
         attachments: _decodeList(
           json['attachments'],
           InfoServiceHallAttachment.fromJson,
@@ -2656,19 +3427,34 @@ class InfoServiceHallDetail {
   final String id;
   final String title;
   final String? code;
+  final String? englishName;
   final String? departmentName;
   final String? departmentCode;
   final String? serviceType;
   final String? handlingMode;
   final String? contactPhone;
   final String? contactLocation;
+  final List<ServiceHallWindowBadge> windowBadges;
   final String? workingHours;
   final String? legalBasis;
   final String? eligibility;
   final String? materials;
+  final String? englishMaterials;
   final String? description;
+  final String? englishSummary;
+  final String? fullGuideHtml;
+  final String? notes;
+  final String? processingTimeLimit;
+  final List<String> assistingDepartments;
+  final List<String> targetRoles;
+  final List<String> businessCategories;
+  final String? updatedAt;
+  final String? handlingStatus;
   final String? onlineUrl;
+  final String? appId;
   final bool isFavorited;
+  final int views;
+  final String? detailUrl;
   final List<InfoServiceHallDetailStep> steps;
   final List<InfoServiceHallAttachment> attachments;
 }
@@ -2678,6 +3464,9 @@ class DepartmentDirectoryEntry {
   const DepartmentDirectoryEntry({
     required this.code,
     required this.name,
+    this.departmentCode,
+    this.routeId,
+    this.routeUrl,
     this.category,
     this.url,
   });
@@ -2686,12 +3475,18 @@ class DepartmentDirectoryEntry {
       DepartmentDirectoryEntry(
         code: json['code'] as String? ?? '',
         name: json['name'] as String? ?? '',
+        departmentCode: json['department_code'] as String?,
+        routeId: json['route_id'] as String?,
+        routeUrl: json['route_url'] as String?,
         category: json['category'] as String?,
         url: json['url'] as String?,
       );
 
   final String code;
   final String name;
+  final String? departmentCode;
+  final String? routeId;
+  final String? routeUrl;
   final String? category;
   final String? url;
 }
@@ -2784,4 +3579,1379 @@ List<T> _decodeList<T>(
 List<String> _decodeStringList(dynamic raw) {
   if (raw is! List<dynamic>) return const <String>[];
   return raw.map((e) => e.toString()).toList(growable: false);
+}
+
+String? _decodeEnumOrString(dynamic raw) {
+  if (raw == null) return null;
+  if (raw is String) return raw;
+  if (raw is Map<String, dynamic> && raw.isNotEmpty) {
+    final first = raw.values.first;
+    return first?.toString() ?? raw.keys.first;
+  }
+  return raw.toString();
+}
+
+// ---------------------------------------------------------------------------
+// Wave 2 Full INFO Portal Models
+// ---------------------------------------------------------------------------
+
+/// University administration (`xjgfwxx`) department summary.
+class XjgDepartmentSummary {
+  const XjgDepartmentSummary({
+    required this.dwbh,
+    required this.dwmc,
+    this.px,
+    this.bgdd,
+    this.bgdh,
+    this.bgyx,
+    this.bgcz,
+    this.zxfs,
+    this.wz,
+  });
+
+  factory XjgDepartmentSummary.fromJson(Map<String, dynamic> json) =>
+      XjgDepartmentSummary(
+        dwbh: json['dwbh'] as String? ?? '',
+        dwmc: json['dwmc'] as String? ?? '',
+        px: (json['px'] as num?)?.toInt(),
+        bgdd: json['bgdd'] as String?,
+        bgdh: json['bgdh'] as String?,
+        bgyx: json['bgyx'] as String?,
+        bgcz: json['bgcz'] as String?,
+        zxfs: json['zxfs'] as String?,
+        wz: json['wz'] as String?,
+      );
+
+  final String dwbh;
+  final String dwmc;
+  final int? px;
+  final String? bgdd;
+  final String? bgdh;
+  final String? bgyx;
+  final String? bgcz;
+  final String? zxfs;
+  final String? wz;
+}
+
+/// University administration department leader entry.
+class XjgDepartmentLeader {
+  const XjgDepartmentLeader({
+    this.id,
+    this.dwbh,
+    required this.xm,
+    this.zw,
+    this.fgnr,
+    this.bgdd,
+    this.bgdh,
+    this.yx,
+    this.px,
+  });
+
+  factory XjgDepartmentLeader.fromJson(Map<String, dynamic> json) =>
+      XjgDepartmentLeader(
+        id: json['id'] as String?,
+        dwbh: json['dwbh'] as String?,
+        xm: json['xm'] as String? ?? '',
+        zw: json['zw'] as String?,
+        fgnr: json['fgnr'] as String?,
+        bgdd: json['bgdd'] as String?,
+        bgdh: json['bgdh'] as String?,
+        yx: json['yx'] as String?,
+        px: (json['px'] as num?)?.toInt(),
+      );
+
+  final String? id;
+  final String? dwbh;
+  final String xm;
+  final String? zw;
+  final String? fgnr;
+  final String? bgdd;
+  final String? bgdh;
+  final String? yx;
+  final int? px;
+}
+
+/// Office contact record under an `xjgfwxx` department office.
+class XjgOfficeContact {
+  const XjgOfficeContact({
+    this.id,
+    this.ksbh,
+    this.dwbh,
+    this.lxfs,
+    this.bgdd,
+    this.bgdh,
+    this.bgyx,
+    this.bgcz,
+    this.wz,
+    this.mapUrl,
+  });
+
+  factory XjgOfficeContact.fromJson(Map<String, dynamic> json) =>
+      XjgOfficeContact(
+        id: json['id'] as String?,
+        ksbh: json['ksbh'] as String?,
+        dwbh: json['dwbh'] as String?,
+        lxfs: json['lxfs'] as String?,
+        bgdd: json['bgdd'] as String?,
+        bgdh: json['bgdh'] as String?,
+        bgyx: json['bgyx'] as String?,
+        bgcz: json['bgcz'] as String?,
+        wz: json['wz'] as String?,
+        mapUrl: json['map_url'] as String?,
+      );
+
+  final String? id;
+  final String? ksbh;
+  final String? dwbh;
+  final String? lxfs;
+  final String? bgdd;
+  final String? bgdh;
+  final String? bgyx;
+  final String? bgcz;
+  final String? wz;
+  final String? mapUrl;
+}
+
+/// Sub-office entry inside an `xjgfwxx` department detail.
+class XjgDepartmentOffice {
+  XjgDepartmentOffice({
+    this.ksbh,
+    this.dwbh,
+    required this.ksmc,
+    this.kszz,
+    this.bgdd,
+    this.bgdh,
+    this.bgyx,
+    this.bgcz,
+    this.wz,
+    this.px,
+    List<XjgOfficeContact> contacts = const <XjgOfficeContact>[],
+  }) : contacts = List.unmodifiable(contacts);
+
+  factory XjgDepartmentOffice.fromJson(Map<String, dynamic> json) =>
+      XjgDepartmentOffice(
+        ksbh: json['ksbh'] as String?,
+        dwbh: json['dwbh'] as String?,
+        ksmc: json['ksmc'] as String? ?? '',
+        kszz: json['kszz'] as String?,
+        bgdd: json['bgdd'] as String?,
+        bgdh: json['bgdh'] as String?,
+        bgyx: json['bgyx'] as String?,
+        bgcz: json['bgcz'] as String?,
+        wz: json['wz'] as String?,
+        px: (json['px'] as num?)?.toInt(),
+        contacts: _decodeList(json['contacts'], XjgOfficeContact.fromJson),
+      );
+
+  final String? ksbh;
+  final String? dwbh;
+  final String ksmc;
+  final String? kszz;
+  final String? bgdd;
+  final String? bgdh;
+  final String? bgyx;
+  final String? bgcz;
+  final String? wz;
+  final int? px;
+  final List<XjgOfficeContact> contacts;
+}
+
+/// Contact entry attached to an `xjgfwxx` service item.
+class XjgServiceContact {
+  const XjgServiceContact({
+    this.id,
+    this.sxbh,
+    this.ksbh,
+    this.ksmc,
+    this.lxfs,
+    this.bgdd,
+    this.bgdh,
+    this.bgyx,
+    this.wz,
+    this.mapUrl,
+  });
+
+  factory XjgServiceContact.fromJson(Map<String, dynamic> json) =>
+      XjgServiceContact(
+        id: json['id'] as String?,
+        sxbh: json['sxbh'] as String?,
+        ksbh: json['ksbh'] as String?,
+        ksmc: json['ksmc'] as String?,
+        lxfs: json['lxfs'] as String?,
+        bgdd: json['bgdd'] as String?,
+        bgdh: json['bgdh'] as String?,
+        bgyx: json['bgyx'] as String?,
+        wz: json['wz'] as String?,
+        mapUrl: json['map_url'] as String?,
+      );
+
+  final String? id;
+  final String? sxbh;
+  final String? ksbh;
+  final String? ksmc;
+  final String? lxfs;
+  final String? bgdd;
+  final String? bgdh;
+  final String? bgyx;
+  final String? wz;
+  final String? mapUrl;
+}
+
+/// Service item in `xjgfwxx` department guide or search results.
+class XjgServiceItem {
+  XjgServiceItem({
+    this.sxbh,
+    this.dwbh,
+    this.dwmc,
+    this.ksbh,
+    this.ksmc,
+    required this.sxmc,
+    this.sxnr,
+    this.blsj,
+    this.bldd,
+    this.bllx,
+    this.fwlj,
+    this.px,
+    List<XjgServiceContact> contacts = const <XjgServiceContact>[],
+  }) : contacts = List.unmodifiable(contacts);
+
+  factory XjgServiceItem.fromJson(Map<String, dynamic> json) => XjgServiceItem(
+        sxbh: json['sxbh'] as String?,
+        dwbh: json['dwbh'] as String?,
+        dwmc: json['dwmc'] as String?,
+        ksbh: json['ksbh'] as String?,
+        ksmc: json['ksmc'] as String?,
+        sxmc: json['sxmc'] as String? ?? '',
+        sxnr: json['sxnr'] as String?,
+        blsj: json['blsj'] as String?,
+        bldd: json['bldd'] as String?,
+        bllx: json['bllx'] as String?,
+        fwlj: json['fwlj'] as String?,
+        px: (json['px'] as num?)?.toInt(),
+        contacts: _decodeList(json['contacts'], XjgServiceContact.fromJson),
+      );
+
+  final String? sxbh;
+  final String? dwbh;
+  final String? dwmc;
+  final String? ksbh;
+  final String? ksmc;
+  final String sxmc;
+  final String? sxnr;
+  final String? blsj;
+  final String? bldd;
+  final String? bllx;
+  final String? fwlj;
+  final int? px;
+  final List<XjgServiceContact> contacts;
+}
+
+/// Detailed `xjgfwxx` department guide.
+class XjgDepartmentDetail {
+  XjgDepartmentDetail({
+    this.department,
+    List<XjgDepartmentLeader> leaders = const <XjgDepartmentLeader>[],
+    List<XjgDepartmentOffice> offices = const <XjgDepartmentOffice>[],
+    List<XjgServiceItem> serviceItems = const <XjgServiceItem>[],
+    this.hasDirectory = false,
+  })  : leaders = List.unmodifiable(leaders),
+        offices = List.unmodifiable(offices),
+        serviceItems = List.unmodifiable(serviceItems);
+
+  factory XjgDepartmentDetail.fromJson(Map<String, dynamic> json) =>
+      XjgDepartmentDetail(
+        department: json['department'] is Map<String, dynamic>
+            ? XjgDepartmentSummary.fromJson(
+                json['department'] as Map<String, dynamic>,
+              )
+            : null,
+        leaders: _decodeList(json['leaders'], XjgDepartmentLeader.fromJson),
+        offices: _decodeList(json['offices'], XjgDepartmentOffice.fromJson),
+        serviceItems:
+            _decodeList(json['service_items'], XjgServiceItem.fromJson),
+        hasDirectory: json['has_directory'] as bool? ?? false,
+      );
+
+  final XjgDepartmentSummary? department;
+  final List<XjgDepartmentLeader> leaders;
+  final List<XjgDepartmentOffice> offices;
+  final List<XjgServiceItem> serviceItems;
+  final bool hasDirectory;
+}
+
+/// Staff contact entry in an `xjgfwxx` department directory.
+class XjgStaffContact {
+  const XjgStaffContact({
+    this.id,
+    this.dwbh,
+    required this.xm,
+    this.zw,
+    this.fgnr,
+    this.bgdh,
+    this.yx,
+    this.px,
+  });
+
+  factory XjgStaffContact.fromJson(Map<String, dynamic> json) =>
+      XjgStaffContact(
+        id: json['id'] as String?,
+        dwbh: json['dwbh'] as String?,
+        xm: json['xm'] as String? ?? '',
+        zw: json['zw'] as String?,
+        fgnr: json['fgnr'] as String?,
+        bgdh: json['bgdh'] as String?,
+        yx: json['yx'] as String?,
+        px: (json['px'] as num?)?.toInt(),
+      );
+
+  final String? id;
+  final String? dwbh;
+  final String xm;
+  final String? zw;
+  final String? fgnr;
+  final String? bgdh;
+  final String? yx;
+  final int? px;
+}
+
+/// Staff directory for one `xjgfwxx` department.
+class XjgDepartmentDirectory {
+  XjgDepartmentDirectory({
+    this.department,
+    List<XjgStaffContact> contacts = const <XjgStaffContact>[],
+  }) : contacts = List.unmodifiable(contacts);
+
+  factory XjgDepartmentDirectory.fromJson(Map<String, dynamic> json) =>
+      XjgDepartmentDirectory(
+        department: json['department'] is Map<String, dynamic>
+            ? XjgDepartmentSummary.fromJson(
+                json['department'] as Map<String, dynamic>,
+              )
+            : null,
+        contacts: _decodeList(json['contacts'], XjgStaffContact.fromJson),
+      );
+
+  final XjgDepartmentSummary? department;
+  final List<XjgStaffContact> contacts;
+}
+
+/// Search results from `xjgfwxx` university administration service guide.
+class XjgServiceSearchResult {
+  XjgServiceSearchResult({
+    required this.condition,
+    List<XjgServiceItem> items = const <XjgServiceItem>[],
+    List<XjgDepartmentSummary> departments = const <XjgDepartmentSummary>[],
+    List<XjgDepartmentOffice> offices = const <XjgDepartmentOffice>[],
+  })  : items = List.unmodifiable(items),
+        departments = List.unmodifiable(departments),
+        offices = List.unmodifiable(offices);
+
+  factory XjgServiceSearchResult.fromJson(Map<String, dynamic> json) =>
+      XjgServiceSearchResult(
+        condition: json['condition'] as String? ?? '',
+        items: _decodeList(json['items'], XjgServiceItem.fromJson),
+        departments:
+            _decodeList(json['departments'], XjgDepartmentSummary.fromJson),
+        offices: _decodeList(json['offices'], XjgDepartmentOffice.fromJson),
+      );
+
+  final String condition;
+  final List<XjgServiceItem> items;
+  final List<XjgDepartmentSummary> departments;
+  final List<XjgDepartmentOffice> offices;
+}
+
+/// Read-only INFO meeting room entry.
+class InfoMeetingRoom {
+  InfoMeetingRoom({
+    this.roomId,
+    required this.name,
+    this.buildingOrLocation,
+    this.department,
+    this.capacity,
+    List<String> equipment = const <String>[],
+    this.status,
+    this.contact,
+    this.remark,
+    this.detailUrl,
+  }) : equipment = List.unmodifiable(equipment);
+
+  factory InfoMeetingRoom.fromJson(Map<String, dynamic> json) =>
+      InfoMeetingRoom(
+        roomId: json['room_id'] as String?,
+        name: json['name'] as String? ?? '',
+        buildingOrLocation: json['building_or_location'] as String?,
+        department: json['department'] as String?,
+        capacity: (json['capacity'] as num?)?.toInt(),
+        equipment: _decodeStringList(json['equipment']),
+        status: json['status'] as String?,
+        contact: json['contact'] as String?,
+        remark: json['remark'] as String?,
+        detailUrl: json['detail_url'] as String?,
+      );
+
+  final String? roomId;
+  final String name;
+  final String? buildingOrLocation;
+  final String? department;
+  final int? capacity;
+  final List<String> equipment;
+  final String? status;
+  final String? contact;
+  final String? remark;
+  final String? detailUrl;
+}
+
+/// Paginated/listed INFO meeting rooms response.
+class InfoMeetingRoomList {
+  InfoMeetingRoomList({
+    List<InfoMeetingRoom> rooms = const <InfoMeetingRoom>[],
+    this.total,
+    this.page,
+    this.totalPages,
+  }) : rooms = List.unmodifiable(rooms);
+
+  factory InfoMeetingRoomList.fromJson(Map<String, dynamic> json) =>
+      InfoMeetingRoomList(
+        rooms: _decodeList(json['rooms'], InfoMeetingRoom.fromJson),
+        total: (json['total'] as num?)?.toInt(),
+        page: (json['page'] as num?)?.toInt(),
+        totalPages: (json['total_pages'] as num?)?.toInt(),
+      );
+
+  final List<InfoMeetingRoom> rooms;
+  final int? total;
+  final int? page;
+  final int? totalPages;
+}
+
+/// One course inside a graduate student's personal study plan (`个人培养计划`).
+class GraduatePersonalPlanCourse {
+  const GraduatePersonalPlanCourse({
+    required this.courseId,
+    required this.name,
+    required this.credit,
+    required this.courseAttribute,
+    this.assessmentMethod,
+    this.semester,
+    this.department,
+    this.status,
+  });
+
+  factory GraduatePersonalPlanCourse.fromJson(Map<String, dynamic> json) =>
+      GraduatePersonalPlanCourse(
+        courseId: json['course_id'] as String? ?? '',
+        name: json['name'] as String? ?? '',
+        credit: (json['credit'] as num?)?.toDouble() ?? 0.0,
+        courseAttribute: json['course_attribute'] as String? ?? '',
+        assessmentMethod: json['assessment_method'] as String?,
+        semester: json['semester'] as String?,
+        department: json['department'] as String?,
+        status: json['status'] as String?,
+      );
+
+  final String courseId;
+  final String name;
+  final double credit;
+  final String courseAttribute;
+  final String? assessmentMethod;
+  final String? semester;
+  final String? department;
+  final String? status;
+}
+
+/// Graduate student's personal study plan (`个人培养计划`).
+class GraduatePersonalPlan {
+  GraduatePersonalPlan({
+    List<GraduatePersonalPlanCourse> courses =
+        const <GraduatePersonalPlanCourse>[],
+    this.totalCredit = 0.0,
+  }) : courses = List.unmodifiable(courses);
+
+  factory GraduatePersonalPlan.fromJson(Map<String, dynamic> json) =>
+      GraduatePersonalPlan(
+        courses:
+            _decodeList(json['courses'], GraduatePersonalPlanCourse.fromJson),
+        totalCredit: (json['total_credit'] as num?)?.toDouble() ?? 0.0,
+      );
+
+  final List<GraduatePersonalPlanCourse> courses;
+  final double totalCredit;
+}
+
+/// Holiday or schedule-adjustment notice referenced on the official INFO school calendar.
+class OfficialSchoolCalendarNotice {
+  const OfficialSchoolCalendarNotice({
+    required this.title,
+    required this.url,
+    this.diagramUrl,
+  });
+
+  factory OfficialSchoolCalendarNotice.fromJson(Map<String, dynamic> json) =>
+      OfficialSchoolCalendarNotice(
+        title: json['title'] as String? ?? '',
+        url: json['url'] as String? ?? '',
+        diagramUrl: json['diagram_url'] as String?,
+      );
+
+  final String title;
+  final String url;
+  final String? diagramUrl;
+}
+
+/// Official INFO school calendar article & image/notice metadata.
+class OfficialSchoolCalendarInfo {
+  OfficialSchoolCalendarInfo({
+    this.xxid,
+    required this.columnId,
+    required this.title,
+    this.publishedAt,
+    this.department,
+    List<String> calendarImageUrls = const <String>[],
+    this.englishCalendarUrl,
+    List<OfficialSchoolCalendarNotice> holidayNotices =
+        const <OfficialSchoolCalendarNotice>[],
+    List<String> adjustmentDiagramUrls = const <String>[],
+    this.rawHtml = '',
+  })  : calendarImageUrls = List.unmodifiable(calendarImageUrls),
+        holidayNotices = List.unmodifiable(holidayNotices),
+        adjustmentDiagramUrls = List.unmodifiable(adjustmentDiagramUrls);
+
+  factory OfficialSchoolCalendarInfo.fromJson(Map<String, dynamic> json) =>
+      OfficialSchoolCalendarInfo(
+        xxid: json['xxid'] as String?,
+        columnId: json['column_id'] as String? ?? '',
+        title: json['title'] as String? ?? '',
+        publishedAt: json['published_at'] as String?,
+        department: json['department'] as String?,
+        calendarImageUrls: _decodeStringList(json['calendar_image_urls']),
+        englishCalendarUrl: json['english_calendar_url'] as String?,
+        holidayNotices: _decodeList(
+          json['holiday_notices'],
+          OfficialSchoolCalendarNotice.fromJson,
+        ),
+        adjustmentDiagramUrls:
+            _decodeStringList(json['adjustment_diagram_urls']),
+        rawHtml: json['raw_html'] as String? ?? '',
+      );
+
+  final String? xxid;
+  final String columnId;
+  final String title;
+  final String? publishedAt;
+  final String? department;
+  final List<String> calendarImageUrls;
+  final String? englishCalendarUrl;
+  final List<OfficialSchoolCalendarNotice> holidayNotices;
+  final List<String> adjustmentDiagramUrls;
+  final String rawHtml;
+}
+
+/// Attachment entry inside `PortalAppDetailInfo`.
+class PortalAppAttachment {
+  const PortalAppAttachment({required this.title, required this.url});
+
+  factory PortalAppAttachment.fromJson(Map<String, dynamic> json) =>
+      PortalAppAttachment(
+        title: json['title'] as String? ?? '',
+        url: json['url'] as String? ?? '',
+      );
+
+  final String title;
+  final String url;
+}
+
+/// Detailed portal application info returned by `getYyfwInfo`.
+class PortalAppDetailInfo {
+  PortalAppDetailInfo({
+    required this.yyfwId,
+    this.name,
+    this.description,
+    this.departmentName,
+    this.contactPhone,
+    List<PortalAppAttachment> attachments = const <PortalAppAttachment>[],
+  }) : attachments = List.unmodifiable(attachments);
+
+  factory PortalAppDetailInfo.fromJson(Map<String, dynamic> json) =>
+      PortalAppDetailInfo(
+        yyfwId: json['yyfw_id'] as String? ?? '',
+        name: json['name'] as String?,
+        description: json['description'] as String?,
+        departmentName: json['department_name'] as String?,
+        contactPhone: json['contact_phone'] as String?,
+        attachments:
+            _decodeList(json['attachments'], PortalAppAttachment.fromJson),
+      );
+
+  final String yyfwId;
+  final String? name;
+  final String? description;
+  final String? departmentName;
+  final String? contactPhone;
+  final List<PortalAppAttachment> attachments;
+}
+
+/// Resolved online launch / roaming information for a service hall app.
+class InfoServiceHallOnlineLaunch {
+  const InfoServiceHallOnlineLaunch({
+    required this.appId,
+    required this.isOnline,
+    this.roamingUrl,
+    this.nextUrl,
+    this.introUrl,
+    this.appDescription,
+  });
+
+  factory InfoServiceHallOnlineLaunch.fromJson(Map<String, dynamic> json) =>
+      InfoServiceHallOnlineLaunch(
+        appId: json['app_id'] as String? ?? '',
+        isOnline: json['is_online'] as bool? ?? false,
+        roamingUrl: json['roaming_url'] as String?,
+        nextUrl: json['next_url'] as String?,
+        introUrl: json['intro_url'] as String?,
+        appDescription: json['app_description'] is Map<String, dynamic>
+            ? InfoPortalAppDescription.fromJson(
+                json['app_description'] as Map<String, dynamic>,
+              )
+            : null,
+      );
+
+  final String appId;
+  final bool isOnline;
+  final String? roamingUrl;
+  final String? nextUrl;
+  final String? introUrl;
+  final InfoPortalAppDescription? appDescription;
+}
+
+/// Related application card inside an INFO news detail.
+class NewsRelatedApp {
+  const NewsRelatedApp({
+    required this.id,
+    required this.name,
+    this.departmentName,
+    this.iconSvg,
+  });
+
+  factory NewsRelatedApp.fromJson(Map<String, dynamic> json) => NewsRelatedApp(
+        id: json['id'] as String? ?? '',
+        name: json['name'] as String? ?? '',
+        departmentName: json['department_name'] as String?,
+        iconSvg: json['icon_svg'] as String?,
+      );
+
+  final String id;
+  final String name;
+  final String? departmentName;
+  final String? iconSvg;
+}
+
+/// Related link extracted from an INFO news detail.
+class NewsRelatedLink {
+  const NewsRelatedLink({required this.title, required this.url});
+
+  factory NewsRelatedLink.fromJson(Map<String, dynamic> json) =>
+      NewsRelatedLink(
+        title: json['title'] as String? ?? '',
+        url: json['url'] as String? ?? '',
+      );
+
+  final String title;
+  final String url;
+}
+
+/// Recent/related news entry inside a column or news detail.
+class NewsRelatedRecentItem {
+  const NewsRelatedRecentItem({
+    required this.id,
+    required this.title,
+    this.url,
+    this.publishedAt,
+    this.departmentName,
+    this.channelId,
+  });
+
+  factory NewsRelatedRecentItem.fromJson(Map<String, dynamic> json) =>
+      NewsRelatedRecentItem(
+        id: json['id'] as String? ?? '',
+        title: json['title'] as String? ?? '',
+        url: json['url'] as String?,
+        publishedAt: json['published_at'] as String?,
+        departmentName: json['department_name'] as String?,
+        channelId: json['channel_id'] as String?,
+      );
+
+  final String id;
+  final String title;
+  final String? url;
+  final String? publishedAt;
+  final String? departmentName;
+  final String? channelId;
+}
+
+/// Attachment entry inside an `InfoNewsDetail`.
+class InfoNewsAttachment {
+  const InfoNewsAttachment({required this.id, required this.name});
+
+  factory InfoNewsAttachment.fromJson(Map<String, dynamic> json) =>
+      InfoNewsAttachment(
+        id: json['id'] as String? ?? '',
+        name: json['name'] as String? ?? '',
+      );
+
+  final String id;
+  final String name;
+}
+
+/// Enriched INFO news article detail with bilingual content, tags, and related items.
+class InfoNewsDetail {
+  InfoNewsDetail({
+    required this.id,
+    required this.title,
+    required this.contentHtml,
+    required this.summary,
+    List<InfoNewsAttachment> attachments = const <InfoNewsAttachment>[],
+    this.subtitle,
+    this.departmentName,
+    this.departmentCode,
+    this.publishedAt,
+    this.channelId,
+    this.channelName,
+    this.categoryName,
+    this.parentCategoryName,
+    this.isFavorited = false,
+    this.hasNativeEnglish = false,
+    this.titleEn,
+    this.contentEnHtml,
+    List<String> tags = const <String>[],
+    List<NewsRelatedApp> relatedApps = const <NewsRelatedApp>[],
+    List<NewsRelatedLink> relatedLinks = const <NewsRelatedLink>[],
+    List<NewsRelatedRecentItem> recentRelatedNews =
+        const <NewsRelatedRecentItem>[],
+  })  : attachments = List.unmodifiable(attachments),
+        tags = List.unmodifiable(tags),
+        relatedApps = List.unmodifiable(relatedApps),
+        relatedLinks = List.unmodifiable(relatedLinks),
+        recentRelatedNews = List.unmodifiable(recentRelatedNews);
+
+  factory InfoNewsDetail.fromJson(Map<String, dynamic> json) => InfoNewsDetail(
+        id: json['id'] as String? ?? '',
+        title: json['title'] as String? ?? '',
+        contentHtml: json['content_html'] as String? ?? '',
+        summary: json['summary'] as String? ?? '',
+        attachments:
+            _decodeList(json['attachments'], InfoNewsAttachment.fromJson),
+        subtitle: json['subtitle'] as String?,
+        departmentName: json['department_name'] as String?,
+        departmentCode: json['department_code'] as String?,
+        publishedAt: json['published_at'] as String?,
+        channelId: json['channel_id'] as String?,
+        channelName: json['channel_name'] as String?,
+        categoryName: json['category_name'] as String?,
+        parentCategoryName: json['parent_category_name'] as String?,
+        isFavorited: json['is_favorited'] as bool? ?? false,
+        hasNativeEnglish: json['has_native_english'] as bool? ?? false,
+        titleEn: json['title_en'] as String?,
+        contentEnHtml: json['content_en_html'] as String?,
+        tags: _decodeStringList(json['tags']),
+        relatedApps:
+            _decodeList(json['related_apps'], NewsRelatedApp.fromJson),
+        relatedLinks:
+            _decodeList(json['related_links'], NewsRelatedLink.fromJson),
+        recentRelatedNews: _decodeList(
+          json['recent_related_news'],
+          NewsRelatedRecentItem.fromJson,
+        ),
+      );
+
+  final String id;
+  final String title;
+  final String contentHtml;
+  final String summary;
+  final List<InfoNewsAttachment> attachments;
+  final String? subtitle;
+  final String? departmentName;
+  final String? departmentCode;
+  final String? publishedAt;
+  final String? channelId;
+  final String? channelName;
+  final String? categoryName;
+  final String? parentCategoryName;
+  final bool isFavorited;
+  final bool hasNativeEnglish;
+  final String? titleEn;
+  final String? contentEnHtml;
+  final List<String> tags;
+  final List<NewsRelatedApp> relatedApps;
+  final List<NewsRelatedLink> relatedLinks;
+  final List<NewsRelatedRecentItem> recentRelatedNews;
+}
+
+/// Student news column entry with optional recent articles.
+class InfoNewsColumnItem {
+  InfoNewsColumnItem({
+    required this.id,
+    required this.name,
+    this.nameEn,
+    this.sortOrder,
+    List<NewsRelatedRecentItem> items = const <NewsRelatedRecentItem>[],
+  }) : items = List.unmodifiable(items);
+
+  factory InfoNewsColumnItem.fromJson(Map<String, dynamic> json) =>
+      InfoNewsColumnItem(
+        id: json['id'] as String? ?? '',
+        name: json['name'] as String? ?? '',
+        nameEn: json['name_en'] as String?,
+        sortOrder: (json['sort_order'] as num?)?.toInt(),
+        items: _decodeList(json['items'], NewsRelatedRecentItem.fromJson),
+      );
+
+  final String id;
+  final String name;
+  final String? nameEn;
+  final int? sortOrder;
+  final List<NewsRelatedRecentItem> items;
+}
+
+/// Right-rail article item in student news homepage.
+class InfoNewsStudentRightItem {
+  const InfoNewsStudentRightItem({
+    required this.id,
+    required this.title,
+    this.url,
+    this.publishedAt,
+    this.departmentName,
+    this.channelId,
+    this.channelName,
+  });
+
+  factory InfoNewsStudentRightItem.fromJson(Map<String, dynamic> json) =>
+      InfoNewsStudentRightItem(
+        id: json['id'] as String? ?? '',
+        title: json['title'] as String? ?? '',
+        url: json['url'] as String?,
+        publishedAt: json['published_at'] as String?,
+        departmentName: json['department_name'] as String?,
+        channelId: json['channel_id'] as String?,
+        channelName: json['channel_name'] as String?,
+      );
+
+  final String id;
+  final String title;
+  final String? url;
+  final String? publishedAt;
+  final String? departmentName;
+  final String? channelId;
+  final String? channelName;
+}
+
+/// Department filter/subscription option for INFO news.
+class InfoNewsDepartmentOption {
+  const InfoNewsDepartmentOption({
+    required this.id,
+    required this.name,
+    this.count,
+  });
+
+  factory InfoNewsDepartmentOption.fromJson(Map<String, dynamic> json) =>
+      InfoNewsDepartmentOption(
+        id: json['id'] as String? ?? '',
+        name: json['name'] as String? ?? '',
+        count: (json['count'] as num?)?.toInt(),
+      );
+
+  final String id;
+  final String name;
+  final int? count;
+}
+
+/// Today's office notice (`今日办公通知`) entry.
+class InfoNewsTodayOfficeNotice {
+  const InfoNewsTodayOfficeNotice({
+    required this.id,
+    required this.title,
+    this.url,
+    this.publishedAt,
+    this.departmentName,
+    this.channelId,
+    this.isTop = false,
+  });
+
+  factory InfoNewsTodayOfficeNotice.fromJson(Map<String, dynamic> json) =>
+      InfoNewsTodayOfficeNotice(
+        id: json['id'] as String? ?? '',
+        title: json['title'] as String? ?? '',
+        url: json['url'] as String?,
+        publishedAt: json['published_at'] as String?,
+        departmentName: json['department_name'] as String?,
+        channelId: json['channel_id'] as String?,
+        isTop: json['is_top'] as bool? ?? false,
+      );
+
+  final String id;
+  final String title;
+  final String? url;
+  final String? publishedAt;
+  final String? departmentName;
+  final String? channelId;
+  final bool isTop;
+}
+
+/// Lightweight news preview entry on the INFO workbench.
+class InfoWorkbenchNewsPreviewItem {
+  const InfoWorkbenchNewsPreviewItem({
+    this.id = '',
+    this.favoriteId = '',
+    required this.title,
+    this.channel = '',
+    this.source = '',
+    this.publishedAt = '',
+    this.url = '',
+    this.isTop = false,
+  });
+
+  factory InfoWorkbenchNewsPreviewItem.fromJson(Map<String, dynamic> json) =>
+      InfoWorkbenchNewsPreviewItem(
+        id: json['id'] as String? ?? '',
+        favoriteId: json['favorite_id'] as String? ?? '',
+        title: json['title'] as String? ?? '',
+        channel: json['channel'] as String? ?? '',
+        source: json['source'] as String? ?? '',
+        publishedAt: json['published_at'] as String? ?? '',
+        url: json['url'] as String? ?? '',
+        isTop: json['is_top'] as bool? ?? false,
+      );
+
+  final String id;
+  final String favoriteId;
+  final String title;
+  final String channel;
+  final String source;
+  final String publishedAt;
+  final String url;
+  final bool isTop;
+}
+
+/// Lightweight event preview entry on the INFO workbench.
+class InfoWorkbenchEventPreviewItem {
+  const InfoWorkbenchEventPreviewItem({
+    this.id = '',
+    required this.title,
+    this.category = '',
+    this.department = '',
+    this.location = '',
+    this.startTime = '',
+    this.endTime = '',
+    this.url = '',
+  });
+
+  factory InfoWorkbenchEventPreviewItem.fromJson(Map<String, dynamic> json) =>
+      InfoWorkbenchEventPreviewItem(
+        id: json['id'] as String? ?? '',
+        title: json['title'] as String? ?? '',
+        category: json['category'] as String? ?? '',
+        department: json['department'] as String? ?? '',
+        location: json['location'] as String? ?? '',
+        startTime: json['start_time'] as String? ?? '',
+        endTime: json['end_time'] as String? ?? '',
+        url: json['url'] as String? ?? '',
+      );
+
+  final String id;
+  final String title;
+  final String category;
+  final String department;
+  final String location;
+  final String startTime;
+  final String endTime;
+  final String url;
+}
+
+/// Query parameters for unified INFO search sum-size and facet endpoints.
+class InfoSearchQuery {
+  const InfoSearchQuery({
+    required this.keyword,
+    this.matchExact = false,
+    this.searchType,
+    this.sortByTime = true,
+    this.departmentName,
+    this.departmentCode,
+    this.currentPage = 1,
+  });
+
+  final String keyword;
+  final bool matchExact;
+  /// `'title'` / `'btsearch'` for title-only search, or `'fulltext'` / `'fullsearch'` / `null`.
+  final String? searchType;
+  final bool sortByTime;
+  final String? departmentName;
+  final String? departmentCode;
+  final int currentPage;
+}
+
+/// One facet bucket returned by INFO unified search facet endpoints.
+class InfoSearchFacetBucket {
+  const InfoSearchFacetBucket({
+    this.key = '',
+    required this.label,
+    required this.count,
+  });
+
+  factory InfoSearchFacetBucket.fromJson(Map<String, dynamic> json) =>
+      InfoSearchFacetBucket(
+        key: json['key'] as String? ?? '',
+        label: json['label'] as String? ?? '',
+        count: (json['count'] as num?)?.toInt() ?? 0,
+      );
+
+  final String key;
+  final String label;
+  final int count;
+}
+
+/// Aggregate hit counts across all unified INFO search scopes.
+class InfoSearchAllSumSize {
+  InfoSearchAllSumSize({
+    this.total = 0,
+    this.news = 0,
+    this.events = 0,
+    this.services = 0,
+    this.personal = 0,
+    List<InfoSearchFacetBucket> breakdown = const <InfoSearchFacetBucket>[],
+  }) : breakdown = List.unmodifiable(breakdown);
+
+  factory InfoSearchAllSumSize.fromJson(Map<String, dynamic> json) =>
+      InfoSearchAllSumSize(
+        total: (json['total'] as num?)?.toInt() ?? 0,
+        news: (json['news'] as num?)?.toInt() ?? 0,
+        events: (json['events'] as num?)?.toInt() ?? 0,
+        services: (json['services'] as num?)?.toInt() ?? 0,
+        personal: (json['personal'] as num?)?.toInt() ?? 0,
+        breakdown:
+            _decodeList(json['breakdown'], InfoSearchFacetBucket.fromJson),
+      );
+
+  final int total;
+  final int news;
+  final int events;
+  final int services;
+  final int personal;
+  final List<InfoSearchFacetBucket> breakdown;
+}
+
+/// Department sub-site column definition.
+class DepartmentColumn {
+  const DepartmentColumn({
+    required this.lmid,
+    required this.name,
+    this.englishName,
+    this.dwh,
+    this.parentId,
+    this.sortOrder,
+    this.url,
+  });
+
+  factory DepartmentColumn.fromJson(Map<String, dynamic> json) =>
+      DepartmentColumn(
+        lmid: json['lmid'] as String? ?? '',
+        name: json['name'] as String? ?? '',
+        englishName: json['english_name'] as String?,
+        dwh: json['dwh'] as String?,
+        parentId: json['parent_id'] as String?,
+        sortOrder: (json['sort_order'] as num?)?.toInt(),
+        url: json['url'] as String?,
+      );
+
+  final String lmid;
+  final String name;
+  final String? englishName;
+  final String? dwh;
+  final String? parentId;
+  final int? sortOrder;
+  final String? url;
+}
+
+/// Department sub-site sidebar quick link (`getZyHref`).
+class DepartmentSidebarLink {
+  const DepartmentSidebarLink({
+    required this.xxid,
+    required this.title,
+    this.url,
+    this.urlMobile,
+    this.btwjid,
+  });
+
+  factory DepartmentSidebarLink.fromJson(Map<String, dynamic> json) =>
+      DepartmentSidebarLink(
+        xxid: json['xxid'] as String? ?? '',
+        title: json['title'] as String? ?? '',
+        url: json['url'] as String?,
+        urlMobile: json['url_mobile'] as String?,
+        btwjid: json['btwjid'] as String?,
+      );
+
+  final String xxid;
+  final String title;
+  final String? url;
+  final String? urlMobile;
+  final String? btwjid;
+}
+
+/// Article entry inside a department sub-site column or news page.
+class DepartmentColumnArticle {
+  const DepartmentColumnArticle({
+    required this.xxid,
+    required this.title,
+    this.publishTime,
+    this.departmentName,
+    this.lmid,
+    this.lmmc,
+    this.url,
+    this.isTop = false,
+    this.isNew = false,
+    this.readCount,
+  });
+
+  factory DepartmentColumnArticle.fromJson(Map<String, dynamic> json) =>
+      DepartmentColumnArticle(
+        xxid: json['xxid'] as String? ?? '',
+        title: json['title'] as String? ?? '',
+        publishTime: json['publish_time'] as String?,
+        departmentName: json['department_name'] as String?,
+        lmid: json['lmid'] as String?,
+        lmmc: json['lmmc'] as String?,
+        url: json['url'] as String?,
+        isTop: json['is_top'] as bool? ?? false,
+        isNew: json['is_new'] as bool? ?? false,
+        readCount: (json['read_count'] as num?)?.toInt(),
+      );
+
+  final String xxid;
+  final String title;
+  final String? publishTime;
+  final String? departmentName;
+  final String? lmid;
+  final String? lmmc;
+  final String? url;
+  final bool isTop;
+  final bool isNew;
+  final int? readCount;
+}
+
+/// Parsed department sub-site template (`code`).
+class DepartmentTemplate {
+  DepartmentTemplate({
+    required this.code,
+    this.dwh,
+    this.name,
+    this.englishName,
+    this.description,
+    this.logoUrl,
+    this.bannerUrl,
+    List<DepartmentColumn> columns = const <DepartmentColumn>[],
+    this.rotationLmid,
+    List<String> sidebarButtonIds = const <String>[],
+    List<String> qrCodeUrls = const <String>[],
+    this.rawHtml = '',
+  })  : columns = List.unmodifiable(columns),
+        sidebarButtonIds = List.unmodifiable(sidebarButtonIds),
+        qrCodeUrls = List.unmodifiable(qrCodeUrls);
+
+  factory DepartmentTemplate.fromJson(Map<String, dynamic> json) =>
+      DepartmentTemplate(
+        code: json['code'] as String? ?? '',
+        dwh: json['dwh'] as String?,
+        name: json['name'] as String?,
+        englishName: json['english_name'] as String?,
+        description: json['description'] as String?,
+        logoUrl: json['logo_url'] as String?,
+        bannerUrl: json['banner_url'] as String?,
+        columns: _decodeList(json['columns'], DepartmentColumn.fromJson),
+        rotationLmid: json['rotation_lmid'] as String?,
+        sidebarButtonIds: _decodeStringList(json['sidebar_button_ids']),
+        qrCodeUrls: _decodeStringList(json['qr_code_urls']),
+        rawHtml: json['raw_html'] as String? ?? '',
+      );
+
+  final String code;
+  final String? dwh;
+  final String? name;
+  final String? englishName;
+  final String? description;
+  final String? logoUrl;
+  final String? bannerUrl;
+  final List<DepartmentColumn> columns;
+  final String? rotationLmid;
+  final List<String> sidebarButtonIds;
+  final List<String> qrCodeUrls;
+  final String rawHtml;
+}
+
+/// Resolution result for a department sub-site route ID or URL.
+class DepartmentRouteResolution {
+  const DepartmentRouteResolution({
+    this.routeId,
+    required this.targetUrl,
+    this.departmentCode,
+    this.isExternal = false,
+    this.statusCode = 0,
+  });
+
+  factory DepartmentRouteResolution.fromJson(Map<String, dynamic> json) =>
+      DepartmentRouteResolution(
+        routeId: json['route_id'] as String?,
+        targetUrl: json['target_url'] as String? ?? '',
+        departmentCode: json['department_code'] as String?,
+        isExternal: json['is_external'] as bool? ?? false,
+        statusCode: (json['status_code'] as num?)?.toInt() ?? 0,
+      );
+
+  final String? routeId;
+  final String targetUrl;
+  final String? departmentCode;
+  final bool isExternal;
+  final int statusCode;
+}
+
+/// Paginated news list from a department sub-site.
+class DepartmentNewsPage {
+  DepartmentNewsPage({
+    required this.currentPage,
+    required this.pageSize,
+    this.totalCount,
+    this.totalPages,
+    List<DepartmentColumnArticle> items = const <DepartmentColumnArticle>[],
+  }) : items = List.unmodifiable(items);
+
+  factory DepartmentNewsPage.fromJson(Map<String, dynamic> json) =>
+      DepartmentNewsPage(
+        currentPage: (json['current_page'] as num?)?.toInt() ?? 1,
+        pageSize: (json['page_size'] as num?)?.toInt() ?? 20,
+        totalCount: (json['total_count'] as num?)?.toInt(),
+        totalPages: (json['total_pages'] as num?)?.toInt(),
+        items: _decodeList(json['items'], DepartmentColumnArticle.fromJson),
+      );
+
+  final int currentPage;
+  final int pageSize;
+  final int? totalCount;
+  final int? totalPages;
+  final List<DepartmentColumnArticle> items;
+}
+
+/// One application item inside a department sub-site apps page.
+class DepartmentAppItem {
+  const DepartmentAppItem({
+    required this.yyfwid,
+    required this.name,
+    this.description,
+    this.category,
+    this.departmentName,
+    this.departmentCode,
+    this.iconUrl,
+    this.url,
+    this.isFavorite = false,
+  });
+
+  factory DepartmentAppItem.fromJson(Map<String, dynamic> json) =>
+      DepartmentAppItem(
+        yyfwid: json['yyfwid'] as String? ?? '',
+        name: json['name'] as String? ?? '',
+        description: json['description'] as String?,
+        category: json['category'] as String?,
+        departmentName: json['department_name'] as String?,
+        departmentCode: json['department_code'] as String?,
+        iconUrl: json['icon_url'] as String?,
+        url: json['url'] as String?,
+        isFavorite: json['is_favorite'] as bool? ?? false,
+      );
+
+  final String yyfwid;
+  final String name;
+  final String? description;
+  final String? category;
+  final String? departmentName;
+  final String? departmentCode;
+  final String? iconUrl;
+  final String? url;
+  final bool isFavorite;
+}
+
+/// Paginated apps list from a department sub-site.
+class DepartmentAppsPage {
+  DepartmentAppsPage({
+    required this.currentPage,
+    this.totalCount,
+    List<DepartmentAppItem> items = const <DepartmentAppItem>[],
+  }) : items = List.unmodifiable(items);
+
+  factory DepartmentAppsPage.fromJson(Map<String, dynamic> json) =>
+      DepartmentAppsPage(
+        currentPage: (json['current_page'] as num?)?.toInt() ?? 1,
+        totalCount: (json['total_count'] as num?)?.toInt(),
+        items: _decodeList(json['items'], DepartmentAppItem.fromJson),
+      );
+
+  final int currentPage;
+  final int? totalCount;
+  final List<DepartmentAppItem> items;
+}
+
+/// Typed overview info for an INFO department sub-site (`DepartmentInfo`).
+class InfoDepartmentInfo {
+  InfoDepartmentInfo({
+    required this.code,
+    this.dwh,
+    required this.name,
+    this.englishName,
+    this.description,
+    this.logoUrl,
+    this.bannerUrl,
+    this.websiteUrl,
+    this.contactPhone,
+    this.contactEmail,
+    this.address,
+    List<DepartmentColumn> columns = const <DepartmentColumn>[],
+    List<DepartmentSidebarLink> sidebarLinks = const <DepartmentSidebarLink>[],
+    this.rotationLmid,
+    List<String> qrCodeUrls = const <String>[],
+  })  : columns = List.unmodifiable(columns),
+        sidebarLinks = List.unmodifiable(sidebarLinks),
+        qrCodeUrls = List.unmodifiable(qrCodeUrls);
+
+  factory InfoDepartmentInfo.fromJson(Map<String, dynamic> json) =>
+      InfoDepartmentInfo(
+        code: json['code'] as String? ?? '',
+        dwh: json['dwh'] as String?,
+        name: json['name'] as String? ?? '',
+        englishName: json['english_name'] as String?,
+        description: json['description'] as String?,
+        logoUrl: json['logo_url'] as String?,
+        bannerUrl: json['banner_url'] as String?,
+        websiteUrl: json['website_url'] as String?,
+        contactPhone: json['contact_phone'] as String?,
+        contactEmail: json['contact_email'] as String?,
+        address: json['address'] as String?,
+        columns: _decodeList(json['columns'], DepartmentColumn.fromJson),
+        sidebarLinks:
+            _decodeList(json['sidebar_links'], DepartmentSidebarLink.fromJson),
+        rotationLmid: json['rotation_lmid'] as String?,
+        qrCodeUrls: _decodeStringList(json['qr_code_urls']),
+      );
+
+  final String code;
+  final String? dwh;
+  final String name;
+  final String? englishName;
+  final String? description;
+  final String? logoUrl;
+  final String? bannerUrl;
+  final String? websiteUrl;
+  final String? contactPhone;
+  final String? contactEmail;
+  final String? address;
+  final List<DepartmentColumn> columns;
+  final List<DepartmentSidebarLink> sidebarLinks;
+  final String? rotationLmid;
+  final List<String> qrCodeUrls;
 }
