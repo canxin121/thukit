@@ -416,6 +416,9 @@ async fn run_phonebook_search(runtime: &CampusRuntime) -> Result<Outcome, String
         .phonebook_search("图书馆", None)
         .await
         .map_err(|_| "phonebook_search_failed".to_owned())?;
+    if entries.is_empty() {
+        return Err("phonebook_search_empty".into());
+    }
     Ok(Outcome::Passed(Some(entries.len())))
 }
 
@@ -428,6 +431,9 @@ async fn run_hospital_medicines(runtime: &CampusRuntime) -> Result<Outcome, Stri
         )
         .await
         .map_err(|_| "hospital_medicines_failed".to_owned())?;
+    if items.is_empty() {
+        return Err("hospital_medicines_empty".into());
+    }
     Ok(Outcome::Passed(Some(items.len())))
 }
 
@@ -464,6 +470,9 @@ async fn run_ecollection_databases(runtime: &CampusRuntime) -> Result<Outcome, S
         .ecollection_select_databases(&query)
         .await
         .map_err(|_| "ecollection_databases_failed".to_owned())?;
+    if page.items.is_empty() {
+        return Err("ecollection_databases_empty".into());
+    }
     Ok(Outcome::Passed(Some(page.items.len())))
 }
 
@@ -485,9 +494,9 @@ async fn run_campus_extras_eresources(runtime: &CampusRuntime) -> Result<Outcome
     let adapter =
         crate::campus_extras_read::CampusExtrasAdapter::new(runtime.identity.transport().clone());
     match adapter.fetch_off_campus_eresources().await {
+        Ok(doc) if doc.items.is_empty() => Err("campus_extras_eresources_empty".to_owned()),
         Ok(doc) => Ok(Outcome::Passed(Some(doc.items.len()))),
-        Err(err) if err.to_string().contains("403") =>
-        {
+        Err(err) if err.to_string().contains("403") => {
             Ok(Outcome::Skipped("campus_ip_only_off_campus"))
         }
         Err(_) => Err("campus_extras_eresources_failed".to_owned()),
@@ -504,11 +513,21 @@ async fn run_campus_extras_regulations(runtime: &mut CampusRuntime) -> Result<Ou
         .unwrap_or(crate::campus_extras_read::REGULATIONS_INDEX_URL);
     let adapter =
         crate::campus_extras_read::CampusExtrasAdapter::new(runtime.identity.transport().clone());
-    let idx = adapter
-        .fetch_regulations_index_from(url)
-        .await
-        .map_err(|_| "campus_extras_regulations_failed".to_owned())?;
-    Ok(Outcome::Passed(Some(idx.categories.len())))
+    let idx = match adapter.fetch_regulations_index_from(url).await {
+        Ok(idx) => idx,
+        Err(err) if err.to_string().contains("403") => {
+            return Ok(Outcome::Skipped("campus_ip_only_off_campus"));
+        }
+        Err(_) => return Err("campus_extras_regulations_failed".to_owned()),
+    };
+    if idx.requires_sso {
+        return Err("campus_extras_regulations_requires_sso".to_owned());
+    }
+    let total = idx.categories.len() + idx.notices.len();
+    if total == 0 {
+        return Err("campus_extras_regulations_empty".to_owned());
+    }
+    Ok(Outcome::Passed(Some(total)))
 }
 
 async fn run_campus_extras_buildings(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
@@ -557,6 +576,9 @@ async fn run_discover_lib_search(runtime: &CampusRuntime) -> Result<Outcome, Str
         .search_catalog("physics", &options)
         .await
         .map_err(|_| "discover_lib_search_failed".to_owned())?;
+    if page.hits.is_empty() {
+        return Err("discover_lib_search_empty".into());
+    }
     Ok(Outcome::Passed(Some(page.hits.len())))
 }
 
@@ -889,8 +911,16 @@ async fn run_mail_profile(runtime: &mut CampusRuntime) -> Result<Outcome, String
         .load_mail_user_profile()
         .await
         .map_err(|_| "mail_profile_failed".to_owned())?;
-    let count = usize::from(profile.email.is_some());
-    Ok(Outcome::Passed(Some(count)))
+    if profile
+        .email
+        .as_deref()
+        .map(str::trim)
+        .unwrap_or("")
+        .is_empty()
+    {
+        return Err("mail_profile_empty_email".into());
+    }
+    Ok(Outcome::Passed(Some(1)))
 }
 
 async fn run_mail_folders(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
@@ -901,6 +931,9 @@ async fn run_mail_folders(runtime: &mut CampusRuntime) -> Result<Outcome, String
         .load_mail_folders()
         .await
         .map_err(|_| "mail_folders_failed".to_owned())?;
+    if folders.folders.is_empty() {
+        return Err("mail_folders_empty".into());
+    }
     Ok(Outcome::Passed(Some(folders.folders.len())))
 }
 
@@ -1053,7 +1086,10 @@ async fn run_mail_write_sandbox(runtime: &mut CampusRuntime) -> Result<Outcome, 
                 steps_completed += 1;
 
                 if let Some(sent_mid) = sent.mid {
-                    let _ = write_adapter.delete_messages(&[sent_mid], true).await;
+                    write_adapter
+                        .delete_messages(&[sent_mid], true)
+                        .await
+                        .map_err(|e| format!("mail_sandbox_delete_sent_failed: {e}"))?;
                 }
                 // Briefly poll Inbox (fid=1) for the delivered copy and permanently delete it.
                 for _ in 0..3 {
@@ -1066,7 +1102,10 @@ async fn run_mail_write_sandbox(runtime: &mut CampusRuntime) -> Result<Outcome, 
                             .map(|m| m.id)
                             .collect();
                         if !matched.is_empty() {
-                            let _ = write_adapter.delete_messages(&matched, true).await;
+                            write_adapter
+                                .delete_messages(&matched, true)
+                                .await
+                                .map_err(|e| format!("mail_sandbox_delete_inbox_copy_failed: {e}"))?;
                             steps_completed += 1;
                             break;
                         }
@@ -1079,11 +1118,19 @@ async fn run_mail_write_sandbox(runtime: &mut CampusRuntime) -> Result<Outcome, 
     }
     .await;
 
+    let mut cleanup_err: Option<String> = None;
     if !created_mids.is_empty() {
-        let _ = write_adapter.delete_messages(&created_mids, true).await;
+        if let Err(e) = write_adapter.delete_messages(&created_mids, true).await {
+            cleanup_err = Some(format!("mail_sandbox_cleanup_failed: {e}"));
+        }
     }
 
-    res.map(|n| Outcome::Passed(Some(n)))
+    match (res, cleanup_err) {
+        (Ok(n), None) => Ok(Outcome::Passed(Some(n))),
+        (Ok(_), Some(err)) => Err(err),
+        (Err(err), None) => Err(err),
+        (Err(err), Some(cerr)) => Err(format!("{err}; {cerr}")),
+    }
 }
 
 // ===========================================================================
@@ -1095,9 +1142,12 @@ async fn run_info_user_profile(runtime: &mut CampusRuntime) -> Result<Outcome, S
         .load_info_user_profile()
         .await
         .map_err(|_| "info_user_profile_failed".to_owned())?;
-    let fields = usize::from(profile.name.is_some())
-        + usize::from(profile.unit_name.is_some())
-        + usize::from(profile.email.is_some());
+    let fields = usize::from(profile.name.as_deref().is_some_and(|s| !s.trim().is_empty()))
+        + usize::from(profile.unit_name.as_deref().is_some_and(|s| !s.trim().is_empty()))
+        + usize::from(profile.email.as_deref().is_some_and(|s| !s.trim().is_empty()));
+    if fields == 0 {
+        return Err("info_user_profile_empty".into());
+    }
     Ok(Outcome::Passed(Some(fields)))
 }
 
@@ -1166,6 +1216,9 @@ async fn run_info_portal_apps(runtime: &mut CampusRuntime) -> Result<Outcome, St
         .await
         .map_err(|_| "info_portal_filter_tree_failed".to_owned())?;
     let total: usize = groups.iter().map(|g| g.apps.len()).sum();
+    if total == 0 {
+        return Err("info_portal_apps_empty".into());
+    }
     Ok(Outcome::Passed(Some(total)))
 }
 
@@ -1197,6 +1250,9 @@ async fn run_info_service_hall(runtime: &mut CampusRuntime) -> Result<Outcome, S
         .load_info_service_hall_list(&query)
         .await
         .map_err(|_| "info_service_hall_list_failed".to_owned())?;
+    if page.items.is_empty() {
+        return Err("info_service_hall_empty".into());
+    }
     Ok(Outcome::Passed(Some(page.items.len())))
 }
 
@@ -1226,22 +1282,25 @@ async fn run_info_unified_search(runtime: &mut CampusRuntime) -> Result<Outcome,
         .load_info_unified_search_counts("清华")
         .await
         .map_err(|_| "info_unified_search_counts_failed".to_owned())?;
-    Ok(Outcome::Passed(Some(
-        (counts.news_total + counts.apps_total + counts.events_total) as usize,
-    )))
+    let total = (counts.news_total + counts.apps_total + counts.events_total) as usize;
+    if total == 0 {
+        return Err("info_unified_search_empty".into());
+    }
+    Ok(Outcome::Passed(Some(total)))
 }
 
 /// Reversible write check on INFO news like:
 /// Checks current like state -> toggles once -> verifies flipped -> restores original state.
 async fn run_info_like_toggle_sandbox(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
-    let xxid = match runtime.load_info_news(1, 5, None, None).await {
-        Ok(page) => page
-            .items
-            .into_iter()
-            .find(|n| !n.id.trim().is_empty())
-            .map(|n| n.id),
-        Err(_) => None,
-    };
+    let page = runtime
+        .load_info_news(1, 5, None, None)
+        .await
+        .map_err(|e| format!("info_like_news_load_failed: {e}"))?;
+    let xxid = page
+        .items
+        .into_iter()
+        .find(|n| !n.id.trim().is_empty())
+        .map(|n| n.id);
     let Some(xxid) = xxid else {
         return Ok(Outcome::Skipped("info_like_no_news_sample"));
     };
@@ -1300,22 +1359,90 @@ async fn run_course_selection_catalog(runtime: &mut CampusRuntime) -> Result<Out
 }
 
 async fn run_learn_ics_export(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
-    let mut cal = crate::learn_ics::IcsCalendar::new().with_name("THUKit Check");
-    let now = Utc::now();
-    let ev = crate::learn_ics::IcsEvent::builder(
-        "thukit-check-smoke-event",
-        "THUKit ICS Export Check",
-        crate::learn_ics::IcsDateTime::utc(now),
-    )
-    .build()
-    .map_err(|_| "learn_ics_build_failed".to_owned())?;
-    cal.add_event(ev);
+    let mut cal = crate::learn_ics::IcsCalendar::new().with_name("THUKit Schedule");
+    let mut events_added = 0usize;
+
+    let schedule_res = runtime.load_semester_schedule().await;
+    if let Ok(schedule) = &schedule_res {
+        for item in schedule.events.iter().take(20) {
+            let Ok(start_dt) = chrono::DateTime::parse_from_rfc3339(&item.starts_at) else {
+                continue;
+            };
+            let mut builder = crate::learn_ics::IcsEvent::builder(
+                item.id.clone(),
+                item.title.clone(),
+                crate::learn_ics::IcsDateTime::utc(start_dt.with_timezone(&Utc)),
+            );
+            if let Some(end_str) = item.ends_at.as_deref() {
+                if let Ok(end_dt) = chrono::DateTime::parse_from_rfc3339(end_str) {
+                    builder = builder.dtend(crate::learn_ics::IcsDateTime::utc(
+                        end_dt.with_timezone(&Utc),
+                    ));
+                }
+            }
+            if let Some(loc) = item.location.as_deref().filter(|s| !s.trim().is_empty()) {
+                builder = builder.location(loc.to_owned());
+            }
+            if let Some(desc) = item.description.as_deref().filter(|s| !s.trim().is_empty()) {
+                builder = builder.description(desc.to_owned());
+            }
+            if let Ok(ev) = builder.build() {
+                cal.add_event(ev);
+                events_added += 1;
+            }
+        }
+    }
+
+    let courses_res = if events_added == 0 {
+        let res = runtime.load_learn_courses().await;
+        if let Ok(course_list) = &res {
+            for course in course_list.courses.iter().take(5) {
+                if let Ok(homeworks) = runtime.load_learn_homework(course.course_id.clone()).await {
+                    for hw in homeworks.items.iter().take(10) {
+                        let Ok(due_dt) = chrono::DateTime::parse_from_rfc3339(&hw.due_at) else {
+                            continue;
+                        };
+                        if let Ok(ev) = crate::learn_ics::IcsEvent::builder(
+                            format!("learn-hw-{}", hw.selector),
+                            format!("[{}] {}", course.title, hw.title),
+                            crate::learn_ics::IcsDateTime::utc(due_dt.with_timezone(&Utc)),
+                        )
+                        .build()
+                        {
+                            cal.add_event(ev);
+                            events_added += 1;
+                        }
+                    }
+                    if events_added > 0 {
+                        break;
+                    }
+                }
+            }
+        }
+        Some(res)
+    } else {
+        None
+    };
+
+    if events_added == 0 {
+        if let Err(sched_err) = schedule_res {
+            if let Some(Err(course_err)) = courses_res {
+                return Err(format!(
+                    "learn_ics_live_sources_failed: schedule={sched_err}; courses={course_err}"
+                ));
+            }
+        }
+        return Ok(Outcome::Skipped("learn_ics_no_live_events"));
+    }
+
     let ics = cal.to_ics_string();
-    if !ics.contains("BEGIN:VCALENDAR") || !ics.contains("BEGIN:VEVENT") {
+    if !ics.contains("BEGIN:VCALENDAR")
+        || !ics.contains("BEGIN:VEVENT")
+        || !ics.contains("END:VEVENT")
+    {
         return Err("learn_ics_invalid_output".into());
     }
-    let _ = runtime.status();
-    Ok(Outcome::Passed(Some(ics.len())))
+    Ok(Outcome::Passed(Some(events_added)))
 }
 
 async fn run_yuketang_user_info(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
@@ -1353,6 +1480,9 @@ async fn run_academic_student_status(runtime: &mut CampusRuntime) -> Result<Outc
         .load_student_status_info()
         .await
         .map_err(|_| "academic_student_status_failed".to_owned())?;
+    if info.fields.is_empty() {
+        return Err("academic_student_status_empty".into());
+    }
     Ok(Outcome::Passed(Some(info.fields.len())))
 }
 
@@ -1399,31 +1529,57 @@ async fn run_academic_graduate_progress(runtime: &mut CampusRuntime) -> Result<O
 }
 
 async fn run_finance_comprehensive(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
-    let _tuition = runtime
+    let tuition = runtime
         .load_tuition_payment_info()
         .await
-        .map_err(|_| "finance_tuition_failed".to_owned())?;
-    let _bank = runtime
+        .map_err(|e| format!("finance_tuition_failed: {e}"))?;
+    let bank = runtime
         .load_bank_account_info()
         .await
-        .map_err(|_| "finance_bank_account_failed".to_owned())?;
-    let _dorm = runtime
+        .map_err(|e| format!("finance_bank_account_failed: {e}"))?;
+    let dorm = runtime
         .load_dorm_fee_info()
         .await
-        .map_err(|_| "finance_dorm_fee_failed".to_owned())?;
-    let _stipend = runtime
+        .map_err(|e| format!("finance_dorm_fee_failed: {e}"))?;
+    let stipend = runtime
         .load_stipend_aid_query()
         .await
-        .map_err(|_| "finance_stipend_aid_failed".to_owned())?;
-    let _insurance = runtime
+        .map_err(|e| format!("finance_stipend_aid_failed: {e}"))?;
+    let insurance = runtime
         .load_medical_insurance_info()
         .await
-        .map_err(|_| "finance_medical_insurance_failed".to_owned())?;
+        .map_err(|e| format!("finance_medical_insurance_failed: {e}"))?;
     let summary = runtime
         .load_finance_comprehensive_summary()
         .await
-        .map_err(|_| "finance_comprehensive_summary_failed".to_owned())?;
-    Ok(Outcome::Passed(Some(summary.summary_fields.len() + summary.links.len())))
+        .map_err(|e| format!("finance_comprehensive_summary_failed: {e}"))?;
+
+    if !summary.authenticated {
+        return Err("finance_comprehensive_unauthenticated".into());
+    }
+
+    let tuition_items = tuition.records.len() + tuition.summary_fields.len() + tuition.tables.len();
+    let bank_items = bank.accounts.len() + bank.summary_fields.len() + bank.tables.len();
+    let dorm_items = dorm.records.len() + dorm.summary_fields.len() + dorm.tables.len();
+    let stipend_items = stipend.records.len() + stipend.summary_fields.len() + stipend.tables.len();
+    let insurance_items =
+        insurance.records.len() + insurance.summary_fields.len() + insurance.tables.len();
+    let summary_items = summary.summary_fields.len()
+        + summary.links.len()
+        + summary.tables.len()
+        + usize::from(summary.user_name.is_some())
+        + usize::from(summary.user_id.is_some());
+
+    let total = tuition_items
+        + bank_items
+        + dorm_items
+        + stipend_items
+        + insurance_items
+        + summary_items;
+    if total == 0 {
+        return Err("finance_comprehensive_empty".into());
+    }
+    Ok(Outcome::Passed(Some(total)))
 }
 
 async fn run_classroom_my_applications(runtime: &mut CampusRuntime) -> Result<Outcome, String> {

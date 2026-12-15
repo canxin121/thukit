@@ -464,3 +464,6 @@ pub use webview_session::{
     WebViewCookieDto, WebViewSessionHandoffDto, build_webview_session_handoff,
     extract_webview_cookies, validate_webview_target_url,
 };
+
+#[cfg(test)]
+mod dto_contract_tests;

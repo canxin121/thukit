@@ -98,6 +98,9 @@ async fn run_hall_events(runtime: &CampusRuntime) -> Result<Outcome, String> {
         .list_events_page(1)
         .await
         .map_err(hall_error_code)?;
+    if page.events.is_empty() {
+        return Err("hall_events_empty".into());
+    }
     Ok(Outcome::Passed(Some(page.events.len())))
 }
 
@@ -118,11 +121,14 @@ async fn run_career_fairs(runtime: &CampusRuntime) -> Result<Outcome, String> {
 async fn run_library_traffic(runtime: &CampusRuntime) -> Result<Outcome, String> {
     let adapter =
         crate::library_traffic_read::LibraryTrafficAdapter::new(runtime.identity.transport().clone());
-    let count = adapter
-        .fetch_in_library_count()
+    let snapshot = adapter
+        .fetch_occupancy_snapshot()
         .await
         .map_err(library_traffic_error_code)?;
-    Ok(Outcome::Passed(Some(count as usize)))
+    if snapshot.buildings.is_empty() {
+        return Err("library_traffic_buildings_empty".into());
+    }
+    Ok(Outcome::Passed(Some(snapshot.buildings.len())))
 }
 
 async fn run_discover_lib_scopes(runtime: &CampusRuntime) -> Result<Outcome, String> {
@@ -135,6 +141,9 @@ async fn run_discover_lib_scopes(runtime: &CampusRuntime) -> Result<Outcome, Str
         .list_scopes()
         .await
         .map_err(discover_lib_error_code)?;
+    if scopes.is_empty() {
+        return Err("discover_lib_scopes_empty".into());
+    }
     Ok(Outcome::Passed(Some(scopes.len())))
 }
 
@@ -222,6 +231,9 @@ async fn run_campus_bus(_runtime: &CampusRuntime) -> Result<Outcome, String> {
         .fetch_live_info()
         .await
         .map_err(|_| "campus_bus_read_failed".to_owned())?;
+    if snap.is_fallback || snap.routes.is_empty() {
+        return Err("campus_bus_routes_empty".into());
+    }
     Ok(Outcome::Passed(Some(snap.routes.len())))
 }
 

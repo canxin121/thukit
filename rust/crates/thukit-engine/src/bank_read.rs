@@ -1922,6 +1922,19 @@ pub struct FinanceComprehensiveSummary {
     pub tables: Vec<StructuredTable>,
 }
 
+impl FinanceComprehensiveSummary {
+    /// Returns `true` when the parsed summary contains at least one non-empty
+    /// identity attribute, key-value field, portal link, or structured table.
+    pub fn has_meaningful_data(&self) -> bool {
+        !self.summary_fields.is_empty()
+            || !self.links.is_empty()
+            || !self.tables.is_empty()
+            || self.user_name.is_some()
+            || self.user_id.is_some()
+            || self.department.is_some()
+    }
+}
+
 /// Masks a sensitive bank card or bank account number while keeping a short
 /// prefix and suffix for recognition (e.g. `6222020200012345678` -> `6222***********5678`).
 pub fn mask_bank_card_number(raw: &str) -> String {
@@ -2768,6 +2781,8 @@ fn ensure_not_login_html(html: &str) -> Result<(), FinanceQueryError> {
         PageClass::Unknown => {}
     }
     if html.contains("统一身份认证")
+        || html.contains("用户电子身份服务系统")
+        || html.contains("oauth.tsinghua.edu.cn/lb-auth")
         || html.contains(r#"name="j_password""#)
         || html.contains("name='j_password'")
         || html.contains("请重新登录")

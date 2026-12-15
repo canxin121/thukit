@@ -183,6 +183,18 @@ async fn run_info_event_fav_like_sub_sandbox(
                 .set_info_event_favorite(&ev_id, next_fav)
                 .await
                 .map_err(|e| format!("info_event_fav_set_failed: {e}"))?;
+            let after_page = runtime
+                .load_info_favorite_events(false, 1)
+                .await
+                .map_err(|e| format!("info_event_fav_readback_failed: {e}"))?;
+            let after_fav = after_page
+                .groups
+                .iter()
+                .flat_map(|g| g.events.iter())
+                .any(|e| e.id == ev_id);
+            if after_fav != next_fav {
+                return Err("info_event_fav_toggle_not_reflected".into());
+            }
             Ok(())
         }
         .await;
@@ -427,7 +439,21 @@ async fn run_info_lang_and_cache_sandbox(runtime: &mut CampusRuntime) -> Result<
         .await
         .map_err(|e| format!("clear_info_workbench_todo_cache_failed: {e}"))?;
 
-    Ok(Outcome::Passed(Some(3)))
+    let _wb = runtime
+        .load_info_workbench_summary()
+        .await
+        .map_err(|e| format!("info_lang_cache_readback_workbench_failed: {e}"))?;
+    let profile = runtime
+        .load_info_user_profile()
+        .await
+        .map_err(|e| format!("info_lang_cache_readback_profile_failed: {e}"))?;
+    if profile.name.as_deref().map(str::trim).unwrap_or("").is_empty()
+        && profile.email.as_deref().map(str::trim).unwrap_or("").is_empty()
+    {
+        return Err("info_lang_cache_readback_profile_empty".into());
+    }
+
+    Ok(Outcome::Passed(Some(4)))
 }
 
 // ===========================================================================
@@ -455,19 +481,29 @@ async fn run_news_favorite_sandbox(runtime: &mut CampusRuntime) -> Result<Outcom
         .map_err(|e| format!("news_fav_init_failed: {e}"))?;
     let orig = favs.items.iter().any(|a| a.id == article_id);
 
-    let toggle_res: Result<(), String> = if orig {
-        runtime
-            .remove_info_news_favorite(generation, article_id.clone())
+    let toggle_res: Result<(), String> = async {
+        if orig {
+            runtime
+                .remove_info_news_favorite(generation, article_id.clone())
+                .await
+                .map_err(|e| format!("news_remove_favorite_failed: {e}"))?;
+        } else {
+            runtime
+                .add_info_news_favorite(generation, article_id.clone())
+                .await
+                .map_err(|e| format!("news_add_favorite_failed: {e}"))?;
+        }
+        let after_favs = runtime
+            .load_info_news_favorites()
             .await
-            .map(|_| ())
-            .map_err(|e| format!("news_remove_favorite_failed: {e}"))
-    } else {
-        runtime
-            .add_info_news_favorite(generation, article_id.clone())
-            .await
-            .map(|_| ())
-            .map_err(|e| format!("news_add_favorite_failed: {e}"))
-    };
+            .map_err(|e| format!("news_fav_readback_failed: {e}"))?;
+        let after = after_favs.items.iter().any(|a| a.id == article_id);
+        if after != !orig {
+            return Err("news_fav_toggle_not_reflected".into());
+        }
+        Ok(())
+    }
+    .await;
 
     let restore_res: Result<(), String> = if orig {
         runtime
@@ -513,10 +549,24 @@ async fn run_learn_announcement_fav_sandbox(
     };
     let next = !orig;
 
-    let toggle_res = runtime
-        .set_learn_announcement_favorite(course_id.clone(), ann_id.clone(), next)
-        .await
-        .map_err(|e| format!("learn_set_announcement_favorite_failed: {e}"));
+    let toggle_res: Result<(), String> = async {
+        runtime
+            .set_learn_announcement_favorite(course_id.clone(), ann_id.clone(), next)
+            .await
+            .map_err(|e| format!("learn_set_announcement_favorite_failed: {e}"))?;
+        let after_list = runtime
+            .load_learn_announcements(course_id.clone())
+            .await
+            .map_err(|e| format!("learn_ann_fav_readback_failed: {e}"))?;
+        let Some(after_ann) = after_list.into_iter().find(|a| a.announcement_id == ann_id) else {
+            return Err("learn_ann_fav_readback_missing".into());
+        };
+        if after_ann.favorited.unwrap_or(false) != next {
+            return Err("learn_ann_fav_toggle_not_reflected".into());
+        }
+        Ok(())
+    }
+    .await;
     let restore_res = runtime
         .set_learn_announcement_favorite(course_id, ann_id, orig)
         .await
@@ -801,9 +851,30 @@ async fn run_library_room_book_cancel_sandbox(
 
     let receipt = match book_res {
         Ok(r) => r,
-        Err(_) => {
-            // Many study rooms require >= 2 participants or are restricted by group rules
-            return Ok(Outcome::Skipped("library_room_no_safe_single_future_slot"));
+        Err(err) => {
+            let lower = err.to_ascii_lowercase();
+            let is_business_rule = err.contains("人数")
+                || err.contains("参与")
+                || err.contains("成员")
+                || err.contains("权限")
+                || err.contains("身份")
+                || err.contains("上限")
+                || err.contains("冲突")
+                || err.contains("已被")
+                || err.contains("不可预约")
+                || err.contains("未开放")
+                || err.contains("时间")
+                || err.contains("限制")
+                || err.contains("不满足")
+                || lower.contains("member")
+                || lower.contains("group")
+                || lower.contains("quota")
+                || lower.contains("rule")
+                || lower.contains("403");
+            if is_business_rule {
+                return Ok(Outcome::Skipped("library_room_no_safe_single_future_slot"));
+            }
+            return Err(format!("library_room_book_failed: {err}"));
         }
     };
 
@@ -933,9 +1004,30 @@ async fn run_sports_venue_reserve_cancel_sandbox(
 
     let receipt = match write_adapter.venue_add_reserve(&token, &req).await {
         Ok(r) if !r.resv_ids.is_empty() => r,
-        _ => {
-            // If upstream requires captcha, payment, or rejects automated booking, skip safely.
-            return Ok(Outcome::Skipped("sports_no_free_nocaptcha_future_slot"));
+        Ok(_) => return Err("sports_venue_reserve_empty_receipt".into()),
+        Err(err) => {
+            let msg = err.to_string();
+            let lower = msg.to_ascii_lowercase();
+            let is_business_rule = msg.contains("验证码")
+                || msg.contains("支付")
+                || msg.contains("付费")
+                || msg.contains("余额")
+                || msg.contains("已满")
+                || msg.contains("已被")
+                || msg.contains("次数")
+                || msg.contains("上限")
+                || msg.contains("权限")
+                || msg.contains("未开放")
+                || msg.contains("不可预约")
+                || msg.contains("规则")
+                || lower.contains("captcha")
+                || lower.contains("pay")
+                || lower.contains("quota")
+                || lower.contains("403");
+            if is_business_rule {
+                return Ok(Outcome::Skipped("sports_no_free_nocaptcha_future_slot"));
+            }
+            return Err(format!("sports_venue_reserve_failed: {msg}"));
         }
     };
 

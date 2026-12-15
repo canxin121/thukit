@@ -326,7 +326,7 @@ async fn run_hall_calendar_and_detail(runtime: &mut CampusRuntime) -> Result<Out
 
 async fn run_career_today_and_job_detail(runtime: &CampusRuntime) -> Result<Outcome, String> {
     let now = campus_now();
-    let today = now.format("%Y-%m-%d").to_string();
+    let today = now.format("%Y%m%d").to_string();
     let adapter = crate::career_read::CareerAdapter::new(runtime.identity.transport().clone());
     let today_fairs = adapter
         .list_talks_by_date(&today)
@@ -377,13 +377,17 @@ async fn run_campus_bus_snapshots(runtime: &CampusRuntime) -> Result<Outcome, St
     )
     .map_err(|e| format!("campus_bus_adapter_init_failed: {e}"))?;
     let live_or_fb = adapter.fetch_live_or_fallback().await;
+    if live_or_fb.is_fallback {
+        return Err("campus_bus_live_fallback".into());
+    }
+    if live_or_fb.routes.is_empty() {
+        return Err("campus_bus_live_routes_empty".into());
+    }
     let builtin = crate::campus_bus_read::builtin_campus_bus_snapshot();
     if builtin.routes.is_empty() {
         return Err("campus_bus_builtin_empty".into());
     }
-    Ok(Outcome::Passed(Some(
-        live_or_fb.routes.len() + builtin.routes.len(),
-    )))
+    Ok(Outcome::Passed(Some(live_or_fb.routes.len())))
 }
 
 // ===========================================================================
@@ -495,14 +499,16 @@ async fn run_info_workbench_extended(runtime: &mut CampusRuntime) -> Result<Outc
         .await
         .map_err(|e| format!("info_workbench_favorite_departments_failed: {e}"))?;
     let mut msg_detail_ok = 0usize;
-    if let Ok(msgs) = runtime.load_info_portal_messages(false, 1).await {
-        if let Some(first) = msgs.items.iter().find(|m| !m.id.trim().is_empty()) {
-            let _detail = runtime
-                .load_info_portal_message_detail(&first.id)
-                .await
-                .map_err(|e| format!("info_portal_message_detail_failed: {e}"))?;
-            msg_detail_ok = 1;
-        }
+    let msgs = runtime
+        .load_info_portal_messages(false, 1)
+        .await
+        .map_err(|e| format!("info_portal_messages_failed: {e}"))?;
+    if let Some(first) = msgs.items.iter().find(|m| !m.id.trim().is_empty()) {
+        let _detail = runtime
+            .load_info_portal_message_detail(&first.id)
+            .await
+            .map_err(|e| format!("info_portal_message_detail_failed: {e}"))?;
+        msg_detail_ok = 1;
     }
     Ok(Outcome::Passed(Some(
         fav_apps.len()
@@ -605,8 +611,9 @@ async fn run_info_portal_apps_extended(runtime: &mut CampusRuntime) -> Result<Ou
     let suggestions_count = runtime
         .load_info_search_suggestions(Some("选课"))
         .await
-        .map(|s| s.frequent_apps.len())
-        .unwrap_or(0);
+        .map_err(|e| format!("info_search_suggestions_failed: {e}"))?
+        .frequent_apps
+        .len();
     let page_apps = runtime
         .load_info_portal_apps(None, None, None, 1, 20)
         .await
@@ -622,8 +629,9 @@ async fn run_info_portal_apps_extended(runtime: &mut CampusRuntime) -> Result<Ou
     let history_count = runtime
         .load_info_portal_search_history()
         .await
-        .map(|h| h.entries.len())
-        .unwrap_or(0);
+        .map_err(|e| format!("info_portal_search_history_failed: {e}"))?
+        .entries
+        .len();
     let liked = runtime
         .load_info_self_liked_apps()
         .await
@@ -635,7 +643,7 @@ async fn run_info_portal_apps_extended(runtime: &mut CampusRuntime) -> Result<Ou
     let menu_list = runtime
         .load_info_portal_app_menu_list()
         .await
-        .unwrap_or_default();
+        .map_err(|e| format!("info_portal_app_menu_list_failed: {e}"))?;
     // /b/search/personal/getYyfw and /b/search/personal/getFavoriteDw may also return
     // server-side business error ("出错了！") on student accounts; tolerate and verify the rest.
     let personal_apps = runtime
@@ -794,11 +802,12 @@ async fn run_info_service_hall_extended(runtime: &mut CampusRuntime) -> Result<O
         .search_info_service_hall("成绩", 1, 10)
         .await
         .map_err(|e| format!("info_service_hall_search_failed: {e}"))?;
-    // /b/xjgfwcx/index/query_sx returns 404 on current INFO portal deployment; tolerate and verify all other service hall APIs.
-    let search_dept_items = runtime
-        .search_department_service_items("成绩")
-        .await
-        .unwrap_or_default();
+    // /b/xjgfwcx/index/query_sx returns 404 on current INFO portal deployment; only tolerate explicit 404.
+    let search_dept_items = match runtime.search_department_service_items("成绩").await {
+        Ok(items) => items,
+        Err(e) if e.contains("404") => Vec::new(),
+        Err(e) => return Err(format!("department_service_items_search_failed: {e}")),
+    };
 
     let mut detail_checks = 0usize;
     if let Some(item) = common_list
@@ -823,11 +832,11 @@ async fn run_info_service_hall_extended(runtime: &mut CampusRuntime) -> Result<O
     let units = runtime
         .load_department_guide_units()
         .await
-        .unwrap_or_default();
+        .map_err(|e| format!("department_guide_units_failed: {e}"))?;
     let dir = runtime
         .load_info_department_directory()
         .await
-        .unwrap_or_default();
+        .map_err(|e| format!("info_department_directory_failed: {e}"))?;
     let unit_code = units
         .iter()
         .find(|u| !u.code.trim().is_empty())
@@ -1054,6 +1063,9 @@ async fn run_thos_search_services(runtime: &mut CampusRuntime) -> Result<Outcome
         .search_thos_services(filter, false)
         .await
         .map_err(|e| format!("search_thos_services_failed: {e}"))?;
+    if items.items.is_empty() {
+        return Err("thos_search_services_empty".into());
+    }
     Ok(Outcome::Passed(Some(items.items.len())))
 }
 

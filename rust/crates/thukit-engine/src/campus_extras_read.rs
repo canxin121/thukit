@@ -152,7 +152,35 @@ impl CampusExtrasAdapter {
         url: &str,
     ) -> Result<OffCampusEResourcesOverview, CampusExtrasError> {
         let body = self.transport.get_text(url).await?;
-        parse_off_campus_eresources(&body, url)
+        let mut overview = parse_off_campus_eresources(&body, url)?;
+        let trimmed = body.trim_start();
+        if overview.items.is_empty()
+            && !trimmed.starts_with('{')
+            && !trimmed.starts_with('[')
+            && url.contains("/dbs-navigation")
+            && !url.contains(":sq")
+        {
+            let sq_url = format!("{}:sq", url.trim_end_matches('/'));
+            let payload = serde_json::json!({
+                "searchText": "",
+                "pageNumber": 1,
+                "facetsList": [],
+                "pageSize": 1000,
+                "sortOrder": "",
+                "lettersQuery": ""
+            });
+            if let Ok(sq_body) = self.transport.post_json(&sq_url, &payload).await {
+                if let Ok(sq_overview) = parse_off_campus_eresources(&sq_body, url) {
+                    if !sq_overview.items.is_empty() {
+                        overview.items = sq_overview.items;
+                    }
+                    if overview.categories.is_empty() && !sq_overview.categories.is_empty() {
+                        overview.categories = sq_overview.categories;
+                    }
+                }
+            }
+        }
+        Ok(overview)
     }
 
     /// Fetches the Tsinghua regulations search portal index (categories & notices).
@@ -280,6 +308,144 @@ pub fn parse_off_campus_eresources(
     }
 
     if trimmed.starts_with('{') {
+        if let Ok(root) = serde_json::from_str::<serde_json::Value>(trimmed) {
+            if let Some(search_en) = root.get("searchEn").and_then(serde_json::Value::as_object) {
+                let mut categories = Vec::new();
+                if let Some(facets) = search_en
+                    .get("facetsList")
+                    .and_then(serde_json::Value::as_array)
+                {
+                    for facet in facets {
+                        if let Some(vals) = facet
+                            .get("facetsValueList")
+                            .and_then(serde_json::Value::as_array)
+                        {
+                            for v in vals {
+                                if let Some(label) = v
+                                    .get("label")
+                                    .and_then(serde_json::Value::as_str)
+                                    .map(normalize_whitespace)
+                                    .filter(|s| !s.is_empty())
+                                {
+                                    if !categories.contains(&label) {
+                                        categories.push(label);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                let mut items = Vec::new();
+                if let Some(results) = search_en
+                    .get("results")
+                    .and_then(serde_json::Value::as_array)
+                {
+                    for entry in results {
+                        let Some(obj) = entry.as_object() else {
+                            continue;
+                        };
+                        let name = obj
+                            .get("title")
+                            .and_then(serde_json::Value::as_str)
+                            .map(normalize_whitespace)
+                            .unwrap_or_default();
+                        if name.is_empty() {
+                            continue;
+                        }
+                        let id = obj
+                            .get("tableEntityId")
+                            .and_then(|v| match v {
+                                serde_json::Value::Number(n) => Some(n.to_string()),
+                                serde_json::Value::String(s) if !s.trim().is_empty() => {
+                                    Some(s.trim().to_owned())
+                                }
+                                _ => None,
+                            })
+                            .or_else(|| {
+                                obj.get("solrEntityId")
+                                    .and_then(serde_json::Value::as_str)
+                                    .map(|s| s.trim().to_owned())
+                                    .filter(|s| !s.is_empty())
+                            });
+                        let mut category: Option<String> = None;
+                        let mut description: Option<String> = None;
+                        if let Some(meta_items) =
+                            obj.get("items").and_then(serde_json::Value::as_array)
+                        {
+                            for m in meta_items {
+                                let k = m
+                                    .get("name")
+                                    .and_then(serde_json::Value::as_str)
+                                    .unwrap_or_default()
+                                    .trim();
+                                let val = m
+                                    .get("value")
+                                    .and_then(serde_json::Value::as_str)
+                                    .map(normalize_whitespace)
+                                    .filter(|s| !s.is_empty());
+                                if let Some(val) = val {
+                                    if category.is_none()
+                                        && matches!(k, "语种" | "学科" | "资源类型" | "类型")
+                                    {
+                                        category = Some(val);
+                                    } else if description.is_none()
+                                        && matches!(k, "简介" | "描述" | "说明")
+                                    {
+                                        description = Some(val);
+                                    }
+                                }
+                            }
+                        }
+                        if description.is_none() {
+                            description = obj
+                                .get("nickName")
+                                .and_then(serde_json::Value::as_str)
+                                .map(normalize_whitespace)
+                                .filter(|s| !s.is_empty());
+                        }
+                        let first_service = obj
+                            .get("tenantServiceList")
+                            .and_then(serde_json::Value::as_array)
+                            .and_then(|arr| arr.first())
+                            .and_then(serde_json::Value::as_object);
+                        let access_type = first_service
+                            .and_then(|s| s.get("proxyType"))
+                            .and_then(serde_json::Value::as_str)
+                            .map(normalize_whitespace)
+                            .filter(|s| !s.is_empty());
+                        let url = first_service
+                            .and_then(|s| s.get("serviceUrl"))
+                            .and_then(serde_json::Value::as_str)
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .map(|u| resolve_relative_url(source_url, u))
+                            .unwrap_or_else(|| {
+                                if let Some(ref entity_id) = id {
+                                    resolve_relative_url(source_url, &format!("/dbs/{entity_id}"))
+                                } else {
+                                    source_url.to_owned()
+                                }
+                            });
+                        items.push(OffCampusEResourceItem {
+                            id,
+                            name,
+                            category,
+                            access_type,
+                            url,
+                            description,
+                        });
+                    }
+                }
+                return Ok(OffCampusEResourcesOverview {
+                    page_title: "清华大学图书馆智能资源网关".to_owned(),
+                    source_url: source_url.to_owned(),
+                    login_url: None,
+                    search_placeholder: None,
+                    categories,
+                    items,
+                });
+            }
+        }
         let raw: RawEResourcesEnvelopeJson = serde_json::from_str(trimmed)?;
         let items = raw
             .items
@@ -594,6 +760,41 @@ pub fn parse_regulations_index(
         });
     }
 
+    if categories.is_empty() && notices.is_empty() {
+        let fallback_sel = Selector::parse("nav a[href], aside a[href], ul li a[href], .menu a[href], .tree a[href]")
+            .expect("static selector");
+        for el in document.select(&fallback_sel) {
+            let raw_text = normalize_whitespace(&el.text().collect::<Vec<_>>().join(" "));
+            if raw_text.is_empty()
+                || raw_text.chars().count() < 2
+                || matches!(
+                    raw_text.as_str(),
+                    "首页" | "主页" | "登录" | "退出" | "帮助" | "联系我们" | "返回" | "更多"
+                )
+            {
+                continue;
+            }
+            let Some(href) = el
+                .value()
+                .attr("href")
+                .map(str::trim)
+                .filter(|h| !h.is_empty() && !h.starts_with("javascript:") && *h != "#")
+            else {
+                continue;
+            };
+            let (name, count) = split_label_and_count(&raw_text);
+            if name.is_empty() || categories.iter().any(|c| c.name == name) {
+                continue;
+            }
+            categories.push(RegulationCategory {
+                id: el.value().attr("data-id").map(str::to_owned),
+                name,
+                count,
+                url: Some(resolve_relative_url(source_url, href)),
+            });
+        }
+    }
+
     Ok(RegulationsIndex {
         page_title,
         source_url: source_url.to_owned(),
@@ -870,8 +1071,11 @@ fn extract_html_title(document: &Html) -> Option<String> {
 
 fn looks_like_tsinghua_sso(page_title: &str, body: &str) -> bool {
     page_title.contains("用户电子身份服务系统")
+        || page_title.contains("统一身份认证")
         || body.contains("id.tsinghua.edu.cn/do/off/ui/auth/login")
         || body.contains("/do/off/ui/auth/login/form/")
+        || body.contains("oauth.tsinghua.edu.cn/lb-auth")
+        || body.contains(r#"name="j_password""#)
 }
 
 fn extract_dbs_id(href: &str) -> Option<String> {

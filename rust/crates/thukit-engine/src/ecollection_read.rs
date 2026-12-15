@@ -310,17 +310,18 @@ impl EcollectionAdapter {
             ));
         }
         let endpoint = format!("{}{}", self.base_url, ECOLLECTION_DB_SELECT_BY_LETTER_PATH);
-        let mut payload = Map::new();
-        payload.insert("pageNum".to_owned(), json!(query.page_num));
-        payload.insert("pageSize".to_owned(), json!(query.page_size));
+        let mut form: Vec<(String, String)> = vec![
+            ("pageNum".to_owned(), query.page_num.to_string()),
+            ("pageSize".to_owned(), query.page_size.to_string()),
+        ];
         if let Some(letter) = query.letter.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-            payload.insert("letter".to_owned(), json!(letter));
+            form.push(("letter".to_owned(), letter.to_owned()));
         }
         if let Some(kw) = query.keyword.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-            payload.insert("keyword".to_owned(), json!(kw));
+            form.push(("keyword".to_owned(), kw.to_owned()));
         }
         if let Some(sub) = query.subject_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-            payload.insert("subjectId".to_owned(), json!(sub));
+            form.push(("subjectId".to_owned(), sub.to_owned()));
         }
         if let Some(dt) = query
             .database_type_id
@@ -328,9 +329,23 @@ impl EcollectionAdapter {
             .map(str::trim)
             .filter(|s| !s.is_empty())
         {
-            payload.insert("databaseTypeId".to_owned(), json!(dt));
+            form.push(("databaseTypeId".to_owned(), dt.to_owned()));
         }
-        let body = self.transport.post_json(&endpoint, &Value::Object(payload)).await?;
+        let req = self
+            .transport
+            .client()
+            .post(&endpoint)
+            .header(reqwest::header::ACCEPT, "application/json")
+            .form(&form);
+        let resp = self
+            .transport
+            .send(req)
+            .await
+            .map_err(crate::transport::TransportError::Request)?;
+        let body = resp
+            .text()
+            .await
+            .map_err(crate::transport::TransportError::Request)?;
         parse_database_page_json(&body, query.page_num, query.page_size)
     }
 
@@ -346,7 +361,21 @@ impl EcollectionAdapter {
             ));
         }
         let endpoint = format!("{}{}", self.base_url, ECOLLECTION_DB_VIEW_DESC_PATH);
-        let body = self.transport.post_json(&endpoint, &json!({ "mmsid": id })).await?;
+        let req = self
+            .transport
+            .client()
+            .post(&endpoint)
+            .header(reqwest::header::ACCEPT, "application/json")
+            .form(&[("mmsid", id)]);
+        let resp = self
+            .transport
+            .send(req)
+            .await
+            .map_err(crate::transport::TransportError::Request)?;
+        let body = resp
+            .text()
+            .await
+            .map_err(crate::transport::TransportError::Request)?;
         parse_database_detail_json(&body, id)
     }
 
@@ -389,7 +418,21 @@ impl EcollectionAdapter {
             ));
         }
         let endpoint = format!("{}{}", self.base_url, ECOLLECTION_DB_COUNTER_PATH);
-        let body = self.transport.post_json(&endpoint, &json!({ "mmsid": id })).await?;
+        let req = self
+            .transport
+            .client()
+            .post(&endpoint)
+            .header(reqwest::header::ACCEPT, "application/json")
+            .form(&[("mmsid", id)]);
+        let resp = self
+            .transport
+            .send(req)
+            .await
+            .map_err(crate::transport::TransportError::Request)?;
+        let body = resp
+            .text()
+            .await
+            .map_err(crate::transport::TransportError::Request)?;
         parse_database_count_json(&body, id)
     }
 }
@@ -634,7 +677,15 @@ pub fn parse_database_page_json(
         };
         let Some(title) = pick_string(
             obj,
-            &["title", "databaseName", "dbName", "name", "zhTitle", "cname"],
+            &[
+                "title",
+                "databaseName",
+                "databasename",
+                "dbName",
+                "name",
+                "zhTitle",
+                "cname",
+            ],
         ) else {
             continue;
         };
@@ -682,7 +733,15 @@ pub fn parse_database_detail_json(
 
     let title = pick_string(
         obj,
-        &["title", "databaseName", "dbName", "name", "zhTitle", "cname"],
+        &[
+            "title",
+            "databaseName",
+            "databasename",
+            "dbName",
+            "name",
+            "zhTitle",
+            "cname",
+        ],
     )
     .ok_or_else(|| {
         EcollectionAdapterError::Parse("missing database title in detail response".to_owned())
@@ -713,16 +772,48 @@ pub fn parse_database_detail_json(
     Ok(EcollectionDatabaseDetail {
         mmsid,
         title,
-        title_en: pick_string(obj, &["titleEn", "enTitle", "ename", "englishName"]),
-        description: pick_string(obj, &["description", "desc", "databaseDesc", "intro", "content"]),
-        access_url: pick_string(obj, &["accessUrl", "url", "link", "dbUrl"]),
-        off_campus_url: pick_string(obj, &["offCampusUrl", "remoteUrl", "vpnUrl"]),
+        title_en: pick_string(
+            obj,
+            &["titleEn", "enTitle", "ename", "englishName", "databasealias"],
+        ),
+        description: pick_string(
+            obj,
+            &[
+                "description",
+                "desc",
+                "databaseDesc",
+                "introduction",
+                "intro",
+                "content",
+            ],
+        ),
+        access_url: pick_string(obj, &["accessUrl", "accessurl", "url", "link", "dbUrl"]).or_else(
+            || {
+                obj.get("databaseurl")
+                    .and_then(Value::as_array)
+                    .and_then(|arr| arr.iter().find_map(value_as_clean_string))
+            },
+        ),
+        off_campus_url: pick_string(
+            obj,
+            &["offCampusUrl", "offcampus", "remoteUrl", "vpnUrl"],
+        ),
         database_type: pick_string(obj, &["databaseType", "dbType", "typeName"]),
         subjects,
         coverage: pick_string(obj, &["coverage", "timeRange", "years"]),
         language: pick_string(obj, &["language", "lang"]),
         provider: pick_string(obj, &["provider", "publisher", "vendor"]),
-        usage_guide: pick_string(obj, &["usageGuide", "guide", "helpUrl", "remark"]),
+        usage_guide: pick_string(
+            obj,
+            &[
+                "usageGuide",
+                "guide",
+                "helpUrl",
+                "specialNotice",
+                "orders",
+                "remark",
+            ],
+        ),
     })
 }
 

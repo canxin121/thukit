@@ -2492,6 +2492,24 @@ impl CampusRuntime {
         let Ok(orig) = Url::parse(canonical) else {
             return canonical.to_owned();
         };
+        let is_jxxxfw = orig
+            .host_str()
+            .is_some_and(|h| h.eq_ignore_ascii_case("jxxxfw.cic.tsinghua.edu.cn"));
+        if !is_jxxxfw {
+            if base
+                .host_str()
+                .is_some_and(|h| h.eq_ignore_ascii_case("webvpn.tsinghua.edu.cn"))
+            {
+                let mut origin = base.clone();
+                origin.set_path("");
+                origin.set_query(None);
+                origin.set_fragment(None);
+                if let Ok(mapped) = crate::webview_session::map_tsinghua_url_to_webvpn(&orig, &origin) {
+                    return mapped.to_string();
+                }
+            }
+            return canonical.to_owned();
+        }
         let mut out = base.clone();
         let base_path = out.path().trim_end_matches('/');
         let orig_path = orig.path();
@@ -2514,8 +2532,12 @@ impl CampusRuntime {
             .and_then(|adapter| {
                 adapter
                     .config()
-                    .target_url("/f/info/portal_fg/teacher/roamingToApp?yyfwid=FEB9E1CD3E0E364BC1566E6E179F5748")
+                    .target_url("/f/info/portal_fg/teacher/roamingToApp")
                     .ok()
+                    .map(|mut u| {
+                        u.set_query(Some("yyfwid=FEB9E1CD3E0E364BC1566E6E179F5748"));
+                        u
+                    })
             })
             .map(|u| u.to_string())
             .unwrap_or_else(|| crate::bank_read::TUITION_PAYMENT_INFO_URL.to_owned());
@@ -2624,6 +2646,7 @@ impl CampusRuntime {
             })
             .map(|u| u.to_string())
             .unwrap_or_else(|| crate::bank_read::FINANCE_COMPREHENSIVE_SUMMARY_URL.to_owned());
+        let mut fallback_summary: Option<crate::bank_read::FinanceComprehensiveSummary> = None;
         if let Some((settled_url, settled_body)) =
             self.bootstrap_tsinghua_sso_url_with_body(&roam_entry).await
         {
@@ -2632,7 +2655,10 @@ impl CampusRuntime {
                     &settled_body,
                     Some(settled_url.as_str()),
                 ) {
-                    return Ok(summary);
+                    if summary.has_meaningful_data() {
+                        return Ok(summary);
+                    }
+                    fallback_summary = Some(summary);
                 }
             }
             let transport = self.identity.transport().clone();
@@ -2642,16 +2668,42 @@ impl CampusRuntime {
             )
             .await
             {
-                return Ok(summary);
+                if summary.has_meaningful_data() {
+                    return Ok(summary);
+                }
+                if fallback_summary.is_none() {
+                    fallback_summary = Some(summary);
+                }
             }
         }
         let transport = self.identity.transport().clone();
-        crate::bank_read::fetch_finance_comprehensive_summary_from_url(
-            &transport,
+        let direct_urls = [
             crate::bank_read::FINANCE_COMPREHENSIVE_SUMMARY_URL,
-        )
-        .await
-        .map_err(|err| self.record_error(format!("finance comprehensive summary: {err}")))
+            "https://cwcx.tsinghua.edu.cn/api/user/tsinghuaLogin",
+        ];
+        let mut last_err: Option<crate::bank_read::FinanceQueryError> = None;
+        for url in direct_urls {
+            match crate::bank_read::fetch_finance_comprehensive_summary_from_url(&transport, url)
+                .await
+            {
+                Ok(summary) if summary.has_meaningful_data() => return Ok(summary),
+                Ok(summary) => {
+                    if fallback_summary.is_none() {
+                        fallback_summary = Some(summary);
+                    }
+                }
+                Err(err) => last_err = Some(err),
+            }
+        }
+        if let Some(summary) = fallback_summary {
+            return Ok(summary);
+        }
+        Err(self.record_error(format!(
+            "finance comprehensive summary: {}",
+            last_err
+                .map(|e| e.to_string())
+                .unwrap_or_else(|| "empty response".to_owned())
+        )))
     }
 
     // -----------------------------------------------------------------------

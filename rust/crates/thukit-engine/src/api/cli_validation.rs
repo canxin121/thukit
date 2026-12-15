@@ -1526,6 +1526,9 @@ async fn execute_case(
             if !result.complete || result.error.is_some() {
                 return Err("validation_live_result_required".into());
             }
+            if result.items.is_empty() {
+                return Err("thos_services_empty".into());
+            }
             return Ok(Outcome::Passed(Some(result.items.len())));
         }
         "thos_completed" | "thos_drafts" | "thos_unread" | "thos_phases" => {
@@ -1553,6 +1556,9 @@ async fn execute_case(
         }
         "info_news" => {
             let page = runtime.load_info_news(1, 10, None, None).await?;
+            if page.items.is_empty() {
+                return Err("info_news_empty".into());
+            }
             evidence.article = page
                 .items
                 .iter()
@@ -1602,10 +1608,13 @@ async fn execute_case(
             return Ok(Outcome::Passed(Some(result.items.len())));
         }
         "info_search" => {
-            return runtime
+            let r = runtime
                 .search_info_news(1, "清华".into(), None, false)
-                .await
-                .map(|r| Outcome::Passed(Some(r.items.len())));
+                .await?;
+            if r.items.is_empty() {
+                return Err("info_search_empty".into());
+            }
+            return Ok(Outcome::Passed(Some(r.items.len())));
         }
         "info_detail" => {
             let Some(id) = evidence.article.clone() else {
@@ -1613,6 +1622,13 @@ async fn execute_case(
             };
             let result = runtime.load_info_news_detail_result(id).await?;
             validation_scope::require_live_validation_result(&result.source, &result.status)?;
+            if result.error.is_some()
+                || result.title.trim().is_empty()
+                || (result.content_html.trim().is_empty() && result.summary.trim().is_empty())
+            {
+                return Err("info_detail_empty".into());
+            }
+            return Ok(Outcome::Passed(Some(1)));
         }
         "library_session" => establish(runtime, prompt, "library").await?,
         "library_area_tree" => {
@@ -1626,6 +1642,9 @@ async fn execute_case(
             // directory can have no sections for today (for example, while
             // the library is closed), so use tomorrow as the read-only sample
             // selector when today's date-specific tree has none.
+            if tree.areas.is_empty() {
+                return Err("library_area_tree_empty".into());
+            }
             if evidence.area.is_none() {
                 let tomorrow = today
                     .checked_add_days(chrono::Days::new(1))
@@ -1665,6 +1684,9 @@ async fn execute_case(
         "classroom_session" => establish(runtime, prompt, "classroom").await?,
         "classroom_buildings" => {
             let rows = runtime.load_classroom_buildings().await?;
+            if rows.is_empty() {
+                return Err("classroom_buildings_empty".into());
+            }
             evidence.building = rows
                 .iter()
                 .enumerate()
@@ -1844,23 +1866,31 @@ async fn execute_case(
             return Ok(Outcome::Passed(Some(1)));
         }
         "sports_resources" => {
-            // There is no read that lists venues, so the sample walks the
-            // published table.  A venue whose three reads fail is not evidence
-            // about the service; the next one is tried instead, and only after
-            // every one failed does this case report the last failure.
-            let date = today.to_string();
+            // Walk all preset venues across today and tomorrow; never treat an empty
+            // resource list as a pass.
+            let tomorrow = today + chrono::Duration::days(1);
+            let dates = [today.to_string(), tomorrow.to_string()];
             let mut last_error = None;
-            for (gym_id, item_id) in SPORTS_VENUE_SAMPLES {
-                match runtime
-                    .load_sports_resources_result(gym_id, item_id, &date)
-                    .await
-                {
-                    Ok(result) => {
-                        evidence.sports_venue = Some((gym_id, item_id));
-                        return Ok(Outcome::Passed(Some(result.resources.data.len())));
+            let mut saw_empty = false;
+            for date in &dates {
+                for (gym_id, item_id) in SPORTS_VENUE_SAMPLES {
+                    match runtime
+                        .load_sports_resources_result(gym_id, item_id, date)
+                        .await
+                    {
+                        Ok(result) if !result.resources.data.is_empty() => {
+                            evidence.sports_venue = Some((gym_id, item_id));
+                            return Ok(Outcome::Passed(Some(result.resources.data.len())));
+                        }
+                        Ok(_) => {
+                            saw_empty = true;
+                        }
+                        Err(error) => last_error = Some(error),
                     }
-                    Err(error) => last_error = Some(error),
                 }
+            }
+            if saw_empty {
+                return Err("sports_resources_empty".into());
             }
             return Err(last_error.unwrap_or_else(|| "no_sports_venue_selector".into()));
         }
@@ -1879,6 +1909,9 @@ async fn execute_case(
             validation_scope::require_live_validation_result(&result.source, &result.status)?;
             if result.error.is_some() || result.page != 1 {
                 return Err("validation_live_result_required".into());
+            }
+            if result.books.is_empty() {
+                return Err("reserves_search_empty".into());
             }
             evidence.reserves = result.books.first().map(|book| book.reference.clone());
             return Ok(Outcome::Passed(Some(result.books.len())));
@@ -1899,6 +1932,9 @@ async fn execute_case(
             validation_scope::require_live_validation_result(&result.source, &result.status)?;
             if result.error.is_some() {
                 return Err("validation_live_result_required".into());
+            }
+            if result.room_count == 0 || result.kinds.is_empty() {
+                return Err("library_room_catalog_empty".into());
             }
             return Ok(Outcome::Passed(Some(result.room_count as usize)));
         }
@@ -2050,11 +2086,16 @@ async fn execute_case(
                 .await
                 .map_err(|_| "overview_load_failed".to_owned())?;
             validation_scope::require_live_validation_result(&overview.source, &overview.status)?;
-            let count = overview
-                .overview
-                .as_ref()
-                .map(|o| o.today_schedule.len() + o.upcoming_todos.len())
-                .unwrap_or(0);
+            let Some(payload) = overview.overview.as_ref() else {
+                return Err("overview_missing_payload".into());
+            };
+            if payload.date.trim().is_empty() || payload.generated_at.trim().is_empty() {
+                return Err("overview_missing_metadata".into());
+            }
+            let count = payload.today_schedule.len()
+                + payload.upcoming_todos.len()
+                + usize::from(payload.semester.is_some())
+                + usize::from(payload.course_count > 0);
             return Ok(Outcome::Passed(Some(count)));
         }
         _ => {
