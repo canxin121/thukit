@@ -146,6 +146,7 @@ abstract final class ThuKit {
     final (identitySessionRoot, identitySessionNamespace) =
         switch (identitySession) {
       MemoryOnlyIdentitySessionPersistence() => (null, null),
+      SharedDirectoryIdentitySessionPersistence(:final root) => (root, null),
       JsonDirectoryIdentitySessionPersistence(
         :final root,
         :final namespace,
@@ -258,6 +259,14 @@ sealed class IdentitySessionPersistence {
     required String root,
     required String namespace,
   }) = JsonDirectoryIdentitySessionPersistence;
+
+  /// Shares an existing app-managed Rust session directory directly (the exact
+  /// directory where `CampusRuntime` persists `campus-session-v1.json`,
+  /// `campus-account-v1.json`, and `campus-auth-authority-v1.json`) without
+  /// nesting under `thukit/identity-session/<namespace>`.
+  const factory IdentitySessionPersistence.sharedDirectory({
+    required String root,
+  }) = SharedDirectoryIdentitySessionPersistence;
 }
 
 /// Default memory-only Identity session storage.
@@ -279,6 +288,17 @@ final class JsonDirectoryIdentitySessionPersistence
 
   /// Stable application namespace. It is not an account name.
   final String namespace;
+}
+
+/// Direct opt-in to share a host-selected Rust Identity session directory.
+final class SharedDirectoryIdentitySessionPersistence
+    extends IdentitySessionPersistence {
+  const SharedDirectoryIdentitySessionPersistence({
+    required this.root,
+  });
+
+  /// Absolute private Rust session directory shared with `CampusRuntime`.
+  final String root;
 }
 
 /// Persistence choices for local network fill profiles.

@@ -5341,6 +5341,20 @@ impl ClientHandle {
         }
         let identity_session_root = match (identity_session_root, identity_session_namespace) {
             (None, None) => None,
+            (Some(root), None) => {
+                let path = PathBuf::from(root);
+                if !path.is_absolute()
+                    || path
+                        .components()
+                        .any(|part| matches!(part, std::path::Component::ParentDir))
+                {
+                    let Err(error) = NetworkProfileStoragePolicy::json_directory("/", "") else {
+                        unreachable!("invalid shared identity session root must be rejected")
+                    };
+                    return Err(error.into());
+                }
+                Some(path)
+            }
             (Some(root), Some(namespace)) => {
                 let scoped =
                     NetworkProfileStoragePolicy::json_directory(PathBuf::from(root), namespace)?;

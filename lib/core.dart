@@ -13,6 +13,7 @@ export 'thukit.dart'
         MemoryOnlyClientCachePersistence,
         MemoryOnlyAuthCredentialPersistence,
         MemoryOnlyIdentitySessionPersistence,
+        SharedDirectoryIdentitySessionPersistence,
         MemoryOnlyNetworkProfilePersistence,
         NetworkProfilePersistence,
         ThuKit,

@@ -839,13 +839,42 @@ impl SportsAdapter {
             .and_then(|v| v.as_array())
             .ok_or(SportsAdapterError::UnexpectedDeployment)?;
 
+        let mut ordered_scenes: Vec<&serde_json::Value> = scenes.iter().collect();
+        ordered_scenes.sort_by_key(|scene| {
+            std::cmp::Reverse(venue_scene_priority_score(scene, gym_id, item_id))
+        });
+
         let mut data = Vec::new();
-        for scene in scenes.iter().take(6) {
+        for scene in ordered_scenes.into_iter().take(8) {
             let scene_uuid = scene
                 .get("sceneUuid")
                 .or_else(|| scene.get("uuid"))
                 .and_then(|v| v.as_str())
                 .unwrap_or_default();
+            if scene_uuid.is_empty() {
+                continue;
+            }
+            // `/api/site/scene/list` returns top-level scene descriptors (`uuid`,
+            // `sceneName`) without `siteVoList`. Query `/api/reserve/current/page`
+            // directly by `sceneUuid` first, matching the production frontend.
+            let direct_payload = serde_json::json!({
+                "sceneUuid": scene_uuid,
+                "reserveDate": date,
+                "pageSize": 20,
+                "pageNum": 1,
+                "resvKind": "CURRENT_RESERVE",
+            });
+            if let Ok(page_json) = self
+                .venue_api_post("/api/reserve/current/page", token, &direct_payload)
+                .await
+            {
+                data.extend(parse_venue_page_items(&page_json, gym_id, item_id, date));
+                if !data.is_empty() {
+                    break;
+                }
+            }
+
+            // Compatibility fallback if a deployment includes nested `siteVoList`.
             let site_vos = scene
                 .get("siteVoList")
                 .and_then(|v| v.as_array())
@@ -857,7 +886,7 @@ impl SportsAdapter {
                     .get("siteType")
                     .and_then(|v| v.as_str())
                     .unwrap_or_default();
-                if scene_uuid.is_empty() || class_type_uuid.is_empty() {
+                if class_type_uuid.is_empty() {
                     continue;
                 }
                 let payload = serde_json::json!({
@@ -875,49 +904,7 @@ impl SportsAdapter {
                 else {
                     continue;
                 };
-                if let Some(items) = page_json.get("data").and_then(|v| v.as_array()) {
-                    for item in items {
-                        let field_name = item
-                            .get("name")
-                            .or_else(|| item.get("siteName"))
-                            .or_else(|| item.get("roomName"))
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("场地")
-                            .to_owned();
-                        let res_id = item
-                            .get("uuid")
-                            .or_else(|| item.get("siteUuid"))
-                            .or_else(|| item.get("id"))
-                            .and_then(|v| v.as_str())
-                            .unwrap_or_default()
-                            .to_owned();
-                        let open_time = item
-                            .get("openTime")
-                            .or_else(|| item.get("timeRange"))
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("全天")
-                            .to_owned();
-                        if !res_id.is_empty() {
-                            data.push(SportsResource {
-                                res_id: res_id.clone(),
-                                res_hash: res_id,
-                                time_session: open_time,
-                                field_name,
-                                overlay_size: None,
-                                can_net_book: true,
-                                cost: None,
-                                book_id: None,
-                                locked: Some(false),
-                                user_type: None,
-                                payment_status: None,
-                                gym_id: gym_id.to_owned(),
-                                item_id: item_id.to_owned(),
-                                date: date.to_owned(),
-                                selector: None,
-                            });
-                        }
-                    }
-                }
+                data.extend(parse_venue_page_items(&page_json, gym_id, item_id, date));
                 if !data.is_empty() {
                     break;
                 }
@@ -1022,17 +1009,12 @@ impl SportsAdapter {
             .map(|read| read.value)
     }
 
-    pub async fn read_resources_with_proof(
+    async fn read_legacy_resources_with_proof(
         &self,
         gym_id: &str,
         item_id: &str,
         date: &str,
     ) -> Result<SportsResourcesRead, SportsAdapterError> {
-        if let Some(token) = self.venue_token.as_deref() {
-            return self
-                .read_venue_resources_with_proof(token, gym_id, item_id, date)
-                .await;
-        }
         let requests = self.profile.resources_requests(gym_id, item_id, date)?;
         let book = self.get(&requests[0]).await?;
         let limits = parse_sports_limits_html(&book).map_err(Self::map_parse_error)?;
@@ -1052,6 +1034,45 @@ impl SportsAdapter {
         })
     }
 
+    pub async fn read_resources_with_proof(
+        &self,
+        gym_id: &str,
+        item_id: &str,
+        date: &str,
+    ) -> Result<SportsResourcesRead, SportsAdapterError> {
+        // Numeric `gym_id` / `item_id` selectors target 50.tsinghua.edu.cn via
+        // WebVPN first so venue selection, pricing, and booking hashes remain
+        // exact. If 50.tsinghua.edu.cn fails or returns no slots and a new
+        // venue-system token is active, fall back to www.sports.tsinghua.edu.cn.
+        let legacy_result = self
+            .read_legacy_resources_with_proof(gym_id, item_id, date)
+            .await;
+        match legacy_result {
+            Ok(read) if !read.value.data.is_empty() => Ok(read),
+            Ok(empty_read) => {
+                if let Some(token) = self.venue_token.as_deref()
+                    && let Ok(venue_read) = self
+                        .read_venue_resources_with_proof(token, gym_id, item_id, date)
+                        .await
+                    && !venue_read.value.data.is_empty()
+                {
+                    return Ok(venue_read);
+                }
+                Ok(empty_read)
+            }
+            Err(legacy_err) => {
+                if let Some(token) = self.venue_token.as_deref()
+                    && let Ok(venue_read) = self
+                        .read_venue_resources_with_proof(token, gym_id, item_id, date)
+                        .await
+                {
+                    return Ok(venue_read);
+                }
+                Err(legacy_err)
+            }
+        }
+    }
+
     /// Reads the account's unpaid reservations followed by its paid ones.
     ///
     /// The two tables are two pages, so the two reads are dispatched in order
@@ -1060,10 +1081,7 @@ impl SportsAdapter {
         self.read_records_with_proof().await.map(|read| read.value)
     }
 
-    pub async fn read_records_with_proof(&self) -> Result<SportsRecordsRead, SportsAdapterError> {
-        if let Some(token) = self.venue_token.as_deref() {
-            return self.read_venue_records_with_proof(token).await;
-        }
+    async fn read_legacy_records_with_proof(&self) -> Result<SportsRecordsRead, SportsAdapterError> {
         let requests = self.profile.records_requests();
         let unpaid = self.get(&requests[0]).await?;
         let mut records =
@@ -1074,6 +1092,28 @@ impl SportsAdapter {
             value: records,
             proof: self.business_proof(SportsOperation::ReadRecords),
         })
+    }
+
+    pub async fn read_records_with_proof(&self) -> Result<SportsRecordsRead, SportsAdapterError> {
+        if let Some(token) = self.venue_token.as_deref() {
+            match self.read_venue_records_with_proof(token).await {
+                Ok(read) if !read.value.is_empty() => return Ok(read),
+                Ok(empty_read) => {
+                    if let Ok(legacy_read) = self.read_legacy_records_with_proof().await
+                        && !legacy_read.value.is_empty()
+                    {
+                        return Ok(legacy_read);
+                    }
+                    return Ok(empty_read);
+                }
+                Err(_) => {
+                    if let Ok(legacy_read) = self.read_legacy_records_with_proof().await {
+                        return Ok(legacy_read);
+                    }
+                }
+            }
+        }
+        self.read_legacy_records_with_proof().await
     }
 
     /// Checks that a business proof came from this adapter instance.
@@ -2161,5 +2201,272 @@ impl SportsAdapter {
             }
         }
         Ok(out)
+    }
+}
+
+fn venue_scene_priority_score(scene: &serde_json::Value, gym_id: &str, item_id: &str) -> u8 {
+    let name = scene
+        .get("sceneName")
+        .or_else(|| scene.get("name"))
+        .and_then(|v| v.as_str())
+        .unwrap_or_default();
+    if name.is_empty() {
+        return 0;
+    }
+    let mut score = 0u8;
+    let gym_keywords: &[&str] = match gym_id {
+        "3998000" => &["气膜"],
+        "4797914" => &["综合体育馆", "综体"],
+        "4836273" => &["西体育馆", "西体"],
+        _ => &[],
+    };
+    if gym_keywords.iter().any(|kw| name.contains(kw)) {
+        score += 2;
+    }
+    let item_keywords: &[&str] = match item_id {
+        "4045681" | "4797899" | "4836274" => &["羽毛球"],
+        "4797900" => &["乒乓球"],
+        _ => &[],
+    };
+    if item_keywords.iter().any(|kw| name.contains(kw)) {
+        score += 1;
+    }
+    score
+}
+
+fn parse_venue_page_items(
+    page_json: &serde_json::Value,
+    gym_id: &str,
+    item_id: &str,
+    date: &str,
+) -> Vec<SportsResource> {
+    let Some(items) = page_json.get("data").and_then(|d| {
+        d.as_array()
+            .or_else(|| d.get("records").and_then(|v| v.as_array()))
+            .or_else(|| d.get("rows").and_then(|v| v.as_array()))
+            .or_else(|| d.get("list").and_then(|v| v.as_array()))
+    }) else {
+        return Vec::new();
+    };
+
+    let mut out = Vec::new();
+    for item in items {
+        let field_name = item
+            .get("siteName")
+            .or_else(|| item.get("name"))
+            .or_else(|| item.get("roomName"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("场地")
+            .to_owned();
+        let base_id = item
+            .get("uuid")
+            .or_else(|| item.get("siteUuid"))
+            .or_else(|| item.get("id"))
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_owned();
+        if base_id.is_empty() {
+            continue;
+        }
+        let open_status = item
+            .get("openRule")
+            .and_then(|r| r.get("openStatus"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("Y");
+        let reserve_status = item
+            .get("reserveStatus")
+            .and_then(|r| r.get("reserveStatus"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("Y");
+
+        // 1. Prefer explicit availableRange windows from `reserveStatus`.
+        let available_ranges: Vec<(String, String)> = item
+            .get("reserveStatus")
+            .and_then(|r| r.get("availableRange"))
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|r| {
+                        let start = r.get("startTime").and_then(|v| v.as_str())?.trim();
+                        let end = r.get("endTime").and_then(|v| v.as_str())?.trim();
+                        if start.is_empty() || end.is_empty() {
+                            None
+                        } else {
+                            Some((start.to_owned(), end.to_owned()))
+                        }
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        if !available_ranges.is_empty() {
+            for (idx, (start, end)) in available_ranges.into_iter().enumerate() {
+                let slot_id = format!("{base_id}#{idx}");
+                out.push(SportsResource {
+                    res_id: slot_id.clone(),
+                    res_hash: slot_id,
+                    time_session: format!("{start}-{end}"),
+                    field_name: field_name.clone(),
+                    overlay_size: None,
+                    can_net_book: open_status == "Y" && reserve_status == "Y",
+                    cost: None,
+                    book_id: None,
+                    locked: Some(!(open_status == "Y" && reserve_status == "Y")),
+                    user_type: None,
+                    payment_status: None,
+                    gym_id: gym_id.to_owned(),
+                    item_id: item_id.to_owned(),
+                    date: date.to_owned(),
+                    selector: None,
+                });
+            }
+            continue;
+        }
+
+        // 2. Fall back to `openRule.openTime` ranges.
+        let open_ranges: Vec<(String, String)> = item
+            .get("openRule")
+            .and_then(|r| r.get("openTime"))
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|r| {
+                        let start = r.get("startTime").and_then(|v| v.as_str())?.trim();
+                        let end = r.get("endTime").and_then(|v| v.as_str())?.trim();
+                        if start.is_empty() || end.is_empty() {
+                            None
+                        } else {
+                            Some((start.to_owned(), end.to_owned()))
+                        }
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        if !open_ranges.is_empty() {
+            let can_book = open_status == "Y" && reserve_status == "Y";
+            for (idx, (start, end)) in open_ranges.into_iter().enumerate() {
+                let slot_id = format!("{base_id}#{idx}");
+                out.push(SportsResource {
+                    res_id: slot_id.clone(),
+                    res_hash: slot_id,
+                    time_session: format!("{start}-{end}"),
+                    field_name: field_name.clone(),
+                    overlay_size: None,
+                    can_net_book: can_book,
+                    cost: None,
+                    book_id: None,
+                    locked: Some(!can_book),
+                    user_type: None,
+                    payment_status: None,
+                    gym_id: gym_id.to_owned(),
+                    item_id: item_id.to_owned(),
+                    date: date.to_owned(),
+                    selector: None,
+                });
+            }
+            continue;
+        }
+
+        // 3. Final fallback for flat string `openTime` / `timeRange`.
+        let open_time = item
+            .get("openTime")
+            .or_else(|| item.get("timeRange"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("全天")
+            .to_owned();
+        let can_book = open_status == "Y" && reserve_status == "Y";
+        out.push(SportsResource {
+            res_id: base_id.clone(),
+            res_hash: base_id,
+            time_session: open_time,
+            field_name,
+            overlay_size: None,
+            can_net_book: can_book,
+            cost: None,
+            book_id: None,
+            locked: Some(!can_book),
+            user_type: None,
+            payment_status: None,
+            gym_id: gym_id.to_owned(),
+            item_id: item_id.to_owned(),
+            date: date.to_owned(),
+            selector: None,
+        });
+    }
+    out
+}
+
+#[cfg(test)]
+mod venue_page_parser_tests {
+    use super::*;
+
+    #[test]
+    fn parses_available_ranges_from_current_page_array() {
+        let payload = serde_json::json!({
+            "code": 0,
+            "data": [
+                {
+                    "uuid": "site-1",
+                    "siteName": "气膜馆1号羽毛球场",
+                    "openRule": {
+                        "openStatus": "Y",
+                        "openTime": [{"startTime": "08:00", "endTime": "22:00"}]
+                    },
+                    "reserveStatus": {
+                        "reserveStatus": "Y",
+                        "availableRange": [
+                            {"startTime": "18:00", "endTime": "19:00"},
+                            {"startTime": "19:00", "endTime": "20:00"}
+                        ]
+                    }
+                }
+            ]
+        });
+        let slots = parse_venue_page_items(&payload, "3998000", "4045681", "2026-12-15");
+        assert_eq!(slots.len(), 2);
+        assert_eq!(slots[0].field_name, "气膜馆1号羽毛球场");
+        assert_eq!(slots[0].time_session, "18:00-19:00");
+        assert!(slots[0].can_net_book);
+        assert_eq!(slots[1].time_session, "19:00-20:00");
+    }
+
+    #[test]
+    fn parses_open_rule_fallback_from_paginated_records() {
+        let payload = serde_json::json!({
+            "code": 0,
+            "data": {
+                "records": [
+                    {
+                        "siteUuid": "site-2",
+                        "name": "综体2号场",
+                        "openRule": {
+                            "openStatus": "Y",
+                            "openTime": [{"startTime": "09:00", "endTime": "21:00"}]
+                        },
+                        "reserveStatus": {
+                            "reserveStatus": "N",
+                            "availableRange": []
+                        }
+                    }
+                ]
+            }
+        });
+        let slots = parse_venue_page_items(&payload, "4797914", "4797899", "2026-12-15");
+        assert_eq!(slots.len(), 1);
+        assert_eq!(slots[0].field_name, "综体2号场");
+        assert_eq!(slots[0].time_session, "09:00-21:00");
+        assert!(!slots[0].can_net_book);
+        assert_eq!(slots[0].locked, Some(true));
+    }
+
+    #[test]
+    fn prioritizes_matching_scene_for_preset_ids() {
+        let other = serde_json::json!({"uuid": "a", "sceneName": "游泳馆"});
+        let qimo = serde_json::json!({"uuid": "b", "sceneName": "气膜馆羽毛球场"});
+        assert!(
+            venue_scene_priority_score(&qimo, "3998000", "4045681")
+                > venue_scene_priority_score(&other, "3998000", "4045681")
+        );
     }
 }

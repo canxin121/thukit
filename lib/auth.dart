@@ -18,6 +18,7 @@ export 'thukit.dart'
         IdentitySessionPersistence,
         LoginStage,
         MemoryOnlyIdentitySessionPersistence,
+        SharedDirectoryIdentitySessionPersistence,
         MemoryOnlyAuthCredentialPersistence,
         SecondFactorMethod,
         SelfServiceAuthClient,
