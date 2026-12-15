@@ -3607,11 +3607,25 @@ pub fn parse_news_departments(body: &str) -> Result<Vec<NewsDepartmentOption>, N
 pub fn parse_news_subcategories(body: &str) -> Result<Vec<NewsSubcategoryOption>, NewsParseError> {
     const KIND: &str = "news_subcategories";
     let root = parse_news_json_envelope(body, KIND)?;
-    let arr = extract_news_array(
+    let Some(arr) = extract_news_array(
         &root,
-        &["lmflList", "flList", "dataList", "list", "rows", "resultsList"],
-    )
-    .ok_or(NewsParseError::CatalogMalformedPayload { kind: KIND })?;
+        &["rootfllist", "lmflList", "lmfllist", "flList", "fllist", "dataList", "datalist", "list", "rows", "resultsList"],
+    ) else {
+        // When a channel has no subcategories, INFO returns {"result":"success","object":null} or {"object":{}}
+        if let Some(obj) = root.as_object() {
+            if obj.get("result").and_then(Value::as_str) == Some("success") {
+                match obj.get("object") {
+                    None | Some(Value::Null) => return Ok(Vec::new()),
+                    Some(Value::Object(inner)) if inner.is_empty() => return Ok(Vec::new()),
+                    Some(Value::Object(inner)) if inner.values().all(|v| v.is_null() || v.as_str().is_some_and(str::is_empty) || v.as_array().is_some_and(|a| a.is_empty())) => {
+                        return Ok(Vec::new());
+                    }
+                    _ => {}
+                }
+            }
+        }
+        return Err(NewsParseError::CatalogMalformedPayload { kind: KIND });
+    };
 
     let mut out = Vec::with_capacity(arr.len());
     for entry in arr {
@@ -3862,15 +3876,16 @@ pub async fn fetch_news_departments_with_o_type(
 ) -> Result<Vec<NewsDepartmentOption>, NewsParseError> {
     let lmid = validate_news_query_token("lmid", lmid)?;
     let resolved_o_type = match o_type.map(str::trim).filter(|s| !s.is_empty()) {
-        Some(raw) => Some(validate_news_query_token("oType", raw)?),
-        None => None,
+        Some(raw) => validate_news_query_token("oType", raw)?,
+        None => DEFAULT_LIST_OPERATION_VALUE.to_owned(),
     };
-    let mut form = vec![("lmid", lmid.as_str())];
-    if let Some(ref o_type_value) = resolved_o_type {
-        form.push((DEFAULT_LIST_OPERATION_FIELD, o_type_value.as_str()));
-    }
+    let form = vec![
+        ("lmid", lmid.as_str()),
+        (DEFAULT_LIST_OPERATION_FIELD, resolved_o_type.as_str()),
+    ];
+    let query = [(DEFAULT_LIST_OPERATION_FIELD, resolved_o_type.as_str())];
     let body = session
-        .post_portal_form(coordinator, NEWS_DEPARTMENTS_PATH, &form, &[])
+        .post_portal_form(coordinator, NEWS_DEPARTMENTS_PATH, &form, &query)
         .await
         .map_err(|err| NewsParseError::Session {
             message: err.to_string(),
@@ -3905,8 +3920,10 @@ pub async fn fetch_news_subcategories_with_parent(
     if let Some(ref cat_value) = resolved_xxflid {
         form.push((DEFAULT_LIST_CATEGORY_FIELD, cat_value.as_str()));
     }
+    form.push((DEFAULT_LIST_OPERATION_FIELD, DEFAULT_LIST_OPERATION_VALUE));
+    let query = [(DEFAULT_LIST_OPERATION_FIELD, DEFAULT_LIST_OPERATION_VALUE)];
     let body = session
-        .post_portal_form(coordinator, NEWS_SUBCATEGORIES_PATH, &form, &[])
+        .post_portal_form(coordinator, NEWS_SUBCATEGORIES_PATH, &form, &query)
         .await
         .map_err(|err| NewsParseError::Session {
             message: err.to_string(),

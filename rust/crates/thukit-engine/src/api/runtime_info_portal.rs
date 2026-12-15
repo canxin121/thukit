@@ -2580,7 +2580,13 @@ impl CampusRuntime {
     pub async fn load_graduate_income_summary(
         &mut self,
     ) -> Result<crate::bank_read::GraduateIncomeSummary, String> {
-        let (transport, base) = self.ensure_finance_query_transport().await?;
+        self.allow_live_operation()?;
+        let user = self.ensure_identity_user_for_live_read().await?;
+        self.ensure_graduate_income_reader_session(&user).await?;
+        let (transport, base) = match self.graduate_income_adapter.as_ref() {
+            Some(adapter) => (adapter.transport().clone(), Some(adapter.base_url().clone())),
+            None => (self.identity.transport().clone(), None),
+        };
         let url = Self::rewrite_finance_url(base.as_ref(), crate::bank_read::GRADUATE_INCOME_SUMMARY_URL);
         crate::bank_read::fetch_graduate_income_summary_from_url(&transport, &url)
             .await

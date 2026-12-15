@@ -701,6 +701,67 @@ pub fn parse_portal_app_description(
             department: None,
             contact: None,
         }),
+        Value::Array(arr) => {
+            if let Some(first) = arr.into_iter().next() {
+                match first {
+                    Value::String(text) => Ok(InfoPortalAppDescription {
+                        app_id: fallback_id,
+                        name: None,
+                        description: decode_basic_html_entities(text.trim()),
+                        department: None,
+                        contact: None,
+                    }),
+                    Value::Object(obj) => {
+                        let app_id = first_string_field(&obj, &["yyfwid", "yyfwId", "id", "appId"])
+                            .unwrap_or(fallback_id);
+                        let name = first_string_field(&obj, &["yyfwmc", "fwmc", "mc", "name", "title"])
+                            .map(|s| decode_basic_html_entities(&s));
+                        let description = first_string_field(
+                            &obj,
+                            &[
+                                "yyfwjs",
+                                "fwjs",
+                                "js",
+                                "yyjs",
+                                "description",
+                                "desc",
+                                "content",
+                                "remark",
+                            ],
+                        )
+                        .map(|s| decode_basic_html_entities(&s))
+                        .unwrap_or_default();
+                        let department =
+                            first_string_field(&obj, &["fzbmmc", "dwmc", "dwjc", "department"])
+                                .map(|s| decode_basic_html_entities(&s));
+                        let contact =
+                            first_string_field(&obj, &["lxdh", "lxfs", "contact", "phone"]);
+                        Ok(InfoPortalAppDescription {
+                            app_id,
+                            name,
+                            description,
+                            department,
+                            contact,
+                        })
+                    }
+                    _ => Ok(InfoPortalAppDescription {
+                        app_id: fallback_id,
+                        name: None,
+                        description: String::new(),
+                        department: None,
+                        contact: None,
+                    }),
+                }
+            } else {
+                Ok(InfoPortalAppDescription {
+                    app_id: fallback_id,
+                    name: None,
+                    description: String::new(),
+                    department: None,
+                    contact: None,
+                })
+            }
+        }
         Value::Object(obj) => {
             let app_id = first_string_field(&obj, &["yyfwid", "yyfwId", "id", "appId"])
                 .unwrap_or(fallback_id);

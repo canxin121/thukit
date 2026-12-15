@@ -1002,6 +1002,10 @@ impl GraduateIncomeAdapter {
         })
     }
 
+    pub fn base_url(&self) -> &Url {
+        &self.base_url
+    }
+
     pub fn transport(&self) -> &CampusHttpTransport {
         &self.transport
     }

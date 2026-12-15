@@ -1934,6 +1934,84 @@ pub struct VenueHistoryRecord {
 }
 
 impl SportsAdapter {
+    /// Discovers `(scene_uuid, site_uuid, site_type)` tuples from `/api/site/scene/list`
+    /// and `/api/reserve/current/page` for period-availability queries.
+    pub async fn read_venue_scene_samples(
+        &self,
+        date: &str,
+    ) -> Result<Vec<(String, String, String)>, SportsAdapterError> {
+        let token = self
+            .venue_token
+            .as_deref()
+            .ok_or(SportsAdapterError::SessionExpired)?;
+        let scenes_json = self.venue_api_get("/api/site/scene/list", token).await?;
+        let scenes = scenes_json
+            .get("data")
+            .and_then(|v| v.as_array())
+            .ok_or(SportsAdapterError::UnexpectedDeployment)?;
+        let mut samples = Vec::new();
+        for scene in scenes.iter().take(8) {
+            let scene_uuid = scene
+                .get("sceneUuid")
+                .or_else(|| scene.get("uuid"))
+                .and_then(|v| v.as_str())
+                .unwrap_or_default();
+            if scene_uuid.is_empty() {
+                continue;
+            }
+            let default_site_type = scene
+                .get("relatedType")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())
+                .unwrap_or("DEV");
+            let payload = serde_json::json!({
+                "sceneUuid": scene_uuid,
+                "reserveDate": date,
+                "pageSize": 5,
+                "pageNum": 1,
+                "resvKind": "CURRENT_RESERVE",
+            });
+            if let Ok(page_json) = self
+                .venue_api_post("/api/reserve/current/page", token, &payload)
+                .await
+            {
+                let items_opt = page_json
+                    .get("data")
+                    .and_then(|d| {
+                        d.as_array()
+                            .or_else(|| d.get("records").and_then(|v| v.as_array()))
+                            .or_else(|| d.get("rows").and_then(|v| v.as_array()))
+                            .or_else(|| d.get("list").and_then(|v| v.as_array()))
+                    });
+                if let Some(items) = items_opt {
+                    for item in items.iter().take(2) {
+                        if let Some(site_uuid) = item
+                            .get("uuid")
+                            .or_else(|| item.get("siteUuid"))
+                            .and_then(|v| v.as_str())
+                            .filter(|s| !s.is_empty())
+                        {
+                            let st = item
+                                .get("siteType")
+                                .and_then(|v| v.as_str())
+                                .filter(|s| !s.is_empty())
+                                .unwrap_or(default_site_type);
+                            samples.push((
+                                scene_uuid.to_owned(),
+                                site_uuid.to_owned(),
+                                st.to_owned(),
+                            ));
+                        }
+                    }
+                }
+                if !samples.is_empty() {
+                    return Ok(samples);
+                }
+            }
+        }
+        Ok(samples)
+    }
+
     /// Reads period availability (`/api/reserve/current/period`) on the new venue system.
     pub async fn read_venue_period_availability(
         &self,

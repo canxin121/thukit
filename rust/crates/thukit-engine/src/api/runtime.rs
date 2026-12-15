@@ -29728,6 +29728,23 @@ impl CampusRuntime {
         .await
     }
 
+    /// Discovers real `(scene_uuid, site_uuid, site_type)` tuples on the new sports venue system.
+    pub async fn load_sports_venue_scene_samples(
+        &mut self,
+        date: &str,
+    ) -> Result<Vec<(String, String, String)>, String> {
+        self.allow_live_operation()?;
+        let user = self.ensure_identity_user_for_live_read().await?;
+        self.ensure_sports_venue_session(&user).await?;
+        let Some(adapter) = self.sports_adapter.as_ref() else {
+            return self.fail("体育场馆服务会话未建立");
+        };
+        adapter
+            .read_venue_scene_samples(date)
+            .await
+            .map_err(|e| self.record_error(format!("读取体育场馆场景列表失败: {e}")))
+    }
+
     /// Loads period availability slots from the new sports venue system (read-only).
     #[allow(clippy::too_many_arguments)]
     pub async fn load_sports_venue_period_availability(

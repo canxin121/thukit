@@ -62,7 +62,7 @@ pub const SAFE_WRITE_CHECKS: &[CheckSpec] = &[
         id: "library_seat_reserve_cancel_sandbox",
         service: "library",
         label: "图书馆远期（>=3h）座位预约与立即取消闭环（安全写）",
-        dependencies: &["library_session", "library_directory"],
+        dependencies: &["library_session", "library_area_tree"],
     },
     CheckSpec {
         id: "library_room_book_cancel_sandbox",
@@ -126,7 +126,7 @@ async fn run_info_event_fav_like_sub_sandbox(
     let events_page = runtime
         .load_info_events(None, None, 1)
         .await
-        .map_err(|_| "info_event_sandbox_list_failed".to_owned())?;
+        .map_err(|e| format!("info_event_sandbox_list_failed: {e}"))?;
     let sample = events_page
         .groups
         .into_iter()
@@ -142,17 +142,17 @@ async fn run_info_event_fav_like_sub_sandbox(
         let orig_like = runtime
             .check_info_event_is_like(&ev_id)
             .await
-            .map_err(|_| "info_event_like_init_failed".to_owned())?;
+            .map_err(|e| format!("info_event_like_init_failed: {e}"))?;
         let next_like = !orig_like;
         let like_res: Result<(), String> = async {
             runtime
                 .set_info_event_like(&ev_id, next_like)
                 .await
-                .map_err(|_| "info_event_like_set_failed".to_owned())?;
+                .map_err(|e| format!("info_event_like_set_failed: {e}"))?;
             let after = runtime
                 .check_info_event_is_like(&ev_id)
                 .await
-                .map_err(|_| "info_event_like_after_failed".to_owned())?;
+                .map_err(|e| format!("info_event_like_after_failed: {e}"))?;
             if after != next_like {
                 return Err("info_event_like_not_reflected".into());
             }
@@ -162,7 +162,7 @@ async fn run_info_event_fav_like_sub_sandbox(
         let restore_like = runtime
             .set_info_event_like(&ev_id, orig_like)
             .await
-            .map_err(|_| "info_event_like_restore_failed".to_owned());
+            .map_err(|e| format!("info_event_like_restore_failed: {e}"));
         like_res?;
         restore_like?;
         ops += 2;
@@ -171,7 +171,7 @@ async fn run_info_event_fav_like_sub_sandbox(
         let fav_page = runtime
             .load_info_favorite_events(false, 1)
             .await
-            .map_err(|_| "info_event_fav_init_failed".to_owned())?;
+            .map_err(|e| format!("info_event_fav_init_failed: {e}"))?;
         let orig_fav = fav_page
             .groups
             .iter()
@@ -182,14 +182,14 @@ async fn run_info_event_fav_like_sub_sandbox(
             runtime
                 .set_info_event_favorite(&ev_id, next_fav)
                 .await
-                .map_err(|_| "info_event_fav_set_failed".to_owned())?;
+                .map_err(|e| format!("info_event_fav_set_failed: {e}"))?;
             Ok(())
         }
         .await;
         let restore_fav = runtime
             .set_info_event_favorite(&ev_id, orig_fav)
             .await
-            .map_err(|_| "info_event_fav_restore_failed".to_owned());
+            .map_err(|e| format!("info_event_fav_restore_failed: {e}"));
         fav_res?;
         restore_fav?;
         ops += 2;
@@ -201,7 +201,7 @@ async fn run_info_event_fav_like_sub_sandbox(
     let created = runtime
         .add_info_event_subscription(None, None, Some(&keyword))
         .await
-        .map_err(|_| "info_event_sub_add_failed".to_owned())?;
+        .map_err(|e| format!("info_event_sub_add_failed: {e}"))?;
     let mut rule_id = created.object_id.clone().unwrap_or_default();
     if rule_id.trim().is_empty() {
         if let Ok(rules) = runtime.load_info_event_subscription_rules().await {
@@ -219,7 +219,7 @@ async fn run_info_event_fav_like_sub_sandbox(
     runtime
         .delete_info_event_subscription(&rule_id)
         .await
-        .map_err(|_| "info_event_sub_delete_failed".to_owned())?;
+        .map_err(|e| format!("info_event_sub_delete_failed: {e}"))?;
     ops += 2;
 
     Ok(Outcome::Passed(Some(ops)))
@@ -235,7 +235,7 @@ async fn run_info_portal_app_fav_like_sandbox(
     let page = runtime
         .load_info_portal_apps(None, None, None, 1, 20)
         .await
-        .map_err(|_| "info_portal_app_sandbox_list_failed".to_owned())?;
+        .map_err(|e| format!("info_portal_app_sandbox_list_failed: {e}"))?;
     let Some(app) = page.into_iter().find(|a| !a.yyfw_id.trim().is_empty()) else {
         return Ok(Outcome::Skipped("info_portal_app_no_sample"));
     };
@@ -245,18 +245,18 @@ async fn run_info_portal_app_fav_like_sandbox(
     let orig_fav_ids = runtime
         .load_info_portal_self_favorite_app_ids()
         .await
-        .map_err(|_| "info_portal_app_fav_init_failed".to_owned())?;
+        .map_err(|e| format!("info_portal_app_fav_init_failed: {e}"))?;
     let orig_fav = orig_fav_ids.iter().any(|id| id == &app_id);
     let next_fav = !orig_fav;
     let fav_res: Result<(), String> = async {
         runtime
             .set_info_portal_app_favorite(&app_id, next_fav)
             .await
-            .map_err(|_| "info_portal_app_fav_set_failed".to_owned())?;
+            .map_err(|e| format!("info_portal_app_fav_set_failed: {e}"))?;
         let after = runtime
             .load_info_portal_self_favorite_app_ids()
             .await
-            .map_err(|_| "info_portal_app_fav_after_failed".to_owned())?;
+            .map_err(|e| format!("info_portal_app_fav_after_failed: {e}"))?;
         if after.iter().any(|id| id == &app_id) != next_fav {
             return Err("info_portal_app_fav_not_reflected".into());
         }
@@ -266,7 +266,7 @@ async fn run_info_portal_app_fav_like_sandbox(
     let restore_fav = runtime
         .set_info_portal_app_favorite(&app_id, orig_fav)
         .await
-        .map_err(|_| "info_portal_app_fav_restore_failed".to_owned());
+        .map_err(|e| format!("info_portal_app_fav_restore_failed: {e}"));
     fav_res?;
     restore_fav?;
 
@@ -274,18 +274,18 @@ async fn run_info_portal_app_fav_like_sandbox(
     let orig_liked = runtime
         .load_info_self_liked_apps()
         .await
-        .map_err(|_| "info_portal_app_like_init_failed".to_owned())?;
+        .map_err(|e| format!("info_portal_app_like_init_failed: {e}"))?;
     let orig_like = orig_liked.iter().any(|id| id == &app_id);
     let next_like = !orig_like;
     let like_res: Result<(), String> = async {
         runtime
             .set_info_portal_app_like(&app_id, next_like)
             .await
-            .map_err(|_| "info_portal_app_like_set_failed".to_owned())?;
+            .map_err(|e| format!("info_portal_app_like_set_failed: {e}"))?;
         let after = runtime
             .load_info_self_liked_apps()
             .await
-            .map_err(|_| "info_portal_app_like_after_failed".to_owned())?;
+            .map_err(|e| format!("info_portal_app_like_after_failed: {e}"))?;
         if after.iter().any(|id| id == &app_id) != next_like {
             return Err("info_portal_app_like_not_reflected".into());
         }
@@ -295,7 +295,7 @@ async fn run_info_portal_app_fav_like_sandbox(
     let restore_like = runtime
         .set_info_portal_app_like(&app_id, orig_like)
         .await
-        .map_err(|_| "info_portal_app_like_restore_failed".to_owned());
+        .map_err(|e| format!("info_portal_app_like_restore_failed: {e}"));
     like_res?;
     restore_like?;
 
@@ -315,30 +315,30 @@ async fn run_info_dept_and_hall_fav_sandbox(
     let dir = runtime
         .load_info_department_directory()
         .await
-        .map_err(|_| "info_dept_fav_dir_failed".to_owned())?;
+        .map_err(|e| format!("info_dept_fav_dir_failed: {e}"))?;
     if let Some(dept) = dir.into_iter().find(|d| !d.code.trim().is_empty()) {
         let code = dept.code;
         let orig = runtime
             .load_info_department_is_favorite(&code)
             .await
-            .map_err(|_| "info_dept_fav_init_failed".to_owned())?;
+            .map_err(|e| format!("info_dept_fav_init_failed: {e}"))?;
         let next = !orig;
         let toggle_res: Result<(), String> = async {
             if next {
                 runtime
                     .add_info_department_favorite(&code)
                     .await
-                    .map_err(|_| "info_dept_fav_add_failed".to_owned())?;
+                    .map_err(|e| format!("info_dept_fav_add_failed: {e}"))?;
             } else {
                 runtime
                     .remove_info_department_favorite(&code)
                     .await
-                    .map_err(|_| "info_dept_fav_remove_failed".to_owned())?;
+                    .map_err(|e| format!("info_dept_fav_remove_failed: {e}"))?;
             }
             let after = runtime
                 .load_info_department_is_favorite(&code)
                 .await
-                .map_err(|_| "info_dept_fav_after_failed".to_owned())?;
+                .map_err(|e| format!("info_dept_fav_after_failed: {e}"))?;
             if after != next {
                 return Err("info_dept_fav_not_reflected".into());
             }
@@ -350,13 +350,13 @@ async fn run_info_dept_and_hall_fav_sandbox(
                 .add_info_department_favorite(&code)
                 .await
                 .map(|_| ())
-                .map_err(|_| "info_dept_fav_restore_failed".to_owned())
+                .map_err(|e| format!("info_dept_fav_restore_failed: {e}"))
         } else {
             runtime
                 .remove_info_department_favorite(&code)
                 .await
                 .map(|_| ())
-                .map_err(|_| "info_dept_fav_restore_failed".to_owned())
+                .map_err(|e| format!("info_dept_fav_restore_failed: {e}"))
         };
         toggle_res?;
         restore_res?;
@@ -367,24 +367,24 @@ async fn run_info_dept_and_hall_fav_sandbox(
     let common = runtime
         .load_info_service_hall_common_list()
         .await
-        .map_err(|_| "info_hall_fav_list_failed".to_owned())?;
+        .map_err(|e| format!("info_hall_fav_list_failed: {e}"))?;
     if let Some(item) = common.into_iter().find(|i| !i.sxid.trim().is_empty()) {
         let sxid = item.sxid;
         let orig_favs = runtime
             .load_info_service_hall_favorites_list()
             .await
-            .map_err(|_| "info_hall_fav_init_failed".to_owned())?;
+            .map_err(|e| format!("info_hall_fav_init_failed: {e}"))?;
         let orig = orig_favs.iter().any(|f| f.sxid == sxid);
         let next = !orig;
         let toggle_res: Result<(), String> = async {
             runtime
                 .set_info_service_hall_favorite(&sxid, next)
                 .await
-                .map_err(|_| "info_hall_fav_set_failed".to_owned())?;
+                .map_err(|e| format!("info_hall_fav_set_failed: {e}"))?;
             let after = runtime
                 .load_info_service_hall_favorites_list()
                 .await
-                .map_err(|_| "info_hall_fav_after_failed".to_owned())?;
+                .map_err(|e| format!("info_hall_fav_after_failed: {e}"))?;
             if after.iter().any(|f| f.sxid == sxid) != next {
                 return Err("info_hall_fav_not_reflected".into());
             }
@@ -394,7 +394,7 @@ async fn run_info_dept_and_hall_fav_sandbox(
         let restore_res = runtime
             .set_info_service_hall_favorite(&sxid, orig)
             .await
-            .map_err(|_| "info_hall_fav_restore_failed".to_owned());
+            .map_err(|e| format!("info_hall_fav_restore_failed: {e}"));
         toggle_res?;
         restore_res?;
         ops += 2;
@@ -414,18 +414,18 @@ async fn run_info_lang_and_cache_sandbox(runtime: &mut CampusRuntime) -> Result<
     let switch_res = runtime
         .set_info_portal_language("en")
         .await
-        .map_err(|_| "info_set_portal_language_en_failed".to_owned());
+        .map_err(|e| format!("info_set_portal_language_en_failed: {e}"));
     let restore_res = runtime
         .set_info_portal_language("zh")
         .await
-        .map_err(|_| "info_set_portal_language_zh_restore_failed".to_owned());
+        .map_err(|e| format!("info_set_portal_language_zh_restore_failed: {e}"));
     switch_res?;
     restore_res?;
 
     runtime
         .clear_info_workbench_todo_cache()
         .await
-        .map_err(|_| "clear_info_workbench_todo_cache_failed".to_owned())?;
+        .map_err(|e| format!("clear_info_workbench_todo_cache_failed: {e}"))?;
 
     Ok(Outcome::Passed(Some(3)))
 }
@@ -438,7 +438,7 @@ async fn run_news_favorite_sandbox(runtime: &mut CampusRuntime) -> Result<Outcom
     let articles = runtime
         .load_info_news(1, 5, None, None)
         .await
-        .map_err(|_| "news_fav_sandbox_articles_failed".to_owned())?;
+        .map_err(|e| format!("news_fav_sandbox_articles_failed: {e}"))?;
     let generation = runtime.info_news_link_generation;
     let Some(article) = articles
         .items
@@ -452,7 +452,7 @@ async fn run_news_favorite_sandbox(runtime: &mut CampusRuntime) -> Result<Outcom
     let favs = runtime
         .load_info_news_favorites()
         .await
-        .map_err(|_| "news_fav_init_failed".to_owned())?;
+        .map_err(|e| format!("news_fav_init_failed: {e}"))?;
     let orig = favs.items.iter().any(|a| a.id == article_id);
 
     let toggle_res: Result<(), String> = if orig {
@@ -460,13 +460,13 @@ async fn run_news_favorite_sandbox(runtime: &mut CampusRuntime) -> Result<Outcom
             .remove_info_news_favorite(generation, article_id.clone())
             .await
             .map(|_| ())
-            .map_err(|_| "news_remove_favorite_failed".to_owned())
+            .map_err(|e| format!("news_remove_favorite_failed: {e}"))
     } else {
         runtime
             .add_info_news_favorite(generation, article_id.clone())
             .await
             .map(|_| ())
-            .map_err(|_| "news_add_favorite_failed".to_owned())
+            .map_err(|e| format!("news_add_favorite_failed: {e}"))
     };
 
     let restore_res: Result<(), String> = if orig {
@@ -474,13 +474,13 @@ async fn run_news_favorite_sandbox(runtime: &mut CampusRuntime) -> Result<Outcom
             .add_info_news_favorite(generation, article_id.clone())
             .await
             .map(|_| ())
-            .map_err(|_| "news_fav_restore_add_failed".to_owned())
+            .map_err(|e| format!("news_fav_restore_add_failed: {e}"))
     } else {
         runtime
             .remove_info_news_favorite(generation, article_id.clone())
             .await
             .map(|_| ())
-            .map_err(|_| "news_fav_restore_remove_failed".to_owned())
+            .map_err(|e| format!("news_fav_restore_remove_failed: {e}"))
     };
 
     toggle_res?;
@@ -498,7 +498,7 @@ async fn run_learn_announcement_fav_sandbox(
     let courses = runtime
         .load_learn_courses()
         .await
-        .map_err(|_| "learn_ann_fav_courses_failed".to_owned())?;
+        .map_err(|e| format!("learn_ann_fav_courses_failed: {e}"))?;
     let mut sample: Option<(String, String, bool)> = None;
     for course in courses.courses.iter().take(10) {
         if let Ok(list) = runtime.load_learn_announcements(course.course_id.clone()).await {
@@ -516,11 +516,11 @@ async fn run_learn_announcement_fav_sandbox(
     let toggle_res = runtime
         .set_learn_announcement_favorite(course_id.clone(), ann_id.clone(), next)
         .await
-        .map_err(|_| "learn_set_announcement_favorite_failed".to_owned());
+        .map_err(|e| format!("learn_set_announcement_favorite_failed: {e}"));
     let restore_res = runtime
         .set_learn_announcement_favorite(course_id, ann_id, orig)
         .await
-        .map_err(|_| "learn_restore_announcement_favorite_failed".to_owned());
+        .map_err(|e| format!("learn_restore_announcement_favorite_failed: {e}"));
 
     toggle_res?;
     restore_res?;
@@ -534,15 +534,15 @@ async fn run_learn_announcement_fav_sandbox(
 async fn run_cloud_sync_push_pull_sandbox(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
     let read_adapter = runtime
         .build_cloud_read_adapter()
-        .map_err(|_| "cloud_sync_read_adapter_failed".to_owned())?;
+        .map_err(|e| format!("cloud_sync_read_adapter_failed: {e}"))?;
     let write_adapter = runtime
         .build_cloud_write_adapter()
-        .map_err(|_| "cloud_sync_write_adapter_failed".to_owned())?;
+        .map_err(|e| format!("cloud_sync_write_adapter_failed: {e}"))?;
 
     let libs = read_adapter
         .list_libraries()
         .await
-        .map_err(|_| "cloud_sync_list_libs_failed".to_owned())?;
+        .map_err(|e| format!("cloud_sync_list_libs_failed: {e}"))?;
     let Some(lib) = libs
         .into_iter()
         .find(|l| !l.encrypted && l.permission.eq_ignore_ascii_case("rw"))
@@ -559,9 +559,9 @@ async fn run_cloud_sync_push_pull_sandbox(runtime: &mut CampusRuntime) -> Result
     let tmp_dir = std::env::temp_dir().join(format!("thukit_sync_sandbox_{}", &token[..12]));
     let local_file = tmp_dir.join(&sandbox_dir_name).join("sync_probe.txt");
     std::fs::create_dir_all(local_file.parent().expect("parent"))
-        .map_err(|_| "cloud_sync_sandbox_mkdir_failed".to_owned())?;
+        .map_err(|e| format!("cloud_sync_sandbox_mkdir_failed: {e}"))?;
     std::fs::write(&local_file, &payload)
-        .map_err(|_| "cloud_sync_sandbox_write_local_failed".to_owned())?;
+        .map_err(|e| format!("cloud_sync_sandbox_write_local_failed: {e}"))?;
 
     let remote_sandbox_dir = format!(
         "{}/{}",
@@ -579,14 +579,14 @@ async fn run_cloud_sync_push_pull_sandbox(runtime: &mut CampusRuntime) -> Result
             std::slice::from_ref(&rel_path),
         )
         .await
-        .map_err(|_| "cloud_push_sync_failed".to_owned())?;
+        .map_err(|e| format!("cloud_push_sync_failed: {e}"))?;
         if push_rep.items.is_empty() || push_rep.items.iter().any(|i| !i.ok) {
             return Err("cloud_push_sync_item_failed".into());
         }
 
         // Remove local file, then pull back from cloud and verify exact bytes
         std::fs::remove_file(&local_file)
-            .map_err(|_| "cloud_sync_remove_local_failed".to_owned())?;
+            .map_err(|e| format!("cloud_sync_remove_local_failed: {e}"))?;
         let pull_rep = crate::cloud_sync::pull_cloud_sync(
             &read_adapter,
             &tmp_dir,
@@ -594,12 +594,12 @@ async fn run_cloud_sync_push_pull_sandbox(runtime: &mut CampusRuntime) -> Result
             std::slice::from_ref(&rel_path),
         )
         .await
-        .map_err(|_| "cloud_pull_sync_failed".to_owned())?;
+        .map_err(|e| format!("cloud_pull_sync_failed: {e}"))?;
         if pull_rep.items.is_empty() || pull_rep.items.iter().any(|i| !i.ok) {
             return Err("cloud_pull_sync_item_failed".into());
         }
         let pulled = std::fs::read(&local_file)
-            .map_err(|_| "cloud_sync_read_pulled_failed".to_owned())?;
+            .map_err(|e| format!("cloud_sync_read_pulled_failed: {e}"))?;
         if pulled != payload {
             return Err("cloud_sync_pulled_bytes_mismatch".into());
         }
@@ -639,7 +639,7 @@ async fn run_library_seat_reserve_cancel_sandbox(
     let dir = runtime
         .load_library_area_tree()
         .await
-        .map_err(|_| "library_seat_sandbox_dir_failed".to_owned())?;
+        .map_err(|e| format!("library_seat_sandbox_dir_failed: {e}"))?;
 
     // Collect candidate far-future (section_id, segment_id, seat_id, start_dt)
     let mut best_candidate: Option<(u64, u64, u64, NaiveDateTime)> = None;
@@ -700,7 +700,7 @@ async fn run_library_seat_reserve_cancel_sandbox(
     let before = runtime
         .load_library_reservations()
         .await
-        .map_err(|_| "library_seat_sandbox_before_failed".to_owned())?;
+        .map_err(|e| format!("library_seat_sandbox_before_failed: {e}"))?;
     let before_ids: std::collections::BTreeSet<String> = before
         .reservations
         .iter()
@@ -711,14 +711,14 @@ async fn run_library_seat_reserve_cancel_sandbox(
     runtime
         .book_library_seat(section_id, segment_id, seat_id)
         .await
-        .map_err(|_| "library_seat_reserve_failed".to_owned())?;
+        .map_err(|e| format!("library_seat_reserve_failed: {e}"))?;
 
     // Unconditionally locate and cancel the newly created booking
     let cancel_and_verify: Result<(), String> = async {
         let after_book = runtime
             .load_library_reservations()
             .await
-            .map_err(|_| "library_seat_after_book_list_failed".to_owned())?;
+            .map_err(|e| format!("library_seat_after_book_list_failed: {e}"))?;
         let selector = after_book
             .reservations
             .iter()
@@ -730,13 +730,13 @@ async fn run_library_seat_reserve_cancel_sandbox(
         runtime
             .cancel_library_booking(selector.clone())
             .await
-            .map_err(|_| "library_seat_cancel_failed".to_owned())?;
+            .map_err(|e| format!("library_seat_cancel_failed: {e}"))?;
 
         // Secondary query to confirm cancellation
         let after_cancel = runtime
             .load_library_reservations()
             .await
-            .map_err(|_| "library_seat_after_cancel_list_failed".to_owned())?;
+            .map_err(|e| format!("library_seat_after_cancel_list_failed: {e}"))?;
         if after_cancel
             .reservations
             .iter()
@@ -767,7 +767,7 @@ async fn run_library_room_book_cancel_sandbox(
     let catalog = runtime
         .load_library_room_catalog_result()
         .await
-        .map_err(|_| "library_room_sandbox_catalog_failed".to_owned())?;
+        .map_err(|e| format!("library_room_sandbox_catalog_failed: {e}"))?;
 
     let account = match runtime.library_room_adapter.as_ref() {
         Some(adapter) => adapter.read_account_info().await.ok(),
@@ -814,7 +814,7 @@ async fn run_library_room_book_cancel_sandbox(
     let cancel_res = runtime
         .cancel_library_room_reservation(uuid, receipt.resv_id)
         .await
-        .map_err(|_| "library_room_cancel_failed".to_owned());
+        .map_err(|e| format!("library_room_cancel_failed: {e}"));
 
     cancel_res?;
 
@@ -826,7 +826,7 @@ async fn run_library_room_book_cancel_sandbox(
     let records = runtime
         .load_library_room_records_result(&begin_day, &end_day)
         .await
-        .map_err(|_| "library_room_verify_cancel_failed".to_owned())?;
+        .map_err(|e| format!("library_room_verify_cancel_failed: {e}"))?;
     if records
         .records
         .iter()
@@ -911,7 +911,7 @@ async fn run_sports_venue_reserve_cancel_sandbox(
     };
     let write_adapter = adapter
         .write_adapter()
-        .map_err(|_| "sports_write_adapter_failed".to_owned())?;
+        .map_err(|e| format!("sports_write_adapter_failed: {e}"))?;
 
     let req = crate::sports_write::VenueAddReserveRequest {
         scene_uuid,

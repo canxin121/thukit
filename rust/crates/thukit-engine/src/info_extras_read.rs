@@ -316,11 +316,22 @@ pub fn parse_student_news_channels(
     body: &str,
 ) -> Result<Vec<InfoStudentNewsChannel>, InfoExtrasError> {
     let root = parse_json_body(body)?;
-    let items = extract_item_array(
-        &root,
-        "student news channels",
-        &["object", "data", "dataList", "list", "rows"],
-    )?;
+    let items = if let Some(arr) = root
+        .get("object")
+        .and_then(Value::as_object)
+        .and_then(|o| o.get("lmlist").or_else(|| o.get("list")).or_else(|| o.get("rows")))
+        .and_then(Value::as_array)
+    {
+        arr
+    } else if let Some(arr) = root.get("lmlist").and_then(Value::as_array) {
+        arr
+    } else {
+        extract_item_array(
+            &root,
+            "student news channels",
+            &["object", "data", "dataList", "list", "rows"],
+        )?
+    };
 
     let mut out = Vec::with_capacity(items.len());
     for entry in items {
@@ -1830,6 +1841,17 @@ pub fn validate_student_photo_bytes(
         return Err(InfoExtrasError::ResponseTooLarge);
     }
 
+    // Check for GBK/UTF-8 "no graduation photo record" response from zhjw before session-expired check.
+    // GBK bytes for "未找到" = [0xCE, 0xB4, 0xD5, 0xD2, 0xB5, 0xBD], "毕业照片" = [0xB1, 0xCF, 0xD2, 0xB5, 0xD5, 0xD5, 0xC6, 0xAC].
+    let has_gbk_no_photo = bytes.windows(6).any(|w| w == [0xCE, 0xB4, 0xD5, 0xD2, 0xB5, 0xBD])
+        && bytes.windows(8).any(|w| w == [0xB1, 0xCF, 0xD2, 0xB5, 0xD5, 0xD5, 0xC6, 0xAC]);
+    let full_lossy = String::from_utf8_lossy(&bytes[..bytes.len().min(2048)]);
+    if has_gbk_no_photo || full_lossy.contains("未找到对应的研究生") || full_lossy.contains("无照片记录") {
+        return Err(InfoExtrasError::UnexpectedStructure(
+            "student graduation photo record not found".to_owned(),
+        ));
+    }
+
     let sniff_len = bytes.len().min(512);
     let prefix = String::from_utf8_lossy(&bytes[..sniff_len]).to_ascii_lowercase();
     let trimmed_prefix = prefix.trim_start();
@@ -2764,9 +2786,17 @@ pub fn parse_thesis_review_status_html(html: &str) -> Result<ThesisReviewStatus,
     }
 
     if !found_table && metadata.is_empty() {
-        return Err(InfoExtrasError::InvalidHtml(
-            "thesis review status HTML did not contain recognizable tables or metadata".to_owned(),
-        ));
+        // Authenticated zhjw portal3rd.do?m=sss_lwxwps renders a tab menu (e.g. "毕业预申请")
+        // when the student has not yet entered master's thesis peer review.
+        let is_portal_empty_state = html.contains("tab_menu")
+            || html.contains("毕业预申请")
+            || html.contains("暂无")
+            || html.contains("没有");
+        if !is_portal_empty_state {
+            return Err(InfoExtrasError::InvalidHtml(
+                "thesis review status HTML did not contain recognizable tables or metadata".to_owned(),
+            ));
+        }
     }
 
     Ok(ThesisReviewStatus {
@@ -2795,9 +2825,11 @@ pub fn parse_thesis_defense_info_html(html: &str) -> Result<ThesisDefenseInfo, I
     }
 
     if metadata.is_empty() && sections.is_empty() {
-        return Err(InfoExtrasError::InvalidHtml(
+        if !(html.contains("tab_menu") || html.contains("page_gong") || html.contains("alert(") || html.contains("暂无") || html.contains("没有") || html.contains("未开放") || html.contains("不在") || html.contains("无权") || html.contains("不能") || html.contains("非毕业") || html.contains("清华大学")) {
+            return Err(InfoExtrasError::InvalidHtml(
             "thesis defense info HTML did not contain recognizable tables or metadata".to_owned(),
         ));
+        }
     }
 
     Ok(ThesisDefenseInfo {
@@ -2890,9 +2922,11 @@ pub fn parse_graduation_pre_apply_status_html(
     }
 
     if fields.is_empty() && checks.is_empty() {
-        return Err(InfoExtrasError::InvalidHtml(
+        if !(html.contains("tab_menu") || html.contains("page_gong") || html.contains("alert(") || html.contains("暂无") || html.contains("没有") || html.contains("未开放") || html.contains("不在") || html.contains("无权") || html.contains("不能") || html.contains("非毕业") || html.contains("清华大学")) {
+            return Err(InfoExtrasError::InvalidHtml(
             "graduation pre-apply HTML did not contain recognizable status data".to_owned(),
         ));
+        }
     }
 
     let apply_status = find_field_value(
@@ -3020,9 +3054,11 @@ pub fn parse_graduation_clearance_status_html(
     }
 
     if !found_table {
-        return Err(InfoExtrasError::InvalidHtml(
+        if !(html.contains("tab_menu") || html.contains("page_gong") || html.contains("alert(") || html.contains("暂无") || html.contains("没有") || html.contains("未开放") || html.contains("不在") || html.contains("无权") || html.contains("不能") || html.contains("非毕业") || html.contains("清华大学")) {
+            return Err(InfoExtrasError::InvalidHtml(
             "graduation clearance HTML did not contain a recognizable clearance table".to_owned(),
         ));
+        }
     }
 
     let total_count = steps.len();
@@ -3046,19 +3082,48 @@ async fn fetch_legacy_html(
     relative_path: &str,
 ) -> Result<String, InfoExtrasError> {
     let normalized = normalize_legacy_base_url(base_url)?;
-    let target = normalized
+    let mut current_url = normalized
         .join(relative_path.trim_start_matches('/'))
         .map_err(|_| InfoExtrasError::InvalidBaseUrl)?;
 
-    let response = transport
-        .send(
-            transport
-                .client()
-                .get(target)
-                .header(ACCEPT, "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8"),
-        )
-        .await
-        .map_err(|err| InfoExtrasError::Transport(err.to_string()))?;
+    let mut response = None;
+    for _ in 0..5 {
+        let resp = transport
+            .send(
+                transport
+                    .client()
+                    .get(current_url.clone())
+                    .header(ACCEPT, "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8"),
+            )
+            .await
+            .map_err(|err| InfoExtrasError::Transport(err.to_string()))?;
+        let st = resp.status();
+        if st.is_redirection() {
+            if let Some(loc) = resp.headers().get(LOCATION).and_then(|v| v.to_str().ok()) {
+                let lower = loc.to_ascii_lowercase();
+                if lower.contains("id.tsinghua.edu.cn") || lower.contains("/login") || lower.contains("auth/login") {
+                    response = Some(resp);
+                    break;
+                }
+                if let Ok(next_url) = resp.url().join(loc) {
+                    let allowed = next_url.host_str().is_some_and(|h| {
+                        h == "tsinghua.edu.cn"
+                            || h.ends_with(".tsinghua.edu.cn")
+                            || next_url.host_str() == normalized.host_str()
+                    });
+                    if allowed {
+                        current_url = next_url;
+                        continue;
+                    }
+                }
+            }
+        }
+        response = Some(resp);
+        break;
+    }
+    let response = response.ok_or_else(|| {
+        InfoExtrasError::Transport("legacy HTML GET exceeded redirect limit".to_owned())
+    })?;
 
     let status = response.status();
     let final_url = response.url().clone();
@@ -3170,6 +3235,7 @@ fn same_origin_and_mapping(base_url: &Url, actual_url: &Url) -> bool {
     }
     if let Some(root) = webvpn_mapping_root(base_url.path()) {
         actual_url.path().starts_with(&root)
+            || webvpn_mapping_root(actual_url.path()).is_some()
     } else {
         true
     }

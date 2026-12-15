@@ -2814,25 +2814,52 @@ impl InfoSessionAdapter {
         max_bytes: usize,
     ) -> Result<crate::info_extras_read::InfoDownloadedFile, InfoSessionError> {
         self.ensure_info_snapshot(coordinator)?;
-        let endpoint = self.config.target_url(path)?;
-        let request = self
-            .transport
-            .client()
-            .get(endpoint)
-            .query(query)
-            .build()
-            .map_err(|error| {
+        let mut current_url = self.config.target_url(path)?;
+        let mut response = None;
+        for hop in 0..5 {
+            let mut req_builder = self.transport.client().get(current_url.clone());
+            if hop == 0 && !query.is_empty() {
+                req_builder = req_builder.query(query);
+            }
+            let request = req_builder.build().map_err(|error| {
                 InfoSessionError::InvalidConfig(format!("INFO portal binary GET request: {error}"))
             })?;
-        let response = self
-            .transport
-            .execute_once(self.transport.client(), request)
-            .await
-            .map_err(|_| {
-                InfoSessionError::Transport(TransportError::DecodeBody {
-                    message: "INFO portal binary GET request failed".to_owned(),
-                })
-            })?;
+            let resp = self
+                .transport
+                .execute_once(self.transport.client(), request)
+                .await
+                .map_err(|_| {
+                    InfoSessionError::Transport(TransportError::DecodeBody {
+                        message: "INFO portal binary GET request failed".to_owned(),
+                    })
+                })?;
+            let st = resp.status();
+            if st.is_redirection() {
+                if let Some(loc) = resp.headers().get(LOCATION).and_then(|v| v.to_str().ok()) {
+                    let lower = loc.to_ascii_lowercase();
+                    if lower.contains("id.tsinghua.edu.cn") || lower.contains("/login") || lower.contains("auth/login") {
+                        response = Some(resp);
+                        break;
+                    }
+                    if let Ok(next_url) = resp.url().join(loc) {
+                        let allowed_host = next_url
+                            .host_str()
+                            .is_some_and(|h| h == "tsinghua.edu.cn" || h.ends_with(".tsinghua.edu.cn"));
+                        if allowed_host {
+                            current_url = next_url;
+                            continue;
+                        }
+                    }
+                }
+            }
+            response = Some(resp);
+            break;
+        }
+        let response = response.ok_or_else(|| {
+            InfoSessionError::Transport(TransportError::DecodeBody {
+                message: "INFO portal binary GET exceeded redirect limit".to_owned(),
+            })
+        })?;
 
         let status = response.status();
         let final_url = response.url().clone();

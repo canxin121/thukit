@@ -764,8 +764,12 @@ pub fn parse_portal_app_filters(body: &str) -> Result<PortalAppFilters, InfoPort
             let row = item
                 .as_object()
                 .ok_or_else(|| malformed(CONTEXT, "category option must be a JSON object"))?;
-            let code = required_string_field(row, &["ywlbm", "code", "id"], CONTEXT, "ywlbm")?;
-            let name = required_string_field(row, &["ywlbmc", "name", "label"], CONTEXT, "ywlbmc")?;
+            let Some(code) = optional_string_field(row, &["ywlbm", "code", "id"]) else {
+                continue;
+            };
+            let Some(name) = optional_string_field(row, &["ywlbmc", "ywlbmc_xs", "name", "label"]) else {
+                continue;
+            };
             if seen_cat.insert(code.clone()) {
                 categories.push(PortalAppCategoryOption { code, name });
             }
@@ -779,8 +783,12 @@ pub fn parse_portal_app_filters(body: &str) -> Result<PortalAppFilters, InfoPort
             let row = item
                 .as_object()
                 .ok_or_else(|| malformed(CONTEXT, "department option must be a JSON object"))?;
-            let code = required_string_field(row, &["fzbmm", "code", "id"], CONTEXT, "fzbmm")?;
-            let name = required_string_field(row, &["fzbmmc", "name", "label"], CONTEXT, "fzbmmc")?;
+            let Some(code) = optional_string_field(row, &["fzbmm", "code", "id"]) else {
+                continue;
+            };
+            let Some(name) = optional_string_field(row, &["fzbmmc", "dwmc", "bmmc", "name", "label"]) else {
+                continue;
+            };
             if seen_dept.insert(code.clone()) {
                 departments.push(PortalAppDepartmentOption { code, name });
             }
@@ -886,6 +894,32 @@ pub fn parse_portal_apps_list(body: &str) -> Result<Vec<PortalAppEntry>, InfoPor
 
     let mut apps = Vec::with_capacity(arr.len());
     for item in arr {
+        if let Some(obj) = item.as_object() {
+            if let Some(inner) = obj.get("item") {
+                if let Some(children) = inner.as_array() {
+                    for child in children {
+                        if let Ok(entry) = parse_app_entry(child, CONTEXT) {
+                            apps.push(entry);
+                        }
+                    }
+                    continue;
+                } else if inner.is_object() {
+                    apps.push(parse_app_entry(inner, CONTEXT)?);
+                    continue;
+                }
+            }
+            let nested = ["children", "appList", "yyfwList", "list", "apps"]
+                .iter()
+                .find_map(|k| obj.get(*k).and_then(Value::as_array));
+            if let Some(children) = nested {
+                for child in children {
+                    if let Ok(entry) = parse_app_entry(child, CONTEXT) {
+                        apps.push(entry);
+                    }
+                }
+                continue;
+            }
+        }
         apps.push(parse_app_entry(item, CONTEXT)?);
     }
     Ok(apps)
@@ -2926,19 +2960,33 @@ pub async fn fetch_portal_app_menu_list_with_filter(
 }
 
 fn parse_menu_list_groups(body: &str) -> Result<Vec<PortalAppCategoryGroup>, InfoPortalAppsError> {
-    if let Ok(groups) = parse_portal_apps_grouped(body)
-        && !groups.is_empty()
-    {
-        return Ok(groups);
+    if let Ok(groups) = parse_portal_apps_grouped(body) {
+        if !groups.is_empty() {
+            return Ok(groups);
+        }
+        return match parse_portal_apps_list(body) {
+            Ok(apps) if !apps.is_empty() => Ok(vec![PortalAppCategoryGroup {
+                category_name: "常用应用".to_owned(),
+                apps,
+            }]),
+            _ => Ok(Vec::new()),
+        };
     }
-    let apps = parse_portal_apps_list(body)?;
-    if apps.is_empty() {
-        return Ok(Vec::new());
+    match parse_portal_apps_list(body) {
+        Ok(apps) if !apps.is_empty() => Ok(vec![PortalAppCategoryGroup {
+            category_name: "常用应用".to_owned(),
+            apps,
+        }]),
+        Ok(_) => Ok(Vec::new()),
+        Err(err) => {
+            if let Ok(val) = parse_info_json_payload(body, "portal_app_menu_list") {
+                if val.is_object() {
+                    return Ok(Vec::new());
+                }
+            }
+            Err(err)
+        }
     }
-    Ok(vec![PortalAppCategoryGroup {
-        category_name: "常用应用".to_owned(),
-        apps,
-    }])
 }
 
 /// Fetches filtered/paginated applications via
@@ -3346,12 +3394,23 @@ pub async fn search_personal_apps(
     keyword: &str,
 ) -> Result<Vec<PortalAppEntry>, InfoPortalAppsError> {
     let kw = keyword.trim();
+    let query = crate::info_workbench::InfoSearchQuery::new(kw);
+    let es_param = crate::info_workbench::build_es_param_class_json(&query).map_err(|_| {
+        InfoPortalAppsError::InvalidInput {
+            field: "keyword",
+            detail: "invalid search keyword",
+        }
+    })?;
     let body = session
         .post_portal_form(
             coordinator,
             PORTAL_PERSONAL_APPS_SEARCH_PATH,
-            &[("keyword", kw), ("searchKey", kw)],
-            &[("keyword", kw)],
+            &[
+                ("esParamClass", es_param.as_str()),
+                ("searchParam", kw),
+                ("keyword", kw),
+            ],
+            &[],
         )
         .await
         .map_err(|err| InfoPortalAppsError::Session {
@@ -3368,12 +3427,23 @@ pub async fn search_personal_favorite_departments(
     keyword: &str,
 ) -> Result<Vec<PortalAppDepartmentOption>, InfoPortalAppsError> {
     let kw = keyword.trim();
+    let query = crate::info_workbench::InfoSearchQuery::new(kw);
+    let es_param = crate::info_workbench::build_es_param_class_json(&query).map_err(|_| {
+        InfoPortalAppsError::InvalidInput {
+            field: "keyword",
+            detail: "invalid search keyword",
+        }
+    })?;
     let body = session
         .post_portal_form(
             coordinator,
             PORTAL_PERSONAL_FAV_DEPS_SEARCH_PATH,
-            &[("keyword", kw), ("searchKey", kw)],
-            &[("keyword", kw)],
+            &[
+                ("esParamClass", es_param.as_str()),
+                ("searchParam", kw),
+                ("keyword", kw),
+            ],
+            &[],
         )
         .await
         .map_err(|err| InfoPortalAppsError::Session {

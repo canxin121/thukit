@@ -267,7 +267,16 @@ impl EcollectionAdapter {
         if let Some(letter) = query.letter.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             payload.insert("letter".to_owned(), json!(letter));
         }
-        let body = self.transport.post_json(&endpoint, &Value::Object(payload)).await?;
+        let req = self
+            .transport
+            .client()
+            .post(&endpoint)
+            .timeout(std::time::Duration::from_secs(60))
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .header(reqwest::header::ACCEPT, "application/json")
+            .json(&Value::Object(payload));
+        let resp = self.transport.send(req).await.map_err(crate::transport::TransportError::Request)?;
+        let body = resp.text().await.map_err(crate::transport::TransportError::Request)?;
         parse_journal_page_json(&body, query.page_num, query.page_size)
     }
 

@@ -1897,15 +1897,25 @@ fn parse_optional_bool_flag(
             Some(1) => Ok(true),
             _ => Err(malformed_payload(context, path, "must be 0 or 1")),
         },
-        Some(Value::String(s)) => match s.trim().to_ascii_lowercase().as_str() {
-            "" | "0" | "false" | "no" | "否" | "n" => Ok(false),
-            "1" | "true" | "yes" | "是" | "y" => Ok(true),
-            _ => Err(malformed_payload(
-                context,
-                path,
-                "must be a recognized boolean flag",
-            )),
-        },
+        Some(Value::String(s)) => {
+            let lower = s.trim().to_ascii_lowercase();
+            match lower.as_str() {
+                "" | "0" | "false" | "no" | "否" | "n" => Ok(false),
+                "1" | "true" | "yes" | "是" | "y" => Ok(true),
+                _ if field == "sbsp" => {
+                    Ok(lower.contains("手机")
+                        || lower.contains("移动")
+                        || lower.contains("mobile")
+                        || lower.contains("h5")
+                        || lower.contains("app"))
+                }
+                _ => Err(malformed_payload(
+                    context,
+                    path,
+                    "must be a recognized boolean flag",
+                )),
+            }
+        }
         Some(_) => Err(malformed_payload(
             context,
             path,
@@ -2102,10 +2112,78 @@ pub fn set_portal_language_params(
 }
 
 /// Parses common/frequent services returned by [`WORKBENCH_COMMON_SERVICES_LIST_PATH`].
+///
+/// Supports both flat `InfoWorkbenchApp` arrays and grouped `{ "title": ..., "children": [...] }`
+/// arrays returned by `/b/info/gxfw_fg/common/cyfw/list`.
 pub fn parse_common_services_list(
     body: &str,
 ) -> Result<Vec<InfoWorkbenchApp>, InfoWorkbenchError> {
-    parse_workbench_apps(body)
+    const CTX: &str = "common_services_list";
+    let root = parse_json_envelope(body, CTX, MAX_WORKBENCH_RESPONSE_BYTES)?;
+    let rows = require_object_array(&root, CTX)?;
+    let is_grouped = rows.iter().any(|v| {
+        v.as_object()
+            .and_then(|o| o.get("children"))
+            .is_some_and(Value::is_array)
+    });
+    if !is_grouped {
+        return parse_workbench_apps(body);
+    }
+    let mut apps = Vec::new();
+    for group in rows {
+        let Some(group_obj) = group.as_object() else {
+            continue;
+        };
+        let group_title = group_obj
+            .get("title")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
+        let Some(children) = group_obj.get("children").and_then(Value::as_array) else {
+            continue;
+        };
+        for (index, child_val) in children.iter().enumerate() {
+            let Some(row) = child_val.as_object() else {
+                continue;
+            };
+            let name = ["yyfwmc", "sxmc", "fwmc", "mc", "name", "title"]
+                .iter()
+                .find_map(|k| row.get(*k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()))
+                .map(str::to_owned);
+            let Some(name) = name else {
+                continue;
+            };
+            let favorite_id = optional_indexed_string(row, index, "scid", CTX)?;
+            let mut yyfw_id = optional_indexed_string(row, index, "yyfwid", CTX)?;
+            if yyfw_id.is_empty() {
+                if let Some(id_val) = row.get("id").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
+                    yyfw_id = id_val.to_owned();
+                }
+            }
+            let name_en = optional_indexed_string(row, index, "yyfwywmc", CTX)?;
+            let mut category = optional_indexed_string(row, index, "fwlbmc", CTX)?;
+            if category.is_empty() {
+                if let Some(ref gt) = group_title {
+                    category = gt.clone();
+                }
+            }
+            let department = optional_indexed_string(row, index, "fzbmmc", CTX)?;
+            let url = optional_indexed_string(row, index, "url", CTX)?;
+            let mobile_friendly = parse_optional_bool_flag(row, index, "sbsp", CTX)?;
+            apps.push(InfoWorkbenchApp {
+                favorite_id,
+                yyfw_id,
+                name,
+                name_en,
+                category,
+                department,
+                url,
+                mobile_friendly,
+            });
+        }
+    }
+    Ok(apps)
 }
 
 /// Updates a user portal preference via
@@ -2138,17 +2216,23 @@ pub async fn set_portal_language(
         .iter()
         .map(|(k, v)| (k.as_str(), v.as_str()))
         .collect();
-    let change_body = session
-        .post_portal_write(coordinator, WORKBENCH_LANG_CHANGE_PATH, &refs, &[])
+    let change_body = match session
+        .get_portal_page(coordinator, WORKBENCH_LANG_CHANGE_PATH, &refs)
         .await
-        .map_err(|err| InfoWorkbenchError::Session {
-            message: err.to_string(),
-        })?;
+    {
+        Ok(body) => body,
+        Err(_) => session
+            .post_portal_write(coordinator, WORKBENCH_LANG_CHANGE_PATH, &refs, &refs)
+            .await
+            .map_err(|err| InfoWorkbenchError::Session {
+                message: err.to_string(),
+            })?,
+    };
     if matches!(classify_html(&change_body), Some(HtmlClass::LoginPage)) {
         return Err(InfoWorkbenchError::HtmlLoginPage);
     }
-    if change_body.trim_start().starts_with('{') {
-        let _ = parse_json_envelope(&change_body, "lang_change", MAX_WORKBENCH_WRITE_RESPONSE_BYTES)?;
+    if let Ok(Value::Object(root)) = serde_json::from_str::<Value>(change_body.trim()) {
+        inspect_envelope(&root, "lang_change")?;
     }
     let sync_body = session
         .post_portal_write(coordinator, WORKBENCH_LANG_SYNC_PATH, &[], &[])
@@ -2156,8 +2240,11 @@ pub async fn set_portal_language(
         .map_err(|err| InfoWorkbenchError::Session {
             message: err.to_string(),
         })?;
-    if sync_body.trim_start().starts_with('{') {
-        let _ = parse_json_envelope(&sync_body, "lang_sync", MAX_WORKBENCH_WRITE_RESPONSE_BYTES)?;
+    if matches!(classify_html(&sync_body), Some(HtmlClass::LoginPage)) {
+        return Err(InfoWorkbenchError::HtmlLoginPage);
+    }
+    if let Ok(Value::Object(root)) = serde_json::from_str::<Value>(sync_body.trim()) {
+        inspect_envelope(&root, "lang_sync")?;
     }
     Ok(())
 }

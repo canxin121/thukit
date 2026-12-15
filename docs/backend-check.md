@@ -60,3 +60,9 @@ export THUKIT_PASSWORD="你的密码"
 
 - 一轮真实验收只使用一个进程、一个 Rust Runtime 和共享 `CampusHttpTransport`，受统一 request gate 与服务器 `Retry-After` 管理。
 - 没有真实样本、依赖失败、解析错误或服务拒绝都会保留为 `unverified`、`blocked`、`skipped` 或 `failed`，不会改写成空成功。
+
+## 验收规模与分组说明（最新）
+
+- 当前注册验收用例总数：**92 项**（含 `safe_writes` 隔离自清理安全写闭环 **13 项**）。
+- 详细接口覆盖矩阵及未在线上实测接口的排除/跳过原因见 [`docs/testing-coverage.md`](./testing-coverage.md)。
+- 离线单元测试位于 `rust/crates/thukit-engine`（共 **396** 个 Rust `#[test]` / `#[tokio::test]` 用例）。
