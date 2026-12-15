@@ -1427,26 +1427,31 @@ async fn execute_case(
                     if dl.bytes_written == 0 {
                         Err("validation_live_result_required".to_owned())
                     } else {
-                        let bytes = std::fs::read(&tmp_path).unwrap_or_default();
-                        let head = &bytes[..bytes.len().min(512)];
-                        let head_ascii = String::from_utf8_lossy(head).trim_start().to_ascii_lowercase();
-                        let file_ext = file.file_type.as_deref().unwrap_or("").trim().to_ascii_lowercase();
-                        let is_html_file = matches!(file_ext.as_str(), "html" | "htm");
-                        let looks_like_html = head_ascii.starts_with("<!doctype html")
-                            || head_ascii.starts_with("<html")
-                            || head_ascii.starts_with("<head")
-                            || head_ascii.starts_with("<body")
-                            || head_ascii.starts_with("<script");
-                        if !is_html_file && looks_like_html {
-                            Err("learn_file_download_unexpected_html".to_owned())
-                        } else if file_ext == "pdf" && !bytes.starts_with(b"%PDF-") {
-                            Err("learn_file_download_invalid_pdf_header".to_owned())
-                        } else if matches!(file_ext.as_str(), "zip" | "docx" | "xlsx" | "pptx")
-                            && !bytes.starts_with(b"PK")
-                        {
-                            Err("learn_file_download_invalid_zip_header".to_owned())
+                        let bytes = std::fs::read(&tmp_path)
+                            .map_err(|e| format!("learn_file_read_failed: {e}"))?;
+                        if bytes.is_empty() || bytes.len() as u64 != dl.bytes_written {
+                            Err("learn_file_download_size_mismatch".to_owned())
                         } else {
-                            Ok(dl.bytes_written as usize)
+                            let head = &bytes[..bytes.len().min(512)];
+                            let head_ascii = String::from_utf8_lossy(head).trim_start().to_ascii_lowercase();
+                            let file_ext = file.file_type.as_deref().unwrap_or("").trim().to_ascii_lowercase();
+                            let is_html_file = matches!(file_ext.as_str(), "html" | "htm");
+                            let looks_like_html = head_ascii.starts_with("<!doctype html")
+                                || head_ascii.starts_with("<html")
+                                || head_ascii.starts_with("<head")
+                                || head_ascii.starts_with("<body")
+                                || head_ascii.starts_with("<script");
+                            if !is_html_file && looks_like_html {
+                                Err("learn_file_download_unexpected_html".to_owned())
+                            } else if file_ext == "pdf" && !bytes.starts_with(b"%PDF-") {
+                                Err("learn_file_download_invalid_pdf_header".to_owned())
+                            } else if matches!(file_ext.as_str(), "zip" | "docx" | "xlsx" | "pptx")
+                                && !bytes.starts_with(b"PK")
+                            {
+                                Err("learn_file_download_invalid_zip_header".to_owned())
+                            } else {
+                                Ok(dl.bytes_written as usize)
+                            }
                         }
                     }
                 }

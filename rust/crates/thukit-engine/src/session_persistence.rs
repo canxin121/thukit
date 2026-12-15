@@ -481,6 +481,23 @@ fn session_lock_path(parent: &Path) -> PathBuf {
     parent.join(SESSION_LOCK_FILE)
 }
 
+const SESSION_STORE_LOCK_BUDGET: std::time::Duration = std::time::Duration::from_millis(400);
+const SESSION_STORE_LOCK_INITIAL_BACKOFF: std::time::Duration = std::time::Duration::from_millis(5);
+const SESSION_STORE_LOCK_MAX_BACKOFF: std::time::Duration = std::time::Duration::from_millis(40);
+
+fn session_store_process_mutex(parent: &Path) -> std::sync::Arc<std::sync::Mutex<()>> {
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex, OnceLock};
+    static LOCKS: OnceLock<Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>> = OnceLock::new();
+    let map = LOCKS.get_or_init(|| Mutex::new(HashMap::new()));
+    let key = fs::canonicalize(parent).unwrap_or_else(|_| parent.to_path_buf());
+    let mut guard = map.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    guard
+        .entry(key)
+        .or_insert_with(|| Arc::new(Mutex::new(())))
+        .clone()
+}
+
 /// All session snapshots and account recovery metadata share one lock.  The
 /// two files form one recovery boundary: a reader must not observe metadata
 /// from one login together with a Cookie snapshot from another login, and a
@@ -511,9 +528,20 @@ fn open_session_store_lock(parent: &Path) -> Result<File, String> {
     if private_file_permissions(&path).is_err() {
         return Err(String::from("resume session lock is not private storage"));
     }
-    file.try_lock_exclusive()
-        .map_err(|_| String::from("resume session lock could not be acquired"))?;
-    Ok(file)
+    let deadline = std::time::Instant::now() + SESSION_STORE_LOCK_BUDGET;
+    let mut backoff = SESSION_STORE_LOCK_INITIAL_BACKOFF;
+    loop {
+        if fs2::FileExt::try_lock_exclusive(&file).is_ok() {
+            return Ok(file);
+        }
+        let now = std::time::Instant::now();
+        if now >= deadline {
+            return Err(String::from("resume session lock could not be acquired"));
+        }
+        let remaining = deadline.saturating_duration_since(now);
+        std::thread::sleep(backoff.min(remaining));
+        backoff = (backoff * 2).min(SESSION_STORE_LOCK_MAX_BACKOFF);
+    }
 }
 
 fn with_session_store_lock<T>(
@@ -521,6 +549,8 @@ fn with_session_store_lock<T>(
     operation: impl FnOnce() -> Result<T, String>,
 ) -> Result<T, String> {
     ensure_private_directory(parent)?;
+    let inproc = session_store_process_mutex(parent);
+    let _inproc_guard = inproc.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let lock = open_session_store_lock(parent)?;
     let result = operation();
     let unlock = lock.unlock();
@@ -1009,5 +1039,37 @@ mod storage_override_tests {
             assert!(ensure_private_directory(&link).is_err());
         }
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn concurrent_session_store_saves_do_not_collide_on_lock() {
+        let root = std::env::temp_dir().join(format!(
+            "thukit-session-store-conc-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let threads = 6usize;
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(threads));
+        let mut handles = Vec::with_capacity(threads);
+
+        for t in 0..threads {
+            let root = root.clone();
+            let barrier = std::sync::Arc::clone(&barrier);
+            handles.push(std::thread::spawn(move || {
+                barrier.wait();
+                for i in 0..8usize {
+                    let payload = format!(r#"[{{"t":{t},"i":{i}}}]"#);
+                    let snap = ResumeSnapshot::new("2020000001", payload.as_bytes())
+                        .expect("snapshot")
+                        .with_device_fingerprint("0123456789abcdef0123456789abcdef")
+                        .expect("valid device fingerprint");
+                    assert!(save_at_root(&root, &snap).is_ok());
+                }
+            }));
+        }
+        for handle in handles {
+            handle.join().expect("saver thread should succeed");
+        }
+        assert!(load_at_root(&root).expect("load snapshot").is_some());
+        let _ = fs::remove_dir_all(&root);
     }
 }

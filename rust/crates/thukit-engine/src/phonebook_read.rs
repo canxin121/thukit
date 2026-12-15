@@ -30,8 +30,7 @@ pub const PHONEBOOK_TWO_COMPANY_PATH: &str = "/ivrapi/WeChatTwoCompanyName";
 pub const PHONEBOOK_LIST_PATH: &str = "/ivrapi/WeChatList";
 
 /// Top-level unit category returned by `/ivrapi/WeChatOneCompanyName`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum PhonebookCompanyType {
     /// Administrative department (`"1"` = 部门).
     Department,
@@ -41,6 +40,45 @@ pub enum PhonebookCompanyType {
     LifeService,
     /// Any other uncategorized type code returned by upstream.
     Other(String),
+}
+
+impl Serialize for PhonebookCompanyType {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        let s = match self {
+            Self::Department => "department",
+            Self::SchoolOrFaculty => "school_or_faculty",
+            Self::LifeService => "life_service",
+            Self::Other(code) => code.as_str(),
+        };
+        serializer.serialize_str(s)
+    }
+}
+
+impl<'de> Deserialize<'de> for PhonebookCompanyType {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum RawCompanyType {
+            Str(String),
+            LegacyTagged { other: String },
+        }
+
+        match RawCompanyType::deserialize(deserializer)? {
+            RawCompanyType::Str(s) => match s.as_str() {
+                "department" => Ok(Self::Department),
+                "school_or_faculty" => Ok(Self::SchoolOrFaculty),
+                "life_service" => Ok(Self::LifeService),
+                other => Ok(Self::Other(other.to_owned())),
+            },
+            RawCompanyType::LegacyTagged { other } => Ok(Self::Other(other)),
+        }
+    }
 }
 
 impl PhonebookCompanyType {
@@ -525,5 +563,32 @@ mod tests {
         let fixture = r#"{"code": 500, "msg": "internal server error"}"#;
         let err = parse_phonebook_entries_json(fixture).expect_err("should fail on code 500");
         assert!(matches!(err, PhonebookAdapterError::ApiError { .. }));
+    }
+
+    #[test]
+    fn phonebook_company_type_other_serializes_as_plain_string() {
+        let other = PhonebookCompanyType::Other("5".to_owned());
+        let serialized = serde_json::to_string(&other).expect("serialize Other");
+        assert_eq!(serialized, r#""5""#);
+        let roundtrip: PhonebookCompanyType =
+            serde_json::from_str(&serialized).expect("deserialize plain string");
+        assert_eq!(roundtrip, other);
+
+        let legacy: PhonebookCompanyType =
+            serde_json::from_str(r#"{"other":"5"}"#).expect("deserialize legacy tagged");
+        assert_eq!(legacy, other);
+
+        assert_eq!(
+            serde_json::to_string(&PhonebookCompanyType::Department).unwrap(),
+            r#""department""#
+        );
+        assert_eq!(
+            serde_json::to_string(&PhonebookCompanyType::SchoolOrFaculty).unwrap(),
+            r#""school_or_faculty""#
+        );
+        assert_eq!(
+            serde_json::to_string(&PhonebookCompanyType::LifeService).unwrap(),
+            r#""life_service""#
+        );
     }
 }

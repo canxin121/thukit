@@ -536,15 +536,30 @@ async fn run_learn_announcement_fav_sandbox(
         .await
         .map_err(|e| format!("learn_ann_fav_courses_failed: {e}"))?;
     let mut sample: Option<(String, String, bool)> = None;
+    let mut ok_courses = 0usize;
+    let mut last_err: Option<String> = None;
     for course in courses.courses.iter().take(10) {
-        if let Ok(list) = runtime.load_learn_announcements(course.course_id.clone()).await {
-            if let Some(ann) = list.into_iter().find(|a| !a.announcement_id.trim().is_empty()) {
-                sample = Some((course.course_id.clone(), ann.announcement_id, ann.favorited.unwrap_or(false)));
-                break;
+        match runtime.load_learn_announcements(course.course_id.clone()).await {
+            Ok(list) => {
+                ok_courses += 1;
+                if let Some(ann) = list.into_iter().find(|a| !a.announcement_id.trim().is_empty()) {
+                    sample = Some((
+                        course.course_id.clone(),
+                        ann.announcement_id,
+                        ann.favorited.unwrap_or(false),
+                    ));
+                    break;
+                }
             }
+            Err(e) => last_err = Some(e),
         }
     }
     let Some((course_id, ann_id, orig)) = sample else {
+        if ok_courses == 0 {
+            if let Some(err) = last_err {
+                return Err(format!("learn_ann_fav_announcements_failed: {err}"));
+            }
+        }
         return Ok(Outcome::Skipped("learn_ann_fav_no_announcement_sample"));
     };
     let next = !orig;
@@ -828,8 +843,7 @@ async fn run_library_room_book_cancel_sandbox(
 ) -> Result<Outcome, String> {
     let now = campus_now();
     let tomorrow = now.date_naive() + chrono::Duration::days(1);
-    let begin_time = format!("{} 14:00", tomorrow.format("%Y-%m-%d"));
-    let end_time = format!("{} 15:00", tomorrow.format("%Y-%m-%d"));
+    let tomorrow_str = tomorrow.format("%Y-%m-%d").to_string();
 
     let catalog = runtime
         .load_library_room_catalog_result()
@@ -847,51 +861,74 @@ async fn run_library_room_book_cancel_sandbox(
         return Ok(Outcome::Skipped("library_room_acc_no_unavailable"));
     };
 
-    // Pick a single-person friendly room (prefer rooms with min_reserve_minutes <= 60)
-    let candidate = catalog
+    // Iterate multiple single-person friendly rooms (min_reserve_minutes <= 60)
+    // and multiple tomorrow windows to avoid spurious Skipped on a single busy slot.
+    let candidates: Vec<u64> = catalog
         .kinds
         .iter()
         .flat_map(|k| k.rooms.iter())
-        .find(|r| r.device_id > 0 && r.min_reserve_minutes <= 60);
-    let Some(room) = candidate else {
+        .filter(|r| r.device_id > 0 && r.min_reserve_minutes <= 60)
+        .take(6)
+        .map(|r| r.device_id)
+        .collect();
+    if candidates.is_empty() {
         return Ok(Outcome::Skipped("library_room_no_safe_single_future_slot"));
-    };
+    }
 
-    let book_res = runtime
-        .reserve_library_room(
-            room.device_id,
-            acc_no,
-            begin_time,
-            end_time,
-            "thukit-check".to_owned(),
-            Some("auto-cancel".to_owned()),
-            vec![acc_no],
-        )
-        .await;
-
-    let receipt = match book_res {
-        Ok(r) => r,
-        Err(err) => {
-            let lower = err.to_ascii_lowercase();
-            let is_business_rule = err.contains("人数")
-                || err.contains("参与人")
-                || err.contains("成员")
-                || err.contains("无权限")
-                || err.contains("权限不足")
-                || err.contains("身份不符")
-                || err.contains("预约上限")
-                || err.contains("时间冲突")
-                || err.contains("已被预约")
-                || err.contains("不可预约")
-                || err.contains("未开放")
-                || lower.contains("quota")
-                || lower.contains("forbidden")
-                || lower.contains("403");
-            if is_business_rule {
-                return Ok(Outcome::Skipped("library_room_no_safe_single_future_slot"));
+    let slot_windows = [
+        ("14:00:00", "15:00:00"),
+        ("19:00:00", "20:00:00"),
+        ("09:00:00", "10:00:00"),
+    ];
+    let mut booked_receipt = None;
+    'outer: for device_id in candidates {
+        for (start_hm, end_hm) in slot_windows {
+            let begin_time = format!("{tomorrow_str} {start_hm}");
+            let end_time = format!("{tomorrow_str} {end_hm}");
+            match runtime
+                .reserve_library_room(
+                    device_id,
+                    acc_no,
+                    begin_time,
+                    end_time,
+                    "thukit-check".to_owned(),
+                    Some("auto-cancel".to_owned()),
+                    vec![acc_no],
+                )
+                .await
+            {
+                Ok(r) => {
+                    booked_receipt = Some(r);
+                    break 'outer;
+                }
+                Err(err) => {
+                    let raw = runtime.last_raw_error().unwrap_or(&err);
+                    let lower = raw.to_ascii_lowercase();
+                    let is_business_rule = raw.contains("人数")
+                        || raw.contains("参与人")
+                        || raw.contains("成员")
+                        || raw.contains("无权限")
+                        || raw.contains("权限不足")
+                        || raw.contains("身份不符")
+                        || raw.contains("预约上限")
+                        || raw.contains("时间冲突")
+                        || raw.contains("已被预约")
+                        || raw.contains("不可预约")
+                        || raw.contains("未开放")
+                        || lower.contains("study-room service rejected write with code")
+                        || lower.contains("quota")
+                        || lower.contains("forbidden")
+                        || lower.contains("403");
+                    if !is_business_rule {
+                        return Err(format!("library_room_book_failed: {err} (raw: {raw})"));
+                    }
+                }
             }
-            return Err(format!("library_room_book_failed: {err}"));
         }
+    }
+
+    let Some(receipt) = booked_receipt else {
+        return Ok(Outcome::Skipped("library_room_no_safe_single_future_slot"));
     };
 
     let Some(uuid) = receipt.uuid.clone() else {
@@ -937,29 +974,24 @@ async fn run_sports_venue_reserve_cancel_sandbox(
         .format("%Y-%m-%d")
         .to_string();
 
-    // Strictly look for a FREE (cost == 0), open, no-captcha slot tomorrow (>= 4h ahead).
-    // Most Tsinghua sports venues require paid booking or image captcha; if no
-    // provably free + no-captcha + lossless-cancellable slot is found, skip safely.
-    let mut free_candidate: Option<(String, String, String, String)> = None;
-    for (gym_id, item_id) in super::SPORTS_VENUE_SAMPLES {
-        let Ok(res) = runtime
-            .load_sports_resources_result(gym_id, item_id, &tomorrow)
-            .await
-        else {
-            continue;
-        };
-        let has_free_slot = res.resources.data.iter().any(|r| {
-            r.payment_status.is_none()
-                && r.cost.as_deref().is_some_and(|c| c.trim() == "0" || c.trim() == "0.0" || c.trim() == "0.00")
-        });
-        if !has_free_slot {
-            continue;
-        }
+    // Discover real (scene_uuid, site_uuid, site_type) from the new venue API
+    // instead of legacy 7-digit gym/item IDs, then look for an open tomorrow
+    // slot (>= 4h ahead) and attempt a free, no-captcha reserve + immediate cancel.
+    let samples = runtime
+        .load_sports_venue_scene_samples(&tomorrow)
+        .await
+        .map_err(|e| format!("sports_venue_scene_samples_failed: {e}"))?;
+    if samples.is_empty() {
+        return Ok(Outcome::Skipped("sports_no_free_nocaptcha_future_slot"));
+    }
+
+    let mut free_candidate: Option<(String, String, String, String, String)> = None;
+    for (scene_uuid, site_uuid, site_type) in samples {
         let Ok(avail) = runtime
             .load_sports_venue_period_availability(
-                (*gym_id).to_owned(),
-                (*item_id).to_owned(),
-                "0".to_owned(),
+                scene_uuid.clone(),
+                site_uuid.clone(),
+                site_type.clone(),
                 tomorrow.clone(),
                 tomorrow.clone(),
                 "08:00".to_owned(),
@@ -977,8 +1009,9 @@ async fn run_sports_venue_reserve_cancel_sandbox(
             .find(|r| !r.start_time.trim().is_empty() && !r.end_time.trim().is_empty())
         {
             free_candidate = Some((
-                (*gym_id).to_owned(),
-                (*item_id).to_owned(),
+                scene_uuid,
+                site_uuid,
+                site_type,
                 range.start_time.clone(),
                 range.end_time.clone(),
             ));
@@ -986,7 +1019,7 @@ async fn run_sports_venue_reserve_cancel_sandbox(
         }
     }
 
-    let Some((scene_uuid, site_uuid, start_time, end_time)) = free_candidate else {
+    let Some((scene_uuid, site_uuid, site_type, start_time, end_time)) = free_candidate else {
         return Ok(Outcome::Skipped("sports_no_free_nocaptcha_future_slot"));
     };
 
@@ -1004,7 +1037,7 @@ async fn run_sports_venue_reserve_cancel_sandbox(
         scene_uuid,
         scene_use_type: None,
         site_uuid,
-        site_type: Some("0".to_owned()),
+        site_type: Some(site_type),
         resv_kind: "PERIOD_RESERVE".to_owned(),
         resv_member: vec![],
         reserve_time: vec![crate::sports_write::VenueReserveTimeRange {

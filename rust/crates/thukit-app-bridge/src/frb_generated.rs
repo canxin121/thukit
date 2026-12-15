@@ -43,7 +43,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 160035380;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1523585626;
 
 // Section: executor
 
@@ -2744,6 +2744,70 @@ fn wire__crate__api__runtime__CampusRuntime_establish_service_session_impl(
                                 api_service,
                             )
                             .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__runtime__CampusRuntime_fetch_exam_course_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "CampusRuntime_fetch_exam_course",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<CampusRuntime>,
+            >>::sse_decode(&mut deserializer);
+            let api_course_code = <String>::sse_decode(&mut deserializer);
+            let api_course_sequence = <String>::sse_decode(&mut deserializer);
+            let api_term = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, String>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, true,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let mut api_that_guard = api_that_guard.unwrap();
+                        let output_ok = crate::api::runtime::CampusRuntime::fetch_exam_course(
+                            &mut *api_that_guard,
+                            api_course_code,
+                            api_course_sequence,
+                            api_term,
+                        )
+                        .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -8525,6 +8589,67 @@ let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decod
                     })().await)
                 } })
 }
+fn wire__crate__api__runtime__CampusRuntime_load_sports_venue_scene_samples_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "CampusRuntime_load_sports_venue_scene_samples",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<CampusRuntime>,
+            >>::sse_decode(&mut deserializer);
+            let api_date = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, String>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, true,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let mut api_that_guard = api_that_guard.unwrap();
+                        let output_ok =
+                            crate::api::runtime::CampusRuntime::load_sports_venue_scene_samples(
+                                &mut *api_that_guard,
+                                &api_date,
+                            )
+                            .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__runtime__CampusRuntime_load_thos_pending_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -11048,6 +11173,68 @@ fn wire__crate__api__runtime__CampusRuntime_search_info_news_impl(
         },
     )
 }
+fn wire__crate__api__runtime__CampusRuntime_search_thos_services_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "CampusRuntime_search_thos_services",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<CampusRuntime>,
+            >>::sse_decode(&mut deserializer);
+            let api_filter = <crate::thos::ThosServiceFilter>::sse_decode(&mut deserializer);
+            let api_force_refresh = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, String>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, true,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let mut api_that_guard = api_that_guard.unwrap();
+                        let output_ok = crate::api::runtime::CampusRuntime::search_thos_services(
+                            &mut *api_that_guard,
+                            api_filter,
+                            api_force_refresh,
+                        )
+                        .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__runtime__CampusRuntime_send_second_factor_code_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -11934,6 +12121,66 @@ fn wire__crate__api__runtime__CampusRuntime_take_login_continuation_impl(
                         ))?;
                     std::result::Result::Ok(output_ok)
                 })())
+            }
+        },
+    )
+}
+fn wire__crate__api__runtime__CampusRuntime_update_sports_phone_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "CampusRuntime_update_sports_phone",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<CampusRuntime>,
+            >>::sse_decode(&mut deserializer);
+            let api_phone = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, String>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, true,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let mut api_that_guard = api_that_guard.unwrap();
+                        let output_ok = crate::api::runtime::CampusRuntime::update_sports_phone(
+                            &mut *api_that_guard,
+                            api_phone,
+                        )
+                        .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
             }
         },
     )
@@ -18265,6 +18512,12 @@ impl SseDecode for crate::api::runtime::LearnHomeworkDetailDto {
         let mut var_description = <Option<String>>::sse_decode(deserializer);
         let mut var_answerContent = <Option<String>>::sse_decode(deserializer);
         let mut var_submittedContent = <Option<String>>::sse_decode(deserializer);
+        let mut var_grade = <Option<f64>>::sse_decode(deserializer);
+        let mut var_gradeLevel = <Option<String>>::sse_decode(deserializer);
+        let mut var_gradeDisplay = <Option<String>>::sse_decode(deserializer);
+        let mut var_graderName = <Option<String>>::sse_decode(deserializer);
+        let mut var_gradeContent = <Option<String>>::sse_decode(deserializer);
+        let mut var_gradedAt = <Option<String>>::sse_decode(deserializer);
         let mut var_attachments =
             <Vec<crate::api::runtime::LearnHomeworkAttachmentDto>>::sse_decode(deserializer);
         let mut var_generatedAt = <String>::sse_decode(deserializer);
@@ -18275,6 +18528,12 @@ impl SseDecode for crate::api::runtime::LearnHomeworkDetailDto {
             description: var_description,
             answer_content: var_answerContent,
             submitted_content: var_submittedContent,
+            grade: var_grade,
+            grade_level: var_gradeLevel,
+            grade_display: var_gradeDisplay,
+            grader_name: var_graderName,
+            grade_content: var_gradeContent,
+            graded_at: var_gradedAt,
             attachments: var_attachments,
             generated_at: var_generatedAt,
             source: var_source,
@@ -18294,6 +18553,12 @@ impl SseDecode for crate::api::runtime::LearnHomeworkDto {
         let mut var_submittedAt = <Option<String>>::sse_decode(deserializer);
         let mut var_gradedAt = <Option<String>>::sse_decode(deserializer);
         let mut var_detailAvailable = <bool>::sse_decode(deserializer);
+        let mut var_grade = <Option<f64>>::sse_decode(deserializer);
+        let mut var_gradeLevel = <Option<String>>::sse_decode(deserializer);
+        let mut var_gradeDisplay = <Option<String>>::sse_decode(deserializer);
+        let mut var_graderName = <Option<String>>::sse_decode(deserializer);
+        let mut var_gradeContent = <Option<String>>::sse_decode(deserializer);
+        let mut var_isLateSubmission = <Option<bool>>::sse_decode(deserializer);
         return crate::api::runtime::LearnHomeworkDto {
             selector: var_selector,
             title: var_title,
@@ -18303,6 +18568,12 @@ impl SseDecode for crate::api::runtime::LearnHomeworkDto {
             submitted_at: var_submittedAt,
             graded_at: var_gradedAt,
             detail_available: var_detailAvailable,
+            grade: var_grade,
+            grade_level: var_gradeLevel,
+            grade_display: var_gradeDisplay,
+            grader_name: var_graderName,
+            grade_content: var_gradeContent,
+            is_late_submission: var_isLateSubmission,
         };
     }
 }
@@ -19810,6 +20081,18 @@ impl SseDecode for Vec<u8> {
     }
 }
 
+impl SseDecode for Vec<(String, String, String)> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<(String, String, String)>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<crate::reserves_read::ReservesChapter> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -20809,6 +21092,16 @@ impl SseDecode for (crate::api::runtime::CampusRuntimeStatusDto, bool) {
     }
 }
 
+impl SseDecode for (String, String, String) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_field0 = <String>::sse_decode(deserializer);
+        let mut var_field1 = <String>::sse_decode(deserializer);
+        let mut var_field2 = <String>::sse_decode(deserializer);
+        return (var_field0, var_field1, var_field2);
+    }
+}
+
 impl SseDecode for crate::reserves_read::ReservesBookDetail {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -21568,6 +21861,28 @@ impl SseDecode for crate::api::thos::ThosServiceDto {
     }
 }
 
+impl SseDecode for crate::thos::ThosServiceFilter {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_keyword = <Option<String>>::sse_decode(deserializer);
+        let mut var_categoryIds = <Option<String>>::sse_decode(deserializer);
+        let mut var_unitId = <Option<String>>::sse_decode(deserializer);
+        let mut var_firstCharacter = <Option<String>>::sse_decode(deserializer);
+        let mut var_department = <Option<String>>::sse_decode(deserializer);
+        let mut var_kind = <Option<String>>::sse_decode(deserializer);
+        let mut var_openOnly = <bool>::sse_decode(deserializer);
+        return crate::thos::ThosServiceFilter {
+            keyword: var_keyword,
+            category_ids: var_categoryIds,
+            unit_id: var_unitId,
+            first_character: var_firstCharacter,
+            department: var_department,
+            kind: var_kind,
+            open_only: var_openOnly,
+        };
+    }
+}
+
 impl SseDecode for crate::api::thos::ThosServicesDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -22092,200 +22407,204 @@ fn pde_ffi_dispatcher_primary_impl(
 48 => wire__crate__api__runtime__CampusRuntime_download_learn_announcement_attachment_by_id_impl(port, ptr, rust_vec_len, data_len),
 49 => wire__crate__api__runtime__CampusRuntime_download_learn_file_impl(port, ptr, rust_vec_len, data_len),
 50 => wire__crate__api__runtime__CampusRuntime_establish_service_session_impl(port, ptr, rust_vec_len, data_len),
-51 => wire__crate__api__runtime__CampusRuntime_get_cloud_file_download_link_impl(port, ptr, rust_vec_len, data_len),
-52 => wire__crate__api__runtime__CampusRuntime_inspect_cloud_sync_diff_impl(port, ptr, rust_vec_len, data_len),
-53 => wire__crate__api__runtime__CampusRuntime_link_schedule_course_impl(port, ptr, rust_vec_len, data_len),
-54 => wire__crate__api__runtime__CampusRuntime_list_cloud_dir_impl(port, ptr, rust_vec_len, data_len),
-55 => wire__crate__api__runtime__CampusRuntime_load_assessment_form_result_impl(port, ptr, rust_vec_len, data_len),
-56 => wire__crate__api__runtime__CampusRuntime_load_assessment_list_result_impl(port, ptr, rust_vec_len, data_len),
-57 => wire__crate__api__runtime__CampusRuntime_load_bank_payment_ledger_result_impl(port, ptr, rust_vec_len, data_len),
-58 => wire__crate__api__runtime__CampusRuntime_load_campus_card_account_impl(port, ptr, rust_vec_len, data_len),
-59 => wire__crate__api__runtime__CampusRuntime_load_campus_card_account_result_impl(port, ptr, rust_vec_len, data_len),
-60 => wire__crate__api__runtime__CampusRuntime_load_campus_card_account_result_with_policy_impl(port, ptr, rust_vec_len, data_len),
-61 => wire__crate__api__runtime__CampusRuntime_load_campus_card_transactions_impl(port, ptr, rust_vec_len, data_len),
-62 => wire__crate__api__runtime__CampusRuntime_load_campus_card_transactions_result_impl(port, ptr, rust_vec_len, data_len),
-63 => wire__crate__api__runtime__CampusRuntime_load_campus_card_transactions_result_with_policy_impl(port, ptr, rust_vec_len, data_len),
-64 => wire__crate__api__runtime__CampusRuntime_load_career_jobs_impl(port, ptr, rust_vec_len, data_len),
-65 => wire__crate__api__runtime__CampusRuntime_load_classroom_buildings_impl(port, ptr, rust_vec_len, data_len),
-66 => wire__crate__api__runtime__CampusRuntime_load_classroom_buildings_result_impl(port, ptr, rust_vec_len, data_len),
-67 => wire__crate__api__runtime__CampusRuntime_load_classroom_buildings_result_with_policy_impl(port, ptr, rust_vec_len, data_len),
-68 => wire__crate__api__runtime__CampusRuntime_load_classroom_state_impl(port, ptr, rust_vec_len, data_len),
-69 => wire__crate__api__runtime__CampusRuntime_load_cloud_libraries_impl(port, ptr, rust_vec_len, data_len),
-70 => wire__crate__api__runtime__CampusRuntime_load_cloud_share_links_impl(port, ptr, rust_vec_len, data_len),
-71 => wire__crate__api__runtime__CampusRuntime_load_course_score_result_impl(port, ptr, rust_vec_len, data_len),
-72 => wire__crate__api__runtime__CampusRuntime_load_course_selection_selected_impl(port, ptr, rust_vec_len, data_len),
-73 => wire__crate__api__runtime__CampusRuntime_load_course_selection_wish_list_impl(port, ptr, rust_vec_len, data_len),
-74 => wire__crate__api__runtime__CampusRuntime_load_discover_account_counters_impl(port, ptr, rust_vec_len, data_len),
-75 => wire__crate__api__runtime__CampusRuntime_load_discover_fines_impl(port, ptr, rust_vec_len, data_len),
-76 => wire__crate__api__runtime__CampusRuntime_load_discover_holds_impl(port, ptr, rust_vec_len, data_len),
-77 => wire__crate__api__runtime__CampusRuntime_load_discover_lib_my_loans_impl(port, ptr, rust_vec_len, data_len),
-78 => wire__crate__api__runtime__CampusRuntime_load_discover_loan_history_impl(port, ptr, rust_vec_len, data_len),
-79 => wire__crate__api__runtime__CampusRuntime_load_electricity_payment_history_impl(port, ptr, rust_vec_len, data_len),
-80 => wire__crate__api__runtime__CampusRuntime_load_electricity_payment_history_result_impl(port, ptr, rust_vec_len, data_len),
-81 => wire__crate__api__runtime__CampusRuntime_load_electricity_payment_history_result_with_policy_impl(port, ptr, rust_vec_len, data_len),
-82 => wire__crate__api__runtime__CampusRuntime_load_electricity_remainder_impl(port, ptr, rust_vec_len, data_len),
-83 => wire__crate__api__runtime__CampusRuntime_load_electricity_remainder_result_impl(port, ptr, rust_vec_len, data_len),
-84 => wire__crate__api__runtime__CampusRuntime_load_electricity_remainder_result_with_policy_impl(port, ptr, rust_vec_len, data_len),
-85 => wire__crate__api__runtime__CampusRuntime_load_exams_impl(port, ptr, rust_vec_len, data_len),
-86 => wire__crate__api__runtime__CampusRuntime_load_exams_with_policy_impl(port, ptr, rust_vec_len, data_len),
-87 => wire__crate__api__runtime__CampusRuntime_load_experience_preferences_impl(port, ptr, rust_vec_len, data_len),
-88 => wire__crate__api__runtime__CampusRuntime_load_grades_impl(port, ptr, rust_vec_len, data_len),
-89 => wire__crate__api__runtime__CampusRuntime_load_grades_with_policy_impl(port, ptr, rust_vec_len, data_len),
-90 => wire__crate__api__runtime__CampusRuntime_load_graduate_full_plan_impl(port, ptr, rust_vec_len, data_len),
-91 => wire__crate__api__runtime__CampusRuntime_load_graduate_income_result_impl(port, ptr, rust_vec_len, data_len),
-92 => wire__crate__api__runtime__CampusRuntime_load_hall_event_detail_impl(port, ptr, rust_vec_len, data_len),
-93 => wire__crate__api__runtime__CampusRuntime_load_info_news_impl(port, ptr, rust_vec_len, data_len),
-94 => wire__crate__api__runtime__CampusRuntime_load_info_news_catalog_impl(port, ptr, rust_vec_len, data_len),
-95 => wire__crate__api__runtime__CampusRuntime_load_info_news_detail_impl(port, ptr, rust_vec_len, data_len),
-96 => wire__crate__api__runtime__CampusRuntime_load_info_news_detail_result_impl(port, ptr, rust_vec_len, data_len),
-97 => wire__crate__api__runtime__CampusRuntime_load_info_news_favorites_impl(port, ptr, rust_vec_len, data_len),
-98 => wire__crate__api__runtime__CampusRuntime_load_info_news_subscription_page_impl(port, ptr, rust_vec_len, data_len),
-99 => wire__crate__api__runtime__CampusRuntime_load_info_news_subscriptions_impl(port, ptr, rust_vec_len, data_len),
-100 => wire__crate__api__runtime__CampusRuntime_load_info_news_with_policy_api_impl(port, ptr, rust_vec_len, data_len),
-101 => wire__crate__api__runtime__CampusRuntime_load_invoice_document_result_impl(port, ptr, rust_vec_len, data_len),
-102 => wire__crate__api__runtime__CampusRuntime_load_invoice_list_result_impl(port, ptr, rust_vec_len, data_len),
-103 => wire__crate__api__runtime__CampusRuntime_load_learn_announcement_detail_impl(port, ptr, rust_vec_len, data_len),
-104 => wire__crate__api__runtime__CampusRuntime_load_learn_announcement_image_impl(port, ptr, rust_vec_len, data_len),
-105 => wire__crate__api__runtime__CampusRuntime_load_learn_announcement_list_impl(port, ptr, rust_vec_len, data_len),
-106 => wire__crate__api__runtime__CampusRuntime_load_learn_announcement_list_with_policy_impl(port, ptr, rust_vec_len, data_len),
-107 => wire__crate__api__runtime__CampusRuntime_load_learn_announcements_impl(port, ptr, rust_vec_len, data_len),
-108 => wire__crate__api__runtime__CampusRuntime_load_learn_courses_impl(port, ptr, rust_vec_len, data_len),
-109 => wire__crate__api__runtime__CampusRuntime_load_learn_courses_with_policy_impl(port, ptr, rust_vec_len, data_len),
-110 => wire__crate__api__runtime__CampusRuntime_load_learn_discussions_impl(port, ptr, rust_vec_len, data_len),
-111 => wire__crate__api__runtime__CampusRuntime_load_learn_file_categories_impl(port, ptr, rust_vec_len, data_len),
-112 => wire__crate__api__runtime__CampusRuntime_load_learn_files_impl(port, ptr, rust_vec_len, data_len),
-113 => wire__crate__api__runtime__CampusRuntime_load_learn_homework_impl(port, ptr, rust_vec_len, data_len),
-114 => wire__crate__api__runtime__CampusRuntime_load_learn_homework_detail_impl(port, ptr, rust_vec_len, data_len),
-115 => wire__crate__api__runtime__CampusRuntime_load_learn_term_calendar_impl(port, ptr, rust_vec_len, data_len),
-116 => wire__crate__api__runtime__CampusRuntime_load_library_area_tree_impl(port, ptr, rust_vec_len, data_len),
-117 => wire__crate__api__runtime__CampusRuntime_load_library_area_tree_result_impl(port, ptr, rust_vec_len, data_len),
-118 => wire__crate__api__runtime__CampusRuntime_load_library_area_tree_result_with_policy_impl(port, ptr, rust_vec_len, data_len),
-119 => wire__crate__api__runtime__CampusRuntime_load_library_day_segments_impl(port, ptr, rust_vec_len, data_len),
-120 => wire__crate__api__runtime__CampusRuntime_load_library_day_segments_for_day_result_impl(port, ptr, rust_vec_len, data_len),
-121 => wire__crate__api__runtime__CampusRuntime_load_library_day_segments_result_impl(port, ptr, rust_vec_len, data_len),
-122 => wire__crate__api__runtime__CampusRuntime_load_library_floors_impl(port, ptr, rust_vec_len, data_len),
-123 => wire__crate__api__runtime__CampusRuntime_load_library_reservations_impl(port, ptr, rust_vec_len, data_len),
-124 => wire__crate__api__runtime__CampusRuntime_load_library_room_catalog_result_impl(port, ptr, rust_vec_len, data_len),
-125 => wire__crate__api__runtime__CampusRuntime_load_library_room_records_result_impl(port, ptr, rust_vec_len, data_len),
-126 => wire__crate__api__runtime__CampusRuntime_load_library_seats_impl(port, ptr, rust_vec_len, data_len),
-127 => wire__crate__api__runtime__CampusRuntime_load_library_seats_with_sockets_impl(port, ptr, rust_vec_len, data_len),
-128 => wire__crate__api__runtime__CampusRuntime_load_library_sections_for_day_impl(port, ptr, rust_vec_len, data_len),
-129 => wire__crate__api__runtime__CampusRuntime_load_library_socket_status_impl(port, ptr, rust_vec_len, data_len),
-130 => wire__crate__api__runtime__CampusRuntime_load_mail_detail_impl(port, ptr, rust_vec_len, data_len),
-131 => wire__crate__api__runtime__CampusRuntime_load_mail_folders_impl(port, ptr, rust_vec_len, data_len),
-132 => wire__crate__api__runtime__CampusRuntime_load_mail_messages_impl(port, ptr, rust_vec_len, data_len),
-133 => wire__crate__api__runtime__CampusRuntime_load_mail_user_profile_impl(port, ptr, rust_vec_len, data_len),
-134 => wire__crate__api__runtime__CampusRuntime_load_network_glance_impl(port, ptr, rust_vec_len, data_len),
-135 => wire__crate__api__runtime__CampusRuntime_load_overview_impl(port, ptr, rust_vec_len, data_len),
-136 => wire__crate__api__runtime__CampusRuntime_load_physical_exam_result_impl(port, ptr, rust_vec_len, data_len),
-137 => wire__crate__api__runtime__CampusRuntime_load_program_completion_result_impl(port, ptr, rust_vec_len, data_len),
-138 => wire__crate__api__runtime__CampusRuntime_load_reserves_detail_result_impl(port, ptr, rust_vec_len, data_len),
-139 => wire__crate__api__runtime__CampusRuntime_load_reserves_search_items_result_impl(port, ptr, rust_vec_len, data_len),
-140 => wire__crate__api__runtime__CampusRuntime_load_reserves_search_result_impl(port, ptr, rust_vec_len, data_len),
-141 => wire__crate__api__runtime__CampusRuntime_load_schedule_workspace_impl(port, ptr, rust_vec_len, data_len),
-142 => wire__crate__api__runtime__CampusRuntime_load_schedule_workspace_with_policy_impl(port, ptr, rust_vec_len, data_len),
-143 => wire__crate__api__runtime__CampusRuntime_load_school_calendar_impl(port, ptr, rust_vec_len, data_len),
-144 => wire__crate__api__runtime__CampusRuntime_load_semester_schedule_impl(port, ptr, rust_vec_len, data_len),
-145 => wire__crate__api__runtime__CampusRuntime_load_semester_schedule_with_policy_impl(port, ptr, rust_vec_len, data_len),
-146 => wire__crate__api__runtime__CampusRuntime_load_sports_captcha_impl(port, ptr, rust_vec_len, data_len),
-147 => wire__crate__api__runtime__CampusRuntime_load_sports_records_result_impl(port, ptr, rust_vec_len, data_len),
-148 => wire__crate__api__runtime__CampusRuntime_load_sports_resources_result_impl(port, ptr, rust_vec_len, data_len),
-149 => wire__crate__api__runtime__CampusRuntime_load_sports_venue_credit_impl(port, ptr, rust_vec_len, data_len),
-150 => wire__crate__api__runtime__CampusRuntime_load_sports_venue_history_impl(port, ptr, rust_vec_len, data_len),
-151 => wire__crate__api__runtime__CampusRuntime_load_sports_venue_period_availability_impl(port, ptr, rust_vec_len, data_len),
-152 => wire__crate__api__runtime__CampusRuntime_load_thos_pending_impl(port, ptr, rust_vec_len, data_len),
-153 => wire__crate__api__runtime__CampusRuntime_load_thos_phase_steps_impl(port, ptr, rust_vec_len, data_len),
-154 => wire__crate__api__runtime__CampusRuntime_load_thos_services_impl(port, ptr, rust_vec_len, data_len),
-155 => wire__crate__api__runtime__CampusRuntime_load_thos_task_list_impl(port, ptr, rust_vec_len, data_len),
-156 => wire__crate__api__runtime__CampusRuntime_load_tunet_status_impl(port, ptr, rust_vec_len, data_len),
-157 => wire__crate__api__runtime__CampusRuntime_load_usereg_account_impl(port, ptr, rust_vec_len, data_len),
-158 => wire__crate__api__runtime__CampusRuntime_load_usereg_balance_impl(port, ptr, rust_vec_len, data_len),
-159 => wire__crate__api__runtime__CampusRuntime_load_usereg_devices_impl(port, ptr, rust_vec_len, data_len),
-160 => wire__crate__api__runtime__CampusRuntime_load_yuketang_activities_impl(port, ptr, rust_vec_len, data_len),
-161 => wire__crate__api__runtime__CampusRuntime_load_yuketang_card_detail_impl(port, ptr, rust_vec_len, data_len),
-162 => wire__crate__api__runtime__CampusRuntime_load_yuketang_courses_impl(port, ptr, rust_vec_len, data_len),
-163 => wire__crate__api__runtime__CampusRuntime_load_yuketang_lesson_presentation_detail_impl(port, ptr, rust_vec_len, data_len),
-164 => wire__crate__api__runtime__CampusRuntime_load_yuketang_presentation_detail_impl(port, ptr, rust_vec_len, data_len),
-165 => wire__crate__api__runtime__CampusRuntime_load_yuketang_replay_info_impl(port, ptr, rust_vec_len, data_len),
-166 => wire__crate__api__runtime__CampusRuntime_load_yuketang_user_info_impl(port, ptr, rust_vec_len, data_len),
-167 => wire__crate__api__runtime__CampusRuntime_login_impl(port, ptr, rust_vec_len, data_len),
-168 => wire__crate__api__runtime__CampusRuntime_login_tunet_impl(port, ptr, rust_vec_len, data_len),
-169 => wire__crate__api__runtime__CampusRuntime_logout_impl(port, ptr, rust_vec_len, data_len),
-170 => wire__crate__api__runtime__CampusRuntime_logout_campus_account_impl(port, ptr, rust_vec_len, data_len),
-171 => wire__crate__api__runtime__CampusRuntime_logout_usereg_impl(port, ptr, rust_vec_len, data_len),
-172 => wire__crate__api__runtime__CampusRuntime_mark_learn_announcement_read_impl(port, ptr, rust_vec_len, data_len),
-173 => wire__crate__api__runtime__CampusRuntime_mark_mail_flagged_impl(port, ptr, rust_vec_len, data_len),
-174 => wire__crate__api__runtime__CampusRuntime_mark_mail_read_impl(port, ptr, rust_vec_len, data_len),
-175 => wire__crate__api__runtime__CampusRuntime_peek_overview_impl(port, ptr, rust_vec_len, data_len),
-176 => wire__crate__api__runtime__CampusRuntime_prepare_webview_session_impl(port, ptr, rust_vec_len, data_len),
-177 => wire__crate__api__runtime__CampusRuntime_pull_cloud_sync_impl(port, ptr, rust_vec_len, data_len),
-178 => wire__crate__api__runtime__CampusRuntime_push_cloud_sync_impl(port, ptr, rust_vec_len, data_len),
-179 => wire__crate__api__runtime__CampusRuntime_refresh_overview_impl(port, ptr, rust_vec_len, data_len),
-180 => wire__crate__api__runtime__CampusRuntime_refresh_usereg_captcha_impl(port, ptr, rust_vec_len, data_len),
-181 => wire__crate__api__runtime__CampusRuntime_remove_info_news_favorite_impl(port, ptr, rust_vec_len, data_len),
-182 => wire__crate__api__runtime__CampusRuntime_remove_info_news_subscription_impl(port, ptr, rust_vec_len, data_len),
-183 => wire__crate__api__runtime__CampusRuntime_renew_discover_lib_loans_impl(port, ptr, rust_vec_len, data_len),
-184 => wire__crate__api__runtime__CampusRuntime_reply_learn_discussion_impl(port, ptr, rust_vec_len, data_len),
-185 => wire__crate__api__runtime__CampusRuntime_reserve_library_room_impl(port, ptr, rust_vec_len, data_len),
-186 => wire__crate__api__runtime__CampusRuntime_resume_restored_session_impl(port, ptr, rust_vec_len, data_len),
-187 => wire__crate__api__runtime__CampusRuntime_save_experience_preferences_impl(port, ptr, rust_vec_len, data_len),
-188 => wire__crate__api__runtime__CampusRuntime_save_schedule_event_impl(port, ptr, rust_vec_len, data_len),
-189 => wire__crate__api__runtime__CampusRuntime_search_career_jobs_impl(port, ptr, rust_vec_len, data_len),
-190 => wire__crate__api__runtime__CampusRuntime_search_cloud_files_impl(port, ptr, rust_vec_len, data_len),
-191 => wire__crate__api__runtime__CampusRuntime_search_course_catalog_impl(port, ptr, rust_vec_len, data_len),
-192 => wire__crate__api__runtime__CampusRuntime_search_discover_catalog_impl(port, ptr, rust_vec_len, data_len),
-193 => wire__crate__api__runtime__CampusRuntime_search_info_news_impl(port, ptr, rust_vec_len, data_len),
-194 => wire__crate__api__runtime__CampusRuntime_send_second_factor_code_impl(port, ptr, rust_vec_len, data_len),
-195 => wire__crate__api__runtime__CampusRuntime_send_service_second_factor_code_impl(port, ptr, rust_vec_len, data_len),
-196 => wire__crate__api__runtime__CampusRuntime_service_catalog_impl(port, ptr, rust_vec_len, data_len),
-197 => wire__crate__api__runtime__CampusRuntime_service_second_factor_methods_impl(port, ptr, rust_vec_len, data_len),
-198 => wire__crate__api__runtime__CampusRuntime_session_recovery_requires_login_impl(port, ptr, rust_vec_len, data_len),
-199 => wire__crate__api__runtime__CampusRuntime_session_recovery_retry_seconds_impl(port, ptr, rust_vec_len, data_len),
-200 => wire__crate__api__runtime__CampusRuntime_set_academic_stage_impl(port, ptr, rust_vec_len, data_len),
-201 => wire__crate__api__runtime__CampusRuntime_set_learn_announcement_favorite_impl(port, ptr, rust_vec_len, data_len),
-202 => wire__crate__api__runtime__CampusRuntime_set_library_socket_state_impl(port, ptr, rust_vec_len, data_len),
-203 => wire__crate__api__runtime__CampusRuntime_set_semester_impl(port, ptr, rust_vec_len, data_len),
-204 => wire__crate__api__runtime__CampusRuntime_start_usereg_login_impl(port, ptr, rust_vec_len, data_len),
-205 => wire__crate__api__runtime__CampusRuntime_start_usereg_login_with_options_impl(port, ptr, rust_vec_len, data_len),
-206 => wire__crate__api__runtime__CampusRuntime_status_impl(port, ptr, rust_vec_len, data_len),
-207 => wire__crate__api__runtime__CampusRuntime_submit_assessment_form_dto_impl(port, ptr, rust_vec_len, data_len),
-208 => wire__crate__api__runtime__CampusRuntime_take_login_continuation_impl(port, ptr, rust_vec_len, data_len),
-209 => wire__crate__api__runtime__CampusRuntime_update_usereg_login_credentials_impl(port, ptr, rust_vec_len, data_len),
-210 => wire__crate__api__runtime__CampusRuntime_upload_cloud_file_impl(port, ptr, rust_vec_len, data_len),
-211 => wire__crate__api__runtime__CampusRuntime_usereg_login_phase_impl(port, ptr, rust_vec_len, data_len),
-252 => wire__crate__api__runtime__backend_validation_second_factor_plan_impl(port, ptr, rust_vec_len, data_len),
-253 => wire__crate__api__runtime__backend_validation_wechat_action_impl(port, ptr, rust_vec_len, data_len),
-254 => wire__crate__api__extra_services__build_learn_ics_calendar_impl(port, ptr, rust_vec_len, data_len),
-255 => wire__crate__api__extra_services__clear_extra_service_cache_impl(port, ptr, rust_vec_len, data_len),
-256 => wire__crate__api__extra_services__configure_extra_cache_dir_impl(port, ptr, rust_vec_len, data_len),
-257 => wire__crate__api__runtime__create_runtime_impl(port, ptr, rust_vec_len, data_len),
-258 => wire__crate__api__experience__experience_preferences_dto_default_impl(port, ptr, rust_vec_len, data_len),
-259 => wire__crate__api__extra_services__fetch_campus_bus_info_impl(port, ptr, rust_vec_len, data_len),
-260 => wire__crate__api__extra_services__fetch_campus_bus_info_with_policy_impl(port, ptr, rust_vec_len, data_len),
-261 => wire__crate__api__extra_services__fetch_career_talks_impl(port, ptr, rust_vec_len, data_len),
-262 => wire__crate__api__extra_services__fetch_career_talks_with_policy_impl(port, ptr, rust_vec_len, data_len),
-263 => wire__crate__api__extra_services__fetch_cloud_server_info_impl(port, ptr, rust_vec_len, data_len),
-264 => wire__crate__api__extra_services__fetch_cloud_server_info_with_policy_impl(port, ptr, rust_vec_len, data_len),
-265 => wire__crate__api__extra_services__fetch_discover_lib_scopes_impl(port, ptr, rust_vec_len, data_len),
-266 => wire__crate__api__extra_services__fetch_hall_events_impl(port, ptr, rust_vec_len, data_len),
-267 => wire__crate__api__extra_services__fetch_hall_events_with_policy_impl(port, ptr, rust_vec_len, data_len),
-268 => wire__crate__api__extra_services__fetch_library_traffic_impl(port, ptr, rust_vec_len, data_len),
-269 => wire__crate__api__extra_services__fetch_library_traffic_with_policy_impl(port, ptr, rust_vec_len, data_len),
-270 => wire__crate__api__runtime__infer_academic_stage_impl(port, ptr, rust_vec_len, data_len),
-271 => wire__crate__api__campus__init_app_impl(port, ptr, rust_vec_len, data_len),
-272 => wire__crate__api__service_catalog__list_service_catalog_impl(port, ptr, rust_vec_len, data_len),
-273 => wire__crate__api__runtime__peek_campus_card_account_fast_impl(port, ptr, rust_vec_len, data_len),
-274 => wire__crate__api__runtime__peek_classroom_buildings_fast_impl(port, ptr, rust_vec_len, data_len),
-275 => wire__crate__api__runtime__peek_electricity_remainder_fast_impl(port, ptr, rust_vec_len, data_len),
-276 => wire__crate__api__runtime__peek_exams_fast_impl(port, ptr, rust_vec_len, data_len),
-277 => wire__crate__api__runtime__peek_grades_fast_impl(port, ptr, rust_vec_len, data_len),
-278 => wire__crate__api__runtime__peek_info_news_fast_impl(port, ptr, rust_vec_len, data_len),
-279 => wire__crate__api__runtime__peek_library_areas_fast_impl(port, ptr, rust_vec_len, data_len),
-280 => wire__crate__api__runtime__peek_overview_fast_impl(port, ptr, rust_vec_len, data_len),
-281 => wire__crate__api__service_catalog__runtime_cache_capabilities_default_impl(port, ptr, rust_vec_len, data_len),
-282 => wire__crate__api__service_catalog__runtime_service_proofs_default_impl(port, ptr, rust_vec_len, data_len),
-283 => wire__crate__api__extra_services__search_discover_lib_impl(port, ptr, rust_vec_len, data_len),
-284 => wire__crate__api__extra_services__search_discover_lib_with_policy_impl(port, ptr, rust_vec_len, data_len),
+51 => wire__crate__api__runtime__CampusRuntime_fetch_exam_course_impl(port, ptr, rust_vec_len, data_len),
+52 => wire__crate__api__runtime__CampusRuntime_get_cloud_file_download_link_impl(port, ptr, rust_vec_len, data_len),
+53 => wire__crate__api__runtime__CampusRuntime_inspect_cloud_sync_diff_impl(port, ptr, rust_vec_len, data_len),
+54 => wire__crate__api__runtime__CampusRuntime_link_schedule_course_impl(port, ptr, rust_vec_len, data_len),
+55 => wire__crate__api__runtime__CampusRuntime_list_cloud_dir_impl(port, ptr, rust_vec_len, data_len),
+56 => wire__crate__api__runtime__CampusRuntime_load_assessment_form_result_impl(port, ptr, rust_vec_len, data_len),
+57 => wire__crate__api__runtime__CampusRuntime_load_assessment_list_result_impl(port, ptr, rust_vec_len, data_len),
+58 => wire__crate__api__runtime__CampusRuntime_load_bank_payment_ledger_result_impl(port, ptr, rust_vec_len, data_len),
+59 => wire__crate__api__runtime__CampusRuntime_load_campus_card_account_impl(port, ptr, rust_vec_len, data_len),
+60 => wire__crate__api__runtime__CampusRuntime_load_campus_card_account_result_impl(port, ptr, rust_vec_len, data_len),
+61 => wire__crate__api__runtime__CampusRuntime_load_campus_card_account_result_with_policy_impl(port, ptr, rust_vec_len, data_len),
+62 => wire__crate__api__runtime__CampusRuntime_load_campus_card_transactions_impl(port, ptr, rust_vec_len, data_len),
+63 => wire__crate__api__runtime__CampusRuntime_load_campus_card_transactions_result_impl(port, ptr, rust_vec_len, data_len),
+64 => wire__crate__api__runtime__CampusRuntime_load_campus_card_transactions_result_with_policy_impl(port, ptr, rust_vec_len, data_len),
+65 => wire__crate__api__runtime__CampusRuntime_load_career_jobs_impl(port, ptr, rust_vec_len, data_len),
+66 => wire__crate__api__runtime__CampusRuntime_load_classroom_buildings_impl(port, ptr, rust_vec_len, data_len),
+67 => wire__crate__api__runtime__CampusRuntime_load_classroom_buildings_result_impl(port, ptr, rust_vec_len, data_len),
+68 => wire__crate__api__runtime__CampusRuntime_load_classroom_buildings_result_with_policy_impl(port, ptr, rust_vec_len, data_len),
+69 => wire__crate__api__runtime__CampusRuntime_load_classroom_state_impl(port, ptr, rust_vec_len, data_len),
+70 => wire__crate__api__runtime__CampusRuntime_load_cloud_libraries_impl(port, ptr, rust_vec_len, data_len),
+71 => wire__crate__api__runtime__CampusRuntime_load_cloud_share_links_impl(port, ptr, rust_vec_len, data_len),
+72 => wire__crate__api__runtime__CampusRuntime_load_course_score_result_impl(port, ptr, rust_vec_len, data_len),
+73 => wire__crate__api__runtime__CampusRuntime_load_course_selection_selected_impl(port, ptr, rust_vec_len, data_len),
+74 => wire__crate__api__runtime__CampusRuntime_load_course_selection_wish_list_impl(port, ptr, rust_vec_len, data_len),
+75 => wire__crate__api__runtime__CampusRuntime_load_discover_account_counters_impl(port, ptr, rust_vec_len, data_len),
+76 => wire__crate__api__runtime__CampusRuntime_load_discover_fines_impl(port, ptr, rust_vec_len, data_len),
+77 => wire__crate__api__runtime__CampusRuntime_load_discover_holds_impl(port, ptr, rust_vec_len, data_len),
+78 => wire__crate__api__runtime__CampusRuntime_load_discover_lib_my_loans_impl(port, ptr, rust_vec_len, data_len),
+79 => wire__crate__api__runtime__CampusRuntime_load_discover_loan_history_impl(port, ptr, rust_vec_len, data_len),
+80 => wire__crate__api__runtime__CampusRuntime_load_electricity_payment_history_impl(port, ptr, rust_vec_len, data_len),
+81 => wire__crate__api__runtime__CampusRuntime_load_electricity_payment_history_result_impl(port, ptr, rust_vec_len, data_len),
+82 => wire__crate__api__runtime__CampusRuntime_load_electricity_payment_history_result_with_policy_impl(port, ptr, rust_vec_len, data_len),
+83 => wire__crate__api__runtime__CampusRuntime_load_electricity_remainder_impl(port, ptr, rust_vec_len, data_len),
+84 => wire__crate__api__runtime__CampusRuntime_load_electricity_remainder_result_impl(port, ptr, rust_vec_len, data_len),
+85 => wire__crate__api__runtime__CampusRuntime_load_electricity_remainder_result_with_policy_impl(port, ptr, rust_vec_len, data_len),
+86 => wire__crate__api__runtime__CampusRuntime_load_exams_impl(port, ptr, rust_vec_len, data_len),
+87 => wire__crate__api__runtime__CampusRuntime_load_exams_with_policy_impl(port, ptr, rust_vec_len, data_len),
+88 => wire__crate__api__runtime__CampusRuntime_load_experience_preferences_impl(port, ptr, rust_vec_len, data_len),
+89 => wire__crate__api__runtime__CampusRuntime_load_grades_impl(port, ptr, rust_vec_len, data_len),
+90 => wire__crate__api__runtime__CampusRuntime_load_grades_with_policy_impl(port, ptr, rust_vec_len, data_len),
+91 => wire__crate__api__runtime__CampusRuntime_load_graduate_full_plan_impl(port, ptr, rust_vec_len, data_len),
+92 => wire__crate__api__runtime__CampusRuntime_load_graduate_income_result_impl(port, ptr, rust_vec_len, data_len),
+93 => wire__crate__api__runtime__CampusRuntime_load_hall_event_detail_impl(port, ptr, rust_vec_len, data_len),
+94 => wire__crate__api__runtime__CampusRuntime_load_info_news_impl(port, ptr, rust_vec_len, data_len),
+95 => wire__crate__api__runtime__CampusRuntime_load_info_news_catalog_impl(port, ptr, rust_vec_len, data_len),
+96 => wire__crate__api__runtime__CampusRuntime_load_info_news_detail_impl(port, ptr, rust_vec_len, data_len),
+97 => wire__crate__api__runtime__CampusRuntime_load_info_news_detail_result_impl(port, ptr, rust_vec_len, data_len),
+98 => wire__crate__api__runtime__CampusRuntime_load_info_news_favorites_impl(port, ptr, rust_vec_len, data_len),
+99 => wire__crate__api__runtime__CampusRuntime_load_info_news_subscription_page_impl(port, ptr, rust_vec_len, data_len),
+100 => wire__crate__api__runtime__CampusRuntime_load_info_news_subscriptions_impl(port, ptr, rust_vec_len, data_len),
+101 => wire__crate__api__runtime__CampusRuntime_load_info_news_with_policy_api_impl(port, ptr, rust_vec_len, data_len),
+102 => wire__crate__api__runtime__CampusRuntime_load_invoice_document_result_impl(port, ptr, rust_vec_len, data_len),
+103 => wire__crate__api__runtime__CampusRuntime_load_invoice_list_result_impl(port, ptr, rust_vec_len, data_len),
+104 => wire__crate__api__runtime__CampusRuntime_load_learn_announcement_detail_impl(port, ptr, rust_vec_len, data_len),
+105 => wire__crate__api__runtime__CampusRuntime_load_learn_announcement_image_impl(port, ptr, rust_vec_len, data_len),
+106 => wire__crate__api__runtime__CampusRuntime_load_learn_announcement_list_impl(port, ptr, rust_vec_len, data_len),
+107 => wire__crate__api__runtime__CampusRuntime_load_learn_announcement_list_with_policy_impl(port, ptr, rust_vec_len, data_len),
+108 => wire__crate__api__runtime__CampusRuntime_load_learn_announcements_impl(port, ptr, rust_vec_len, data_len),
+109 => wire__crate__api__runtime__CampusRuntime_load_learn_courses_impl(port, ptr, rust_vec_len, data_len),
+110 => wire__crate__api__runtime__CampusRuntime_load_learn_courses_with_policy_impl(port, ptr, rust_vec_len, data_len),
+111 => wire__crate__api__runtime__CampusRuntime_load_learn_discussions_impl(port, ptr, rust_vec_len, data_len),
+112 => wire__crate__api__runtime__CampusRuntime_load_learn_file_categories_impl(port, ptr, rust_vec_len, data_len),
+113 => wire__crate__api__runtime__CampusRuntime_load_learn_files_impl(port, ptr, rust_vec_len, data_len),
+114 => wire__crate__api__runtime__CampusRuntime_load_learn_homework_impl(port, ptr, rust_vec_len, data_len),
+115 => wire__crate__api__runtime__CampusRuntime_load_learn_homework_detail_impl(port, ptr, rust_vec_len, data_len),
+116 => wire__crate__api__runtime__CampusRuntime_load_learn_term_calendar_impl(port, ptr, rust_vec_len, data_len),
+117 => wire__crate__api__runtime__CampusRuntime_load_library_area_tree_impl(port, ptr, rust_vec_len, data_len),
+118 => wire__crate__api__runtime__CampusRuntime_load_library_area_tree_result_impl(port, ptr, rust_vec_len, data_len),
+119 => wire__crate__api__runtime__CampusRuntime_load_library_area_tree_result_with_policy_impl(port, ptr, rust_vec_len, data_len),
+120 => wire__crate__api__runtime__CampusRuntime_load_library_day_segments_impl(port, ptr, rust_vec_len, data_len),
+121 => wire__crate__api__runtime__CampusRuntime_load_library_day_segments_for_day_result_impl(port, ptr, rust_vec_len, data_len),
+122 => wire__crate__api__runtime__CampusRuntime_load_library_day_segments_result_impl(port, ptr, rust_vec_len, data_len),
+123 => wire__crate__api__runtime__CampusRuntime_load_library_floors_impl(port, ptr, rust_vec_len, data_len),
+124 => wire__crate__api__runtime__CampusRuntime_load_library_reservations_impl(port, ptr, rust_vec_len, data_len),
+125 => wire__crate__api__runtime__CampusRuntime_load_library_room_catalog_result_impl(port, ptr, rust_vec_len, data_len),
+126 => wire__crate__api__runtime__CampusRuntime_load_library_room_records_result_impl(port, ptr, rust_vec_len, data_len),
+127 => wire__crate__api__runtime__CampusRuntime_load_library_seats_impl(port, ptr, rust_vec_len, data_len),
+128 => wire__crate__api__runtime__CampusRuntime_load_library_seats_with_sockets_impl(port, ptr, rust_vec_len, data_len),
+129 => wire__crate__api__runtime__CampusRuntime_load_library_sections_for_day_impl(port, ptr, rust_vec_len, data_len),
+130 => wire__crate__api__runtime__CampusRuntime_load_library_socket_status_impl(port, ptr, rust_vec_len, data_len),
+131 => wire__crate__api__runtime__CampusRuntime_load_mail_detail_impl(port, ptr, rust_vec_len, data_len),
+132 => wire__crate__api__runtime__CampusRuntime_load_mail_folders_impl(port, ptr, rust_vec_len, data_len),
+133 => wire__crate__api__runtime__CampusRuntime_load_mail_messages_impl(port, ptr, rust_vec_len, data_len),
+134 => wire__crate__api__runtime__CampusRuntime_load_mail_user_profile_impl(port, ptr, rust_vec_len, data_len),
+135 => wire__crate__api__runtime__CampusRuntime_load_network_glance_impl(port, ptr, rust_vec_len, data_len),
+136 => wire__crate__api__runtime__CampusRuntime_load_overview_impl(port, ptr, rust_vec_len, data_len),
+137 => wire__crate__api__runtime__CampusRuntime_load_physical_exam_result_impl(port, ptr, rust_vec_len, data_len),
+138 => wire__crate__api__runtime__CampusRuntime_load_program_completion_result_impl(port, ptr, rust_vec_len, data_len),
+139 => wire__crate__api__runtime__CampusRuntime_load_reserves_detail_result_impl(port, ptr, rust_vec_len, data_len),
+140 => wire__crate__api__runtime__CampusRuntime_load_reserves_search_items_result_impl(port, ptr, rust_vec_len, data_len),
+141 => wire__crate__api__runtime__CampusRuntime_load_reserves_search_result_impl(port, ptr, rust_vec_len, data_len),
+142 => wire__crate__api__runtime__CampusRuntime_load_schedule_workspace_impl(port, ptr, rust_vec_len, data_len),
+143 => wire__crate__api__runtime__CampusRuntime_load_schedule_workspace_with_policy_impl(port, ptr, rust_vec_len, data_len),
+144 => wire__crate__api__runtime__CampusRuntime_load_school_calendar_impl(port, ptr, rust_vec_len, data_len),
+145 => wire__crate__api__runtime__CampusRuntime_load_semester_schedule_impl(port, ptr, rust_vec_len, data_len),
+146 => wire__crate__api__runtime__CampusRuntime_load_semester_schedule_with_policy_impl(port, ptr, rust_vec_len, data_len),
+147 => wire__crate__api__runtime__CampusRuntime_load_sports_captcha_impl(port, ptr, rust_vec_len, data_len),
+148 => wire__crate__api__runtime__CampusRuntime_load_sports_records_result_impl(port, ptr, rust_vec_len, data_len),
+149 => wire__crate__api__runtime__CampusRuntime_load_sports_resources_result_impl(port, ptr, rust_vec_len, data_len),
+150 => wire__crate__api__runtime__CampusRuntime_load_sports_venue_credit_impl(port, ptr, rust_vec_len, data_len),
+151 => wire__crate__api__runtime__CampusRuntime_load_sports_venue_history_impl(port, ptr, rust_vec_len, data_len),
+152 => wire__crate__api__runtime__CampusRuntime_load_sports_venue_period_availability_impl(port, ptr, rust_vec_len, data_len),
+153 => wire__crate__api__runtime__CampusRuntime_load_sports_venue_scene_samples_impl(port, ptr, rust_vec_len, data_len),
+154 => wire__crate__api__runtime__CampusRuntime_load_thos_pending_impl(port, ptr, rust_vec_len, data_len),
+155 => wire__crate__api__runtime__CampusRuntime_load_thos_phase_steps_impl(port, ptr, rust_vec_len, data_len),
+156 => wire__crate__api__runtime__CampusRuntime_load_thos_services_impl(port, ptr, rust_vec_len, data_len),
+157 => wire__crate__api__runtime__CampusRuntime_load_thos_task_list_impl(port, ptr, rust_vec_len, data_len),
+158 => wire__crate__api__runtime__CampusRuntime_load_tunet_status_impl(port, ptr, rust_vec_len, data_len),
+159 => wire__crate__api__runtime__CampusRuntime_load_usereg_account_impl(port, ptr, rust_vec_len, data_len),
+160 => wire__crate__api__runtime__CampusRuntime_load_usereg_balance_impl(port, ptr, rust_vec_len, data_len),
+161 => wire__crate__api__runtime__CampusRuntime_load_usereg_devices_impl(port, ptr, rust_vec_len, data_len),
+162 => wire__crate__api__runtime__CampusRuntime_load_yuketang_activities_impl(port, ptr, rust_vec_len, data_len),
+163 => wire__crate__api__runtime__CampusRuntime_load_yuketang_card_detail_impl(port, ptr, rust_vec_len, data_len),
+164 => wire__crate__api__runtime__CampusRuntime_load_yuketang_courses_impl(port, ptr, rust_vec_len, data_len),
+165 => wire__crate__api__runtime__CampusRuntime_load_yuketang_lesson_presentation_detail_impl(port, ptr, rust_vec_len, data_len),
+166 => wire__crate__api__runtime__CampusRuntime_load_yuketang_presentation_detail_impl(port, ptr, rust_vec_len, data_len),
+167 => wire__crate__api__runtime__CampusRuntime_load_yuketang_replay_info_impl(port, ptr, rust_vec_len, data_len),
+168 => wire__crate__api__runtime__CampusRuntime_load_yuketang_user_info_impl(port, ptr, rust_vec_len, data_len),
+169 => wire__crate__api__runtime__CampusRuntime_login_impl(port, ptr, rust_vec_len, data_len),
+170 => wire__crate__api__runtime__CampusRuntime_login_tunet_impl(port, ptr, rust_vec_len, data_len),
+171 => wire__crate__api__runtime__CampusRuntime_logout_impl(port, ptr, rust_vec_len, data_len),
+172 => wire__crate__api__runtime__CampusRuntime_logout_campus_account_impl(port, ptr, rust_vec_len, data_len),
+173 => wire__crate__api__runtime__CampusRuntime_logout_usereg_impl(port, ptr, rust_vec_len, data_len),
+174 => wire__crate__api__runtime__CampusRuntime_mark_learn_announcement_read_impl(port, ptr, rust_vec_len, data_len),
+175 => wire__crate__api__runtime__CampusRuntime_mark_mail_flagged_impl(port, ptr, rust_vec_len, data_len),
+176 => wire__crate__api__runtime__CampusRuntime_mark_mail_read_impl(port, ptr, rust_vec_len, data_len),
+177 => wire__crate__api__runtime__CampusRuntime_peek_overview_impl(port, ptr, rust_vec_len, data_len),
+178 => wire__crate__api__runtime__CampusRuntime_prepare_webview_session_impl(port, ptr, rust_vec_len, data_len),
+179 => wire__crate__api__runtime__CampusRuntime_pull_cloud_sync_impl(port, ptr, rust_vec_len, data_len),
+180 => wire__crate__api__runtime__CampusRuntime_push_cloud_sync_impl(port, ptr, rust_vec_len, data_len),
+181 => wire__crate__api__runtime__CampusRuntime_refresh_overview_impl(port, ptr, rust_vec_len, data_len),
+182 => wire__crate__api__runtime__CampusRuntime_refresh_usereg_captcha_impl(port, ptr, rust_vec_len, data_len),
+183 => wire__crate__api__runtime__CampusRuntime_remove_info_news_favorite_impl(port, ptr, rust_vec_len, data_len),
+184 => wire__crate__api__runtime__CampusRuntime_remove_info_news_subscription_impl(port, ptr, rust_vec_len, data_len),
+185 => wire__crate__api__runtime__CampusRuntime_renew_discover_lib_loans_impl(port, ptr, rust_vec_len, data_len),
+186 => wire__crate__api__runtime__CampusRuntime_reply_learn_discussion_impl(port, ptr, rust_vec_len, data_len),
+187 => wire__crate__api__runtime__CampusRuntime_reserve_library_room_impl(port, ptr, rust_vec_len, data_len),
+188 => wire__crate__api__runtime__CampusRuntime_resume_restored_session_impl(port, ptr, rust_vec_len, data_len),
+189 => wire__crate__api__runtime__CampusRuntime_save_experience_preferences_impl(port, ptr, rust_vec_len, data_len),
+190 => wire__crate__api__runtime__CampusRuntime_save_schedule_event_impl(port, ptr, rust_vec_len, data_len),
+191 => wire__crate__api__runtime__CampusRuntime_search_career_jobs_impl(port, ptr, rust_vec_len, data_len),
+192 => wire__crate__api__runtime__CampusRuntime_search_cloud_files_impl(port, ptr, rust_vec_len, data_len),
+193 => wire__crate__api__runtime__CampusRuntime_search_course_catalog_impl(port, ptr, rust_vec_len, data_len),
+194 => wire__crate__api__runtime__CampusRuntime_search_discover_catalog_impl(port, ptr, rust_vec_len, data_len),
+195 => wire__crate__api__runtime__CampusRuntime_search_info_news_impl(port, ptr, rust_vec_len, data_len),
+196 => wire__crate__api__runtime__CampusRuntime_search_thos_services_impl(port, ptr, rust_vec_len, data_len),
+197 => wire__crate__api__runtime__CampusRuntime_send_second_factor_code_impl(port, ptr, rust_vec_len, data_len),
+198 => wire__crate__api__runtime__CampusRuntime_send_service_second_factor_code_impl(port, ptr, rust_vec_len, data_len),
+199 => wire__crate__api__runtime__CampusRuntime_service_catalog_impl(port, ptr, rust_vec_len, data_len),
+200 => wire__crate__api__runtime__CampusRuntime_service_second_factor_methods_impl(port, ptr, rust_vec_len, data_len),
+201 => wire__crate__api__runtime__CampusRuntime_session_recovery_requires_login_impl(port, ptr, rust_vec_len, data_len),
+202 => wire__crate__api__runtime__CampusRuntime_session_recovery_retry_seconds_impl(port, ptr, rust_vec_len, data_len),
+203 => wire__crate__api__runtime__CampusRuntime_set_academic_stage_impl(port, ptr, rust_vec_len, data_len),
+204 => wire__crate__api__runtime__CampusRuntime_set_learn_announcement_favorite_impl(port, ptr, rust_vec_len, data_len),
+205 => wire__crate__api__runtime__CampusRuntime_set_library_socket_state_impl(port, ptr, rust_vec_len, data_len),
+206 => wire__crate__api__runtime__CampusRuntime_set_semester_impl(port, ptr, rust_vec_len, data_len),
+207 => wire__crate__api__runtime__CampusRuntime_start_usereg_login_impl(port, ptr, rust_vec_len, data_len),
+208 => wire__crate__api__runtime__CampusRuntime_start_usereg_login_with_options_impl(port, ptr, rust_vec_len, data_len),
+209 => wire__crate__api__runtime__CampusRuntime_status_impl(port, ptr, rust_vec_len, data_len),
+210 => wire__crate__api__runtime__CampusRuntime_submit_assessment_form_dto_impl(port, ptr, rust_vec_len, data_len),
+211 => wire__crate__api__runtime__CampusRuntime_take_login_continuation_impl(port, ptr, rust_vec_len, data_len),
+212 => wire__crate__api__runtime__CampusRuntime_update_sports_phone_impl(port, ptr, rust_vec_len, data_len),
+213 => wire__crate__api__runtime__CampusRuntime_update_usereg_login_credentials_impl(port, ptr, rust_vec_len, data_len),
+214 => wire__crate__api__runtime__CampusRuntime_upload_cloud_file_impl(port, ptr, rust_vec_len, data_len),
+215 => wire__crate__api__runtime__CampusRuntime_usereg_login_phase_impl(port, ptr, rust_vec_len, data_len),
+256 => wire__crate__api__runtime__backend_validation_second_factor_plan_impl(port, ptr, rust_vec_len, data_len),
+257 => wire__crate__api__runtime__backend_validation_wechat_action_impl(port, ptr, rust_vec_len, data_len),
+258 => wire__crate__api__extra_services__build_learn_ics_calendar_impl(port, ptr, rust_vec_len, data_len),
+259 => wire__crate__api__extra_services__clear_extra_service_cache_impl(port, ptr, rust_vec_len, data_len),
+260 => wire__crate__api__extra_services__configure_extra_cache_dir_impl(port, ptr, rust_vec_len, data_len),
+261 => wire__crate__api__runtime__create_runtime_impl(port, ptr, rust_vec_len, data_len),
+262 => wire__crate__api__experience__experience_preferences_dto_default_impl(port, ptr, rust_vec_len, data_len),
+263 => wire__crate__api__extra_services__fetch_campus_bus_info_impl(port, ptr, rust_vec_len, data_len),
+264 => wire__crate__api__extra_services__fetch_campus_bus_info_with_policy_impl(port, ptr, rust_vec_len, data_len),
+265 => wire__crate__api__extra_services__fetch_career_talks_impl(port, ptr, rust_vec_len, data_len),
+266 => wire__crate__api__extra_services__fetch_career_talks_with_policy_impl(port, ptr, rust_vec_len, data_len),
+267 => wire__crate__api__extra_services__fetch_cloud_server_info_impl(port, ptr, rust_vec_len, data_len),
+268 => wire__crate__api__extra_services__fetch_cloud_server_info_with_policy_impl(port, ptr, rust_vec_len, data_len),
+269 => wire__crate__api__extra_services__fetch_discover_lib_scopes_impl(port, ptr, rust_vec_len, data_len),
+270 => wire__crate__api__extra_services__fetch_hall_events_impl(port, ptr, rust_vec_len, data_len),
+271 => wire__crate__api__extra_services__fetch_hall_events_with_policy_impl(port, ptr, rust_vec_len, data_len),
+272 => wire__crate__api__extra_services__fetch_library_traffic_impl(port, ptr, rust_vec_len, data_len),
+273 => wire__crate__api__extra_services__fetch_library_traffic_with_policy_impl(port, ptr, rust_vec_len, data_len),
+274 => wire__crate__api__runtime__infer_academic_stage_impl(port, ptr, rust_vec_len, data_len),
+275 => wire__crate__api__campus__init_app_impl(port, ptr, rust_vec_len, data_len),
+276 => wire__crate__api__service_catalog__list_service_catalog_impl(port, ptr, rust_vec_len, data_len),
+277 => wire__crate__api__runtime__peek_campus_card_account_fast_impl(port, ptr, rust_vec_len, data_len),
+278 => wire__crate__api__runtime__peek_classroom_buildings_fast_impl(port, ptr, rust_vec_len, data_len),
+279 => wire__crate__api__runtime__peek_electricity_remainder_fast_impl(port, ptr, rust_vec_len, data_len),
+280 => wire__crate__api__runtime__peek_exams_fast_impl(port, ptr, rust_vec_len, data_len),
+281 => wire__crate__api__runtime__peek_grades_fast_impl(port, ptr, rust_vec_len, data_len),
+282 => wire__crate__api__runtime__peek_info_news_fast_impl(port, ptr, rust_vec_len, data_len),
+283 => wire__crate__api__runtime__peek_library_areas_fast_impl(port, ptr, rust_vec_len, data_len),
+284 => wire__crate__api__runtime__peek_overview_fast_impl(port, ptr, rust_vec_len, data_len),
+285 => wire__crate__api__service_catalog__runtime_cache_capabilities_default_impl(port, ptr, rust_vec_len, data_len),
+286 => wire__crate__api__service_catalog__runtime_service_proofs_default_impl(port, ptr, rust_vec_len, data_len),
+287 => wire__crate__api__extra_services__search_discover_lib_impl(port, ptr, rust_vec_len, data_len),
+288 => wire__crate__api__extra_services__search_discover_lib_with_policy_impl(port, ptr, rust_vec_len, data_len),
                         _ => unreachable!(),
                     }
 }
@@ -22320,46 +22639,46 @@ fn pde_ffi_dispatcher_sync_impl(
 20 => wire__crate__api__runtime__AssessmentListItemDto_auto_accessor_set_evaluated_impl(ptr, rust_vec_len, data_len),
 21 => wire__crate__api__runtime__AssessmentListItemDto_auto_accessor_set_name_impl(ptr, rust_vec_len, data_len),
 22 => wire__crate__api__runtime__AssessmentListItemDto_auto_accessor_set_reference_impl(ptr, rust_vec_len, data_len),
-212 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_bill_amount_cents_impl(ptr, rust_vec_len, data_len),
-213 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_business_no_impl(ptr, rust_vec_len, data_len),
-214 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_invoice_amount_cents_impl(ptr, rust_vec_len, data_len),
-215 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_invoice_no_impl(ptr, rust_vec_len, data_len),
-216 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_issued_on_impl(ptr, rust_vec_len, data_len),
-217 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_issuer_department_impl(ptr, rust_vec_len, data_len),
-218 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_kind_impl(ptr, rust_vec_len, data_len),
-219 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_note_impl(ptr, rust_vec_len, data_len),
-220 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_payment_item_impl(ptr, rust_vec_len, data_len),
-221 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_red_letter_impl(ptr, rust_vec_len, data_len),
-222 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_reference_impl(ptr, rust_vec_len, data_len),
-223 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_reimbursable_impl(ptr, rust_vec_len, data_len),
-224 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_tax_amount_cents_impl(ptr, rust_vec_len, data_len),
-225 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_title_impl(ptr, rust_vec_len, data_len),
-226 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_bill_amount_cents_impl(ptr, rust_vec_len, data_len),
-227 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_business_no_impl(ptr, rust_vec_len, data_len),
-228 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_invoice_amount_cents_impl(ptr, rust_vec_len, data_len),
-229 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_invoice_no_impl(ptr, rust_vec_len, data_len),
-230 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_issued_on_impl(ptr, rust_vec_len, data_len),
-231 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_issuer_department_impl(ptr, rust_vec_len, data_len),
-232 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_kind_impl(ptr, rust_vec_len, data_len),
-233 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_note_impl(ptr, rust_vec_len, data_len),
-234 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_payment_item_impl(ptr, rust_vec_len, data_len),
-235 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_red_letter_impl(ptr, rust_vec_len, data_len),
-236 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_reference_impl(ptr, rust_vec_len, data_len),
-237 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_reimbursable_impl(ptr, rust_vec_len, data_len),
-238 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_tax_amount_cents_impl(ptr, rust_vec_len, data_len),
-239 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_title_impl(ptr, rust_vec_len, data_len),
-240 => wire__crate__api__runtime__ReservesBookItemDto_auto_accessor_get_author_impl(ptr, rust_vec_len, data_len),
-241 => wire__crate__api__runtime__ReservesBookItemDto_auto_accessor_get_image_url_impl(ptr, rust_vec_len, data_len),
-242 => wire__crate__api__runtime__ReservesBookItemDto_auto_accessor_get_isbn_impl(ptr, rust_vec_len, data_len),
-243 => wire__crate__api__runtime__ReservesBookItemDto_auto_accessor_get_publisher_impl(ptr, rust_vec_len, data_len),
-244 => wire__crate__api__runtime__ReservesBookItemDto_auto_accessor_get_reference_impl(ptr, rust_vec_len, data_len),
-245 => wire__crate__api__runtime__ReservesBookItemDto_auto_accessor_get_title_impl(ptr, rust_vec_len, data_len),
-246 => wire__crate__api__runtime__ReservesBookItemDto_auto_accessor_set_author_impl(ptr, rust_vec_len, data_len),
-247 => wire__crate__api__runtime__ReservesBookItemDto_auto_accessor_set_image_url_impl(ptr, rust_vec_len, data_len),
-248 => wire__crate__api__runtime__ReservesBookItemDto_auto_accessor_set_isbn_impl(ptr, rust_vec_len, data_len),
-249 => wire__crate__api__runtime__ReservesBookItemDto_auto_accessor_set_publisher_impl(ptr, rust_vec_len, data_len),
-250 => wire__crate__api__runtime__ReservesBookItemDto_auto_accessor_set_reference_impl(ptr, rust_vec_len, data_len),
-251 => wire__crate__api__runtime__ReservesBookItemDto_auto_accessor_set_title_impl(ptr, rust_vec_len, data_len),
+216 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_bill_amount_cents_impl(ptr, rust_vec_len, data_len),
+217 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_business_no_impl(ptr, rust_vec_len, data_len),
+218 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_invoice_amount_cents_impl(ptr, rust_vec_len, data_len),
+219 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_invoice_no_impl(ptr, rust_vec_len, data_len),
+220 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_issued_on_impl(ptr, rust_vec_len, data_len),
+221 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_issuer_department_impl(ptr, rust_vec_len, data_len),
+222 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_kind_impl(ptr, rust_vec_len, data_len),
+223 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_note_impl(ptr, rust_vec_len, data_len),
+224 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_payment_item_impl(ptr, rust_vec_len, data_len),
+225 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_red_letter_impl(ptr, rust_vec_len, data_len),
+226 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_reference_impl(ptr, rust_vec_len, data_len),
+227 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_reimbursable_impl(ptr, rust_vec_len, data_len),
+228 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_tax_amount_cents_impl(ptr, rust_vec_len, data_len),
+229 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_get_title_impl(ptr, rust_vec_len, data_len),
+230 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_bill_amount_cents_impl(ptr, rust_vec_len, data_len),
+231 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_business_no_impl(ptr, rust_vec_len, data_len),
+232 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_invoice_amount_cents_impl(ptr, rust_vec_len, data_len),
+233 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_invoice_no_impl(ptr, rust_vec_len, data_len),
+234 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_issued_on_impl(ptr, rust_vec_len, data_len),
+235 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_issuer_department_impl(ptr, rust_vec_len, data_len),
+236 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_kind_impl(ptr, rust_vec_len, data_len),
+237 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_note_impl(ptr, rust_vec_len, data_len),
+238 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_payment_item_impl(ptr, rust_vec_len, data_len),
+239 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_red_letter_impl(ptr, rust_vec_len, data_len),
+240 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_reference_impl(ptr, rust_vec_len, data_len),
+241 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_reimbursable_impl(ptr, rust_vec_len, data_len),
+242 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_tax_amount_cents_impl(ptr, rust_vec_len, data_len),
+243 => wire__crate__api__runtime__InvoiceListItemDto_auto_accessor_set_title_impl(ptr, rust_vec_len, data_len),
+244 => wire__crate__api__runtime__ReservesBookItemDto_auto_accessor_get_author_impl(ptr, rust_vec_len, data_len),
+245 => wire__crate__api__runtime__ReservesBookItemDto_auto_accessor_get_image_url_impl(ptr, rust_vec_len, data_len),
+246 => wire__crate__api__runtime__ReservesBookItemDto_auto_accessor_get_isbn_impl(ptr, rust_vec_len, data_len),
+247 => wire__crate__api__runtime__ReservesBookItemDto_auto_accessor_get_publisher_impl(ptr, rust_vec_len, data_len),
+248 => wire__crate__api__runtime__ReservesBookItemDto_auto_accessor_get_reference_impl(ptr, rust_vec_len, data_len),
+249 => wire__crate__api__runtime__ReservesBookItemDto_auto_accessor_get_title_impl(ptr, rust_vec_len, data_len),
+250 => wire__crate__api__runtime__ReservesBookItemDto_auto_accessor_set_author_impl(ptr, rust_vec_len, data_len),
+251 => wire__crate__api__runtime__ReservesBookItemDto_auto_accessor_set_image_url_impl(ptr, rust_vec_len, data_len),
+252 => wire__crate__api__runtime__ReservesBookItemDto_auto_accessor_set_isbn_impl(ptr, rust_vec_len, data_len),
+253 => wire__crate__api__runtime__ReservesBookItemDto_auto_accessor_set_publisher_impl(ptr, rust_vec_len, data_len),
+254 => wire__crate__api__runtime__ReservesBookItemDto_auto_accessor_set_reference_impl(ptr, rust_vec_len, data_len),
+255 => wire__crate__api__runtime__ReservesBookItemDto_auto_accessor_set_title_impl(ptr, rust_vec_len, data_len),
                         _ => unreachable!(),
                     }
 }
@@ -25902,6 +26221,12 @@ impl flutter_rust_bridge::IntoDart for crate::api::runtime::LearnHomeworkDetailD
             self.description.into_into_dart().into_dart(),
             self.answer_content.into_into_dart().into_dart(),
             self.submitted_content.into_into_dart().into_dart(),
+            self.grade.into_into_dart().into_dart(),
+            self.grade_level.into_into_dart().into_dart(),
+            self.grade_display.into_into_dart().into_dart(),
+            self.grader_name.into_into_dart().into_dart(),
+            self.grade_content.into_into_dart().into_dart(),
+            self.graded_at.into_into_dart().into_dart(),
             self.attachments.into_into_dart().into_dart(),
             self.generated_at.into_into_dart().into_dart(),
             self.source.into_into_dart().into_dart(),
@@ -25933,6 +26258,12 @@ impl flutter_rust_bridge::IntoDart for crate::api::runtime::LearnHomeworkDto {
             self.submitted_at.into_into_dart().into_dart(),
             self.graded_at.into_into_dart().into_dart(),
             self.detail_available.into_into_dart().into_dart(),
+            self.grade.into_into_dart().into_dart(),
+            self.grade_level.into_into_dart().into_dart(),
+            self.grade_display.into_into_dart().into_dart(),
+            self.grader_name.into_into_dart().into_dart(),
+            self.grade_content.into_into_dart().into_dart(),
+            self.is_late_submission.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -27941,6 +28272,32 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::thos::ThosServiceDto>
     for crate::api::thos::ThosServiceDto
 {
     fn into_into_dart(self) -> crate::api::thos::ThosServiceDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::thos::ThosServiceFilter {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.keyword.into_into_dart().into_dart(),
+            self.category_ids.into_into_dart().into_dart(),
+            self.unit_id.into_into_dart().into_dart(),
+            self.first_character.into_into_dart().into_dart(),
+            self.department.into_into_dart().into_dart(),
+            self.kind.into_into_dart().into_dart(),
+            self.open_only.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::thos::ThosServiceFilter
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::thos::ThosServiceFilter>
+    for crate::thos::ThosServiceFilter
+{
+    fn into_into_dart(self) -> crate::thos::ThosServiceFilter {
         self
     }
 }
@@ -30450,6 +30807,12 @@ impl SseEncode for crate::api::runtime::LearnHomeworkDetailDto {
         <Option<String>>::sse_encode(self.description, serializer);
         <Option<String>>::sse_encode(self.answer_content, serializer);
         <Option<String>>::sse_encode(self.submitted_content, serializer);
+        <Option<f64>>::sse_encode(self.grade, serializer);
+        <Option<String>>::sse_encode(self.grade_level, serializer);
+        <Option<String>>::sse_encode(self.grade_display, serializer);
+        <Option<String>>::sse_encode(self.grader_name, serializer);
+        <Option<String>>::sse_encode(self.grade_content, serializer);
+        <Option<String>>::sse_encode(self.graded_at, serializer);
         <Vec<crate::api::runtime::LearnHomeworkAttachmentDto>>::sse_encode(
             self.attachments,
             serializer,
@@ -30471,6 +30834,12 @@ impl SseEncode for crate::api::runtime::LearnHomeworkDto {
         <Option<String>>::sse_encode(self.submitted_at, serializer);
         <Option<String>>::sse_encode(self.graded_at, serializer);
         <bool>::sse_encode(self.detail_available, serializer);
+        <Option<f64>>::sse_encode(self.grade, serializer);
+        <Option<String>>::sse_encode(self.grade_level, serializer);
+        <Option<String>>::sse_encode(self.grade_display, serializer);
+        <Option<String>>::sse_encode(self.grader_name, serializer);
+        <Option<String>>::sse_encode(self.grade_content, serializer);
+        <Option<bool>>::sse_encode(self.is_late_submission, serializer);
     }
 }
 
@@ -31535,6 +31904,16 @@ impl SseEncode for Vec<u8> {
     }
 }
 
+impl SseEncode for Vec<(String, String, String)> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <(String, String, String)>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<crate::reserves_read::ReservesChapter> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -32248,6 +32627,15 @@ impl SseEncode for (crate::api::runtime::CampusRuntimeStatusDto, bool) {
     }
 }
 
+impl SseEncode for (String, String, String) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.0, serializer);
+        <String>::sse_encode(self.1, serializer);
+        <String>::sse_encode(self.2, serializer);
+    }
+}
+
 impl SseEncode for crate::reserves_read::ReservesBookDetail {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -32718,6 +33106,19 @@ impl SseEncode for crate::api::thos::ThosServiceDto {
         <String>::sse_encode(self.department, serializer);
         <Option<String>>::sse_encode(self.kind, serializer);
         <Option<bool>>::sse_encode(self.in_open_period, serializer);
+    }
+}
+
+impl SseEncode for crate::thos::ThosServiceFilter {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Option<String>>::sse_encode(self.keyword, serializer);
+        <Option<String>>::sse_encode(self.category_ids, serializer);
+        <Option<String>>::sse_encode(self.unit_id, serializer);
+        <Option<String>>::sse_encode(self.first_character, serializer);
+        <Option<String>>::sse_encode(self.department, serializer);
+        <Option<String>>::sse_encode(self.kind, serializer);
+        <bool>::sse_encode(self.open_only, serializer);
     }
 }
 

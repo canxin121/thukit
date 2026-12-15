@@ -3,8 +3,10 @@
 
 use std::collections::BTreeSet;
 use thukit::sdk_api::{
-    canonical_webview_entries, laundry_providers, water_brands, AccountStateDto, ClientHandle,
-    ReadPolicyDto,
+    canonical_webview_entries, canonical_webview_url, info_service_hall_detail_url,
+    laundry_providers, laundry_statuses, suggest_identity_login_stage, thos_service_webview_url,
+    water_brands, AccountStateDto, ClientHandle, NetworkAccessMethodDto,
+    ReadPolicyDto, SelfServiceLoginPhaseDto,
 };
 
 fn memory_handle() -> ClientHandle {
@@ -259,6 +261,266 @@ async fn sdk_api_parameter_boundary_validation() {
     assert!(
         matches!(err.code.as_str(), "invalid_input" | "session_required" | "auth_required"),
         "unexpected code for empty yyfw_id: {}",
+        err.code
+    );
+}
+
+#[test]
+fn url_helpers_and_pure_option_catalogs() {
+    let entries = canonical_webview_entries();
+    let first_key = entries[0].key.clone();
+    let resolved = canonical_webview_url(first_key).expect("known webview key must resolve");
+    assert!(resolved.starts_with("http://") || resolved.starts_with("https://"));
+    assert!(canonical_webview_url("nonexistent_flow_key_xyz".to_owned()).is_none());
+
+    let thos_url = thos_service_webview_url("svc123".to_owned()).expect("valid THOS service id");
+    assert!(thos_url.starts_with("https://"));
+    assert!(thos_url.contains("svc123"));
+    assert_eq!(
+        thos_service_webview_url("   ".to_owned()).unwrap_err().code,
+        "invalid_input"
+    );
+
+    let hall_url = info_service_hall_detail_url("sx999".to_owned()).expect("valid sxid");
+    assert!(hall_url.starts_with("https://"));
+    assert!(hall_url.contains("sx999"));
+    assert_eq!(
+        info_service_hall_detail_url("".to_owned()).unwrap_err().code,
+        "invalid_input"
+    );
+
+    let statuses = laundry_statuses();
+    assert!(!statuses.is_empty(), "laundry_statuses must be non-empty");
+    assert!(statuses.iter().all(|s| !s.key.trim().is_empty() && !s.label.trim().is_empty()));
+
+    let handle = memory_handle();
+    let labels = handle.water_brand_labels();
+    assert_eq!(labels.len(), water_brands().len());
+
+    assert!(suggest_identity_login_stage("".to_owned()).is_none());
+    assert!(suggest_identity_login_stage("   ".to_owned()).is_none());
+    let _stage = suggest_identity_login_stage("2024000001".to_owned());
+}
+
+#[test]
+fn ics_export_helpers_contract() {
+    let mut handle = memory_handle();
+
+    let err = handle
+        .export_info_event_ics("{not valid json".to_owned())
+        .unwrap_err();
+    assert_eq!(err.code, "invalid_input");
+
+    let err = handle
+        .learn_build_ics_calendar("TestCal".to_owned(), "not-json".to_owned())
+        .unwrap_err();
+    assert_eq!(err.code, "invalid_input");
+
+    let ics = handle
+        .learn_build_ics_calendar("ThuKit Test".to_owned(), "[]".to_owned())
+        .expect("empty learn ICS events JSON must build VCALENDAR");
+    assert!(ics.contains("BEGIN:VCALENDAR"));
+    assert!(ics.contains("END:VCALENDAR"));
+    assert!(ics.contains("ThuKit Test"));
+}
+
+#[test]
+fn offline_experience_preferences_and_network_profiles_roundtrip() {
+    let tmp = std::env::temp_dir().join(format!(
+        "thukit_sdk_contract_{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).expect("create temp dir");
+    let root = tmp.to_string_lossy().into_owned();
+
+    let mut handle = ClientHandle::new(
+        Some(root.clone()),
+        Some(root.clone()),
+        Some("contract-cred".to_owned()),
+        Some(root.clone()),
+        Some("contract-prof".to_owned()),
+        None,
+        None,
+    )
+    .expect("ClientHandle with isolated temp roots must initialize");
+
+    let pref_err = handle
+        .load_experience_preferences()
+        .expect_err("load_experience_preferences when signed out must require session");
+    assert_eq!(pref_err.code, "session_required");
+
+    assert!(handle.network_profiles().is_empty());
+    let created = handle
+        .save_network_profile(
+            "Dorm".to_owned(),
+            "alice".to_owned(),
+            NetworkAccessMethodDto::Portal,
+            Some("test-pw-only".to_owned()),
+        )
+        .expect("save_network_profile must succeed");
+    assert_eq!(created.label, "Dorm");
+    assert_eq!(created.method, NetworkAccessMethodDto::Portal);
+    assert!(created.has_saved_password);
+
+    let list = handle.network_profiles();
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].id, created.id);
+
+    let updated = handle
+        .update_network_profile(
+            created.id.clone(),
+            "Lab".to_owned(),
+            "alice2".to_owned(),
+            NetworkAccessMethodDto::Portal,
+            Some("updated-pw-only".to_owned()),
+        )
+        .expect("update_network_profile must succeed");
+    assert_eq!(updated.label, "Lab");
+    assert!(updated.has_saved_password);
+
+    let fill = handle
+        .prepare_network_profile_fill(created.id.clone())
+        .expect("prepare_network_profile_fill must succeed");
+    let fields = fill.form_fields();
+    assert_eq!(fields.username, "alice2");
+    assert!(handle.is_current_network_profile_fill(&fill));
+    let pw_handle = handle
+        .network_profile_password_for_fill(&fill)
+        .expect("network_profile_password_for_fill must succeed")
+        .expect("saved password handle must be present");
+    assert_eq!(pw_handle.expose_for_form(), "updated-pw-only");
+
+    assert!(handle
+        .delete_network_profile(created.id)
+        .expect("delete_network_profile must succeed"));
+    assert!(handle.network_profiles().is_empty());
+
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn signed_out_interaction_and_logout_state_contract() {
+    let mut handle = memory_handle();
+    assert!(handle
+        .identity_interaction()
+        .expect("identity_interaction must succeed")
+        .is_none());
+    assert!(handle.campus_card_pending_interaction().is_none());
+    assert!(!handle.campus_card_cancel_password_challenge());
+    assert_eq!(
+        handle.self_service_login_phase(),
+        SelfServiceLoginPhaseDto::RestartRequired
+    );
+    handle.cancel_self_service_login();
+    let st1 = handle.logout_identity().expect("logout_identity must succeed");
+    assert_eq!(st1.identity.state, AccountStateDto::SignedOut);
+    let st2 = handle.logout_self_service();
+    assert_eq!(st2.self_service.state, AccountStateDto::SignedOut);
+    let st3 = handle.logout_all().expect("logout_all must succeed");
+    assert_eq!(st3.identity.state, AccountStateDto::SignedOut);
+    assert_eq!(st3.self_service.state, AccountStateDto::SignedOut);
+}
+
+#[tokio::test]
+async fn unauthenticated_domain_methods_return_structured_sdk_errors() {
+    let mut handle = memory_handle();
+
+    let checks: Vec<(&str, thukit::sdk_api::SdkErrorDto)> = vec![
+        ("registrar_grades", handle.registrar_grades().await.unwrap_err()),
+        (
+            "registrar_semester_schedule",
+            handle.registrar_semester_schedule().await.unwrap_err(),
+        ),
+        ("registrar_exams", handle.registrar_exams().await.unwrap_err()),
+        ("library_directory", handle.library_directory().await.unwrap_err()),
+        (
+            "library_reservations",
+            handle.library_reservations().await.unwrap_err(),
+        ),
+        (
+            "campus_card_account",
+            handle.campus_card_account().await.unwrap_err(),
+        ),
+        (
+            "electricity_remainder",
+            handle.electricity_remainder().await.unwrap_err(),
+        ),
+        (
+            "sports_venue_user_credit_json",
+            handle.sports_venue_user_credit_json(1, 10).await.unwrap_err(),
+        ),
+        (
+            "bank_finance_comprehensive_summary_json",
+            handle
+                .bank_finance_comprehensive_summary_json()
+                .await
+                .unwrap_err(),
+        ),
+        (
+            "info_service_hall_count_json",
+            handle.info_service_hall_count_json().await.unwrap_err(),
+        ),
+        (
+            "info_department_template_json",
+            handle
+                .info_department_template_json("100".to_owned())
+                .await
+                .unwrap_err(),
+        ),
+        (
+            "classroom_my_applications_json",
+            handle.classroom_my_applications_json().await.unwrap_err(),
+        ),
+        (
+            "mail_user_attrs_json",
+            handle.mail_user_attrs_json("".to_owned()).await.unwrap_err(),
+        ),
+    ];
+
+    for (name, err) in checks {
+        assert!(!err.code.is_empty(), "{name}: error code must not be empty");
+        assert!(!err.service.is_empty(), "{name}: service must not be empty");
+        assert!(
+            !err.diagnostic_id.is_empty(),
+            "{name}: diagnostic_id must not be empty"
+        );
+    }
+}
+
+#[tokio::test]
+async fn write_and_high_risk_sdk_methods_fail_closed_offline() {
+    let mut handle = memory_handle();
+
+    let err = handle
+        .library_set_socket_state("bad-avail-ref".to_owned(), "bad-seat-ref".to_owned(), true)
+        .await
+        .expect_err("library_set_socket_state without valid ref/session must fail closed");
+    assert!(
+        matches!(
+            err.code.as_str(),
+            "context_mismatch" | "invalid_input" | "auth_required" | "session_required"
+        ),
+        "unexpected library_set_socket_state code: {}",
+        err.code
+    );
+
+    let err = handle
+        .sports_make_order("bad-slot-ref".to_owned(), "1234".to_owned())
+        .await
+        .expect_err("sports_make_order without valid ref/session must fail closed");
+    assert!(!err.code.is_empty());
+
+    let err = handle
+        .sports_update_phone("not-a-phone".to_owned())
+        .await
+        .expect_err("sports_update_phone with invalid phone must fail closed");
+    assert!(
+        matches!(
+            err.code.as_str(),
+            "invalid_input" | "auth_required" | "session_required"
+        ),
+        "unexpected sports_update_phone code: {}",
         err.code
     );
 }

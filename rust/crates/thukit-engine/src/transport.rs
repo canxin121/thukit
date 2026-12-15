@@ -42,6 +42,10 @@ struct CookieSnapshotWriter {
     /// refreshes so a new Cookie snapshot does not accidentally erase the
     /// last known non-sensitive checkpoint.
     portal_bootstrap_completed: bool,
+    /// Tracks the last persisted serialized Cookie Jar bytes so pure read-only
+    /// responses without `Set-Cookie` or jar mutations skip redundant disk
+    /// locking and `fsync`.
+    last_persisted_cookies: Arc<std::sync::Mutex<Option<Vec<u8>>>>,
 }
 
 impl Default for CampusCookieStore {
@@ -457,12 +461,14 @@ impl CampusHttpTransport {
         if !root.is_absolute() {
             return Err(String::from("resume session root must be absolute"));
         }
+        let initial_cookies = self.cookie_jar.snapshot_bytes().ok();
         let writer = CookieSnapshotWriter {
             lease,
             root: root.to_owned(),
             username: username.trim().to_owned(),
             device_fingerprint: device_fingerprint.to_owned(),
             portal_bootstrap_completed,
+            last_persisted_cookies: Arc::new(std::sync::Mutex::new(initial_cookies)),
         };
         let mut current = self
             .cookie_snapshot_writer
@@ -484,9 +490,12 @@ impl CampusHttpTransport {
     /// Saves the current Cookie jar after a response has been received.  This
     /// intentionally runs before any caller consumes or parses the body, so a
     /// refreshed Cookie is not lost merely because the business payload is
-    /// malformed.  All failures are best effort and use a fixed telemetry
+    /// malformed.  Only acquires `AUTHORITY_LOCK` and flushes to disk when the
+    /// response carried a `Set-Cookie` header or the serialized Cookie jar
+    /// actually changed, avoiding redundant `fsync` contention on read-only
+    /// GET responses.  All failures are best effort and use a fixed telemetry
     /// reason; no Cookie, account, URL, or response body crosses diagnostics.
-    fn persist_cookie_snapshot_after_response(&self) {
+    fn persist_cookie_snapshot_after_response(&self, has_set_cookie: bool) {
         let writer = match self.cookie_snapshot_writer.read() {
             Ok(current) => current.clone(),
             Err(_) => {
@@ -501,8 +510,28 @@ impl CampusHttpTransport {
         let Some(writer) = writer else {
             return;
         };
+        let cookies = match self.cookie_jar.snapshot_bytes() {
+            Ok(bytes) => bytes,
+            Err(_) => {
+                tracing::warn!(
+                    target: "thukit::storage",
+                    event = "resume_cookie_snapshot_refresh_failed",
+                    reason = "storage_io"
+                );
+                return;
+            }
+        };
+        if !has_set_cookie {
+            let unchanged = writer
+                .last_persisted_cookies
+                .lock()
+                .ok()
+                .is_some_and(|guard| guard.as_deref() == Some(cookies.as_slice()));
+            if unchanged {
+                return;
+            }
+        }
         let result = (|| {
-            let cookies = self.cookie_jar.snapshot_bytes()?;
             let snapshot =
                 crate::session_persistence::ResumeSnapshot::new(&writer.username, &cookies)?
                     .with_device_fingerprint(&writer.device_fingerprint)?;
@@ -512,12 +541,19 @@ impl CampusHttpTransport {
                 .lease
                 .with_current(|| crate::session_persistence::save_at_root(&writer.root, &snapshot))
         })();
-        if result.is_err() {
-            tracing::warn!(
-                target: "thukit::storage",
-                event = "resume_cookie_snapshot_refresh_failed",
-                reason = "storage_io"
-            );
+        match result {
+            Ok(()) => {
+                if let Ok(mut guard) = writer.last_persisted_cookies.lock() {
+                    *guard = Some(cookies);
+                }
+            }
+            Err(_) => {
+                tracing::warn!(
+                    target: "thukit::storage",
+                    event = "resume_cookie_snapshot_refresh_failed",
+                    reason = "storage_io"
+                );
+            }
         }
     }
 
@@ -632,8 +668,11 @@ impl CampusHttpTransport {
             self.record_potentially_consuming_dispatch(&request);
             let mut result = client.execute(request).await;
             trace.finish(&mut result);
-            if result.is_ok() {
-                self.persist_cookie_snapshot_after_response();
+            if let Ok(ref response) = result {
+                let has_set_cookie = response
+                    .headers()
+                    .contains_key(reqwest::header::SET_COOKIE);
+                self.persist_cookie_snapshot_after_response(has_set_cookie);
             }
             return result;
         }
@@ -646,7 +685,10 @@ impl CampusHttpTransport {
         let mut result = client.execute(request).await;
         trace.finish(&mut result);
         let response = result?;
-        self.persist_cookie_snapshot_after_response();
+        let has_set_cookie = response
+            .headers()
+            .contains_key(reqwest::header::SET_COOKIE);
+        self.persist_cookie_snapshot_after_response(has_set_cookie);
         gate.observe_response(response.status(), response.headers())
             .await;
         Ok(response)
@@ -1202,4 +1244,72 @@ pub(crate) fn build_ring_webpki_tls_config() -> rustls::ClientConfig {
         .expect("ring provider supports safe default TLS versions")
         .with_root_certificates(roots)
         .with_no_client_auth()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unchanged_response_without_set_cookie_skips_disk_persistence() {
+        let root = std::env::temp_dir().join(format!(
+            "thukit-transport-skip-persist-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let lease = crate::session_persistence::begin_explicit_authority_with_opt_in(
+            &root,
+            "2020000001",
+            true,
+        )
+        .expect("begin authority");
+        let transport = CampusHttpTransport::new("thukit-test").expect("transport");
+        transport
+            .enable_cookie_snapshot_persistence_with_lease(
+                &root,
+                "2020000001",
+                "0123456789abcdef0123456789abcdef",
+                true,
+                lease,
+            )
+            .expect("enable persistence");
+
+        // No Set-Cookie and unchanged CookieJar => must skip locking and disk write.
+        transport.persist_cookie_snapshot_after_response(false);
+        assert!(
+            crate::session_persistence::load_at_root(&root)
+                .expect("load snapshot")
+                .is_none(),
+            "unchanged read-only response without Set-Cookie should not write snapshot"
+        );
+
+        // With Set-Cookie header => persists snapshot to disk.
+        transport.persist_cookie_snapshot_after_response(true);
+        assert!(
+            crate::session_persistence::load_at_root(&root)
+                .expect("load snapshot")
+                .is_some(),
+            "response with Set-Cookie should persist snapshot"
+        );
+
+        // Mutating the cookie jar without Set-Cookie header => snapshot bytes changed => persists.
+        let before = crate::session_persistence::load_at_root(&root)
+            .expect("load before")
+            .expect("snapshot exists");
+        let url = Url::parse("https://info.tsinghua.edu.cn/").expect("url");
+        let header = HeaderValue::from_static("JSESSIONID=abc123; Path=/; Secure");
+        transport
+            .cookie_jar()
+            .set_cookies(&mut std::iter::once(&header), &url);
+        transport.persist_cookie_snapshot_after_response(false);
+        let after = crate::session_persistence::load_at_root(&root)
+            .expect("load after")
+            .expect("snapshot exists");
+        assert_ne!(
+            before.cookie_store().expect("before bytes"),
+            after.cookie_store().expect("after bytes"),
+            "changed cookie jar should persist even when has_set_cookie is false"
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

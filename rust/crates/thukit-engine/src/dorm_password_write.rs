@@ -1159,3 +1159,88 @@ fn path_contains_encoded_escape(path: &str) -> bool {
     let lower = path.to_ascii_lowercase();
     lower.contains("%2e") || lower.contains("%2f") || lower.contains("%5c") || lower.contains("%25")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dorm_password_validates_bounds_and_redacts_debug() {
+        assert_eq!(DormPassword::new("").unwrap_err(), DormPasswordRequestError::EmptySecret);
+        assert_eq!(DormPassword::new("   ").unwrap_err(), DormPasswordRequestError::EmptySecret);
+        assert_eq!(
+            DormPassword::new("a".repeat(MAX_DORM_PASSWORD_CHARS + 1)).unwrap_err(),
+            DormPasswordRequestError::SecretTooLong { max: MAX_DORM_PASSWORD_CHARS }
+        );
+        assert_eq!(
+            DormPassword::new("bad\npass").unwrap_err(),
+            DormPasswordRequestError::SecretInvalid
+        );
+
+        let pw = DormPassword::new("pass word!").unwrap();
+        assert_eq!(pw.len(), 10);
+        assert!(!pw.is_empty());
+        assert_eq!(pw.expose(), "pass word!");
+        let dbg = format!("{pw:?}");
+        assert!(!dbg.contains("pass word!"), "Debug must redact password: {dbg}");
+        assert!(dbg.contains("10"));
+    }
+
+    #[test]
+    fn dorm_password_reset_plan_and_form_parsing() {
+        let profile = DormPasswordWriteProfile::new();
+        let plan = profile.reset_request(DormPassword::new("newSecret9").unwrap());
+        assert_eq!(plan.path(), DORM_CHANGE_PASSWORD_PATH);
+        assert!(plan.operation.is_write());
+        assert_eq!(plan.password_len(), 10);
+        assert_eq!(
+            plan.body_fields(),
+            vec![
+                "__EVENTTARGET",
+                DORM_CHANGE_PASSWORD_OLD_FIELD,
+                DORM_CHANGE_PASSWORD_NEW_FIELD,
+                DORM_CHANGE_PASSWORD_CONFIRM_FIELD,
+            ]
+        );
+        let fields = plan.fields();
+        assert_eq!(fields[0], ("__EVENTTARGET", DORM_CHANGE_PASSWORD_EVENT_TARGET.to_owned()));
+        assert_eq!(fields[1], (DORM_CHANGE_PASSWORD_OLD_FIELD, String::new()));
+        assert_eq!(fields[2].1, "newSecret9");
+        assert_eq!(fields[3].1, "newSecret9");
+        assert!(!format!("{plan:?}").contains("newSecret9"));
+
+        let html = r#"<html><body><form>
+            <input type="hidden" name="__VIEWSTATE" value="vs123" />
+            <input type="hidden" name="__EVENTVALIDATION" value="ev456" />
+            <input type="hidden" value="unnamed_ignored" />
+            <input type="password" id="ChangePasswordCtrl1_txtoldpassword" name="ChangePasswordCtrl1$txtoldpassword" />
+        </form></body></html>"#;
+        let state = parse_change_password_form(html).unwrap();
+        assert_eq!(state.len(), 2);
+        assert!(!state.is_empty());
+        assert_eq!(state.field_names(), vec!["__VIEWSTATE", "__EVENTVALIDATION"]);
+        assert!(!format!("{state:?}").contains("vs123"));
+
+        assert_eq!(parse_change_password_form("   ").unwrap_err(), DormPasswordParseError::EmptyBody);
+        assert_eq!(parse_change_password_form("plain text").unwrap_err(), DormPasswordParseError::UnexpectedHtml);
+        assert_eq!(
+            parse_change_password_form("<html><body><input id=\"other\" /></body></html>").unwrap_err(),
+            DormPasswordParseError::FormMissing
+        );
+    }
+
+    #[test]
+    fn classify_dorm_password_write_distinguishes_accepted_and_unrecognized() {
+        assert_eq!(classify_dorm_password_write(""), DormPasswordWriteOutcome::Accepted);
+        assert_eq!(classify_dorm_password_write("  "), DormPasswordWriteOutcome::Accepted);
+        assert_eq!(classify_dorm_password_write("OK"), DormPasswordWriteOutcome::Accepted);
+        assert_eq!(classify_dorm_password_write(r#"{"status":1}"#), DormPasswordWriteOutcome::Accepted);
+        assert_eq!(classify_dorm_password_write(r#"{"success":true}"#), DormPasswordWriteOutcome::Accepted);
+        assert_eq!(classify_dorm_password_write(r#"{"result":"success"}"#), DormPasswordWriteOutcome::Accepted);
+
+        assert_eq!(classify_dorm_password_write("<html><body>form</body></html>"), DormPasswordWriteOutcome::Unrecognized);
+        assert_eq!(classify_dorm_password_write(r#"{"status":0}"#), DormPasswordWriteOutcome::Unrecognized);
+        assert_eq!(classify_dorm_password_write(r#"{"success":true,"error":"failed"}"#), DormPasswordWriteOutcome::Unrecognized);
+        assert_eq!(classify_dorm_password_write("unexpected"), DormPasswordWriteOutcome::Unrecognized);
+    }
+}

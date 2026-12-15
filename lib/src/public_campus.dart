@@ -4,6 +4,15 @@ part of '../thukit.dart';
 // 1. 93001 Campus Phonebook DTOs
 // ---------------------------------------------------------------------------
 
+String? _parsePhonebookCompanyType(Object? raw) {
+  if (raw == null) return null;
+  if (raw is String) return raw;
+  if (raw is Map && raw['other'] != null) {
+    return raw['other'].toString();
+  }
+  return raw.toString();
+}
+
 class PhonebookTopUnit {
   const PhonebookTopUnit({
     required this.name,
@@ -14,7 +23,7 @@ class PhonebookTopUnit {
   factory PhonebookTopUnit.fromJson(Map<String, dynamic> json) =>
       PhonebookTopUnit(
         name: json['name'] as String? ?? '',
-        companyType: json['company_type']?.toString() ?? '',
+        companyType: _parsePhonebookCompanyType(json['company_type']) ?? '',
         companyTypeCode: json['company_type_code'] as String? ?? '',
       );
 
@@ -61,7 +70,7 @@ class PhonebookEntry {
         location: json['location'] as String?,
         address: json['address'] as String?,
         handlingMatters: json['handling_matters'] as String?,
-        companyType: json['company_type']?.toString(),
+        companyType: _parsePhonebookCompanyType(json['company_type']),
       );
 
   final String? oneCompanyName;

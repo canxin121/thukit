@@ -265,3 +265,72 @@ fn hex_lower(bytes: &[u8]) -> String {
     }
     output
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn build_srun_login_material_is_deterministic_and_redacts_debug() {
+        let m1 = build_srun_login_material(
+            SrunPasswordDigestScheme::PortalHmacMd5,
+            "alice",
+            "secret-pass",
+            "tok123456",
+            "1",
+            "10.0.0.1",
+        )
+        .unwrap();
+        let m2 = build_srun_login_material(
+            SrunPasswordDigestScheme::PortalHmacMd5,
+            "alice",
+            "secret-pass",
+            "tok123456",
+            "1",
+            "10.0.0.1",
+        )
+        .unwrap();
+        assert_eq!(m1, m2);
+        assert!(m1.wire_password().starts_with("{MD5}"));
+        assert_eq!(m1.wire_password().len(), 5 + 32);
+        assert!(m1.info().starts_with("{SRBX1}"));
+        assert_eq!(m1.checksum().len(), 40);
+        assert!(m1.checksum().chars().all(|c| c.is_ascii_hexdigit()));
+
+        let dbg = format!("{m1:?}");
+        assert!(!dbg.contains(m1.wire_password()));
+        assert!(!dbg.contains(m1.info()));
+        assert!(!dbg.contains(m1.checksum()));
+        assert!(dbg.contains("[redacted]"));
+    }
+
+    #[test]
+    fn build_srun_login_material_rejects_empty_and_control_fields() {
+        assert_eq!(
+            build_srun_login_material(
+                SrunPasswordDigestScheme::PortalHmacMd5,
+                "",
+                "pw",
+                "tok",
+                "1",
+                "10.0.0.1",
+            )
+            .unwrap_err(),
+            SrunLoginError::EmptyField { field: "username" }
+        );
+        assert_eq!(
+            build_srun_login_material(
+                SrunPasswordDigestScheme::PortalHmacMd5,
+                "alice",
+                "pw\n",
+                "tok",
+                "1",
+                "10.0.0.1",
+            )
+            .unwrap_err(),
+            SrunLoginError::InvalidField { field: "password" }
+        );
+        assert_eq!(srun_request_n(), "200");
+        assert_eq!(srun_request_type(), "1");
+    }
+}

@@ -738,4 +738,103 @@ mod qr_topup_webview_tests {
             .qr_topup_webview_url_for_base(&reqwest::Url::parse("javascript:alert(1)").unwrap())
             .is_none());
     }
+
+    #[test]
+    fn secret_validation_and_debug_redaction() {
+        assert_eq!(CampusCardSecret::new("").unwrap_err(), CampusCardWriteRequestError::EmptySecret);
+        assert_eq!(CampusCardSecret::new("   ").unwrap_err(), CampusCardWriteRequestError::EmptySecret);
+        assert_eq!(
+            CampusCardSecret::new("9".repeat(MAX_CARD_SECRET_CHARS + 1)).unwrap_err(),
+            CampusCardWriteRequestError::SecretTooLong { max: MAX_CARD_SECRET_CHARS }
+        );
+        assert_eq!(
+            CampusCardSecret::new("1234\x00").unwrap_err(),
+            CampusCardWriteRequestError::SecretInvalid
+        );
+        let secret = CampusCardSecret::new("654321").unwrap();
+        assert_eq!(secret.expose(), "654321");
+        assert!(!format!("{secret:?}").contains("654321"));
+    }
+
+    #[test]
+    fn card_write_plans_bounds_and_payloads() {
+        let profile = CampusCardWriteProfile::new();
+
+        let loss = profile.report_loss_request(CampusCardSecret::new("123456").unwrap());
+        assert_eq!(loss.path(), CARD_REPORT_LOSS_PATH);
+        assert!(loss.operation.is_write());
+        assert!(!loss.needs_card_id());
+        let payload = loss.body_json("2024000001", None);
+        assert_eq!(payload["idserial"], "2024000001");
+        assert_eq!(payload["txpasswd"], "123456");
+        assert!(!format!("{loss:?}").contains("123456"));
+
+        let unloss = profile.cancel_loss_request(CampusCardSecret::new("123456").unwrap());
+        assert_eq!(unloss.path(), CARD_CANCEL_LOSS_PATH);
+
+        let pwd = profile.change_password_request(
+            CampusCardSecret::new("111111").unwrap(),
+            CampusCardSecret::new("222222").unwrap(),
+        );
+        assert_eq!(pwd.path(), CARD_CHANGE_PASSWORD_PATH);
+        let pwd_body = pwd.body_json("2024000001", None);
+        assert_eq!(pwd_body["authOldPwd"], true);
+        assert_eq!(pwd_body["oldpassword"], "111111");
+        assert_eq!(pwd_body["txpassword"], "222222");
+
+        assert_eq!(
+            profile
+                .modify_limit_request(CampusCardSecret::new("123456").unwrap(), -1, 100)
+                .unwrap_err(),
+            CampusCardWriteRequestError::LimitOutOfRange
+        );
+        assert_eq!(
+            profile
+                .modify_limit_request(CampusCardSecret::new("123456").unwrap(), 100, MAX_CARD_LIMIT_CENTS + 1)
+                .unwrap_err(),
+            CampusCardWriteRequestError::LimitOutOfRange
+        );
+        let limit = profile
+            .modify_limit_request(CampusCardSecret::new("123456").unwrap(), 5000, 20000)
+            .unwrap();
+        assert!(limit.needs_card_id());
+        assert_eq!(
+            limit.amounts_cents(),
+            vec![("maxconsamt", 5000), ("maxconstolamt", 20000)]
+        );
+        let limit_body = limit.body_json("2024000001", Some("CARD99"));
+        assert_eq!(limit_body["cardid"], "CARD99");
+        assert_eq!(limit_body["maxconsamt"], 5000);
+        assert_eq!(limit_body["maxconstolamt"], 20000);
+
+        assert_eq!(
+            profile.bank_topup_request(MIN_CARD_TOPUP_CENTS - 1).unwrap_err(),
+            CampusCardWriteRequestError::TopUpAmountOutOfRange
+        );
+        assert_eq!(
+            profile.bank_topup_request(MAX_CARD_TOPUP_CENTS + 1).unwrap_err(),
+            CampusCardWriteRequestError::TopUpAmountOutOfRange
+        );
+        let topup = profile.bank_topup_request(MIN_CARD_TOPUP_CENTS).unwrap();
+        assert_eq!(topup.path(), CARD_BANK_TOPUP_PATH);
+        assert_eq!(topup.amounts_cents(), vec![("txamt", MIN_CARD_TOPUP_CENTS)]);
+        assert_eq!(topup.body_json("2024000001", None)["txamt"], MIN_CARD_TOPUP_CENTS);
+    }
+
+    #[test]
+    fn result_data_refusal_and_failure_marker_helpers() {
+        assert!(result_data_reports_refusal(&json!({"returncode": "ERROR"})));
+        assert!(result_data_reports_refusal(&json!({"returncode": " error "})));
+        assert!(!result_data_reports_refusal(&json!({"returncode": "SUCCESS"})));
+        assert!(!result_data_reports_refusal(&json!("ERROR")));
+
+        assert!(result_data_is_readable(&json!({})));
+        assert!(result_data_is_readable(&Value::Null));
+        assert!(!result_data_is_readable(&json!(123)));
+
+        assert!(result_data_has_failure_marker(&json!({"success": false})));
+        assert!(result_data_has_failure_marker(&json!({"result": false})));
+        assert!(result_data_has_failure_marker(&json!({"msg": "失败"})));
+        assert!(!result_data_has_failure_marker(&json!({"success": true, "msg": "成功"})));
+    }
 }

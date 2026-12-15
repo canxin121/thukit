@@ -33,3 +33,4 @@ build/
 
 # Local scratch space (test TMPDIR, ad-hoc artifacts).
 /.local/
+/rust/.local/

@@ -233,6 +233,10 @@ pub(super) async fn list(
                 graded_at: graded_at_str.clone(),
             },
         );
+        let grade_display = crate::learn_api::format_homework_grade_display(
+            record.grade,
+            record.grade_level.as_deref(),
+        );
         items.push(LearnHomeworkDto {
             selector,
             title,
@@ -245,8 +249,14 @@ pub(super) async fn list(
             due_at: due_at.to_rfc3339(),
             late_due_at: record.late_due_at.map(|date| date.to_rfc3339()),
             submitted_at: record.submitted_at.map(|date| date.to_rfc3339()),
-            graded_at: record.graded_at.map(|date| date.to_rfc3339()),
+            graded_at: graded_at_str,
             detail_available: record.base_id.is_some(),
+            grade: record.grade,
+            grade_level: record.grade_level,
+            grade_display,
+            grader_name: record.grader_name,
+            grade_content: record.grade_content,
+            is_late_submission: Some(record.is_late_submission),
         });
     }
     runtime.learn_homework.selections = selections;
@@ -327,11 +337,23 @@ pub(super) async fn detail(
     }
     runtime.last_error = None;
     runtime.persist_resume_state_after_live_read(&user, "learn");
+    let merged_grade = result.grade.or(selected.grade);
+    let merged_level = result.grade_level.or(selected.grade_level);
+    let merged_display = crate::learn_api::format_homework_grade_display(
+        merged_grade,
+        merged_level.as_deref(),
+    );
     Ok(LearnHomeworkDetailDto {
         selector,
         description: result.description,
         answer_content: result.answer_content,
         submitted_content: result.submitted_content,
+        grade: merged_grade,
+        grade_level: merged_level,
+        grade_display: merged_display,
+        grader_name: result.grader_name.or(selected.grader_name),
+        grade_content: result.grade_content.or(selected.grade_content),
+        graded_at: selected.graded_at,
         attachments: result
             .attachments
             .into_iter()

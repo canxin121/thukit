@@ -65,6 +65,24 @@ pub const EXTRA_CHECKS: &[CheckSpec] = &[
         label: "研究生完整培养方案（认证只读）",
         dependencies: &["program_completion"],
     },
+    CheckSpec {
+        id: "hall_top_events",
+        service: "hall",
+        label: "新清华学堂精选演出/讲座排行（公开只读）",
+        dependencies: &[],
+    },
+    CheckSpec {
+        id: "career_calendar_and_tabs",
+        service: "career",
+        label: "就业中心宣讲日历与招聘栏目（公开只读）",
+        dependencies: &[],
+    },
+    CheckSpec {
+        id: "sports_captcha_image",
+        service: "sports",
+        label: "体育场馆预约图形验证码只读拉取（认证只读）",
+        dependencies: &["sports_resources"],
+    },
 ];
 
 /// Returns the static slice of extra public read-only validation [`CheckSpec`]s.
@@ -88,6 +106,9 @@ pub(super) async fn run_extra_case(
         "sports_venue_credit" => Some(run_sports_venue_credit(runtime).await),
         "sports_venue_history" => Some(run_sports_venue_history(runtime).await),
         "program_full_plan" => Some(run_program_full_plan(runtime).await),
+        "hall_top_events" => Some(run_hall_top_events(runtime).await),
+        "career_calendar_and_tabs" => Some(run_career_calendar_and_tabs(runtime).await),
+        "sports_captcha_image" => Some(run_sports_captcha_image(runtime).await),
         _ => None,
     }
 }
@@ -276,4 +297,52 @@ async fn run_program_full_plan(runtime: &CampusRuntime) -> Result<Outcome, Strin
         .await
         .map_err(|err| err.diagnostic_code().to_owned())?;
     Ok(Outcome::Passed(Some(read.value.course_sets.len())))
+}
+
+async fn run_hall_top_events(runtime: &CampusRuntime) -> Result<Outcome, String> {
+    let adapter = crate::hall_read::HallAdapter::new(runtime.identity.transport().clone());
+    let perf = adapter
+        .list_top_events(crate::hall_read::HallChannel::Performance, 5)
+        .await
+        .map_err(hall_error_code)?;
+    let lect = adapter
+        .list_top_events(crate::hall_read::HallChannel::Lecture, 5)
+        .await
+        .map_err(hall_error_code)?;
+    if perf.is_empty() && lect.is_empty() {
+        return Err("hall_top_events_empty".into());
+    }
+    Ok(Outcome::Passed(Some(perf.len() + lect.len())))
+}
+
+async fn run_career_calendar_and_tabs(runtime: &CampusRuntime) -> Result<Outcome, String> {
+    let adapter = crate::career_read::CareerAdapter::new(runtime.identity.transport().clone());
+    let cal = adapter
+        .list_talk_calendar()
+        .await
+        .map_err(career_error_code)?;
+    let tabs = adapter
+        .fetch_job_post_tabs()
+        .await
+        .map_err(career_error_code)?;
+    if tabs.is_empty() {
+        return Err("career_job_post_tabs_empty".into());
+    }
+    Ok(Outcome::Passed(Some(cal.len() + tabs.len())))
+}
+
+async fn run_sports_captcha_image(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
+    match runtime.load_sports_captcha().await {
+        Ok(captcha) => {
+            if captcha.bytes.len() < 32 {
+                return Err("sports_captcha_bytes_too_small".into());
+            }
+            Ok(Outcome::Passed(Some(captcha.bytes.len())))
+        }
+        Err(e) if e.contains("sports_write_http") => {
+            // Legacy 50.tsinghua.edu.cn/Kaptcha.jpg redirects off-mapping over WebVPN.
+            Ok(Outcome::Skipped("sports_legacy_captcha_redirected"))
+        }
+        Err(e) => Err(format!("sports_captcha_failed: {e}")),
+    }
 }

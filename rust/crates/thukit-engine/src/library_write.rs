@@ -1418,3 +1418,153 @@ fn is_record_status(value: &str) -> bool {
         && value.chars().count() <= MAX_RECORD_CELL_CHARS
         && !value.chars().any(char::is_control)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn socket_state_request_validates_seat_id_and_redacts_debug() {
+        let profile = LibrarySocketWriteProfile::new();
+        assert!(matches!(
+            profile.socket_state_request(0, true),
+            Err(LibraryRequestError::InvalidIdentifier { field: "seat_id" })
+        ));
+
+        let on = profile.socket_state_request(12345, true).unwrap();
+        assert_eq!(on.operation, LibraryWriteOperation::SetSocketState);
+        assert!(on.operation.is_write());
+        assert_eq!(on.method, LibraryWriteMethod::Post);
+        assert_eq!(on.path, LIBRARY_SOCKET_STATUS_PATH);
+        assert_eq!(on.body_fields(), ["seatId", "isavailable"]);
+        assert!(on.is_available());
+        let body = on.body();
+        assert_eq!(body.get("seatId").and_then(|v| v.as_u64()), Some(12345));
+        assert_eq!(body.get("isavailable").and_then(|v| v.as_bool()), Some(true));
+        let dbg = format!("{on:?}");
+        assert!(!dbg.contains("12345"), "Debug must not expose seat_id: {dbg}");
+
+        let off = profile.socket_state_request(99, false).unwrap();
+        assert!(!off.is_available());
+        assert_eq!(off.body().get("isavailable").and_then(|v| v.as_bool()), Some(false));
+    }
+
+    #[test]
+    fn classify_socket_write_handles_all_envelopes() {
+        assert_eq!(classify_socket_write(""), LibraryWriteOutcome::Accepted);
+        assert_eq!(classify_socket_write("   \n "), LibraryWriteOutcome::Accepted);
+        assert_eq!(classify_socket_write("OK"), LibraryWriteOutcome::Accepted);
+        assert_eq!(classify_socket_write("ok"), LibraryWriteOutcome::Accepted);
+        assert_eq!(classify_socket_write(r#"{"status":1}"#), LibraryWriteOutcome::Accepted);
+        assert_eq!(classify_socket_write(r#"{"result":true}"#), LibraryWriteOutcome::Accepted);
+        assert_eq!(classify_socket_write(r#"{"success":"success"}"#), LibraryWriteOutcome::Accepted);
+
+        assert_eq!(classify_socket_write(r#"{"status":0}"#), LibraryWriteOutcome::Refused);
+        assert_eq!(classify_socket_write(r#"{"success":false}"#), LibraryWriteOutcome::Refused);
+        assert_eq!(classify_socket_write(r#"{"status":1,"error":"forbidden"}"#), LibraryWriteOutcome::Refused);
+        assert_eq!(classify_socket_write(r#"{"status":1,"msg":"失败"}"#), LibraryWriteOutcome::Refused);
+        assert_eq!(classify_socket_write(r#"{"status":"fail"}"#), LibraryWriteOutcome::Refused);
+
+        assert_eq!(classify_socket_write("<html>login</html>"), LibraryWriteOutcome::Unrecognized);
+        assert_eq!(classify_socket_write("not-json"), LibraryWriteOutcome::Unrecognized);
+        assert_eq!(classify_socket_write("[1,2,3]"), LibraryWriteOutcome::Unrecognized);
+        assert_eq!(classify_socket_write(r#"{"other":1}"#), LibraryWriteOutcome::Unrecognized);
+    }
+
+    #[test]
+    fn book_and_cancel_request_plans_validate_inputs() {
+        let profile = LibraryWriteProfile::new();
+        assert!(matches!(
+            profile.book_seat_request(0, 10, 1),
+            Err(LibraryRequestError::InvalidIdentifier { field: "seat_id" })
+        ));
+        assert!(matches!(
+            profile.book_seat_request(10, 0, 1),
+            Err(LibraryRequestError::InvalidIdentifier { field: "segment_id" })
+        ));
+
+        let book = profile.book_seat_request(42, 789, 2).unwrap();
+        assert_eq!(book.operation, LibraryWriteOperation::BookSeat);
+        assert_eq!(book.path, "/api.php/spaces/42/book");
+        assert_eq!(
+            book.form_parameters(),
+            &[
+                ("segment".to_owned(), "789".to_owned()),
+                ("type".to_owned(), "2".to_owned()),
+                ("operateChannel".to_owned(), "2".to_owned()),
+            ]
+        );
+        let dbg = format!("{book:?}");
+        assert!(!dbg.contains("789"), "Debug must only list field names: {dbg}");
+
+        assert!(matches!(
+            profile.cancel_booking_request(""),
+            Err(LibraryRequestError::InvalidCancellationId)
+        ));
+        assert!(matches!(
+            profile.cancel_booking_request("../bad"),
+            Err(LibraryRequestError::InvalidCancellationId)
+        ));
+        let cancel = profile.cancel_booking_request("987654").unwrap();
+        assert_eq!(cancel.operation, LibraryWriteOperation::CancelBooking);
+        assert_eq!(cancel.path, "/api.php/profile/books/987654");
+        assert_eq!(cancel.form_parameters()[0], ("_method".to_owned(), "delete".to_owned()));
+        assert_eq!(cancel.form_parameters()[1], ("id".to_owned(), "987654".to_owned()));
+    }
+
+    #[test]
+    fn extract_access_token_and_redaction() {
+        let html = r#"<script>var note = access_token; var access_token = "tok_abc123";</script>"#;
+        let token = extract_access_token(html).unwrap();
+        assert_eq!(token.expose(), "tok_abc123");
+        let dbg = format!("{token:?}");
+        assert!(dbg.contains("[redacted]"));
+        assert!(!dbg.contains("tok_abc123"));
+
+        assert_eq!(extract_access_token("   ").unwrap_err(), LibraryWriteParseError::EmptyBody);
+        assert_eq!(
+            extract_access_token("<html><body>no token here</body></html>").unwrap_err(),
+            LibraryWriteParseError::MissingAccessToken
+        );
+        assert_eq!(
+            extract_access_token(r#"access_token = """#).unwrap_err(),
+            LibraryWriteParseError::InvalidAccessToken
+        );
+    }
+
+    #[test]
+    fn parse_booking_records_and_classify_library_write() {
+        let mut cells = vec!["<td>x</td>".to_owned(); OBSERVED_RECORD_CELLS];
+        cells[OBSERVED_POSITION_CELL] = "<td>北馆3F:A01</td>".to_owned();
+        cells[OBSERVED_TIME_CELL] = "<td>2026-12-20 09:00</td>".to_owned();
+        cells[OBSERVED_STATUS_CELL] = "<td>预约成功</td>".to_owned();
+        cells[OBSERVED_ACTION_CELL] = r#"<td><a onclick="menuDel('556677')">取消</a></td>"#.to_owned();
+        let html = format!("<html><body><table><tbody><tr>{}</tr></tbody></table></body></html>", cells.join(""));
+
+        let parsed = parse_booking_records(&html).unwrap();
+        assert_eq!(parsed.records.len(), 1);
+        assert_eq!(parsed.records[0].position, "北馆3F:A01");
+        assert_eq!(parsed.records[0].time, "2026-12-20 09:00");
+        assert_eq!(parsed.records[0].status, "预约成功");
+        assert_eq!(parsed.records[0].cancellation_id.as_deref(), Some("556677"));
+
+        let empty_tbody = "<html><body><table><tbody></tbody></table></body></html>";
+        assert!(parse_booking_records(empty_tbody).unwrap().records.is_empty());
+
+        let missing_tbody = "<html><body><div>no table</div></body></html>";
+        assert_eq!(parse_booking_records(missing_tbody).unwrap_err(), LibraryWriteParseError::MissingTable);
+
+        let wrong_cols = "<html><body><table><tbody><tr><td>a</td><td>b</td></tr></tbody></table></body></html>";
+        assert!(matches!(
+            parse_booking_records(wrong_cols),
+            Err(LibraryWriteParseError::InvalidRecord { index: 0, column: "<row>" })
+        ));
+
+        assert_eq!(classify_library_write(r#"{"status":1}"#), LibraryWriteOutcome::Accepted);
+        assert_eq!(classify_library_write(r#"{"status":true}"#), LibraryWriteOutcome::Accepted);
+        assert_eq!(classify_library_write(r#"{"status":0,"msg":"已占用"}"#), LibraryWriteOutcome::Refused);
+        assert_eq!(classify_library_write(r#"{"status":false}"#), LibraryWriteOutcome::Refused);
+        assert_eq!(classify_library_write(""), LibraryWriteOutcome::Unrecognized);
+        assert_eq!(classify_library_write("<html>err</html>"), LibraryWriteOutcome::Unrecognized);
+    }
+}

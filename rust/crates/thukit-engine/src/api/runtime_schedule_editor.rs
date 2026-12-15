@@ -651,7 +651,7 @@ pub(super) fn link(
 }
 
 pub(super) fn overlay_overview(
-    runtime: &CampusRuntime,
+    runtime: &mut CampusRuntime,
     mut facade: CampusOverviewFacadeDto,
 ) -> Result<CampusOverviewFacadeDto, String> {
     let Some(overview) = facade.overview.as_mut() else {
@@ -663,31 +663,53 @@ pub(super) fn overlay_overview(
     let Some(user) = runtime.cache_user_for_read()? else {
         return Ok(facade);
     };
+    let account_scope = cache_account_scope(&user.username);
     let cache = JsonFileCache::<SemesterScheduleCachePayload>::new(
         academic_schedule_cache_path(&runtime.cache_path, &user.username, semester, runtime.stage),
         SEMESTER_SCHEDULE_CACHE_SCHEMA_VERSION,
         SEMESTER_SCHEDULE_CACHE_SERVICE,
     );
-    let snapshot = runtime
+    let memory_snapshot = runtime
         .semester_schedule_snapshot
         .as_ref()
         .filter(|s| {
-            s.payload.semester == *semester
-                && s.payload.account_scope == cache_account_scope(&user.username)
+            s.payload.account_scope == account_scope
+                && s.payload.semester == *semester
+                && s.payload.stage == runtime.stage
         })
-        .cloned()
+        .cloned();
+    let disk_snapshot = cache
+        .read()
+        .ok()
+        .flatten()
+        .filter(|v| {
+            v.payload.account_scope == account_scope
+                && v.payload.semester == *semester
+                && v.payload.stage == runtime.stage
+        })
+        .map(|v| CampusRuntime::cache_snapshot(v.payload))
         .or_else(|| {
-            cache
-                .read()
-                .ok()
-                .flatten()
-                .filter(|v| {
-                    v.payload.account_scope == cache_account_scope(&user.username)
-                        && v.payload.semester == *semester
-                        && v.payload.stage == runtime.stage
-                })
-                .map(|v| CampusRuntime::cache_snapshot(v.payload))
+            find_semester_schedule_cache(
+                &runtime.cache_path,
+                &user.username,
+                runtime.stage,
+                Some(semester),
+            )
+            .map(|candidate| CampusRuntime::cache_snapshot(candidate.payload))
         });
+    let snapshot = match (memory_snapshot, disk_snapshot) {
+        (Some(mem), Some(disk)) => {
+            if disk.payload.generated_at > mem.payload.generated_at {
+                runtime.semester_schedule_snapshot = Some(disk.clone());
+                Some(disk)
+            } else {
+                Some(mem)
+            }
+        }
+        (Some(mem), None) => Some(mem),
+        (None, Some(disk)) => Some(disk),
+        (None, None) => None,
+    };
     if let Some(snapshot) = snapshot {
         let report = runtime.map_semester_schedule_snapshot_raw(&snapshot)?;
         let (_, state) = storage(runtime, &report)?;

@@ -1106,3 +1106,61 @@ fn sensitive_field(name: &str) -> bool {
         || name == "id"
         || name == "user_mac"
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn usereg_csrf_and_device_target_validation() {
+        assert!(UseregCsrfToken::new("").is_err());
+        assert!(UseregCsrfToken::new("bad token").is_err());
+        let csrf = UseregCsrfToken::new("csrf_tok_123").unwrap();
+        assert_eq!(csrf.as_str(), "csrf_tok_123");
+        assert!(!format!("{csrf:?}").contains("csrf_tok_123"));
+
+        assert!(UseregDeviceTarget::new("", "aa:bb:cc:dd:ee:ff").is_err());
+        assert!(UseregDeviceTarget::new("abc", "aa:bb:cc:dd:ee:ff").is_err());
+        let dev = UseregDeviceTarget::new("42", "aa:bb:cc:dd:ee:ff").unwrap();
+        assert_eq!(dev.id(), "42");
+        assert_eq!(dev.user_mac(), "aa:bb:cc:dd:ee:ff");
+    }
+
+    #[test]
+    fn usereg_home_delete_and_login_request_plans() {
+        let profile = UseregProfile::default();
+        let csrf = UseregCsrfToken::new("csrf_abc").unwrap();
+        let dev = UseregDeviceTarget::new("9001", "11:22:33:44:55:66").unwrap();
+
+        let kick = profile.home_delete_request(&csrf, &dev).unwrap();
+        assert_eq!(kick.operation, UseregOperation::HomeDelete);
+        assert_eq!(kick.method, UseregHttpMethod::Post);
+        assert_eq!(kick.path, DEFAULT_HOME_DELETE_PATH);
+        assert_eq!(
+            kick.query,
+            vec![
+                ("id".to_owned(), "9001".to_owned()),
+                ("user_mac".to_owned(), "11:22:33:44:55:66".to_owned()),
+            ]
+        );
+        assert_eq!(kick.form, vec![("_csrf-8800".to_owned(), "csrf_abc".to_owned())]);
+        profile.validate_request(&kick).unwrap();
+        let kick_dbg = format!("{kick:?}");
+        assert!(!kick_dbg.contains("csrf_abc"));
+        assert!(!kick_dbg.contains("11:22:33:44:55:66"));
+
+        assert!(profile
+            .login_request_with_password(&csrf, "", "encpw", "1234", None)
+            .is_err());
+        let login = profile
+            .login_request_with_password(&csrf, "alice", "encpw", "1234", Some("654321"))
+            .unwrap();
+        assert_eq!(login.operation, UseregOperation::Login);
+        assert_eq!(login.method, UseregHttpMethod::Post);
+        assert_eq!(login.path, DEFAULT_LOGIN_PATH);
+        profile.validate_request(&login).unwrap();
+        let login_dbg = format!("{login:?}");
+        assert!(!login_dbg.contains("encpw"));
+        assert!(!login_dbg.contains("654321"));
+    }
+}

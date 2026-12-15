@@ -2824,7 +2824,7 @@ pub struct LearnDiscussionListDto {
 
 /// A course's three student homework buckets, with only temporary selectors.
 /// Upstream assignment IDs and action URLs never cross the bridge.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct LearnHomeworkDto {
     pub selector: String,
     pub title: String,
@@ -2834,9 +2834,15 @@ pub struct LearnHomeworkDto {
     pub submitted_at: Option<String>,
     pub graded_at: Option<String>,
     pub detail_available: bool,
+    pub grade: Option<f64>,
+    pub grade_level: Option<String>,
+    pub grade_display: Option<String>,
+    pub grader_name: Option<String>,
+    pub grade_content: Option<String>,
+    pub is_late_submission: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct LearnHomeworkListDto {
     pub course_id: String,
     pub items: Vec<LearnHomeworkDto>,
@@ -2852,12 +2858,18 @@ pub struct LearnHomeworkAttachmentDto {
     pub size: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct LearnHomeworkDetailDto {
     pub selector: String,
     pub description: Option<String>,
     pub answer_content: Option<String>,
     pub submitted_content: Option<String>,
+    pub grade: Option<f64>,
+    pub grade_level: Option<String>,
+    pub grade_display: Option<String>,
+    pub grader_name: Option<String>,
+    pub grade_content: Option<String>,
+    pub graded_at: Option<String>,
     pub attachments: Vec<LearnHomeworkAttachmentDto>,
     pub generated_at: String,
     pub source: String,
@@ -4172,6 +4184,7 @@ pub struct CampusRuntime {
     recovery_only_pending_second_factor: bool,
     portal_password_required: bool,
     last_error: Option<String>,
+    last_raw_error: Option<String>,
     last_info_failure_code: Option<&'static str>,
     // Keep the source-owned fixed diagnostic for the public SDK adapter; the
     // legacy bridge still receives only its compatibility error string.
@@ -5255,6 +5268,7 @@ impl CampusRuntime {
             recovery_only_pending_second_factor: false,
             portal_password_required: false,
             last_error: None,
+            last_raw_error: None,
             last_info_failure_code: None,
             last_usereg_failure_code: None,
             last_assessment_failure_code: None,
@@ -7287,7 +7301,7 @@ impl CampusRuntime {
                 // bounded scanner below can still recover a valid calendar
                 // from an earlier installation without guessing from today.
                 let resolved_semester = self.resolve_schedule_cache_semester(&user);
-                let mut candidate = self
+                let memory_candidate = self
                     .semester_schedule_snapshot
                     .clone()
                     .filter(|snapshot| {
@@ -7303,48 +7317,47 @@ impl CampusRuntime {
                         path: None,
                     });
 
-                if candidate.is_none() {
-                    if let Some(semester) = resolved_semester.as_deref() {
-                        let path = academic_schedule_cache_path(
-                            &self.cache_path,
-                            &user.username,
-                            semester,
-                            self.stage,
-                        );
-                        let cache = JsonFileCache::<SemesterScheduleCachePayload>::new(
-                            &path,
-                            SEMESTER_SCHEDULE_CACHE_SCHEMA_VERSION,
-                            SEMESTER_SCHEDULE_CACHE_SERVICE,
-                        );
-                        match cache.read() {
-                            Ok(Some(envelope))
-                                if schedule_cache_matches_context(
-                                    &envelope.payload,
-                                    &user.username,
-                                    &configured_semester,
-                                    self.stage,
-                                ) =>
-                            {
-                                candidate = Some(SemesterScheduleCacheCandidate {
-                                    payload: envelope.payload,
-                                    path: Some(path),
-                                });
-                            }
-                            Ok(Some(_)) | Ok(None) => {}
-                            Err(error) => {
-                                tracing::warn!(
-                                    target: "thukit::storage",
-                                    event = "semester_schedule_cache_read_failed",
-                                    reason = "cache_unavailable",
-                                    error = %error
-                                );
-                            }
+                let mut disk_candidate = None;
+                if let Some(semester) = resolved_semester.as_deref() {
+                    let path = academic_schedule_cache_path(
+                        &self.cache_path,
+                        &user.username,
+                        semester,
+                        self.stage,
+                    );
+                    let cache = JsonFileCache::<SemesterScheduleCachePayload>::new(
+                        &path,
+                        SEMESTER_SCHEDULE_CACHE_SCHEMA_VERSION,
+                        SEMESTER_SCHEDULE_CACHE_SERVICE,
+                    );
+                    match cache.read() {
+                        Ok(Some(envelope))
+                            if schedule_cache_matches_context(
+                                &envelope.payload,
+                                &user.username,
+                                &configured_semester,
+                                self.stage,
+                            ) =>
+                        {
+                            disk_candidate = Some(SemesterScheduleCacheCandidate {
+                                payload: envelope.payload,
+                                path: Some(path),
+                            });
+                        }
+                        Ok(Some(_)) | Ok(None) => {}
+                        Err(error) => {
+                            tracing::warn!(
+                                target: "thukit::storage",
+                                event = "semester_schedule_cache_read_failed",
+                                reason = "cache_unavailable",
+                                error = %error
+                            );
                         }
                     }
                 }
 
-                if candidate.is_none() {
-                    candidate = find_semester_schedule_cache(
+                if disk_candidate.is_none() {
+                    disk_candidate = find_semester_schedule_cache(
                         &self.cache_path,
                         &user.username,
                         self.stage,
@@ -7356,6 +7369,19 @@ impl CampusRuntime {
                     );
                 }
 
+                let candidate = match (memory_candidate, disk_candidate) {
+                    (Some(mem), Some(disk)) => {
+                        if disk.payload.generated_at > mem.payload.generated_at {
+                            Some(disk)
+                        } else {
+                            Some(mem)
+                        }
+                    }
+                    (Some(mem), None) => Some(mem),
+                    (None, Some(disk)) => Some(disk),
+                    (None, None) => None,
+                };
+
                 if let Some(candidate) = candidate {
                     self.adopt_schedule_cache_context(&candidate.payload);
                     let expected_path = academic_schedule_cache_path(
@@ -7364,7 +7390,11 @@ impl CampusRuntime {
                         &candidate.payload.semester,
                         self.stage,
                     );
-                    if candidate.path.as_deref() != Some(expected_path.as_path()) {
+                    if candidate
+                        .path
+                        .as_deref()
+                        .is_some_and(|path| path != expected_path.as_path())
+                    {
                         // A valid legacy cache is migrated only after all
                         // account/stage/semester/event checks above pass.
                         // Failure to migrate never turns a usable read into a
@@ -22289,8 +22319,15 @@ impl CampusRuntime {
         self.last_library_failure_code
     }
 
+    /// Returns the raw unsanitized error string captured before `public_error`
+    /// mapping, for crate-internal CLI validation diagnostics only.
+    pub(crate) fn last_raw_error(&self) -> Option<&str> {
+        self.last_raw_error.as_deref()
+    }
+
     fn record_error(&mut self, error: impl std::fmt::Display) -> String {
         let raw = error.to_string();
+        self.last_raw_error = Some(raw.clone());
         let message = public_error(raw);
         self.last_error = Some(message.clone());
         message
@@ -30222,5 +30259,249 @@ mod cloud_transfer_tests {
         // Existing positive counts are preserved
         assert_eq!(areas[1].total_count, Some(500));
         assert_eq!(areas[1].available_count, Some(120));
+    }
+}
+
+#[cfg(test)]
+mod semester_schedule_cache_sync_tests {
+    use super::*;
+    use crate::{CampusOverviewDto, ScheduleKind};
+
+    fn make_schedule_payload(
+        username: &str,
+        semester: &str,
+        stage: AcademicStage,
+        first_day: NaiveDate,
+        last_day: NaiveDate,
+        generated_at: DateTime<Utc>,
+        title: &str,
+        starts_at: DateTime<Utc>,
+    ) -> SemesterScheduleCachePayload {
+        SemesterScheduleCachePayload {
+            account_scope: cache_account_scope(username),
+            semester: semester.to_owned(),
+            stage,
+            first_day,
+            last_day,
+            generated_at,
+            events: vec![ScheduleItem {
+                id: Uuid::new_v4(),
+                title: title.to_owned(),
+                kind: ScheduleKind::Course,
+                starts_at,
+                ends_at: Some(starts_at + chrono::Duration::minutes(95)),
+                all_day: false,
+                location: Some("六教 6A101".to_owned()),
+                course_id: None,
+                description: None,
+            }],
+        }
+    }
+
+    fn make_test_runtime(
+        base: &Path,
+        username: &str,
+        semester: &str,
+        stage: AcademicStage,
+    ) -> CampusRuntime {
+        let cache_dir = base.join("cache");
+        fs::create_dir_all(&cache_dir).unwrap();
+        let cache_file = cache_dir.join("thukit-cache.json");
+        let mut runtime = CampusRuntime::new_with_stage_mode(
+            semester.to_owned(),
+            stage == AcademicStage::Graduate,
+            cache_file.to_string_lossy().into_owned(),
+            false,
+            false,
+            Some(base.to_path_buf()),
+            None,
+        )
+        .expect("test runtime should construct");
+        runtime.resume_account_metadata = Some(
+            crate::session_persistence::ResumeAccountMetadata::new_with_stage_selection(
+                username,
+                Some(stage),
+                Some(&runtime.fingerprint),
+                false,
+                true,
+            )
+            .expect("resume metadata should construct"),
+        );
+        runtime
+    }
+
+    #[tokio::test]
+    async fn load_semester_schedule_adopts_fresher_disk_cache_over_in_memory_snapshot() {
+        let base = std::env::temp_dir().join(format!("thukit-schedule-sync-{}", Uuid::new_v4()));
+        let username = "2023010001";
+        let semester = "2025-2026-2";
+        let stage = AcademicStage::Undergraduate;
+        let mut runtime = make_test_runtime(&base, username, semester, stage);
+
+        let now = Utc::now();
+        let tz = FixedOffset::east_opt(8 * 3600).unwrap();
+        let today = now.with_timezone(&tz).date_naive();
+        let monday = today - chrono::Duration::days(i64::from(today.weekday().num_days_from_monday()));
+        let first_day = monday - chrono::Duration::days(14);
+        let last_day = monday + chrono::Duration::days(112);
+
+        let older_payload = make_schedule_payload(
+            username,
+            semester,
+            stage,
+            first_day,
+            last_day,
+            now - chrono::Duration::seconds(120),
+            "Stale Memory Class",
+            now + chrono::Duration::hours(2),
+        );
+        runtime.semester_schedule_snapshot = Some(CampusRuntime::cache_snapshot(older_payload));
+
+        let fresher_payload = make_schedule_payload(
+            username,
+            semester,
+            stage,
+            first_day,
+            last_day,
+            now - chrono::Duration::seconds(5),
+            "Fresh Disk Class",
+            now + chrono::Duration::hours(1),
+        );
+        let disk_path =
+            academic_schedule_cache_path(&runtime.cache_path, username, semester, stage);
+        let disk_cache = JsonFileCache::<SemesterScheduleCachePayload>::new(
+            &disk_path,
+            SEMESTER_SCHEDULE_CACHE_SCHEMA_VERSION,
+            SEMESTER_SCHEDULE_CACHE_SERVICE,
+        );
+        disk_cache
+            .write(&fresher_payload)
+            .expect("write fresher disk schedule cache");
+
+        let loaded = runtime
+            .load_semester_schedule_with_policy(RuntimeReadPolicy::CacheOnly)
+            .await
+            .expect("should load fresher disk schedule");
+        assert_eq!(loaded.source, "cache");
+        assert_eq!(loaded.status, "ready");
+        assert_eq!(loaded.events.len(), 1);
+        assert_eq!(loaded.events[0].title, "Fresh Disk Class");
+        assert_eq!(
+            runtime
+                .semester_schedule_snapshot
+                .as_ref()
+                .map(|s| s.payload.generated_at),
+            Some(fresher_payload.generated_at)
+        );
+
+        // If disk is later replaced with an older payload, the newer in-memory snapshot wins.
+        let older_disk_payload = make_schedule_payload(
+            username,
+            semester,
+            stage,
+            first_day,
+            last_day,
+            now - chrono::Duration::seconds(300),
+            "Very Old Disk Class",
+            now + chrono::Duration::hours(3),
+        );
+        disk_cache
+            .write(&older_disk_payload)
+            .expect("write older disk schedule cache");
+
+        let loaded_again = runtime
+            .load_semester_schedule_with_policy(RuntimeReadPolicy::CacheOnly)
+            .await
+            .expect("should keep newer in-memory schedule");
+        assert_eq!(loaded_again.events.len(), 1);
+        assert_eq!(loaded_again.events[0].title, "Fresh Disk Class");
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn overlay_overview_adopts_fresher_disk_schedule_over_in_memory_snapshot() {
+        let base = std::env::temp_dir().join(format!("thukit-overlay-sync-{}", Uuid::new_v4()));
+        let username = "2023010002";
+        let semester = "2025-2026-2";
+        let stage = AcademicStage::Undergraduate;
+        let mut runtime = make_test_runtime(&base, username, semester, stage);
+
+        let now = Utc::now();
+        let tz = FixedOffset::east_opt(8 * 3600).unwrap();
+        let today = now.with_timezone(&tz).date_naive();
+        let monday = today - chrono::Duration::days(i64::from(today.weekday().num_days_from_monday()));
+        let first_day = monday - chrono::Duration::days(14);
+        let last_day = monday + chrono::Duration::days(112);
+
+        let older_payload = make_schedule_payload(
+            username,
+            semester,
+            stage,
+            first_day,
+            last_day,
+            now - chrono::Duration::seconds(120),
+            "Stale Memory Next Class",
+            now + chrono::Duration::days(1),
+        );
+        runtime.semester_schedule_snapshot = Some(CampusRuntime::cache_snapshot(older_payload));
+
+        let fresher_payload = make_schedule_payload(
+            username,
+            semester,
+            stage,
+            first_day,
+            last_day,
+            now - chrono::Duration::seconds(5),
+            "Fresh Disk Next Class",
+            now + chrono::Duration::days(1) + chrono::Duration::minutes(30),
+        );
+        let disk_path =
+            academic_schedule_cache_path(&runtime.cache_path, username, semester, stage);
+        let disk_cache = JsonFileCache::<SemesterScheduleCachePayload>::new(
+            &disk_path,
+            SEMESTER_SCHEDULE_CACHE_SCHEMA_VERSION,
+            SEMESTER_SCHEDULE_CACHE_SERVICE,
+        );
+        disk_cache
+            .write(&fresher_payload)
+            .expect("write fresher disk schedule cache");
+
+        let date_str = today.format("%Y-%m-%d").to_string();
+        let facade = CampusOverviewFacadeDto {
+            requested_date: date_str.clone(),
+            source: "cache".to_owned(),
+            status: "ready".to_owned(),
+            overview: Some(CampusOverviewDto {
+                date: date_str,
+                generated_at: now.to_rfc3339(),
+                semester: Some(semester.to_owned()),
+                course_count: 1,
+                pending_todo_count: 0,
+                completed_todo_count: 0,
+                today_schedule: Vec::new(),
+                upcoming_todos: Vec::new(),
+                next_schedule: None,
+            }),
+            error: None,
+            section_errors: None,
+        };
+
+        let overlaid = schedule_editor::overlay_overview(&mut runtime, facade)
+            .expect("overlay_overview should succeed");
+        let next = overlaid
+            .overview
+            .and_then(|o| o.next_schedule)
+            .expect("next_schedule should be populated from fresher disk schedule");
+        assert_eq!(next.title, "Fresh Disk Next Class");
+        assert_eq!(
+            runtime
+                .semester_schedule_snapshot
+                .as_ref()
+                .map(|s| s.payload.generated_at),
+            Some(fresher_payload.generated_at)
+        );
+
+        let _ = fs::remove_dir_all(&base);
     }
 }

@@ -798,6 +798,97 @@ fn run_sdk_smoke() -> Result<u8, String> {
                 }
             });
         check("campus_bus_live_or_fallback_json", bus_res);
+
+        let grades_res = handle
+            .registrar_grades()
+            .await
+            .map_err(|e| e.to_string())
+            .map(|res| format!("courses={}", res.data.courses.len()));
+        check("registrar_grades", grades_res);
+
+        let sched_res = handle
+            .registrar_semester_schedule()
+            .await
+            .map_err(|e| e.to_string())
+            .map(|res| format!("semester={}, weeks={}", res.data.semester, res.data.week_count));
+        check("registrar_semester_schedule", sched_res);
+
+        let lib_dir_res = handle
+            .library_directory()
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|res| {
+                if res.data.libraries.is_empty() {
+                    Err("library_directory_empty".into())
+                } else {
+                    Ok(format!("libraries={}", res.data.libraries.len()))
+                }
+            });
+        check("library_directory", lib_dir_res);
+
+        let lib_traffic_res = handle
+            .library_traffic_snapshot_json()
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|raw| {
+                let v: serde_json::Value =
+                    serde_json::from_str(&raw).map_err(|e| format!("invalid_json: {e}"))?;
+                let buildings = v
+                    .get("buildings")
+                    .and_then(|x| x.as_array())
+                    .ok_or("buildings_array_missing")?;
+                if buildings.is_empty() {
+                    Err("library_traffic_buildings_empty".into())
+                } else {
+                    Ok(format!("buildings={}", buildings.len()))
+                }
+            });
+        check("library_traffic_snapshot_json", lib_traffic_res);
+
+        let card_res = handle
+            .campus_card_account()
+            .await
+            .map_err(|e| e.to_string())
+            .map(|res| format!("balance_cents={}", res.data.balance_cents));
+        check("campus_card_account", card_res);
+
+        let elec_res = handle
+            .electricity_remainder()
+            .await
+            .map_err(|e| e.to_string())
+            .map(|res| format!("value={}", res.data.value));
+        check("electricity_remainder", elec_res);
+
+        let hall_cnt_res = handle
+            .info_service_hall_count_json()
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|raw| {
+                let v: serde_json::Value =
+                    serde_json::from_str(&raw).map_err(|e| format!("invalid_json: {e}"))?;
+                if v.is_null() {
+                    Err("service_hall_count_null".into())
+                } else {
+                    Ok("json_ok".into())
+                }
+            });
+        check("info_service_hall_count_json", hall_cnt_res);
+
+        let fin_res = handle
+            .bank_finance_comprehensive_summary_json()
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|raw| {
+                let v: serde_json::Value =
+                    serde_json::from_str(&raw).map_err(|e| format!("invalid_json: {e}"))?;
+                let obj = v.as_object().ok_or("expected_json_object")?;
+                if obj.is_empty() {
+                    Err("finance_summary_empty".into())
+                } else {
+                    Ok(format!("fields={}", obj.len()))
+                }
+            });
+        check("bank_finance_comprehensive_summary_json", fin_res);
     });
 
     println!(

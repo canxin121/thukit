@@ -755,6 +755,7 @@ impl SportsWriteAdapter {
     /// rather than an empty image.
     pub async fn read_captcha(&self) -> Result<SportsCaptcha, SportsWriteAdapterError> {
         let mut endpoint = self.endpoint(SPORTS_CAPTCHA_PATH)?;
+        let expected_path = endpoint.path().to_owned();
         // The observed client's own cache-buster: a query key with an empty name
         // carrying a small decimal value.
         let stamp = std::time::SystemTime::now()
@@ -783,7 +784,7 @@ impl SportsWriteAdapter {
         if !same_origin(&self.base_url, &final_url) {
             return Err(SportsWriteAdapterError::UnexpectedOrigin);
         }
-        if !path_within_base(&self.base_url, &final_url) || final_url.path() != SPORTS_CAPTCHA_PATH
+        if !path_within_base(&self.base_url, &final_url) || final_url.path() != expected_path
         {
             return Err(SportsWriteAdapterError::UnexpectedPath);
         }
@@ -1633,5 +1634,119 @@ impl SportsWriteAdapter {
             None => SportsWriteOutcome::Unrecognized,
         };
         Ok(VenueCancelReserveReceipt { outcome, code })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sports_phone_and_captcha_validate_and_redact_debug() {
+        assert_eq!(SportsPhone::new("").unwrap_err(), SportsWriteError::EmptyPhone);
+        assert_eq!(SportsPhone::new("12345").unwrap_err(), SportsWriteError::PhoneInvalid);
+        assert_eq!(SportsPhone::new("1380013800\n").unwrap_err(), SportsWriteError::PhoneInvalid);
+        let phone = SportsPhone::new("13800138000").unwrap();
+        assert_eq!(phone.expose(), "13800138000");
+        assert!(!format!("{phone:?}").contains("13800138000"));
+
+        assert_eq!(SportsCaptchaCode::new("   ").unwrap_err(), SportsWriteError::EmptyCaptcha);
+        assert_eq!(
+            SportsCaptchaCode::new(&"a".repeat(MAX_SPORTS_CAPTCHA_CHARS + 1)).unwrap_err(),
+            SportsWriteError::CaptchaInvalid
+        );
+        let captcha = SportsCaptchaCode::new("Ab3d").unwrap();
+        assert_eq!(captcha.expose(), "Ab3d");
+        assert!(!format!("{captcha:?}").contains("Ab3d"));
+    }
+
+    #[test]
+    fn sports_write_profile_order_unsubscribe_and_update_phone_plans() {
+        let profile = SportsWriteProfile::new();
+        let phone = SportsPhone::new("13800138000").unwrap();
+        let captcha = SportsCaptchaCode::new("1234").unwrap();
+
+        let err = profile
+            .order_request("43", phone, "101", "202", "2026-12-20", captcha, "abcdef12-34")
+            .unwrap_err();
+        assert_eq!(
+            err,
+            SportsWriteError::CostAboveLocalCeiling {
+                cost: 43,
+                max: SPORTS_MAX_SINGLE_PAYMENT_COST,
+            }
+        );
+
+        let phone = SportsPhone::new("13800138000").unwrap();
+        let captcha = SportsCaptchaCode::new("1234").unwrap();
+        assert_eq!(
+            profile
+                .order_request("20", phone, "101", "202", "2026-12-20", captcha, "not-a-hex-hash")
+                .unwrap_err(),
+            SportsWriteError::InvalidBookingHash
+        );
+
+        let phone = SportsPhone::new("13800138000").unwrap();
+        let captcha = SportsCaptchaCode::new("1234").unwrap();
+        let order = profile
+            .order_request("42", phone, "101", "202", "2026-12-20", captcha, "abcdef12-34")
+            .unwrap();
+        assert!(order.is_order());
+        assert_eq!(order.path(), SPORTS_MAKE_ORDER_PATH);
+        assert_eq!(order.query(), SPORTS_MAKE_ORDER_QUERY);
+        assert_eq!(order.body_fields().len(), 13);
+        let body = order.body();
+        assert!(body.iter().any(|(k, v)| *k == ORDER_FIELD_ALL_FIELD_TIME && v == "abcdef12-34#2026-12-20"));
+        assert!(!format!("{order:?}").contains("13800138000"));
+        assert!(!format!("{order:?}").contains("1234"));
+
+        let unsub = profile.unsubscribe_request("900123").unwrap();
+        assert!(!unsub.is_order());
+        assert_eq!(unsub.path(), SPORTS_BOOK_ACTION_PATH);
+        assert_eq!(unsub.query(), SPORTS_UNSUBSCRIBE_QUERY);
+        assert_eq!(unsub.body_fields(), vec![UNSUBSCRIBE_FIELD_BOOK_ID]);
+
+        let phone = SportsPhone::new("13912345678").unwrap();
+        let upd = profile.update_phone_request(phone, "2024000001").unwrap();
+        assert_eq!(upd.path(), SPORTS_BOOK_ACTION_PATH);
+        assert!(upd.query().contains("cell_phone=13912345678"));
+        assert!(upd.query().contains("gzzh=2024000001"));
+        assert!(upd.body_fields().is_empty());
+    }
+
+    #[test]
+    fn sports_classifiers_and_receipt_titles() {
+        assert_eq!(classify_order_answer(r#"{"msg":"预定成功"}"#), SportsWriteOutcome::Accepted);
+        assert_eq!(classify_order_answer(r#"{"msg":"验证码错误"}"#), SportsWriteOutcome::Refused);
+        assert_eq!(classify_order_answer(""), SportsWriteOutcome::Unrecognized);
+        assert_eq!(classify_order_answer(r#"{"other":1}"#), SportsWriteOutcome::Unrecognized);
+        assert_eq!(classify_order_answer("not-json"), SportsWriteOutcome::Unrecognized);
+
+        assert_eq!(classify_unconfirmed_only(""), SportsWriteOutcome::Accepted);
+        assert_eq!(classify_unconfirmed_only("OK"), SportsWriteOutcome::Accepted);
+        assert_eq!(classify_unconfirmed_only(r#"{"status":1}"#), SportsWriteOutcome::Accepted);
+        assert_eq!(classify_unconfirmed_only(r#"{"success":true}"#), SportsWriteOutcome::Accepted);
+        assert_eq!(classify_unconfirmed_only(r#"{"result":"success"}"#), SportsWriteOutcome::Accepted);
+        assert_eq!(classify_unconfirmed_only(r#"{"status":0}"#), SportsWriteOutcome::Unrecognized);
+        assert_eq!(classify_unconfirmed_only(r#"{"status":1,"error":"boom"}"#), SportsWriteOutcome::Unrecognized);
+
+        for title in VALID_RECEIPT_TITLES {
+            assert!(receipt_title_is_valid(title));
+        }
+        assert!(!receipt_title_is_valid(""));
+        assert!(!receipt_title_is_valid("个人"));
+    }
+
+    #[test]
+    fn captcha_endpoint_resolves_under_webvpn_mapping_prefix() {
+        let base = Url::parse("https://webvpn.tsinghua.edu.cn/http/77726476706e69737468656265737421a5a70f8834396657761d88e29d51367b6a00/").unwrap();
+        let transport = CampusHttpTransport::new("thukit-test/0.1").expect("transport");
+        let adapter = SportsWriteAdapter::try_with_transport(base.clone(), transport).expect("adapter");
+        let endpoint = adapter.endpoint(SPORTS_CAPTCHA_PATH).expect("captcha endpoint");
+        assert_eq!(
+            endpoint.path(),
+            "/http/77726476706e69737468656265737421a5a70f8834396657761d88e29d51367b6a00/Kaptcha.jpg"
+        );
+        assert!(path_within_base(&base, &endpoint));
     }
 }

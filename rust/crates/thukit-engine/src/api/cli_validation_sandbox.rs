@@ -536,17 +536,22 @@ async fn run_campus_extras_regulations(runtime: &mut CampusRuntime) -> Result<Ou
 async fn run_campus_extras_buildings(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
     let settled = runtime
         .bootstrap_tsinghua_sso_url(crate::campus_extras_read::TEACHING_BUILDING_ROOMS_URL)
-        .await;
-    let url = settled
-        .as_ref()
-        .map(|u| u.as_str())
-        .unwrap_or(crate::campus_extras_read::TEACHING_BUILDING_ROOMS_URL);
+        .await
+        .ok_or_else(|| "campus_extras_buildings_sso_failed".to_owned())?;
     let adapter =
         crate::campus_extras_read::CampusExtrasAdapter::new(runtime.identity.transport().clone());
     let overview = adapter
-        .fetch_teaching_building_rooms_overview_from(url)
+        .fetch_teaching_building_rooms_overview_from(settled.as_str())
         .await
-        .map_err(|_| "campus_extras_buildings_failed".to_owned())?;
+        .map_err(|e| format!("campus_extras_buildings_failed: {e}"))?;
+    if overview.requires_sso {
+        return Err("campus_extras_buildings_requires_sso".to_owned());
+    }
+    if overview.buildings.is_empty() {
+        // jxlytj.tsinghua.edu.cn serves a client-side SPA shell after SSO without
+        // static `.building-card` HTML; never report Passed(Some(0)) as a false green.
+        return Ok(Outcome::Skipped("campus_extras_buildings_spa_no_static_cards"));
+    }
     Ok(Outcome::Passed(Some(overview.buildings.len())))
 }
 
@@ -556,8 +561,14 @@ async fn run_campus_extras_archive(runtime: &CampusRuntime) -> Result<Outcome, S
     let overview = adapter
         .fetch_archive_destination_overview()
         .await
-        .map_err(|_| "campus_extras_archive_failed".to_owned())?;
-    Ok(Outcome::Passed(Some(overview.query_fields.len())))
+        .map_err(|e| format!("campus_extras_archive_failed: {e}"))?;
+    let has_heading = !overview.heading.trim().is_empty();
+    if overview.query_fields.is_empty() && !has_heading {
+        return Err("campus_extras_archive_empty".to_owned());
+    }
+    Ok(Outcome::Passed(Some(
+        overview.query_fields.len().max(usize::from(has_heading)),
+    )))
 }
 
 async fn run_career_jobs(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
@@ -1616,13 +1627,65 @@ async fn run_finance_comprehensive(runtime: &mut CampusRuntime) -> Result<Outcom
         .load_dorm_fee_info()
         .await
         .map_err(|e| format!("finance_dorm_fee_failed: {e}"))?;
-    // `zxjcx.tsinghua.edu.cn:8081` (stipend) times out over WebVPN off-campus
-    // and `zhjw.cic.tsinghua.edu.cn` (medical insurance) requires its own
-    // registrar-era session; treat those two subqueries as best-effort while
-    // strictly verifying tuition, bank account, dorm fee, and comprehensive
-    // finance summary (`cwcx.tsinghua.edu.cn`).
-    let stipend = runtime.load_stipend_aid_query().await.ok();
-    let insurance = runtime.load_medical_insurance_info().await.ok();
+    // `zxjcx.tsinghua.edu.cn:8081` (stipend) may time out over WebVPN off-campus
+    // and `zhjw.cic.tsinghua.edu.cn` (medical insurance) may require its own
+    // registrar-era/on-campus session; only degrade on network timeout or
+    // campus/session restriction, and propagate parser/contract errors.
+    let is_expected_finance_env_limit = |err: &str| -> bool {
+        let lower = err.to_ascii_lowercase();
+        lower.contains("timed out")
+            || lower.contains("timeout")
+            || lower.contains("http request failed")
+            || lower.contains("transport failed")
+            || lower.contains("connect")
+            || lower.contains("dns")
+            || lower.contains("network")
+            || lower.contains("unexpected http status 401")
+            || lower.contains("unexpected http status 403")
+            || lower.contains("unexpected http status 502")
+            || lower.contains("unexpected http status 504")
+            || lower.contains("403")
+            || lower.contains("401")
+            || lower.contains("session")
+            || err.contains("超时")
+            || err.contains("网络")
+            || err.contains("校内")
+            || err.contains("登录")
+            || err.contains("会话")
+            || err.contains("权限")
+    };
+    let stipend = match runtime.load_stipend_aid_query().await {
+        Ok(v) => Some(v),
+        Err(e)
+            if is_expected_finance_env_limit(runtime.last_raw_error().unwrap_or(&e))
+                || is_expected_finance_env_limit(&e) =>
+        {
+            None
+        }
+        Err(e) => {
+            return Err(format!(
+                "finance_stipend_aid_failed: {} (raw: {})",
+                e,
+                runtime.last_raw_error().unwrap_or("")
+            ))
+        }
+    };
+    let insurance = match runtime.load_medical_insurance_info().await {
+        Ok(v) => Some(v),
+        Err(e)
+            if is_expected_finance_env_limit(runtime.last_raw_error().unwrap_or(&e))
+                || is_expected_finance_env_limit(&e) =>
+        {
+            None
+        }
+        Err(e) => {
+            return Err(format!(
+                "finance_medical_insurance_failed: {} (raw: {})",
+                e,
+                runtime.last_raw_error().unwrap_or("")
+            ))
+        }
+    };
     let summary = runtime
         .load_finance_comprehensive_summary()
         .await
