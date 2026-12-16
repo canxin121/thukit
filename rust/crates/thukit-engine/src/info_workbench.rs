@@ -1344,6 +1344,26 @@ fn inspect_envelope(
     Ok(())
 }
 
+/// Returns `true` when a 200 OK workbench/portal response body is actually a
+/// login HTML page or a JSON envelope signaling an expired/missing INFO session
+/// (e.g. `{"result":"error","msg":"请先登录"}`).
+pub(crate) fn looks_like_workbench_login_response(body: &str) -> bool {
+    let trimmed = body.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    if matches!(classify_html(trimmed), Some(HtmlClass::LoginPage)) {
+        return true;
+    }
+    let Ok(Value::Object(root)) = serde_json::from_str::<Value>(trimmed) else {
+        return false;
+    };
+    matches!(
+        inspect_envelope(&root, "login_probe"),
+        Err(InfoWorkbenchError::LoginRequired)
+    )
+}
+
 fn classify_business_failure(root: &Map<String, Value>, fallback: &str) -> InfoWorkbenchError {
     let message = business_message(root, fallback);
     let has_login = ["msg", "message", "error"].iter().any(|field| {
@@ -4647,5 +4667,20 @@ mod tests {
         assert!(!tabs.show_services);
         assert!(!tabs.show_personal);
         assert_eq!(tabs.raw_flags.get("dwh").and_then(Value::as_str), Some("001"));
+    }
+    #[test]
+    fn detects_workbench_login_required_payloads_for_retry() {
+        assert!(looks_like_workbench_login_response(
+            r#"{"result":"error","msg":"请先登录"}"#
+        ));
+        assert!(looks_like_workbench_login_response(
+            r#"{"success":false,"message":"session expired, please login"}"#
+        ));
+        assert!(!looks_like_workbench_login_response(
+            r#"{"result":"success","object":[]}"#
+        ));
+        assert!(!looks_like_workbench_login_response(
+            r#"{"result":"error","msg":"暂无数据"}"#
+        ));
     }
 }

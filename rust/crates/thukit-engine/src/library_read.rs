@@ -33,7 +33,7 @@ pub const LIBRARY_SOCKET_STATUS_HOST: &str = "app.cs.tsinghua.edu.cn";
 pub const LIBRARY_SOCKET_STATUS_PATH: &str = "/api/socket";
 /// Target service reached through the INFO/WebVPN roaming handoff. The
 /// WebVPN mapping host and path remain opaque to this module.
-pub const LIBRARY_WEBVPN_TARGET_HOST: &str = "seat.lib.tsinghua.cn";
+pub const LIBRARY_WEBVPN_TARGET_HOST: &str = "seat.lib.tsinghua.edu.cn";
 pub const LIBRARY_HOME_PATH: &str = "/home/web/f_second";
 
 /// Every plan is executed through the caller's already-established INFO

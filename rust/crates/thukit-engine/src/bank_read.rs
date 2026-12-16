@@ -64,10 +64,19 @@ pub const FOUNDATION_BANK_WEBVPN_TARGET: &str = "C1ADD6B60D050B64E0C7B8F195CE89E
 /// The graduate-income host's WebVPN roaming selector.
 pub const GRADUATE_INCOME_WEBVPN_TARGET: &str = "C0AE458CEACD0912982A09DDF0C136DA";
 
-/// The payroll year-form endpoint behind the selector above.
+/// The payroll login/year-list endpoint behind the selector above.
+/// Live verification shows `GET /yhdfcx/search.do` throws HTTP 500 NPE while
+/// `GET /yhdfcx/login.do` returns the year selector form; `POST /yhdfcx/search.do`
+/// queries the receipts.
+pub const BANK_LOGIN_PATH: &str = "/yhdfcx/login.do";
+
+/// The education-foundation payroll login/year-list endpoint.
+pub const FOUNDATION_BANK_LOGIN_PATH: &str = "/yhdfcx_jjh/login.do";
+
+/// The payroll receipt query endpoint behind the selector above.
 pub const BANK_SEARCH_PATH: &str = "/yhdfcx/search.do";
 
-/// The education-foundation payroll year-form endpoint.
+/// The education-foundation payroll receipt query endpoint.
 pub const FOUNDATION_BANK_SEARCH_PATH: &str = "/yhdfcx_jjh/search.do";
 
 /// The graduate-income list endpoint.
@@ -179,7 +188,15 @@ impl BankLedger {
         }
     }
 
-    /// The year-form path that names this ledger's years.
+    /// The login/year-selector page path that lists this ledger's years.
+    pub const fn login_path(self) -> &'static str {
+        match self {
+            Self::Main => BANK_LOGIN_PATH,
+            Self::Foundation => FOUNDATION_BANK_LOGIN_PATH,
+        }
+    }
+
+    /// The receipt-query POST path for this ledger.
     pub const fn search_path(self) -> &'static str {
         match self {
             Self::Main => BANK_SEARCH_PATH,
@@ -227,7 +244,7 @@ impl BankPaymentProfile {
         BankPaymentRequestPlan {
             operation: BankPaymentOperation::ReadYears,
             method: BankPaymentMethod::Get,
-            path: ledger.search_path(),
+            path: ledger.login_path(),
             query: "",
             form: String::new(),
             webvpn_target: ledger.webvpn_target(),
@@ -798,22 +815,43 @@ impl BankPaymentAdapter {
     }
 
     pub async fn read_ledger_with_proof(&self) -> Result<BankPaymentRead, BankPaymentAdapterError> {
-        let years = self.read_years().await?;
-        let batch_size = years.len().div_ceil(MAX_YEAR_BATCHES).max(1);
+        let years_plan = self.profile.years_request(self.ledger);
+        let initial_body = self.execute(&years_plan).await?;
+        let years =
+            parse_bank_years_html(&initial_body).map_err(BankPaymentAdapter::map_parse_error)?;
         let mut months: Vec<BankReceiptMonth> = Vec::new();
-        let mut batches = 0usize;
-        for batch in years.chunks(batch_size) {
-            batches += 1;
-            if batches > MAX_YEAR_BATCHES {
-                return Err(BankPaymentAdapterError::Parse(
-                    BankPaymentParseError::TooManyYears,
-                ));
+        if years.is_empty() {
+            match parse_bank_receipts_html(&initial_body) {
+                Ok(parsed) => months.extend(parsed.months),
+                Err(BankPaymentParseError::NoMonths) => {}
+                Err(error) => return Err(BankPaymentAdapter::map_parse_error(error)),
             }
-            let plan = self.profile.receipts_request(self.ledger, batch);
-            let body = self.execute(&plan).await?;
-            let parsed =
-                parse_bank_receipts_html(&body).map_err(BankPaymentAdapter::map_parse_error)?;
-            months.extend(parsed.months);
+        } else {
+            let batch_size = years.len().div_ceil(MAX_YEAR_BATCHES).max(1);
+            let mut batches = 0usize;
+            for batch in years.chunks(batch_size) {
+                batches += 1;
+                if batches > MAX_YEAR_BATCHES {
+                    return Err(BankPaymentAdapterError::Parse(
+                        BankPaymentParseError::TooManyYears,
+                    ));
+                }
+                let plan = self.profile.receipts_request(self.ledger, batch);
+                let body = self.execute(&plan).await?;
+                match parse_bank_receipts_html(&body) {
+                    Ok(parsed) => months.extend(parsed.months),
+                    Err(BankPaymentParseError::NoMonths) => {
+                        // A year batch with no payroll entries is normal; continue
+                        // walking remaining batches instead of aborting the whole read.
+                    }
+                    Err(error) => return Err(BankPaymentAdapter::map_parse_error(error)),
+                }
+            }
+            if months.is_empty() {
+                if let Ok(parsed) = parse_bank_receipts_html(&initial_body) {
+                    months.extend(parsed.months);
+                }
+            }
         }
         if months.len() > MAX_MONTHS {
             return Err(BankPaymentAdapterError::Parse(
@@ -1210,13 +1248,30 @@ fn guard_page(html: &str) -> Result<&str, BankPaymentParseError> {
 /// remains in the markup.
 pub fn parse_bank_years_html(html: &str) -> Result<Vec<String>, BankPaymentParseError> {
     let trimmed = guard_page(html)?;
+    let mut year_select_options = Vec::new();
+    for select in campus_html::scan(trimmed, "select")? {
+        let name = select.attr("name").unwrap_or_default().to_ascii_lowercase();
+        let id = select.attr("id").unwrap_or_default().to_ascii_lowercase();
+        if name.contains("year") || id.contains("year") || name == "nd" || name == "nf" {
+            year_select_options.extend(campus_html::scan(select.inner(), "option")?);
+        }
+    }
+    let options = if year_select_options.is_empty() {
+        campus_html::scan(trimmed, "option")?
+    } else {
+        year_select_options
+    };
     let mut years = Vec::new();
-    for option in campus_html::scan(trimmed, "option")? {
+    for option in options {
         let Some(value) = option.attr("value") else {
             continue;
         };
         let value = value.trim();
-        if value.is_empty() || value.chars().any(char::is_control) || value.len() > 32 {
+        if value.is_empty()
+            || value.chars().any(char::is_control)
+            || value.len() > 32
+            || matches!(value, "全部" | "请选择" | "all" | "ALL" | "--" | "-")
+        {
             continue;
         }
         if years.iter().any(|existing| existing == value) {
@@ -1239,53 +1294,111 @@ pub fn parse_bank_years_html(html: &str) -> Result<Vec<String>, BankPaymentParse
 pub fn parse_bank_receipts_html(html: &str) -> Result<BankPaymentLedger, BankPaymentParseError> {
     let trimmed = guard_page(html)?;
     let mut headings = Vec::new();
-    for strong in campus_html::scan(trimmed, "strong")? {
-        if let Some(month) = month_from_heading(&strong.text()) {
-            headings.push(month);
+    for tag in ["strong", "b", "h3", "h4", "caption"] {
+        for elem in campus_html::scan(trimmed, tag)? {
+            if let Some(month) = month_from_heading(&elem.text()) {
+                headings.push(month);
+            }
+        }
+        if !headings.is_empty() {
+            break;
         }
     }
-    let tables: Vec<RawElement> = campus_html::scan(trimmed, "table")?
-        .into_iter()
-        .filter(|table| receipt_header_positions(table).is_some())
-        .collect();
+    let mut tables = Vec::new();
+    collect_receipt_tables(trimmed, &mut tables, 0)?;
     if headings.is_empty() && tables.is_empty() {
         return Err(BankPaymentParseError::NoMonths);
     }
-    if headings.len() != tables.len() {
+    if !headings.is_empty() && headings.len() != tables.len() {
         return Err(BankPaymentParseError::SectionCountMismatch {
             headings: headings.len(),
             tables: tables.len(),
         });
     }
-    if headings.len() > MAX_MONTHS {
+    let section_count = tables.len();
+    if section_count > MAX_MONTHS {
         return Err(BankPaymentParseError::TooLarge);
     }
-    let mut months = Vec::with_capacity(headings.len());
-    for (index, (month, table)) in headings.into_iter().zip(tables.iter()).enumerate() {
+    let mut months = Vec::with_capacity(section_count);
+    for (index, table) in tables.iter().enumerate() {
         let positions = receipt_header_positions(table)
             .ok_or(BankPaymentParseError::MissingHeader { table: index })?;
         let mut receipts = parse_receipt_rows(table, index, &positions)?;
         // The Reference returns each month's rows in reverse page order.
         receipts.reverse();
+        let month = headings
+            .get(index)
+            .cloned()
+            .or_else(|| infer_month_from_receipts(&receipts))
+            .unwrap_or_else(|| "银行代发".to_owned());
         months.push(BankReceiptMonth { month, receipts });
     }
     Ok(BankPaymentLedger { months })
 }
 
+/// Recursively collects innermost receipt `<table>` elements, skipping outer
+/// legacy Struts layout wrapper tables that merely enclose a data table.
+fn collect_receipt_tables(
+    fragment: &str,
+    out: &mut Vec<RawElement>,
+    depth: usize,
+) -> Result<(), BankPaymentParseError> {
+    if depth > 16 {
+        return Ok(());
+    }
+    for table in campus_html::scan(fragment, "table")? {
+        let before = out.len();
+        let inner = table.inner().to_owned();
+        if inner.to_ascii_lowercase().contains("<table") {
+            collect_receipt_tables(&inner, out, depth + 1)?;
+        }
+        if out.len() == before && receipt_header_positions(&table).is_some() {
+            out.push(table);
+        }
+    }
+    Ok(())
+}
+
+fn infer_month_from_receipts(receipts: &[BankReceiptRow]) -> Option<String> {
+    for row in receipts {
+        let t = row.time.trim();
+        if t.len() >= 7 {
+            let bytes = t.as_bytes();
+            if bytes[0..4].iter().all(u8::is_ascii_digit)
+                && (bytes[4] == b'-' || bytes[4] == b'/')
+                && bytes[5..7].iter().all(u8::is_ascii_digit)
+            {
+                return Some(format!("{}年{}月", &t[0..4], &t[5..7]));
+            }
+        }
+    }
+    None
+}
+
 /// Extracts `yyyy年MM月` from a payroll heading, rejecting anything else.
 ///
-/// The heading ends with the service's own suffix; the text before it must end
-/// with digits after a `年`.  A reworded heading therefore yields no month at
-/// all instead of a slice of unrelated text.
+/// Handles both standard (`2025年03月银行代发结果`) and foundation
+/// (`2025年03月基金会银行代发结果`) headings.
 fn month_from_heading(text: &str) -> Option<String> {
-    let head = text.trim().strip_suffix(MONTH_HEADING_SUFFIX)?.trim();
-    let month = head.strip_suffix('月')?;
-    let (year, month) = month.rsplit_once('年')?;
-    let year = year.trim();
+    let trimmed = text.trim();
+    let head = trimmed
+        .strip_suffix(MONTH_HEADING_SUFFIX)
+        .map(str::trim)
+        .map(|h| h.strip_suffix("基金会").unwrap_or(h).trim())?;
+    let month_part = head.strip_suffix('月')?;
+    let (year, month) = month_part.rsplit_once('年')?;
+    let year: String = year
+        .trim()
+        .chars()
+        .rev()
+        .take_while(char::is_ascii_digit)
+        .collect::<String>()
+        .chars()
+        .rev()
+        .collect();
     let month = month.trim();
     if year.is_empty()
         || year.len() > 4
-        || !year.bytes().all(|byte| byte.is_ascii_digit())
         || month.is_empty()
         || month.len() > 2
         || !month.bytes().all(|byte| byte.is_ascii_digit())
@@ -1297,15 +1410,17 @@ fn month_from_heading(text: &str) -> Option<String> {
 
 /// Locates each reported column in a payroll table's header row.
 ///
-/// Returns `None` when the table's first row does not carry every expected
-/// label, which is what keeps a search form's table, a footer's table, or a
-/// payroll table whose columns moved from being read as receipts.
+/// Supports both `<th>` and `<td>` header cells and tolerates optional columns
+/// (e.g., `存折金额`/`现金金额`) being omitted on newer or foundation ledgers,
+/// while still requiring core payroll identity and amount columns so search
+/// form or footer tables are never mistaken for receipt tables.
 fn receipt_header_positions(table: &RawElement) -> Option<Vec<(&'static str, usize)>> {
     let header = table_rows(table).into_iter().next()?;
-    let cells = campus_html::direct_children(header.inner(), "th")
-        .or_else(|_| campus_html::direct_children(header.inner(), "td"))
-        .ok()?;
+    let mut cells = campus_html::direct_children(header.inner(), "th").ok()?;
     if cells.is_empty() {
+        cells = campus_html::direct_children(header.inner(), "td").ok()?;
+    }
+    if cells.len() < 3 {
         return None;
     }
     let labels: Vec<String> = cells
@@ -1314,23 +1429,44 @@ fn receipt_header_positions(table: &RawElement) -> Option<Vec<(&'static str, usi
         .collect();
     let mut positions = Vec::with_capacity(RECEIPT_COLUMNS.len());
     for (field, label) in RECEIPT_COLUMNS {
-        let position = labels.iter().position(|value| value == label)?;
-        positions.push((field, position));
+        if let Some(position) = labels.iter().position(|value| value == label) {
+            positions.push((field, position));
+        }
+    }
+    let has_identity = positions
+        .iter()
+        .filter(|(field, _)| matches!(*field, "department" | "project" | "usage"))
+        .count()
+        >= 2;
+    let has_amount = positions
+        .iter()
+        .any(|(field, _)| matches!(*field, "total" | "actual"));
+    if !has_identity || !has_amount {
+        return None;
     }
     Some(positions)
 }
 
-/// Returns a payroll table's row elements, preferring its `tbody` when it has
-/// one so a wrapper row cannot stand in for the header.
+/// Returns a payroll table's row elements, preserving `<thead>` header rows
+/// followed by `<tbody>` data rows, or falling back to direct `<tr>` children.
 fn table_rows(table: &RawElement) -> Vec<RawElement> {
-    if let Ok(bodies) = campus_html::direct_children(table.inner(), "tbody") {
-        if let Some(body) = bodies.first() {
-            if let Ok(rows) = campus_html::direct_children(body.inner(), "tr") {
-                if !rows.is_empty() {
-                    return rows;
-                }
+    let mut rows = Vec::new();
+    if let Ok(heads) = campus_html::direct_children(table.inner(), "thead") {
+        for head in heads {
+            if let Ok(head_rows) = campus_html::direct_children(head.inner(), "tr") {
+                rows.extend(head_rows);
             }
         }
+    }
+    if let Ok(bodies) = campus_html::direct_children(table.inner(), "tbody") {
+        for body in bodies {
+            if let Ok(body_rows) = campus_html::direct_children(body.inner(), "tr") {
+                rows.extend(body_rows);
+            }
+        }
+    }
+    if !rows.is_empty() {
+        return rows;
     }
     campus_html::direct_children(table.inner(), "tr").unwrap_or_default()
 }
@@ -1450,9 +1586,12 @@ pub fn parse_graduate_income_json(
         serde_json::from_str(trimmed).map_err(|_| GraduateIncomeParseError::NotJson)?;
     let object = value
         .get("object")
-        .ok_or(GraduateIncomeParseError::MissingRows)?;
+        .or_else(|| value.get("data"))
+        .unwrap_or(&value);
     let rows = object
         .get("rows")
+        .or_else(|| object.get("list"))
+        .or_else(|| object.get("records"))
         .and_then(serde_json::Value::as_array)
         .ok_or(GraduateIncomeParseError::MissingRows)?;
     if rows.len() > MAX_INCOME_ROWS {
@@ -1463,13 +1602,31 @@ pub fn parse_graduate_income_json(
         let Some(fields) = row.as_object() else {
             return Err(GraduateIncomeParseError::MissingField { row: index });
         };
+        let id = {
+            let primary = income_text(fields, "id");
+            if primary.is_empty() {
+                let fallback = income_text(fields, "ffrq");
+                if fallback.is_empty() {
+                    format!("row-{index}")
+                } else {
+                    format!("{fallback}-{index}")
+                }
+            } else {
+                primary
+            }
+        };
+        let name = ["dfytmc", "ffxm", "xmmc", "zlmc"]
+            .iter()
+            .map(|key| income_text(fields, key))
+            .find(|v| !v.is_empty())
+            .ok_or(GraduateIncomeParseError::MissingField { row: index })?;
         records.push(GraduateIncomeRecord {
-            id: required_income_text(fields, "id", index)?,
+            id,
             year: income_text(fields, "ffnf"),
             month: income_text(fields, "ffyf"),
             date: income_text(fields, "ffrq"),
             year_month: income_text(fields, "ffrqChs"),
-            name: required_income_text(fields, "dfytmc", index)?,
+            name,
             department: income_text(fields, "xmssbmmc"),
             before_tax_cents: income_cents(fields, "yfje", index)?,
             after_tax_cents: income_cents(fields, "sfje", index)?,
@@ -1490,18 +1647,6 @@ fn income_text(fields: &serde_json::Map<String, serde_json::Value>, key: &str) -
         Some(serde_json::Value::Number(number)) => bounded(&number.to_string()),
         _ => String::new(),
     }
-}
-
-fn required_income_text(
-    fields: &serde_json::Map<String, serde_json::Value>,
-    key: &str,
-    row: usize,
-) -> Result<String, GraduateIncomeParseError> {
-    let value = income_text(fields, key);
-    if value.is_empty() {
-        return Err(GraduateIncomeParseError::MissingField { row });
-    }
-    Ok(value)
 }
 
 fn income_cents(
@@ -3566,5 +3711,86 @@ mod tests {
         assert_eq!(info.records[0].academic_year.as_deref(), Some("2025"));
         assert_eq!(info.records[0].item_name.as_deref(), Some("学费"));
         assert_eq!(info.records[0].payable_cents, Some(500_000));
+    }
+
+    #[test]
+    fn parses_bank_receipts_with_td_headers_thead_and_nested_layout_table() {
+        let html = r#"
+            <html><body>
+            <table class="layout">
+              <tr><td>
+                <strong>2025年03月基金会银行代发结果</strong>
+                <table class="data">
+                  <thead>
+                    <tr>
+                      <td>代发部门</td><td>代发项目</td><td>代发用途</td>
+                      <td>代发说明</td><td>开户银行</td><td>计税时间</td>
+                      <td>应发金额</td><td>扣税金额</td><td>实发金额</td>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td>计算机系</td><td>助研津贴</td><td>研究生补助</td>
+                      <td>3月津贴</td><td>中国银行</td><td>2025-03-15</td>
+                      <td>2000.00</td><td>0.00</td><td>2000.00</td>
+                    </tr>
+                    <tr><td colspan="9">合计：2000.00</td></tr>
+                  </tbody>
+                </table>
+              </td></tr>
+            </table>
+            </body></html>
+        "#;
+        let ledger = parse_bank_receipts_html(html).expect("nested td/thead payroll table should parse");
+        assert_eq!(ledger.months.len(), 1);
+        assert_eq!(ledger.months[0].month, "2025年03月");
+        assert_eq!(ledger.months[0].receipts.len(), 1);
+        assert_eq!(ledger.months[0].receipts[0].department, "计算机系");
+        assert_eq!(ledger.months[0].receipts[0].project, "助研津贴");
+        assert_eq!(ledger.months[0].receipts[0].actual_cents, Some(200_000));
+    }
+
+    #[test]
+    fn parse_bank_years_prefers_year_select_and_skips_placeholders() {
+        let html = r#"
+            <html><body>
+            <select name="type"><option value="all">全部</option><option value="1">工资</option></select>
+            <select name="year">
+                <option value="">请选择</option>
+                <option value="全部">全部</option>
+                <option value="2025">2025</option>
+                <option value="2024">2024</option>
+            </select>
+            </body></html>
+        "#;
+        let years = parse_bank_years_html(html).expect("years should parse");
+        assert_eq!(years, vec!["2025".to_owned(), "2024".to_owned()]);
+    }
+
+    #[test]
+    fn parse_graduate_income_json_handles_data_wrapper_and_fallback_keys() {
+        let json = r#"{
+            "data": {
+                "list": [
+                    {
+                        "ffnf": "2025",
+                        "ffyf": "03",
+                        "ffrq": "2025-03-15",
+                        "ffrqChs": "2025年03月",
+                        "ffxm": "博士生岗位助学金",
+                        "xmssbmmc": "计算机系",
+                        "yfje": "3000.00",
+                        "sfje": "3000.00",
+                        "ksje": "0.00"
+                    }
+                ],
+                "total": 1
+            }
+        }"#;
+        let page = parse_graduate_income_json(json).expect("data.list wrapper should parse");
+        assert_eq!(page.records.len(), 1);
+        assert_eq!(page.records[0].name, "博士生岗位助学金");
+        assert_eq!(page.records[0].after_tax_cents, Some(300_000));
+        assert!(!page.records[0].id.is_empty());
     }
 }

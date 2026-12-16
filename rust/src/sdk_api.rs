@@ -11030,6 +11030,167 @@ impl ClientHandle {
             .await?;
         serialize_sdk_json("mail", &value)
     }
+
+    /// Reads one page of issued e-invoices with extended display metadata
+    /// (invoice code, payer/seller, check code, status, payment date/channel, etc.)
+    /// as JSON while registering opaque `reference_id` handles for
+    /// [`ClientHandle::invoice_document_result`].
+    pub async fn invoice_list_detailed_json(
+        &mut self,
+        page: u32,
+    ) -> Result<String, SdkErrorDto> {
+        let result = self.inner.invoice().list_detailed(page).await?;
+        let metadata = result.metadata().clone();
+        let (page_data, details) = result.into_data();
+        self.invoice_references.clear();
+        let mut items = Vec::with_capacity(page_data.records.len());
+        for (idx, record) in page_data.records.into_iter().enumerate() {
+            let reference_id = format!("inv-{}", uuid::Uuid::new_v4().simple());
+            self.invoice_references
+                .insert(reference_id.clone(), record.reference.clone());
+            let ext = details.get(idx).cloned().unwrap_or_default();
+            items.push(serde_json::json!({
+                "business_no": record.business_no,
+                "title": record.title,
+                "issuer_department": record.issuer_department,
+                "payment_item": record.payment_item,
+                "invoice_no": record.invoice_no,
+                "issued_on": record.issued_on,
+                "note": record.note,
+                "kind": record.kind,
+                "reimbursable": record.reimbursable,
+                "red_letter": record.red_letter,
+                "bill_amount_cents": record.bill_amount_cents,
+                "invoice_amount_cents": record.invoice_amount_cents,
+                "tax_amount_cents": record.tax_amount_cents,
+                "reference_id": reference_id,
+                "invoice_code": ext.invoice_code,
+                "payer_name": ext.payer_name,
+                "payer_tax_no": ext.payer_tax_no,
+                "seller_name": ext.seller_name,
+                "check_code": ext.check_code,
+                "status": ext.status,
+                "payment_date": ext.payment_date,
+                "payment_channel": ext.payment_channel,
+                "tax_rate": ext.tax_rate,
+                "preview_url": ext.preview_url,
+                "extra_fields": ext.extra_fields,
+            }));
+        }
+        let payload = serde_json::json!({
+            "total": page_data.total,
+            "source": format!("{:?}", metadata.source()),
+            "records": items,
+        });
+        serialize_sdk_json("invoice", &payload)
+    }
+
+    /// Reads teaching building study room scenes / buildings (`GET /site/api/site/scene/list`) as JSON.
+    pub async fn teaching_study_room_scenes_json(&mut self) -> Result<String, SdkErrorDto> {
+        let value = self.inner.teaching_study_room().scenes().await?;
+        serialize_sdk_json("teaching_study_room", &value)
+    }
+
+    /// Reads selectable teaching building study rooms (`GET /site/api/site/choose`) as JSON.
+    pub async fn teaching_study_room_choose_sites_json(
+        &mut self,
+        scene_uuid: String,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .teaching_study_room()
+            .choose_sites(&scene_uuid)
+            .await?;
+        serialize_sdk_json("teaching_study_room", &value)
+    }
+
+    /// Reads daily teaching building study room availability slots (`GET /site/api/reserve/current/page`) as JSON.
+    pub async fn teaching_study_room_availability_json(
+        &mut self,
+        scene_uuid: String,
+        date: String,
+        page_num: u32,
+        page_size: u32,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .teaching_study_room()
+            .availability(&scene_uuid, &date, page_num, page_size)
+            .await?;
+        serialize_sdk_json("teaching_study_room", &value)
+    }
+
+    /// Reads active personal teaching building study room reservations (`GET /site/api/reserve/reserveRecord`) as JSON.
+    pub async fn teaching_study_room_my_reservations_json(
+        &mut self,
+        page_num: u32,
+        page_size: u32,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .teaching_study_room()
+            .my_reservations(page_num, page_size)
+            .await?;
+        serialize_sdk_json("teaching_study_room", &value)
+    }
+
+    /// Reads historical personal teaching building study room reservations (`GET /site/api/reserve/historyRecord`) as JSON.
+    pub async fn teaching_study_room_history_reservations_json(
+        &mut self,
+        year: String,
+        start_date: String,
+        end_date: String,
+        page_num: u32,
+        page_size: u32,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .teaching_study_room()
+            .history_reservations(&year, &start_date, &end_date, page_num, page_size)
+            .await?;
+        serialize_sdk_json("teaching_study_room", &value)
+    }
+
+    /// Submits a teaching building study room reservation (`POST /site/api/reserve/addReserve`) and returns the receipt as JSON.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn teaching_study_room_add_reserve_json(
+        &mut self,
+        scene_uuid: String,
+        site_uuid: String,
+        reserve_date: String,
+        start_time: String,
+        end_time: String,
+        title: String,
+        member_ids: Vec<String>,
+        remark: Option<String>,
+    ) -> Result<String, SdkErrorDto> {
+        let req = thukit_engine::TeachingStudyRoomAddReserveRequest {
+            scene_uuid,
+            site_uuid,
+            reserve_date,
+            start_time,
+            end_time,
+            title,
+            member_ids,
+            remark,
+        };
+        let value = self.inner.teaching_study_room().add_reserve(&req).await?;
+        serialize_sdk_json("teaching_study_room", &value)
+    }
+
+    /// Cancels a teaching building study room reservation (`POST /site/api/reserve/cancelReserve`) and returns the receipt as JSON.
+    pub async fn teaching_study_room_cancel_reserve_json(
+        &mut self,
+        reserve_uuid: String,
+        reason: Option<String>,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .teaching_study_room()
+            .cancel_reserve(&reserve_uuid, reason.as_deref())
+            .await?;
+        serialize_sdk_json("teaching_study_room", &value)
+    }
 }
 
 /// Binary file payload downloaded from INFO portal.

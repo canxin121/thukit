@@ -892,6 +892,7 @@ pub(super) const DIAGNOSTIC_REASONS: &[&str] = &[
     "library_write_request",
     "library_write_unconfirmed",
     // physical exam
+    "physical_exam_access_denied",
     "physical_exam_auth_required",
     "physical_exam_body_empty",
     "physical_exam_config",

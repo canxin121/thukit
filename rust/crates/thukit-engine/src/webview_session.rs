@@ -128,7 +128,10 @@ pub(crate) fn is_allowed_legacy_http_campus_url(url: &Url) -> bool {
     if is_allowed_legacy_hospital_checkup_url(url) {
         return true;
     }
-    matches!(url.host_str().map(str::to_ascii_lowercase).as_deref(), Some("dagdzkf.tsinghua.edu.cn"))
+    matches!(
+        url.host_str().map(str::to_ascii_lowercase).as_deref(),
+        Some("dagdzkf.tsinghua.edu.cn" | "myhome.tsinghua.edu.cn")
+    )
 }
 
 /// Validates an incoming WebView target URL for `CampusRuntime::prepare_webview_session`.
@@ -209,6 +212,23 @@ pub(crate) fn canonical_roaming_yyfwid_for_direct_url(url: &Url) -> Option<&'sta
         "zhjw.cic.tsinghua.edu.cn" if url.query() == Some("m=zyss_index") => {
             Some("1470F1FCE74B3C17B52F9030FE206E0C")
         }
+        "93001.tsinghua.edu.cn" if is_root => {
+            let frag = url
+                .fragment()
+                .unwrap_or_default()
+                .trim()
+                .trim_start_matches('/')
+                .to_ascii_lowercase();
+            if frag.starts_with("repair") {
+                Some("4AC7B911EE3330B25E87E355A83F3EAD")
+            } else if frag.starts_with("restaurant") || frag.starts_with("dining") {
+                Some("DCD747B37D4A0D9A077278E9AB98EC56")
+            } else if frag.starts_with("room") || frag.starts_with("housing") {
+                Some("A66975F9F5122E0CCF6AB3BFDA473986")
+            } else {
+                None
+            }
+        }
         _ if is_allowed_legacy_hospital_checkup_url(url) => {
             Some("805533365A32CFB9FE596D36CC35271B")
         }
@@ -230,9 +250,116 @@ pub(crate) fn is_identity_or_login_url(url: &Url) -> bool {
             || path.contains("/checksingle");
     }
     if host == WEBVPN_HOST {
-        return path == "/login" || path.starts_with("/login/");
+        return path == "/login"
+            || path.starts_with("/login/")
+            || path.contains("/do/off/ui/auth/")
+            || path.contains("/doubleauth/")
+            || path.contains("/checksingle");
     }
     false
+}
+
+/// Returns whether `url` carries a one-time SSO ticket or token query parameter
+/// on a campus application host (excluding identity/login endpoints).
+pub(crate) fn url_has_one_time_sso_ticket(url: &Url) -> bool {
+    if is_identity_or_login_url(url) {
+        return false;
+    }
+    url.query_pairs().any(|(key, value)| {
+        let trimmed = value.trim();
+        !trimmed.is_empty()
+            && matches!(
+                key.to_ascii_lowercase().as_str(),
+                "ticket" | "st" | "ssoticket" | "sso_ticket" | "token" | "auth_token" | "code" | "sid"
+            )
+    })
+}
+
+/// Returns whether `url` targets a campus SPA host (such as `93001.tsinghua.edu.cn`)
+/// whose one-time SSO ticket is exchanged in browser JavaScript (e.g. into
+/// `localStorage`/`sessionStorage`) and must NOT be consumed server-side.
+pub(crate) fn is_spa_ticket_handoff_host(url: &Url) -> bool {
+    url.host_str()
+        .map(|host| matches!(host.to_ascii_lowercase().as_str(), "93001.tsinghua.edu.cn"))
+        .unwrap_or(false)
+}
+
+/// Preserves an explicit hash fragment (e.g. `#/repair/submit`) from `original`
+/// onto `target` when `target` has no fragment of its own.
+pub(crate) fn preserve_url_fragment(target: &mut Url, original: &Url) {
+    if target.fragment().is_none() {
+        if let Some(fragment) = original.fragment().filter(|f| !f.trim().is_empty()) {
+            target.set_fragment(Some(fragment));
+        }
+    }
+}
+
+/// Extracts a client-side redirect target from HTML `<meta http-equiv="refresh">`
+/// or JavaScript `location.href` / `location.replace(...)` directives.
+pub(crate) fn extract_html_redirect_url(base_url: &Url, html: &str) -> Option<Url> {
+    let lower = html.to_ascii_lowercase();
+
+    // 1. `<meta http-equiv="refresh" content="0;url=...">`
+    if let Some(meta_idx) = lower.find("http-equiv") {
+        let slice = &html[meta_idx..];
+        let slice_lower = &lower[meta_idx..];
+        if let Some(end_tag) = slice.find('>') {
+            let tag = &slice[..end_tag];
+            let tag_lower = &slice_lower[..end_tag];
+            if tag_lower.contains("refresh") {
+                if let Some(url_idx) = tag_lower.find("url=") {
+                    let raw = tag[url_idx + 4..]
+                        .trim()
+                        .trim_matches(|c| matches!(c, '\"' | '\'' | ';' | ' '));
+                    let raw = raw
+                        .split(|c| matches!(c, '\"' | '\'' | ' ' | '>'))
+                        .next()
+                        .unwrap_or_default()
+                        .replace("&amp;", "&");
+                    if !raw.is_empty() {
+                        if let Ok(resolved) = base_url.join(&raw) {
+                            return Some(resolved);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. JavaScript `location.replace("...")` / `location.href = "..."`
+    for needle in [
+        "location.replace(",
+        "location.assign(",
+        "location.href=",
+        "location.href =",
+        "window.location=",
+        "window.location =",
+        "top.location.href=",
+        "top.location.href =",
+    ] {
+        if let Some(idx) = lower.find(needle) {
+            let rest = html[idx + needle.len()..].trim_start();
+            let quote = match rest.as_bytes().first().copied() {
+                Some(b'"') => '"',
+                Some(b'\'') => '\'',
+                _ => continue,
+            };
+            let after_quote = &rest[1..];
+            if let Some(end_idx) = after_quote.find(quote) {
+                let candidate = after_quote[..end_idx].trim().replace("&amp;", "&");
+                if !candidate.is_empty()
+                    && !candidate.starts_with("javascript:")
+                    && !candidate.starts_with('#')
+                {
+                    if let Ok(resolved) = base_url.join(&candidate) {
+                        return Some(resolved);
+                    }
+                }
+            }
+        }
+    }
+
+    None
 }
 
 fn looks_like_uuid_v4(value: &str) -> bool {
@@ -1260,5 +1387,53 @@ mod tests {
         );
         let repair = Url::parse("https://93001.tsinghua.edu.cn/").unwrap();
         assert_eq!(canonical_roaming_yyfwid_for_direct_url(&repair), None);
+        let repair_submit = Url::parse("https://93001.tsinghua.edu.cn/#/repair/submit").unwrap();
+        assert_eq!(
+            canonical_roaming_yyfwid_for_direct_url(&repair_submit),
+            Some("4AC7B911EE3330B25E87E355A83F3EAD")
+        );
+        let dining = Url::parse("https://93001.tsinghua.edu.cn/#/restaurant/index").unwrap();
+        assert_eq!(
+            canonical_roaming_yyfwid_for_direct_url(&dining),
+            Some("DCD747B37D4A0D9A077278E9AB98EC56")
+        );
+    }
+
+    #[test]
+    fn one_time_ticket_and_html_redirect_helpers_work_for_93001_handoff() {
+        let ticketed =
+            Url::parse("https://93001.tsinghua.edu.cn/?ticket=ST-123456-abc").unwrap();
+        assert!(url_has_one_time_sso_ticket(&ticketed));
+        assert!(is_spa_ticket_handoff_host(&ticketed));
+
+        let id_with_ticket =
+            Url::parse("https://id.tsinghua.edu.cn/do/off/ui/auth/login/form?ticket=abc").unwrap();
+        assert!(!url_has_one_time_sso_ticket(&id_with_ticket));
+
+        let webvpn_id = Url::parse(
+            "https://webvpn.tsinghua.edu.cn/https/77726476706e69737468656265737421f9f3/do/off/ui/auth/doubleauth/index",
+        )
+        .unwrap();
+        assert!(is_identity_or_login_url(&webvpn_id));
+
+        let mut target = ticketed.clone();
+        let original = Url::parse("https://93001.tsinghua.edu.cn/#/repair/submit").unwrap();
+        preserve_url_fragment(&mut target, &original);
+        assert_eq!(target.fragment(), Some("/repair/submit"));
+
+        let base = Url::parse("https://93001.tsinghua.edu.cn/").unwrap();
+        let meta_html = r#"<html><head><meta http-equiv="refresh" content="0;url=https://id.tsinghua.edu.cn/do/off/ui/auth/login/form/abc/0?foo=1&amp;bar=2"></head></html>"#;
+        assert_eq!(
+            extract_html_redirect_url(&base, meta_html)
+                .unwrap()
+                .as_str(),
+            "https://id.tsinghua.edu.cn/do/off/ui/auth/login/form/abc/0?foo=1&bar=2"
+        );
+
+        let js_html = r#"<script>window.location.replace("https://93001.tsinghua.edu.cn/?ticket=ST-999");</script>"#;
+        assert_eq!(
+            extract_html_redirect_url(&base, js_html).unwrap().as_str(),
+            "https://93001.tsinghua.edu.cn/?ticket=ST-999"
+        );
     }
 }

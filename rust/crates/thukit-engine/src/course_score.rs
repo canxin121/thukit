@@ -152,10 +152,52 @@ pub(crate) fn student_id_for_request(student_id: &str) -> Result<&str, CourseSco
 /// present-but-malformed field is an error, so a broken answer can never become
 /// an empty one.
 pub(crate) fn parse_course_score(value: &Value) -> Result<CourseScore, CourseScoreError> {
-    let object = value.as_object().ok_or(CourseScoreError::Response)?;
-    let name = text(object, "KCMC")?;
-    let grade = text(object, "DJZCJ")?;
-    let credit = match object.get("XF") {
+    let object = match value {
+        Value::Null => return Ok(CourseScore::from_parts(String::new(), None, String::new())),
+        Value::Array(items) => match items.first() {
+            None | Some(Value::Null) => {
+                return Ok(CourseScore::from_parts(String::new(), None, String::new()))
+            }
+            Some(Value::Object(map)) => map,
+            Some(_) => return Err(CourseScoreError::Response),
+        },
+        Value::Object(map) => {
+            let mut unwrapped = None;
+            for key in ["data", "result", "object", "rows", "list"] {
+                if let Some(nested) = map.get(key) {
+                    match nested {
+                        Value::Null => {
+                            return Ok(CourseScore::from_parts(String::new(), None, String::new()));
+                        }
+                        Value::Object(inner) => {
+                            unwrapped = Some(inner);
+                            break;
+                        }
+                        Value::Array(arr) => match arr.first() {
+                            None | Some(Value::Null) => {
+                                return Ok(CourseScore::from_parts(
+                                    String::new(),
+                                    None,
+                                    String::new(),
+                                ));
+                            }
+                            Some(Value::Object(inner)) => {
+                                unwrapped = Some(inner);
+                                break;
+                            }
+                            Some(_) => return Err(CourseScoreError::Response),
+                        },
+                        _ => {}
+                    }
+                }
+            }
+            unwrapped.unwrap_or(map)
+        }
+        _ => return Err(CourseScoreError::Response),
+    };
+    let name = text_ci(object, "KCMC", "kcmc")?;
+    let grade = text_ci(object, "DJZCJ", "djzcj")?;
+    let credit = match object.get("XF").or_else(|| object.get("xf")) {
         None | Some(Value::Null) => None,
         Some(Value::Number(number)) => {
             let value = number.as_f64().ok_or(CourseScoreError::Response)?;
@@ -181,6 +223,18 @@ pub(crate) fn parse_course_score(value: &Value) -> Result<CourseScore, CourseSco
     Ok(CourseScore::from_parts(name, credit, grade))
 }
 
+fn text_ci(
+    object: &Map<String, Value>,
+    upper: &str,
+    lower: &str,
+) -> Result<String, CourseScoreError> {
+    if object.contains_key(upper) {
+        text(object, upper)
+    } else {
+        text(object, lower)
+    }
+}
+
 /// A course credit is a small non-negative number.  Anything else is a
 /// malformed answer rather than a credit this client will pass on.
 fn is_plausible_credit(value: f64) -> bool {
@@ -199,4 +253,32 @@ fn text(object: &Map<String, Value>, key: &str) -> Result<String, CourseScoreErr
         return Err(CourseScoreError::Response);
     }
     Ok(value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn parse_course_score_unwraps_nested_data_rows_and_case_insensitive_keys() {
+        let wrapped = json!({"data": {"KCMC": "编译原理", "XF": 4, "DJZCJ": "A"}});
+        let score = parse_course_score(&wrapped).expect("data wrapper should parse");
+        assert!(!score.is_empty());
+        assert_eq!(score.name(), "编译原理");
+        assert_eq!(score.credit(), Some(4.0));
+        assert_eq!(score.grade(), "A");
+
+        let rows = json!({"rows": [{"kcmc": "操作系统", "xf": "3.0", "djzcj": "A-"}]});
+        let score2 = parse_course_score(&rows).expect("rows wrapper with lowercase keys should parse");
+        assert_eq!(score2.name(), "操作系统");
+        assert_eq!(score2.credit(), Some(3.0));
+        assert_eq!(score2.grade(), "A-");
+
+        let empty_data = json!({"data": null});
+        assert!(parse_course_score(&empty_data).expect("null data should be empty").is_empty());
+
+        let empty_rows = json!({"rows": []});
+        assert!(parse_course_score(&empty_rows).expect("empty rows should be empty").is_empty());
+    }
 }

@@ -29,6 +29,7 @@
 //! This module reimplements the contract from public reference behavior.  It
 //! does not copy source, fixtures, or assets.
 
+use std::collections::BTreeMap;
 use std::{
     fmt,
     sync::{
@@ -500,7 +501,65 @@ impl InvoicePage {
     }
 }
 
-/// One invoice document's bytes.
+/// Detected binary format of an invoice preview/download payload.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InvoiceDocumentFormat {
+    Pdf,
+    Png,
+    Jpeg,
+    Webp,
+    Ofd,
+}
+
+impl InvoiceDocumentFormat {
+    pub const fn mime_type(self) -> &'static str {
+        match self {
+            Self::Pdf => "application/pdf",
+            Self::Png => "image/png",
+            Self::Jpeg => "image/jpeg",
+            Self::Webp => "image/webp",
+            Self::Ofd => "application/ofd",
+        }
+    }
+
+    pub const fn file_extension(self) -> &'static str {
+        match self {
+            Self::Pdf => "pdf",
+            Self::Png => "png",
+            Self::Jpeg => "jpg",
+            Self::Webp => "webp",
+            Self::Ofd => "ofd",
+        }
+    }
+}
+
+/// Detects a supported invoice document format from its leading magic bytes.
+pub fn detect_invoice_document_format(bytes: &[u8]) -> Option<InvoiceDocumentFormat> {
+    let trimmed = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
+    let trimmed_ws = match trimmed.iter().position(|b| !b.is_ascii_whitespace()) {
+        Some(pos) => &trimmed[pos..],
+        None => return None,
+    };
+    if trimmed_ws.starts_with(PDF_MAGIC) {
+        return Some(InvoiceDocumentFormat::Pdf);
+    }
+    if bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]) {
+        return Some(InvoiceDocumentFormat::Png);
+    }
+    if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        return Some(InvoiceDocumentFormat::Jpeg);
+    }
+    if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        return Some(InvoiceDocumentFormat::Webp);
+    }
+    if bytes.starts_with(b"PK\x03\x04") {
+        return Some(InvoiceDocumentFormat::Ofd);
+    }
+    None
+}
+
+/// One invoice document's bytes (PDF, PNG/JPEG/WebP image, or OFD) for in-app
+/// preview or local export.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InvoiceDocument {
     pub bytes: Vec<u8>,
@@ -514,6 +573,61 @@ impl InvoiceDocument {
     pub fn is_empty(&self) -> bool {
         self.bytes.is_empty()
     }
+
+    pub fn detect_format(&self) -> Option<InvoiceDocumentFormat> {
+        detect_invoice_document_format(&self.bytes)
+    }
+
+    pub fn mime_type(&self) -> &'static str {
+        self.detect_format()
+            .map(InvoiceDocumentFormat::mime_type)
+            .unwrap_or("application/octet-stream")
+    }
+
+    pub fn file_extension(&self) -> &'static str {
+        self.detect_format()
+            .map(InvoiceDocumentFormat::file_extension)
+            .unwrap_or("bin")
+    }
+
+    pub fn is_pdf(&self) -> bool {
+        self.detect_format() == Some(InvoiceDocumentFormat::Pdf)
+    }
+
+    pub fn is_image(&self) -> bool {
+        matches!(
+            self.detect_format(),
+            Some(
+                InvoiceDocumentFormat::Png
+                    | InvoiceDocumentFormat::Jpeg
+                    | InvoiceDocumentFormat::Webp
+            )
+        )
+    }
+}
+
+/// Extended invoice metadata extracted from upstream `/invoiceSys/getList.do`
+/// rows without breaking existing `InvoiceRecord` / FFI struct layouts.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct InvoiceExtendedDetails {
+    pub invoice_code: String,
+    pub payer_name: String,
+    pub payer_tax_no: String,
+    pub seller_name: String,
+    pub check_code: String,
+    pub status: String,
+    pub payment_date: String,
+    pub payment_channel: String,
+    pub tax_rate: String,
+    pub preview_url: String,
+    pub extra_fields: BTreeMap<String, String>,
+}
+
+/// Detailed parsed invoice list pairing each core row with its extended metadata.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InvoiceDetailedListRows {
+    pub rows: Vec<(InvoiceRow, InvoiceExtendedDetails)>,
+    pub total: u64,
 }
 
 /// The records parsed from one list response.
@@ -809,6 +923,66 @@ impl InvoiceAdapter {
             .await
     }
 
+    /// Reads one page of invoice records together with extended metadata
+    /// (invoice code, payer/seller, check code, status, payment date/channel, etc.).
+    pub async fn read_list_detailed_with_proof(
+        &self,
+        page: u32,
+    ) -> Result<(InvoicePageRead, Vec<InvoiceExtendedDetails>), InvoiceAdapterError> {
+        let plan = self.profile.list_request();
+        let form = InvoiceListFilter::new().to_form_fields(page)?;
+        let response = self.execute(&plan, Some(&form)).await?;
+        let body = self.accept_json(response).await?;
+        let parsed =
+            parse_invoice_list_detailed_json(&body).map_err(InvoiceAdapter::map_parse_error)?;
+        let generation = self
+            .documents
+            .lock()
+            .map(|documents| documents.generation)
+            .unwrap_or_default()
+            .wrapping_add(1);
+        let mut records = Vec::with_capacity(parsed.rows.len());
+        let mut details = Vec::with_capacity(parsed.rows.len());
+        let mut uuids = Vec::with_capacity(parsed.rows.len());
+        for (index, (row, ext)) in parsed.rows.into_iter().enumerate() {
+            uuids.push(row.uuid);
+            records.push(InvoiceRecord {
+                business_no: row.business_no,
+                title: row.title,
+                issuer_department: row.issuer_department,
+                payment_item: row.payment_item,
+                invoice_no: row.invoice_no,
+                issued_on: row.issued_on,
+                note: row.note,
+                kind: row.kind,
+                reimbursable: row.reimbursable,
+                red_letter: row.red_letter,
+                bill_amount_cents: row.bill_amount_cents,
+                invoice_amount_cents: row.invoice_amount_cents,
+                tax_amount_cents: row.tax_amount_cents,
+                reference: InvoiceRef::new(self.binding, generation, index as u32),
+            });
+            details.push(ext);
+        }
+        if let Ok(mut documents) = self.documents.lock() {
+            *documents = InvoiceDocuments { generation, uuids };
+        }
+        Ok((
+            InvoicePageRead {
+                value: InvoicePage {
+                    records,
+                    total: parsed.total,
+                },
+                proof: InvoiceBusinessProof {
+                    adapter_binding: self.binding,
+                    generation,
+                    operation: InvoiceOperation::ReadList,
+                },
+            },
+            details,
+        ))
+    }
+
     /// Reads one page of invoice records using optional date-range and type
     /// filter parameters.
     pub async fn read_list_filtered(
@@ -1101,11 +1275,7 @@ impl InvoiceAdapter {
                 PageClass::Unknown => {}
             }
         }
-        let first = bytes
-            .iter()
-            .copied()
-            .find(|byte| !byte.is_ascii_whitespace());
-        if first.is_none() || !bytes.starts_with(PDF_MAGIC) {
+        if detect_invoice_document_format(&bytes).is_none() {
             return Err(InvoiceAdapterError::UnexpectedDeployment);
         }
         Ok(bytes)
@@ -1353,10 +1523,69 @@ pub fn parse_invoice_list_json(body: &str) -> Result<InvoiceListRows, InvoicePar
     Ok(InvoiceListRows { rows, total })
 }
 
+/// Parses the invoice list JSON while retaining both the core `InvoiceRow`
+/// fields and all extended upstream metadata (`InvoiceExtendedDetails`).
+pub fn parse_invoice_list_detailed_json(
+    body: &str,
+) -> Result<InvoiceDetailedListRows, InvoiceParseError> {
+    let trimmed = body.strip_prefix('\u{feff}').unwrap_or(body).trim();
+    if trimmed.is_empty() {
+        return Err(InvoiceParseError::EmptyBody);
+    }
+    match campus_html::classify_page(trimmed) {
+        PageClass::Login => return Err(InvoiceParseError::LoginPage),
+        PageClass::Expired => return Err(InvoiceParseError::ExpiredPage),
+        PageClass::Unknown => {}
+    }
+    let raw: &RawValue = serde_json::from_str(trimmed).map_err(|_| InvoiceParseError::NotJson)?;
+    let object: serde_json::Map<String, serde_json::Value> =
+        serde_json::from_str(raw.get()).map_err(|_| InvoiceParseError::NotJson)?;
+    let data = object
+        .get("data")
+        .ok_or(InvoiceParseError::MissingData)?
+        .as_array()
+        .ok_or(InvoiceParseError::MissingData)?;
+    let total = object
+        .get("count")
+        .and_then(|value| match value {
+            serde_json::Value::Number(number) => number
+                .as_u64()
+                .or_else(|| number.as_i64().and_then(|value| u64::try_from(value).ok())),
+            serde_json::Value::String(text) => text.trim().parse::<u64>().ok(),
+            _ => None,
+        })
+        .ok_or(InvoiceParseError::MissingCount)?;
+    if data.len() > MAX_ROWS {
+        return Err(InvoiceParseError::TooLarge);
+    }
+    let mut rows = Vec::with_capacity(data.len());
+    for (index, entry) in data.iter().enumerate() {
+        rows.push(parse_invoice_row_detailed(entry, index)?);
+    }
+    Ok(InvoiceDetailedListRows { rows, total })
+}
+
+fn first_text(fields: &serde_json::Map<String, serde_json::Value>, keys: &[&str]) -> String {
+    for key in keys {
+        let value = text(fields, key);
+        if !value.is_empty() {
+            return value;
+        }
+    }
+    String::new()
+}
+
 fn parse_invoice_row(
     entry: &serde_json::Value,
     index: usize,
 ) -> Result<InvoiceRow, InvoiceParseError> {
+    parse_invoice_row_detailed(entry, index).map(|(row, _)| row)
+}
+
+fn parse_invoice_row_detailed(
+    entry: &serde_json::Value,
+    index: usize,
+) -> Result<(InvoiceRow, InvoiceExtendedDetails), InvoiceParseError> {
     let fields = entry
         .as_object()
         .filter(|fields| fields.len() <= MAX_RECORD_FIELDS)
@@ -1368,22 +1597,138 @@ fn parse_invoice_row(
     let bill_amount_cents = amount_cents(fields, "bill_amount", index)?;
     let invoice_amount_cents = amount_cents(fields, "inv_amount", index)?;
     let tax_amount_cents = amount_cents(fields, "tax_amount", index)?;
-    Ok(InvoiceRow {
+    let row = InvoiceRow {
         business_no,
-        title: text(fields, "financial_item_name"),
-        issuer_department: text(fields, "financial_dept_name"),
-        payment_item: text(fields, "payment_item_type_name"),
-        invoice_no: text(fields, "inv_no"),
-        issued_on: text(fields, "inv_date"),
-        note: text(fields, "inv_note"),
-        kind: text(fields, "inv_typeStr"),
-        reimbursable: text(fields, "is_allow_reimbursement") == "1",
-        red_letter: text(fields, "inv_isred") == "1",
+        title: first_text(fields, &["financial_item_name", "item_name", "xmmc"]),
+        issuer_department: first_text(fields, &["financial_dept_name", "dept_name", "dwmc"]),
+        payment_item: first_text(
+            fields,
+            &["payment_item_type_name", "sfxm_name", "fee_type_name"],
+        ),
+        invoice_no: first_text(fields, &["inv_no", "fphm"]),
+        issued_on: first_text(fields, &["inv_date", "kprq", "bill_date"]),
+        note: first_text(fields, &["inv_note", "remark", "bz"]),
+        kind: first_text(fields, &["inv_typeStr", "inv_type", "fplx"]),
+        reimbursable: matches!(
+            text(fields, "is_allow_reimbursement").as_str(),
+            "1" | "true" | "是"
+        ),
+        red_letter: matches!(text(fields, "inv_isred").as_str(), "1" | "true" | "是"),
         bill_amount_cents,
         invoice_amount_cents,
         tax_amount_cents,
         uuid,
-    })
+    };
+
+    const KNOWN_OR_SENSITIVE: &[&str] = &[
+        "uuid",
+        "token",
+        "ticket",
+        "bus_no",
+        "financial_item_name",
+        "item_name",
+        "xmmc",
+        "financial_dept_name",
+        "dept_name",
+        "dwmc",
+        "payment_item_type_name",
+        "sfxm_name",
+        "fee_type_name",
+        "inv_no",
+        "fphm",
+        "inv_date",
+        "kprq",
+        "inv_note",
+        "remark",
+        "bz",
+        "inv_typeStr",
+        "inv_type",
+        "fplx",
+        "is_allow_reimbursement",
+        "inv_isred",
+        "bill_amount",
+        "inv_amount",
+        "tax_amount",
+        "inv_code",
+        "fpdm",
+        "payer_name",
+        "buyer_name",
+        "gmf_mc",
+        "payer",
+        "stu_name",
+        "xm",
+        "payer_tax_no",
+        "buyer_tax_no",
+        "gmf_nsrsbh",
+        "seller_name",
+        "xsf_mc",
+        "kpdw",
+        "check_code",
+        "jym",
+        "inv_statusStr",
+        "inv_status",
+        "statusStr",
+        "status",
+        "bill_status",
+        "pay_date",
+        "payment_date",
+        "bill_date",
+        "create_time",
+        "pay_type",
+        "pay_way",
+        "payment_channel",
+        "tax_rate",
+        "sl",
+        "inv_url",
+        "pdf_url",
+        "img_url",
+        "preview_url",
+        "download_url",
+        "ofd_url",
+    ];
+    let mut extra_fields = BTreeMap::new();
+    for key in fields.keys() {
+        let lower = key.to_ascii_lowercase();
+        if KNOWN_OR_SENSITIVE.contains(&key.as_str())
+            || lower.contains("token")
+            || lower.contains("cookie")
+            || lower.contains("secret")
+            || lower.contains("password")
+        {
+            continue;
+        }
+        let val = text(fields, key);
+        if !val.is_empty() {
+            extra_fields.insert(key.clone(), val);
+        }
+    }
+
+    let details = InvoiceExtendedDetails {
+        invoice_code: first_text(fields, &["inv_code", "fpdm"]),
+        payer_name: first_text(
+            fields,
+            &["payer_name", "buyer_name", "gmf_mc", "payer", "stu_name", "xm"],
+        ),
+        payer_tax_no: first_text(fields, &["payer_tax_no", "buyer_tax_no", "gmf_nsrsbh"]),
+        seller_name: first_text(fields, &["seller_name", "xsf_mc", "kpdw"]),
+        check_code: first_text(fields, &["check_code", "jym"]),
+        status: first_text(
+            fields,
+            &["inv_statusStr", "inv_status", "statusStr", "status", "bill_status"],
+        ),
+        payment_date: first_text(
+            fields,
+            &["pay_date", "payment_date", "bill_date", "create_time"],
+        ),
+        payment_channel: first_text(fields, &["pay_type", "pay_way", "payment_channel"]),
+        tax_rate: first_text(fields, &["tax_rate", "sl"]),
+        preview_url: first_text(
+            fields,
+            &["inv_url", "pdf_url", "img_url", "preview_url", "download_url", "ofd_url"],
+        ),
+        extra_fields,
+    };
+    Ok((row, details))
 }
 
 /// Reads one optional string field, bounded and stripped.  A field the service
@@ -1460,6 +1805,12 @@ fn is_document_content_type(content_type: Option<&str>) -> bool {
         let mime = value.split(';').next().unwrap_or_default().trim();
         mime.eq_ignore_ascii_case("application/pdf")
             || mime.eq_ignore_ascii_case("application/octet-stream")
+            || mime.eq_ignore_ascii_case("image/png")
+            || mime.eq_ignore_ascii_case("image/jpeg")
+            || mime.eq_ignore_ascii_case("image/jpg")
+            || mime.eq_ignore_ascii_case("image/webp")
+            || mime.eq_ignore_ascii_case("application/ofd")
+            || mime.eq_ignore_ascii_case("application/zip")
     })
 }
 
@@ -1698,5 +2049,86 @@ type"),
         assert!(!filter.matches_record(&sample_record("2026-02-28", "电子普通发票")));
         assert!(!filter.matches_record(&sample_record("2026-04-01", "电子普通发票")));
         assert!(!filter.matches_record(&sample_record("2026-03-15", "财政票据")));
+    }
+
+    #[test]
+    fn parse_invoice_list_detailed_json_extracts_rich_fields_and_excludes_sensitive_keys() {
+        let json = r#"{
+            "count": 1,
+            "data": [
+                {
+                    "bus_no": "BUS20260001",
+                    "uuid": "secret-doc-uuid-001",
+                    "token": "should-not-appear",
+                    "item_name": "住宿费",
+                    "dept_name": "学生社区管理服务中心",
+                    "sfxm_name": "学生宿舍住宿费",
+                    "fphm": "26112000000123456789",
+                    "inv_code": "011002300111",
+                    "kprq": "2026-03-10",
+                    "inv_note": "2025-2026学年住宿费",
+                    "inv_typeStr": "中央非税收入统一票据（电子）",
+                    "is_allow_reimbursement": "1",
+                    "inv_isred": "0",
+                    "bill_amount": "1200.00",
+                    "inv_amount": "1200.00",
+                    "tax_amount": "0.00",
+                    "payer_name": "张三",
+                    "seller_name": "清华大学",
+                    "check_code": "AB12CD",
+                    "inv_statusStr": "已开票",
+                    "pay_date": "2026-03-09",
+                    "pay_type": "微信支付",
+                    "pdf_url": "https://fp.tsinghua.edu.cn/preview/1.pdf",
+                    "custom_batch": "2026-SPRING"
+                }
+            ]
+        }"#;
+        let parsed = parse_invoice_list_detailed_json(json).expect("detailed invoice json should parse");
+        assert_eq!(parsed.total, 1);
+        assert_eq!(parsed.rows.len(), 1);
+        let (row, details) = &parsed.rows[0];
+        assert_eq!(row.title, "住宿费");
+        assert_eq!(row.issuer_department, "学生社区管理服务中心");
+        assert_eq!(row.invoice_no, "26112000000123456789");
+        assert_eq!(row.issued_on, "2026-03-10");
+        assert!(row.reimbursable);
+        assert_eq!(details.invoice_code, "011002300111");
+        assert_eq!(details.payer_name, "张三");
+        assert_eq!(details.seller_name, "清华大学");
+        assert_eq!(details.check_code, "AB12CD");
+        assert_eq!(details.status, "已开票");
+        assert_eq!(details.payment_date, "2026-03-09");
+        assert_eq!(details.payment_channel, "微信支付");
+        assert_eq!(details.preview_url, "https://fp.tsinghua.edu.cn/preview/1.pdf");
+        assert_eq!(details.extra_fields.get("custom_batch").map(String::as_str), Some("2026-SPRING"));
+        assert!(!details.extra_fields.contains_key("uuid"));
+        assert!(!details.extra_fields.contains_key("token"));
+    }
+
+    #[test]
+    fn invoice_document_detects_pdf_with_whitespace_png_jpeg_webp_and_ofd() {
+        let pdf = InvoiceDocument { bytes: b"  %PDF-1.7\n...".to_vec() };
+        assert_eq!(pdf.detect_format(), Some(InvoiceDocumentFormat::Pdf));
+        assert!(pdf.is_pdf());
+        assert_eq!(pdf.mime_type(), "application/pdf");
+        assert_eq!(pdf.file_extension(), "pdf");
+
+        let png = InvoiceDocument { bytes: vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0x00] };
+        assert_eq!(png.detect_format(), Some(InvoiceDocumentFormat::Png));
+        assert!(png.is_image());
+        assert_eq!(png.mime_type(), "image/png");
+
+        let jpg = InvoiceDocument { bytes: vec![0xFF, 0xD8, 0xFF, 0xE0, 0x00] };
+        assert_eq!(jpg.detect_format(), Some(InvoiceDocumentFormat::Jpeg));
+        assert!(jpg.is_image());
+
+        let ofd = InvoiceDocument { bytes: b"PK\x03\x04ofd-archive".to_vec() };
+        assert_eq!(ofd.detect_format(), Some(InvoiceDocumentFormat::Ofd));
+        assert_eq!(ofd.mime_type(), "application/ofd");
+        assert_eq!(ofd.file_extension(), "ofd");
+
+        let invalid = InvoiceDocument { bytes: b"<html>not a doc</html>".to_vec() };
+        assert_eq!(invalid.detect_format(), None);
     }
 }

@@ -939,59 +939,7 @@ impl SportsAdapter {
         let json = self
             .venue_api_post("/api/reserve/reserveRecord", token, &payload)
             .await?;
-        let mut records = Vec::new();
-        if let Some(items) = json.get("data").and_then(|v| v.as_array()) {
-            for item in items {
-                let name = item
-                    .get("sceneName")
-                    .or_else(|| item.get("siteName"))
-                    .or_else(|| item.get("venueName"))
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("体育场馆")
-                    .to_owned();
-                let field = item
-                    .get("siteName")
-                    .or_else(|| item.get("roomName"))
-                    .or_else(|| item.get("devName"))
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_owned();
-                let time = item
-                    .get("resvTime")
-                    .or_else(|| item.get("timeRange"))
-                    .or_else(|| item.get("startTime"))
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_owned();
-                let price = item
-                    .get("fee")
-                    .or_else(|| item.get("amount"))
-                    .map(|v| v.to_string())
-                    .unwrap_or_else(|| "0".to_owned());
-                let method = item
-                    .get("resvStatusName")
-                    .or_else(|| item.get("statusName"))
-                    .and_then(|v| v.as_str())
-                    .unwrap_or(PAID_METHOD)
-                    .to_owned();
-                let book_id = item
-                    .get("uuid")
-                    .or_else(|| item.get("resvUuid"))
-                    .and_then(|v| v.as_str())
-                    .map(str::to_owned);
-                records.push(SportsReservationRecord {
-                    name,
-                    field,
-                    time,
-                    price,
-                    method,
-                    book_timestamp: None,
-                    book_id,
-                    pay_id: None,
-                    selector: None,
-                });
-            }
-        }
+        let records = parse_venue_records_json(&json);
         Ok(SportsRecordsRead {
             value: records,
             proof: self.business_proof(SportsOperation::ReadRecords),
@@ -2134,7 +2082,7 @@ impl SportsAdapter {
         let path = format!("/api/user/getUserCredit?pageNum={page_num}&pageSize={page_size}");
         let json = self.venue_api_get(&path, token).await?;
         let mut out = Vec::new();
-        if let Some(items) = json.get("data").and_then(|v| v.as_array()) {
+        if let Some(items) = extract_venue_data_items(&json) {
             for item in items {
                 out.push(VenueCreditRecord {
                     scene_name: item.get("sceneName").and_then(|v| v.as_str()).unwrap_or_default().to_owned(),
@@ -2174,33 +2122,7 @@ impl SportsAdapter {
         let json = self
             .venue_api_post("/api/reserve/historyRecord", token, &payload)
             .await?;
-        let mut out = Vec::new();
-        if let Some(items) = json.get("data").and_then(|v| v.as_array()) {
-            for item in items {
-                let site_names = item
-                    .get("siteVoList")
-                    .and_then(|v| v.as_array())
-                    .map(|arr| {
-                        arr.iter()
-                            .filter_map(|s| s.get("siteName").and_then(|v| v.as_str()).map(str::to_owned))
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                let status = item
-                    .get("resvStatus")
-                    .map(|v| v.as_str().map(str::to_owned).unwrap_or_else(|| v.to_string()))
-                    .unwrap_or_default();
-                out.push(VenueHistoryRecord {
-                    resv_uuid: item.get("resvUuid").and_then(|v| v.as_str()).unwrap_or_default().to_owned(),
-                    scene_name: item.get("sceneName").and_then(|v| v.as_str()).unwrap_or_default().to_owned(),
-                    site_names,
-                    title: item.get("title").and_then(|v| v.as_str()).unwrap_or_default().to_owned(),
-                    resv_time: item.get("resvTime").and_then(|v| v.as_str()).unwrap_or_default().to_owned(),
-                    status,
-                });
-            }
-        }
-        Ok(out)
+        Ok(parse_venue_history_json(&json))
     }
 }
 
@@ -2234,18 +2156,399 @@ fn venue_scene_priority_score(scene: &serde_json::Value, gym_id: &str, item_id: 
     score
 }
 
+const DEFAULT_VENUE_SLOT_MINUTES: u32 = 60;
+
+fn extract_venue_data_items(json: &serde_json::Value) -> Option<&Vec<serde_json::Value>> {
+    json.get("data").and_then(|d| {
+        d.as_array()
+            .or_else(|| d.get("records").and_then(|v| v.as_array()))
+            .or_else(|| d.get("rows").and_then(|v| v.as_array()))
+            .or_else(|| d.get("list").and_then(|v| v.as_array()))
+            .or_else(|| d.get("items").and_then(|v| v.as_array()))
+    })
+}
+
+pub(crate) fn parse_venue_records_json(json: &serde_json::Value) -> Vec<SportsReservationRecord> {
+    let mut records = Vec::new();
+    let Some(items) = extract_venue_data_items(json) else {
+        return records;
+    };
+    for item in items {
+        let name = item
+            .get("sceneName")
+            .or_else(|| item.get("siteName"))
+            .or_else(|| item.get("venueName"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("体育场馆")
+            .to_owned();
+        let field = item
+            .get("siteName")
+            .or_else(|| item.get("roomName"))
+            .or_else(|| item.get("devName"))
+            .and_then(|v| v.as_str())
+            .map(str::to_owned)
+            .or_else(|| {
+                item.get("siteVoList")
+                    .and_then(|v| v.as_array())
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|s| s.get("siteName").and_then(|v| v.as_str()))
+                            .collect::<Vec<_>>()
+                            .join("、")
+                    })
+                    .filter(|s| !s.is_empty())
+            })
+            .unwrap_or_default();
+        let time = item
+            .get("resvTime")
+            .or_else(|| item.get("timeRange"))
+            .or_else(|| item.get("startTime"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_owned();
+        let price = item
+            .get("fee")
+            .or_else(|| item.get("amount"))
+            .or_else(|| item.get("totalFee"))
+            .map(|v| v.as_str().map(str::to_owned).unwrap_or_else(|| v.to_string()))
+            .unwrap_or_else(|| "0".to_owned());
+        let method = item
+            .get("resvStatusName")
+            .or_else(|| item.get("statusName"))
+            .or_else(|| item.get("resvStatus"))
+            .map(|v| v.as_str().map(str::to_owned).unwrap_or_else(|| v.to_string()))
+            .unwrap_or_else(|| PAID_METHOD.to_owned());
+        let book_id = item
+            .get("uuid")
+            .or_else(|| item.get("resvUuid"))
+            .and_then(|v| v.as_str())
+            .map(str::to_owned);
+        records.push(SportsReservationRecord {
+            name,
+            field,
+            time,
+            price,
+            method,
+            book_timestamp: None,
+            book_id,
+            pay_id: None,
+            selector: None,
+        });
+    }
+    records
+}
+
+pub(crate) fn parse_venue_history_json(json: &serde_json::Value) -> Vec<VenueHistoryRecord> {
+    let mut out = Vec::new();
+    let Some(items) = extract_venue_data_items(json) else {
+        return out;
+    };
+    for item in items {
+        let site_names = item
+            .get("siteVoList")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|s| s.get("siteName").and_then(|v| v.as_str()).map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let status = item
+            .get("resvStatusName")
+            .or_else(|| item.get("statusName"))
+            .or_else(|| item.get("resvStatus"))
+            .map(|v| v.as_str().map(str::to_owned).unwrap_or_else(|| v.to_string()))
+            .unwrap_or_default();
+        out.push(VenueHistoryRecord {
+            resv_uuid: item
+                .get("resvUuid")
+                .or_else(|| item.get("uuid"))
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_owned(),
+            scene_name: item
+                .get("sceneName")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_owned(),
+            site_names,
+            title: item
+                .get("title")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_owned(),
+            resv_time: item
+                .get("resvTime")
+                .or_else(|| item.get("timeRange"))
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_owned(),
+            status,
+        });
+    }
+    out
+}
+
+fn parse_clock_minutes(raw: &str) -> Option<u32> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let clock = trimmed
+        .rsplit_once([' ', 'T'])
+        .map(|(_, tail)| tail)
+        .unwrap_or(trimmed);
+    let mut parts = clock.split(':');
+    let hour: u32 = parts.next()?.parse().ok()?;
+    let minute: u32 = parts.next()?.parse().ok()?;
+    if let Some(sec_str) = parts.next() {
+        let sec: u32 = sec_str.split('.').next()?.parse().ok()?;
+        if sec >= 60 {
+            return None;
+        }
+    }
+    if parts.next().is_some() {
+        return None;
+    }
+    if hour == 24 && minute == 0 {
+        return Some(1440);
+    }
+    if hour >= 24 || minute >= 60 {
+        return None;
+    }
+    Some(hour * 60 + minute)
+}
+
+fn format_clock_minutes(minutes: u32) -> String {
+    let clamped = minutes.min(1440);
+    format!("{:02}:{:02}", clamped / 60, clamped % 60)
+}
+
+fn extract_slot_step_minutes(item: &serde_json::Value) -> u32 {
+    let containers = [
+        Some(item),
+        item.get("reserveRule"),
+        item.get("openRule"),
+        item.get("reserveStatus"),
+        item.get("rule"),
+    ];
+    let fields = [
+        "timeUnit",
+        "unitTime",
+        "step",
+        "stepMinutes",
+        "slotMinutes",
+        "minResvTime",
+        "minTime",
+        "minDuration",
+        "resvUnit",
+    ];
+    for container in containers.into_iter().flatten() {
+        for field in fields {
+            let Some(val) = container.get(field) else {
+                continue;
+            };
+            let parsed = val.as_u64().or_else(|| {
+                val.as_str()
+                    .and_then(|s| s.trim().parse::<u64>().ok())
+            });
+            if let Some(raw) = parsed {
+                let mins = if (15..=240).contains(&raw) {
+                    Some(raw as u32)
+                } else if raw >= 900 && raw % 60 == 0 && (15..=240).contains(&(raw / 60)) {
+                    Some((raw / 60) as u32)
+                } else {
+                    None
+                };
+                if let Some(step) = mins {
+                    return step;
+                }
+            }
+        }
+    }
+    DEFAULT_VENUE_SLOT_MINUTES
+}
+
+fn extract_range_pairs(value: Option<&serde_json::Value>) -> Vec<(String, String)> {
+    value
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|r| {
+                    let start = r
+                        .get("startTime")
+                        .or_else(|| r.get("beginTime"))
+                        .or_else(|| r.get("start"))
+                        .and_then(|v| v.as_str())?
+                        .trim();
+                    let end = r
+                        .get("endTime")
+                        .or_else(|| r.get("stopTime"))
+                        .or_else(|| r.get("end"))
+                        .and_then(|v| v.as_str())?
+                        .trim();
+                    if start.is_empty() || end.is_empty() {
+                        None
+                    } else {
+                        Some((start.to_owned(), end.to_owned()))
+                    }
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn extract_occupied_ranges(item: &serde_json::Value) -> Vec<(u32, u32)> {
+    let containers = [item.get("reserveStatus"), Some(item)];
+    let fields = [
+        "reserveInfo",
+        "usedRange",
+        "occupiedRange",
+        "unavailableRange",
+        "reserveRange",
+        "resvList",
+        "reserveList",
+    ];
+    let mut occupied = Vec::new();
+    for container in containers.into_iter().flatten() {
+        for field in fields {
+            for (s, e) in extract_range_pairs(container.get(field)) {
+                if let (Some(sm), Some(em)) = (parse_clock_minutes(&s), parse_clock_minutes(&e))
+                    && em > sm
+                {
+                    occupied.push((sm, em));
+                }
+            }
+            if let Some(obj) = container.get(field).and_then(|v| v.as_object()) {
+                let s = obj
+                    .get("startTime")
+                    .or_else(|| obj.get("beginTime"))
+                    .and_then(|v| v.as_str());
+                let e = obj.get("endTime").and_then(|v| v.as_str());
+                if let (Some(s), Some(e)) = (s, e)
+                    && let (Some(sm), Some(em)) = (parse_clock_minutes(s), parse_clock_minutes(e))
+                    && em > sm
+                {
+                    occupied.push((sm, em));
+                }
+            }
+        }
+    }
+    occupied
+}
+
+fn extract_reserve_rule_later_line_minutes(item: &serde_json::Value) -> Option<u32> {
+    let rule = item.get("reserveRule").or_else(|| item.get("rule"))?;
+    let raw = rule
+        .get("laterLineTime")
+        .or_else(|| rule.get("latestEndTime"))
+        .and_then(|v| v.as_str())?;
+    parse_clock_minutes(raw)
+}
+
+fn overlaps_any(start: u32, end: u32, occupied: &[(u32, u32)]) -> bool {
+    occupied.iter().any(|&(os, oe)| start < oe && os < end)
+}
+
+fn slice_time_range_with_cap(
+    start_raw: &str,
+    end_raw: &str,
+    step_minutes: u32,
+    later_line_cap: Option<u32>,
+) -> Vec<(String, Option<(u32, u32)>)> {
+    if let (Some(cap), Some(start_min), Some(end_min)) = (
+        later_line_cap,
+        parse_clock_minutes(start_raw),
+        parse_clock_minutes(end_raw),
+    ) {
+        let effective_end = if end_min == 1439 { 1440 } else { end_min };
+        if cap > start_min && cap < effective_end {
+            let cap_str = format_clock_minutes(cap);
+            return slice_time_range(start_raw, &cap_str, step_minutes);
+        }
+    }
+    slice_time_range(start_raw, end_raw, step_minutes)
+}
+
+fn slice_time_range(
+    start_raw: &str,
+    end_raw: &str,
+    step_minutes: u32,
+) -> Vec<(String, Option<(u32, u32)>)> {
+    let step = step_minutes.max(15);
+    let (Some(start_min), Some(mut end_min)) =
+        (parse_clock_minutes(start_raw), parse_clock_minutes(end_raw))
+    else {
+        return vec![(format!("{start_raw}-{end_raw}"), None)];
+    };
+    // Normalize 23:59 / 23:59:59 to 24:00 (1440) when slicing whole-day windows.
+    if end_min == 1439 && start_min % step == 0 {
+        end_min = 1440;
+    }
+    if end_min <= start_min {
+        return vec![(format!("{start_raw}-{end_raw}"), None)];
+    }
+    if end_min - start_min <= step {
+        return vec![(
+            format!(
+                "{}-{}",
+                format_clock_minutes(start_min),
+                format_clock_minutes(end_min)
+            ),
+            Some((start_min, end_min)),
+        )];
+    }
+    let mut slices = Vec::new();
+    let mut cur = start_min;
+    while cur < end_min {
+        let next = (cur + step).min(end_min);
+        slices.push((
+            format!("{}-{}", format_clock_minutes(cur), format_clock_minutes(next)),
+            Some((cur, next)),
+        ));
+        cur = next;
+    }
+    slices
+}
+
+fn extract_optional_cost(obj: &serde_json::Value) -> Option<String> {
+    obj.get("price")
+        .or_else(|| obj.get("fee"))
+        .or_else(|| obj.get("cost"))
+        .and_then(|v| {
+            if v.is_null() {
+                None
+            } else if let Some(s) = v.as_str() {
+                let t = s.trim();
+                (!t.is_empty()).then(|| t.to_owned())
+            } else {
+                Some(v.to_string())
+            }
+        })
+}
+
+fn parse_flat_range(raw: &str) -> Option<(String, String)> {
+    let trimmed = raw.trim();
+    let (left, right) = trimmed
+        .split_once('-')
+        .or_else(|| trimmed.split_once('~'))
+        .or_else(|| trimmed.split_once('～'))?;
+    let left = left.trim();
+    let right = right.trim();
+    if parse_clock_minutes(left).is_some() && parse_clock_minutes(right).is_some() {
+        Some((left.to_owned(), right.to_owned()))
+    } else {
+        None
+    }
+}
+
 fn parse_venue_page_items(
     page_json: &serde_json::Value,
     gym_id: &str,
     item_id: &str,
     date: &str,
 ) -> Vec<SportsResource> {
-    let Some(items) = page_json.get("data").and_then(|d| {
-        d.as_array()
-            .or_else(|| d.get("records").and_then(|v| v.as_array()))
-            .or_else(|| d.get("rows").and_then(|v| v.as_array()))
-            .or_else(|| d.get("list").and_then(|v| v.as_array()))
-    }) else {
+    let Some(items) = extract_venue_data_items(page_json) else {
         return Vec::new();
     };
 
@@ -2278,83 +2581,197 @@ fn parse_venue_page_items(
             .and_then(|r| r.get("reserveStatus"))
             .and_then(|v| v.as_str())
             .unwrap_or("Y");
+        let base_bookable = open_status == "Y" && reserve_status == "Y";
+        let step_minutes = extract_slot_step_minutes(item);
+        let occupied = extract_occupied_ranges(item);
+        let later_line_cap = extract_reserve_rule_later_line_minutes(item);
+        let item_cost = extract_optional_cost(item);
 
-        // 1. Prefer explicit availableRange windows from `reserveStatus`.
-        let available_ranges: Vec<(String, String)> = item
-            .get("reserveStatus")
-            .and_then(|r| r.get("availableRange"))
-            .and_then(|v| v.as_array())
-            .map(|arr| {
-                arr.iter()
-                    .filter_map(|r| {
-                        let start = r.get("startTime").and_then(|v| v.as_str())?.trim();
-                        let end = r.get("endTime").and_then(|v| v.as_str())?.trim();
-                        if start.is_empty() || end.is_empty() {
-                            None
-                        } else {
-                            Some((start.to_owned(), end.to_owned()))
-                        }
+        // 1. Prefer explicit pre-split slot arrays when provided by the deployment.
+        let explicit_slots = [item.get("reserveStatus"), Some(item)]
+            .into_iter()
+            .flatten()
+            .find_map(|container| {
+                [
+                    "timeSlotList",
+                    "timeSectionList",
+                    "periodList",
+                    "slotList",
+                    "timeList",
+                    "resvTimeList",
+                ]
+                .into_iter()
+                .find_map(|key| {
+                    container
+                        .get(key)
+                        .and_then(|v| v.as_array())
+                        .filter(|arr| !arr.is_empty())
+                })
+            });
+
+        if let Some(slot_arr) = explicit_slots {
+            let mut slice_idx = 0usize;
+            for slot in slot_arr {
+                let start = slot
+                    .get("startTime")
+                    .or_else(|| slot.get("beginTime"))
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .unwrap_or_default();
+                let end = slot
+                    .get("endTime")
+                    .or_else(|| slot.get("stopTime"))
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .unwrap_or_default();
+                if start.is_empty() || end.is_empty() {
+                    continue;
+                }
+                let slot_bookable = slot
+                    .get("canBook")
+                    .or_else(|| slot.get("available"))
+                    .or_else(|| slot.get("isFree"))
+                    .and_then(|v| v.as_bool())
+                    .or_else(|| {
+                        slot.get("status")
+                            .and_then(|v| v.as_str())
+                            .map(|s| matches!(s, "Y" | "1" | "FREE" | "AVAILABLE"))
                     })
-                    .collect()
-            })
-            .unwrap_or_default();
+                    .unwrap_or(base_bookable);
+                let slot_cost = extract_optional_cost(slot).or_else(|| item_cost.clone());
+                let slot_base_id = slot
+                    .get("uuid")
+                    .or_else(|| slot.get("id"))
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(&base_id);
+                for (session, bounds) in slice_time_range(start, end, step_minutes) {
+                    let is_occupied =
+                        bounds.is_some_and(|(sm, em)| overlaps_any(sm, em, &occupied));
+                    let can_book = slot_bookable && !is_occupied;
+                    let slot_id = format!("{slot_base_id}#{slice_idx}");
+                    slice_idx += 1;
+                    out.push(SportsResource {
+                        res_id: slot_id.clone(),
+                        res_hash: slot_id,
+                        time_session: session,
+                        field_name: field_name.clone(),
+                        overlay_size: None,
+                        can_net_book: can_book,
+                        cost: slot_cost.clone(),
+                        book_id: None,
+                        locked: Some(!can_book),
+                        user_type: None,
+                        payment_status: None,
+                        gym_id: gym_id.to_owned(),
+                        item_id: item_id.to_owned(),
+                        date: date.to_owned(),
+                        selector: None,
+                    });
+                }
+            }
+            if slice_idx > 0 {
+                continue;
+            }
+        }
+
+        // 2. Prefer explicit `availableRange` windows from `reserveStatus`,
+        // slicing continuous multi-hour ranges into bookable time slices.
+        let available_ranges = extract_range_pairs(
+            item.get("reserveStatus")
+                .and_then(|r| r.get("availableRange")),
+        );
 
         if !available_ranges.is_empty() {
-            for (idx, (start, end)) in available_ranges.into_iter().enumerate() {
-                let slot_id = format!("{base_id}#{idx}");
-                out.push(SportsResource {
-                    res_id: slot_id.clone(),
-                    res_hash: slot_id,
-                    time_session: format!("{start}-{end}"),
-                    field_name: field_name.clone(),
-                    overlay_size: None,
-                    can_net_book: open_status == "Y" && reserve_status == "Y",
-                    cost: None,
-                    book_id: None,
-                    locked: Some(!(open_status == "Y" && reserve_status == "Y")),
-                    user_type: None,
-                    payment_status: None,
-                    gym_id: gym_id.to_owned(),
-                    item_id: item_id.to_owned(),
-                    date: date.to_owned(),
-                    selector: None,
-                });
+            let mut slice_idx = 0usize;
+            for (start, end) in available_ranges {
+                for (session, bounds) in slice_time_range_with_cap(&start, &end, step_minutes, later_line_cap) {
+                    let is_occupied =
+                        bounds.is_some_and(|(sm, em)| overlaps_any(sm, em, &occupied));
+                    let can_book = base_bookable && !is_occupied;
+                    let slot_id = format!("{base_id}#{slice_idx}");
+                    slice_idx += 1;
+                    out.push(SportsResource {
+                        res_id: slot_id.clone(),
+                        res_hash: slot_id,
+                        time_session: session,
+                        field_name: field_name.clone(),
+                        overlay_size: None,
+                        can_net_book: can_book,
+                        cost: item_cost.clone(),
+                        book_id: None,
+                        locked: Some(!can_book),
+                        user_type: None,
+                        payment_status: None,
+                        gym_id: gym_id.to_owned(),
+                        item_id: item_id.to_owned(),
+                        date: date.to_owned(),
+                        selector: None,
+                    });
+                }
             }
             continue;
         }
 
-        // 2. Fall back to `openRule.openTime` ranges.
-        let open_ranges: Vec<(String, String)> = item
-            .get("openRule")
-            .and_then(|r| r.get("openTime"))
-            .and_then(|v| v.as_array())
-            .map(|arr| {
-                arr.iter()
-                    .filter_map(|r| {
-                        let start = r.get("startTime").and_then(|v| v.as_str())?.trim();
-                        let end = r.get("endTime").and_then(|v| v.as_str())?.trim();
-                        if start.is_empty() || end.is_empty() {
-                            None
-                        } else {
-                            Some((start.to_owned(), end.to_owned()))
-                        }
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        // 3. Fall back to `openRule.openTime` ranges, also sliced into bookable intervals.
+        let open_ranges = extract_range_pairs(
+            item.get("openRule").and_then(|r| r.get("openTime")),
+        );
 
         if !open_ranges.is_empty() {
-            let can_book = open_status == "Y" && reserve_status == "Y";
-            for (idx, (start, end)) in open_ranges.into_iter().enumerate() {
-                let slot_id = format!("{base_id}#{idx}");
+            let mut slice_idx = 0usize;
+            for (start, end) in open_ranges {
+                for (session, bounds) in slice_time_range_with_cap(&start, &end, step_minutes, later_line_cap) {
+                    let is_occupied =
+                        bounds.is_some_and(|(sm, em)| overlaps_any(sm, em, &occupied));
+                    let can_book = base_bookable && !is_occupied;
+                    let slot_id = format!("{base_id}#{slice_idx}");
+                    slice_idx += 1;
+                    out.push(SportsResource {
+                        res_id: slot_id.clone(),
+                        res_hash: slot_id,
+                        time_session: session,
+                        field_name: field_name.clone(),
+                        overlay_size: None,
+                        can_net_book: can_book,
+                        cost: item_cost.clone(),
+                        book_id: None,
+                        locked: Some(!can_book),
+                        user_type: None,
+                        payment_status: None,
+                        gym_id: gym_id.to_owned(),
+                        item_id: item_id.to_owned(),
+                        date: date.to_owned(),
+                        selector: None,
+                    });
+                }
+            }
+            continue;
+        }
+
+        // 4. Final fallback for flat string `openTime` / `timeRange`.
+        let open_time = item
+            .get("openTime")
+            .or_else(|| item.get("timeRange"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("全天")
+            .to_owned();
+        if let Some((start, end)) = parse_flat_range(&open_time) {
+            let mut slice_idx = 0usize;
+            for (session, bounds) in slice_time_range_with_cap(&start, &end, step_minutes, later_line_cap) {
+                let is_occupied =
+                    bounds.is_some_and(|(sm, em)| overlaps_any(sm, em, &occupied));
+                let can_book = base_bookable && !is_occupied;
+                let slot_id = format!("{base_id}#{slice_idx}");
+                slice_idx += 1;
                 out.push(SportsResource {
                     res_id: slot_id.clone(),
                     res_hash: slot_id,
-                    time_session: format!("{start}-{end}"),
+                    time_session: session,
                     field_name: field_name.clone(),
                     overlay_size: None,
                     can_net_book: can_book,
-                    cost: None,
+                    cost: item_cost.clone(),
                     book_id: None,
                     locked: Some(!can_book),
                     user_type: None,
@@ -2367,25 +2784,16 @@ fn parse_venue_page_items(
             }
             continue;
         }
-
-        // 3. Final fallback for flat string `openTime` / `timeRange`.
-        let open_time = item
-            .get("openTime")
-            .or_else(|| item.get("timeRange"))
-            .and_then(|v| v.as_str())
-            .unwrap_or("全天")
-            .to_owned();
-        let can_book = open_status == "Y" && reserve_status == "Y";
         out.push(SportsResource {
             res_id: base_id.clone(),
             res_hash: base_id,
             time_session: open_time,
             field_name,
             overlay_size: None,
-            can_net_book: can_book,
-            cost: None,
+            can_net_book: base_bookable,
+            cost: item_cost,
             book_id: None,
-            locked: Some(!can_book),
+            locked: Some(!base_bookable),
             user_type: None,
             payment_status: None,
             gym_id: gym_id.to_owned(),
@@ -2432,7 +2840,34 @@ mod venue_page_parser_tests {
     }
 
     #[test]
-    fn parses_open_rule_fallback_from_paginated_records() {
+    fn slices_full_day_24h_range_into_hourly_slots() {
+        let payload = serde_json::json!({
+            "code": 0,
+            "data": [
+                {
+                    "uuid": "site-24h",
+                    "siteName": "西体育馆1号场",
+                    "openRule": {
+                        "openStatus": "Y",
+                        "openTime": [{"startTime": "00:00:00", "endTime": "23:59:59"}]
+                    },
+                    "reserveStatus": {
+                        "reserveStatus": "Y",
+                        "availableRange": [{"startTime": "00:00:00", "endTime": "23:59:59"}]
+                    }
+                }
+            ]
+        });
+        let slots = parse_venue_page_items(&payload, "3998000", "4045681", "2026-12-16");
+        assert_eq!(slots.len(), 24);
+        assert_eq!(slots[0].time_session, "00:00-01:00");
+        assert_eq!(slots[8].time_session, "08:00-09:00");
+        assert_eq!(slots[23].time_session, "23:00-24:00");
+        assert!(slots.iter().all(|s| s.can_net_book && s.locked == Some(false)));
+    }
+
+    #[test]
+    fn parses_open_rule_fallback_from_paginated_records_and_slices_hourly() {
         let payload = serde_json::json!({
             "code": 0,
             "data": {
@@ -2453,11 +2888,113 @@ mod venue_page_parser_tests {
             }
         });
         let slots = parse_venue_page_items(&payload, "4797914", "4797899", "2026-12-15");
-        assert_eq!(slots.len(), 1);
+        assert_eq!(slots.len(), 12);
         assert_eq!(slots[0].field_name, "综体2号场");
-        assert_eq!(slots[0].time_session, "09:00-21:00");
-        assert!(!slots[0].can_net_book);
-        assert_eq!(slots[0].locked, Some(true));
+        assert_eq!(slots[0].time_session, "09:00-10:00");
+        assert_eq!(slots[11].time_session, "20:00-21:00");
+        assert!(slots.iter().all(|s| !s.can_net_book && s.locked == Some(true)));
+    }
+
+    #[test]
+    fn respects_custom_time_unit_and_marks_occupied_slices() {
+        let payload = serde_json::json!({
+            "code": 0,
+            "data": [
+                {
+                    "uuid": "site-30m",
+                    "siteName": "乒乓球1号台",
+                    "reserveRule": { "timeUnit": 30 },
+                    "openRule": { "openStatus": "Y" },
+                    "reserveStatus": {
+                        "reserveStatus": "Y",
+                        "availableRange": [{"startTime": "14:00", "endTime": "16:00"}],
+                        "usedRange": [{"startTime": "14:30", "endTime": "15:00"}]
+                    }
+                }
+            ]
+        });
+        let slots = parse_venue_page_items(&payload, "3998000", "4045681", "2026-12-16");
+        assert_eq!(slots.len(), 4);
+        assert_eq!(slots[0].time_session, "14:00-14:30");
+        assert!(slots[0].can_net_book);
+        assert_eq!(slots[1].time_session, "14:30-15:00");
+        assert!(!slots[1].can_net_book);
+        assert_eq!(slots[1].locked, Some(true));
+        assert_eq!(slots[2].time_session, "15:00-15:30");
+        assert!(slots[2].can_net_book);
+        assert_eq!(slots[3].time_session, "15:30-16:00");
+        assert!(slots[3].can_net_book);
+    }
+
+    #[test]
+    fn parses_explicit_time_slot_list_with_prices() {
+        let payload = serde_json::json!({
+            "code": 0,
+            "data": [
+                {
+                    "uuid": "site-explicit",
+                    "siteName": "游泳馆泳道1",
+                    "timeSlotList": [
+                        {"uuid": "slot-a", "startTime": "10:00", "endTime": "11:00", "canBook": true, "price": "20"},
+                        {"uuid": "slot-b", "startTime": "11:00", "endTime": "12:00", "canBook": false, "price": "20"}
+                    ]
+                }
+            ]
+        });
+        let slots = parse_venue_page_items(&payload, "3998000", "4045681", "2026-12-16");
+        assert_eq!(slots.len(), 2);
+        assert_eq!(slots[0].time_session, "10:00-11:00");
+        assert!(slots[0].can_net_book);
+        assert_eq!(slots[0].cost.as_deref(), Some("20"));
+        assert_eq!(slots[1].time_session, "11:00-12:00");
+        assert!(!slots[1].can_net_book);
+    }
+
+    #[test]
+    fn parses_paginated_venue_records_and_history_envelopes() {
+        let rec_json = serde_json::json!({
+            "code": 0,
+            "data": {
+                "records": [
+                    {
+                        "resvUuid": "r-101",
+                        "sceneName": "气膜馆羽毛球",
+                        "siteVoList": [{"siteName": "3号场"}],
+                        "resvTime": "2026-12-18 18:00-19:00",
+                        "fee": 40,
+                        "resvStatusName": "已预约"
+                    }
+                ]
+            }
+        });
+        let recs = parse_venue_records_json(&rec_json);
+        assert_eq!(recs.len(), 1);
+        assert_eq!(recs[0].name, "气膜馆羽毛球");
+        assert_eq!(recs[0].field, "3号场");
+        assert_eq!(recs[0].time, "2026-12-18 18:00-19:00");
+        assert_eq!(recs[0].price, "40");
+        assert_eq!(recs[0].book_id.as_deref(), Some("r-101"));
+
+        let hist_json = serde_json::json!({
+            "code": 0,
+            "data": {
+                "rows": [
+                    {
+                        "resvUuid": "h-202",
+                        "sceneName": "综体羽毛球",
+                        "siteVoList": [{"siteName": "1号场"}],
+                        "title": "羽毛球预约",
+                        "resvTime": "2026-11-10 19:00-20:00",
+                        "resvStatusName": "已完成"
+                    }
+                ]
+            }
+        });
+        let hist = parse_venue_history_json(&hist_json);
+        assert_eq!(hist.len(), 1);
+        assert_eq!(hist[0].resv_uuid, "h-202");
+        assert_eq!(hist[0].site_names, vec!["1号场".to_owned()]);
+        assert_eq!(hist[0].status, "已完成");
     }
 
     #[test]

@@ -1146,6 +1146,12 @@ abstract class ClientHandle implements RustOpaqueInterface {
   Future<InvoiceDocumentResultDto> invoiceDocumentResult(
       {required String referenceId});
 
+  /// Reads one page of issued e-invoices with extended display metadata
+  /// (invoice code, payer/seller, check code, status, payment date/channel, etc.)
+  /// as JSON while registering opaque `reference_id` handles for
+  /// [`ClientHandle::invoice_document_result`].
+  Future<String> invoiceListDetailedJson({required int page});
+
   /// Reads one live page of issued e-invoices.
   ///
   /// `page` is one-based and bounded by [`InvoiceClient::MAX_PAGE`].  The
@@ -1924,6 +1930,46 @@ abstract class ClientHandle implements RustOpaqueInterface {
   /// Submits a human-entered captcha and optional SMS code once.
   Future<SelfServiceLoginResultDto> submitSelfServiceCaptcha(
       {required String answer, String? smsCode});
+
+  /// Submits a teaching building study room reservation (`POST /site/api/reserve/addReserve`) and returns the receipt as JSON.
+  Future<String> teachingStudyRoomAddReserveJson(
+      {required String sceneUuid,
+      required String siteUuid,
+      required String reserveDate,
+      required String startTime,
+      required String endTime,
+      required String title,
+      required List<String> memberIds,
+      String? remark});
+
+  /// Reads daily teaching building study room availability slots (`GET /site/api/reserve/current/page`) as JSON.
+  Future<String> teachingStudyRoomAvailabilityJson(
+      {required String sceneUuid,
+      required String date,
+      required int pageNum,
+      required int pageSize});
+
+  /// Cancels a teaching building study room reservation (`POST /site/api/reserve/cancelReserve`) and returns the receipt as JSON.
+  Future<String> teachingStudyRoomCancelReserveJson(
+      {required String reserveUuid, String? reason});
+
+  /// Reads selectable teaching building study rooms (`GET /site/api/site/choose`) as JSON.
+  Future<String> teachingStudyRoomChooseSitesJson({required String sceneUuid});
+
+  /// Reads historical personal teaching building study room reservations (`GET /site/api/reserve/historyRecord`) as JSON.
+  Future<String> teachingStudyRoomHistoryReservationsJson(
+      {required String year,
+      required String startDate,
+      required String endDate,
+      required int pageNum,
+      required int pageSize});
+
+  /// Reads active personal teaching building study room reservations (`GET /site/api/reserve/reserveRecord`) as JSON.
+  Future<String> teachingStudyRoomMyReservationsJson(
+      {required int pageNum, required int pageSize});
+
+  /// Reads teaching building study room scenes / buildings (`GET /site/api/site/scene/list`) as JSON.
+  Future<String> teachingStudyRoomScenesJson();
 
   /// Updates the display order of favorited workbench apps.
   Future<void> updateInfoWorkbenchFavoriteSort({required List<String> scids});

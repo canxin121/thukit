@@ -2115,6 +2115,60 @@ impl InvoiceClient<'_> {
         ))
     }
 
+    /// Reads one page of issued e-invoices together with extended metadata
+    /// (invoice code, payer/seller, check code, status, payment date/channel, etc.).
+    pub async fn list_detailed(
+        &mut self,
+        page: u32,
+    ) -> Result<
+        ReadResult<(InvoicePage, Vec<crate::invoice_read::InvoiceExtendedDetails>)>,
+        Error,
+    > {
+        let (dto, details) = self
+            .runtime
+            .load_invoice_list_detailed_result(page)
+            .await
+            .map_err(|_| invoice_failure(self.runtime))?;
+        let metadata = cached_read_metadata(
+            Service::Invoice,
+            &dto.generated_at,
+            &dto.source,
+            &dto.status,
+            dto.error.is_some(),
+            ReadSource::Live,
+        )?;
+        let records = dto
+            .records
+            .into_iter()
+            .map(|record| InvoiceRecord {
+                business_no: record.business_no,
+                title: record.title,
+                issuer_department: record.issuer_department,
+                payment_item: record.payment_item,
+                invoice_no: record.invoice_no,
+                issued_on: record.issued_on,
+                note: record.note,
+                kind: record.kind,
+                reimbursable: record.reimbursable,
+                red_letter: record.red_letter,
+                bill_amount_cents: record.bill_amount_cents,
+                invoice_amount_cents: record.invoice_amount_cents,
+                tax_amount_cents: record.tax_amount_cents,
+                reference: record.reference,
+            })
+            .collect();
+        Ok(ReadResult::new(
+            (
+                InvoicePage {
+                    records,
+                    total: dto.total,
+                },
+                details,
+            ),
+            metadata,
+        ))
+    }
+
     /// Reads one invoice's document.
     ///
     /// The reference must come from this client's most recent [`Self::list`]

@@ -162,6 +162,7 @@ impl CampusRuntime {
     /// returns the authenticated [`UserIdentity`].
     async fn ensure_info_portal_session(&mut self) -> Result<UserIdentity, String> {
         self.allow_live_operation()?;
+        self.clear_info_failure_code();
         let user = self.ensure_identity_user_for_live_read().await?;
         self.ensure_info_reader_session(&user).await?;
         if self.info_adapter.is_none() {
@@ -170,8 +171,34 @@ impl CampusRuntime {
         Ok(user)
     }
 
+    fn is_recoverable_info_portal_error(error: &InfoSessionError) -> bool {
+        matches!(
+            error,
+            InfoSessionError::LoginRequired
+                | InfoSessionError::MissingCookieCsrf
+                | InfoSessionError::SessionProofMissing
+                | InfoSessionError::IdentityNotAuthenticated
+        )
+    }
+
+    async fn refresh_info_portal_session_for_retry(
+        &mut self,
+        operation: &'static str,
+    ) -> Result<(), String> {
+        self.invalidate_service_session(ServiceId::Info);
+        self.refresh_nonacademic_service_after_expiry(ServiceId::Info)
+            .await
+            .map_err(|_| {
+                self.record_business_failure("info", operation, "info_session_expired")
+            })?;
+        if self.info_adapter.is_none() {
+            return Err(self.record_error("INFO 服务会话续接后尚未建立"));
+        }
+        Ok(())
+    }
+
     fn map_info_portal_error(&mut self, operation: &'static str, error: InfoSessionError) -> String {
-        if matches!(error, InfoSessionError::LoginRequired) {
+        if Self::is_recoverable_info_portal_error(&error) {
             self.invalidate_service_session(ServiceId::Info);
         }
         self.record_business_failure("info", operation, info_failure_code(&error))
@@ -188,11 +215,36 @@ impl CampusRuntime {
         let Some(adapter) = self.info_adapter.as_ref() else {
             return Err(self.record_error("INFO 服务会话尚未建立"));
         };
-        let res = adapter
+        let mut res = adapter
             .post_portal_form(&self.coordinator, path, form, query)
-            .await
-            .map_err(|err| self.map_info_portal_error(operation, err));
-        res
+            .await;
+        if let Ok(ref body) = res
+            && crate::info_workbench::looks_like_workbench_login_response(body)
+        {
+            res = Err(InfoSessionError::LoginRequired);
+        }
+        if matches!(&res, Err(err) if Self::is_recoverable_info_portal_error(err)) {
+            self.refresh_info_portal_session_for_retry(operation).await?;
+            let Some(adapter) = self.info_adapter.as_ref() else {
+                return Err(self.record_error("INFO 服务会话续接后尚未建立"));
+            };
+            res = adapter
+                .post_portal_form(&self.coordinator, path, form, query)
+                .await;
+            if let Ok(ref body) = res
+                && crate::info_workbench::looks_like_workbench_login_response(body)
+            {
+                res = Err(InfoSessionError::LoginRequired);
+            }
+        }
+        match res {
+            Ok(body) => {
+                self.finish_business_recovery("info");
+                self.clear_info_failure_code();
+                Ok(body)
+            }
+            Err(err) => Err(self.map_info_portal_error(operation, err)),
+        }
     }
 
     async fn info_post_json(
@@ -205,10 +257,36 @@ impl CampusRuntime {
         let Some(adapter) = self.info_adapter.as_ref() else {
             return Err(self.record_error("INFO 服务会话尚未建立"));
         };
-        adapter
+        let mut res = adapter
             .post_portal_json(&self.coordinator, path, json_body)
-            .await
-            .map_err(|err| self.map_info_portal_error(operation, err))
+            .await;
+        if let Ok(ref body) = res
+            && crate::info_workbench::looks_like_workbench_login_response(body)
+        {
+            res = Err(InfoSessionError::LoginRequired);
+        }
+        if matches!(&res, Err(err) if Self::is_recoverable_info_portal_error(err)) {
+            self.refresh_info_portal_session_for_retry(operation).await?;
+            let Some(adapter) = self.info_adapter.as_ref() else {
+                return Err(self.record_error("INFO 服务会话续接后尚未建立"));
+            };
+            res = adapter
+                .post_portal_json(&self.coordinator, path, json_body)
+                .await;
+            if let Ok(ref body) = res
+                && crate::info_workbench::looks_like_workbench_login_response(body)
+            {
+                res = Err(InfoSessionError::LoginRequired);
+            }
+        }
+        match res {
+            Ok(body) => {
+                self.finish_business_recovery("info");
+                self.clear_info_failure_code();
+                Ok(body)
+            }
+            Err(err) => Err(self.map_info_portal_error(operation, err)),
+        }
     }
 
     async fn info_get_page(
@@ -221,10 +299,36 @@ impl CampusRuntime {
         let Some(adapter) = self.info_adapter.as_ref() else {
             return Err(self.record_error("INFO 服务会话尚未建立"));
         };
-        adapter
+        let mut res = adapter
             .get_portal_page(&self.coordinator, path, query)
-            .await
-            .map_err(|err| self.map_info_portal_error(operation, err))
+            .await;
+        if let Ok(ref body) = res
+            && crate::info_workbench::looks_like_workbench_login_response(body)
+        {
+            res = Err(InfoSessionError::LoginRequired);
+        }
+        if matches!(&res, Err(err) if Self::is_recoverable_info_portal_error(err)) {
+            self.refresh_info_portal_session_for_retry(operation).await?;
+            let Some(adapter) = self.info_adapter.as_ref() else {
+                return Err(self.record_error("INFO 服务会话续接后尚未建立"));
+            };
+            res = adapter
+                .get_portal_page(&self.coordinator, path, query)
+                .await;
+            if let Ok(ref body) = res
+                && crate::info_workbench::looks_like_workbench_login_response(body)
+            {
+                res = Err(InfoSessionError::LoginRequired);
+            }
+        }
+        match res {
+            Ok(body) => {
+                self.finish_business_recovery("info");
+                self.clear_info_failure_code();
+                Ok(body)
+            }
+            Err(err) => Err(self.map_info_portal_error(operation, err)),
+        }
     }
 
     async fn info_post_write(
@@ -255,10 +359,26 @@ impl CampusRuntime {
         let Some(adapter) = self.info_adapter.as_ref() else {
             return Err(self.record_error("INFO 服务会话尚未建立"));
         };
-        adapter
+        let mut res = adapter
             .get_portal_bytes(&self.coordinator, path, query, max_bytes)
-            .await
-            .map_err(|err| self.map_info_portal_error(operation, err))
+            .await;
+        if matches!(&res, Err(err) if Self::is_recoverable_info_portal_error(err)) {
+            self.refresh_info_portal_session_for_retry(operation).await?;
+            let Some(adapter) = self.info_adapter.as_ref() else {
+                return Err(self.record_error("INFO 服务会话续接后尚未建立"));
+            };
+            res = adapter
+                .get_portal_bytes(&self.coordinator, path, query, max_bytes)
+                .await;
+        }
+        match res {
+            Ok(file) => {
+                self.finish_business_recovery("info");
+                self.clear_info_failure_code();
+                Ok(file)
+            }
+            Err(err) => Err(self.map_info_portal_error(operation, err)),
+        }
     }
 
     async fn zhjw_get_bytes(
@@ -3154,24 +3274,30 @@ impl CampusRuntime {
     pub async fn load_info_workbench_favorite_news_preview(
         &mut self,
     ) -> Result<Vec<crate::info_workbench::InfoWorkbenchNewsPreviewItem>, String> {
-        self.ensure_info_portal_session().await?;
-        let Some(adapter) = self.info_adapter.as_ref() else {
-            return Err(self.record_error("INFO 服务会话尚未建立"));
-        };
-        crate::info_workbench::fetch_workbench_favorite_news_preview(adapter, &self.coordinator)
-            .await
+        let body = self
+            .info_post_form(
+                "info_workbench_fav_news_preview",
+                crate::info_workbench::WORKBENCH_FAVORITE_NEWS_PREVIEW_PATH,
+                &[],
+                &[],
+            )
+            .await?;
+        crate::info_workbench::parse_workbench_favorite_news_preview(&body)
             .map_err(|err| self.record_error(format!("info workbench fav news preview: {err}")))
     }
 
     pub async fn load_info_workbench_subscribed_news_preview(
         &mut self,
     ) -> Result<Vec<crate::info_workbench::InfoWorkbenchNewsPreviewItem>, String> {
-        self.ensure_info_portal_session().await?;
-        let Some(adapter) = self.info_adapter.as_ref() else {
-            return Err(self.record_error("INFO 服务会话尚未建立"));
-        };
-        crate::info_workbench::fetch_workbench_subscribed_news_preview(adapter, &self.coordinator)
-            .await
+        let body = self
+            .info_post_form(
+                "info_workbench_sub_news_preview",
+                crate::info_workbench::WORKBENCH_SUBSCRIBED_NEWS_PREVIEW_PATH,
+                &[],
+                &[],
+            )
+            .await?;
+        crate::info_workbench::parse_workbench_subscribed_news_preview(&body)
             .map_err(|err| self.record_error(format!("info workbench sub news preview: {err}")))
     }
 
@@ -3179,28 +3305,26 @@ impl CampusRuntime {
         &mut self,
         window: crate::info_workbench::InfoFavoriteEventWindow,
     ) -> Result<usize, String> {
-        self.ensure_info_portal_session().await?;
-        let Some(adapter) = self.info_adapter.as_ref() else {
-            return Err(self.record_error("INFO 服务会话尚未建立"));
-        };
-        crate::info_workbench::fetch_workbench_favorite_event_count(
-            adapter,
-            &self.coordinator,
-            window,
-        )
-        .await
-        .map_err(|err| self.record_error(format!("info workbench fav event count: {err}")))
+        let path = crate::info_workbench::favorite_event_count_path(window);
+        let body = self
+            .info_post_form("info_workbench_fav_event_count", &path, &[], &[])
+            .await?;
+        crate::info_workbench::parse_workbench_favorite_event_count(&body)
+            .map_err(|err| self.record_error(format!("info workbench fav event count: {err}")))
     }
 
     pub async fn load_info_workbench_subscribed_events_preview(
         &mut self,
     ) -> Result<Vec<crate::info_workbench::InfoWorkbenchEventPreviewItem>, String> {
-        self.ensure_info_portal_session().await?;
-        let Some(adapter) = self.info_adapter.as_ref() else {
-            return Err(self.record_error("INFO 服务会话尚未建立"));
-        };
-        crate::info_workbench::fetch_workbench_subscribed_events_preview(adapter, &self.coordinator)
-            .await
+        let body = self
+            .info_post_form(
+                "info_workbench_sub_events_preview",
+                crate::info_workbench::WORKBENCH_SUBSCRIBED_EVENTS_PREVIEW_PATH,
+                &[],
+                &[],
+            )
+            .await?;
+        crate::info_workbench::parse_workbench_subscribed_events_preview(&body)
             .map_err(|err| self.record_error(format!("info workbench sub events preview: {err}")))
     }
 

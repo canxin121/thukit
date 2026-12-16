@@ -90,17 +90,66 @@ class InvoicePage {
   int get length => records.length;
 }
 
-/// One invoice document's bytes.
+/// One invoice document's bytes (PDF, PNG/JPEG/WebP image, or OFD).
 class InvoiceDocument {
   InvoiceDocument({required this.bytes});
 
-  /// The service's own PDF bytes. A response that was not that document is
-  /// reported as a `ThuKitException` instead of being returned here.
+  /// The service's own document bytes. A response that was not a verified
+  /// document is reported as a `ThuKitException` instead of being returned here.
   final Uint8List bytes;
 
   int get length => bytes.length;
 
   bool get isEmpty => bytes.isEmpty;
+
+  /// MIME type detected from leading magic bytes (`application/pdf`, `image/png`, etc.).
+  String get mimeType {
+    if (_isPng) return 'image/png';
+    if (_isJpeg) return 'image/jpeg';
+    if (_isWebp) return 'image/webp';
+    if (_isOfd) return 'application/ofd';
+    return 'application/pdf';
+  }
+
+  /// Suggested file extension (`pdf`, `png`, `jpg`, `webp`, `ofd`).
+  String get fileExtension {
+    if (_isPng) return 'png';
+    if (_isJpeg) return 'jpg';
+    if (_isWebp) return 'webp';
+    if (_isOfd) return 'ofd';
+    return 'pdf';
+  }
+
+  bool get _isPng =>
+      bytes.length >= 8 &&
+      bytes[0] == 0x89 &&
+      bytes[1] == 0x50 &&
+      bytes[2] == 0x4E &&
+      bytes[3] == 0x47;
+
+  bool get _isJpeg =>
+      bytes.length >= 3 &&
+      bytes[0] == 0xFF &&
+      bytes[1] == 0xD8 &&
+      bytes[2] == 0xFF;
+
+  bool get _isWebp =>
+      bytes.length >= 12 &&
+      bytes[0] == 0x52 &&
+      bytes[1] == 0x49 &&
+      bytes[2] == 0x46 &&
+      bytes[3] == 0x46 &&
+      bytes[8] == 0x57 &&
+      bytes[9] == 0x45 &&
+      bytes[10] == 0x42 &&
+      bytes[11] == 0x50;
+
+  bool get _isOfd =>
+      bytes.length >= 4 &&
+      bytes[0] == 0x50 &&
+      bytes[1] == 0x4B &&
+      bytes[2] == 0x03 &&
+      bytes[3] == 0x04;
 }
 
 /// Issued e-invoices through the shared Rust Client.
@@ -131,6 +180,14 @@ class InvoiceClient {
   /// reference from an earlier page or a dropped session is refused, and the
   /// service's own PDF bytes are returned only when the answer really was that
   /// document.
+  /// Reads one page of issued e-invoices with extended display fields
+  /// (`invoice_code`, `payer_name`, `seller_name`, `status`, `payment_date`,
+  /// `extra_fields`, etc.) as JSON, while registering `reference_id` handles
+  /// for [document].
+  Future<String> listDetailedJson({required int page}) => _sdkCall(
+        () => _handle.invoiceListDetailedJson(page: page),
+      );
+
   Future<ReadResult<InvoiceDocument>> document({
     required String referenceId,
   }) =>

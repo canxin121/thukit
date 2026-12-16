@@ -108,6 +108,7 @@ pub mod service_hall;
 pub mod services;
 pub mod session;
 pub mod sports_read;
+pub mod teaching_study_room;
 pub mod sports_write;
 pub mod telemetry;
 pub mod transport;
@@ -467,3 +468,10 @@ pub use webview_session::{
 
 #[cfg(test)]
 mod dto_contract_tests;
+
+pub use teaching_study_room::{
+    DEFAULT_TEACHING_STUDY_ROOM_BASE_URL, TEACHING_STUDY_ROOM_API_PREFIX,
+    TEACHING_STUDY_ROOM_CAS_APP_ID, TeachingStudyRoomAdapter, TeachingStudyRoomAddReserveRequest,
+    TeachingStudyRoomError, TeachingStudyRoomItem, TeachingStudyRoomReservation,
+    TeachingStudyRoomScene, TeachingStudyRoomSlot, TeachingStudyRoomWriteReceipt,
+};

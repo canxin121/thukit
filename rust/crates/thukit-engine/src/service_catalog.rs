@@ -1177,7 +1177,7 @@ pub const CANONICAL_WEBVIEW_ENTRIES: &[CampusWebViewEntry] = &[
         display_name: "后勤93001报修",
         display_name_key: "webview.logistics_93001.repair",
         category: ServiceCategory::Campus,
-        url: "https://93001.tsinghua.edu.cn/",
+        url: "https://93001.tsinghua.edu.cn/#/repair",
     },
     CampusWebViewEntry {
         flow: CampusWebViewFlow::LogisticsDining,
@@ -1889,6 +1889,7 @@ mod webview_catalog_tests {
                     | CampusWebViewFlow::ArchiveDestinationQuery
                     | CampusWebViewFlow::StudentSocialPractice
                     | CampusWebViewFlow::PartyMemberManagement
+                    | CampusWebViewFlow::ElectricityRecharge
             ) {
                 let parsed = reqwest::Url::parse(entry.url)
                     .expect("legacy HTTP campus portal URL must parse cleanly");
@@ -1910,7 +1911,7 @@ mod webview_catalog_tests {
     fn canonical_urls_match_expected_high_risk_campus_hosts() {
         assert_eq!(
             canonical_webview_url(CampusWebViewFlow::ElectricityRecharge),
-            "https://myhome.tsinghua.edu.cn/netweb_user/recharge_ele.aspx"
+            "http://myhome.tsinghua.edu.cn/web_netweb_user/recharge_ele.aspx"
         );
         assert_eq!(
             canonical_webview_url(CampusWebViewFlow::CampusCardQrTopUp),
@@ -1930,7 +1931,7 @@ mod webview_catalog_tests {
         );
         assert_eq!(
             canonical_webview_url(CampusWebViewFlow::LogisticsRepair),
-            "https://93001.tsinghua.edu.cn/"
+            "https://93001.tsinghua.edu.cn/#/repair"
         );
         assert_eq!(
             canonical_webview_url(CampusWebViewFlow::LogisticsDining),

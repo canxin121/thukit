@@ -4042,6 +4042,7 @@ pub struct CampusRuntime {
     // own mapping.  It holds no order: this runtime reads resources and
     // records only, so no booking token can be acted on from here.
     sports_adapter: Option<SportsAdapter>,
+    teaching_study_room_adapter: Option<crate::teaching_study_room::TeachingStudyRoomAdapter>,
     sports_proof: Option<SportsBusinessProof>,
     // The course-reserve adapter is prepared per confirmed INFO session, on its
     // own mapping.  The service's book identifiers stay in the adapter, so a
@@ -4264,6 +4265,7 @@ pub struct CampusRuntime {
     cached_mail_email: Option<String>,
     mail_base_url: Option<Url>,
     mail_sid: Option<String>,
+    discover_lib_jwt: Option<String>,
     ereserves_token: Option<String>,
     // The WebVPN/OAuth/Identity origin graph is part of the Rust runtime's
     // authenticated transport boundary. Production uses the current THU
@@ -5188,6 +5190,7 @@ impl CampusRuntime {
             graduate_income_adapter: None,
             graduate_income_proof: None,
             sports_adapter: None,
+            teaching_study_room_adapter: None,
             sports_proof: None,
             reserves_adapter: None,
             reserves_proof: None,
@@ -5301,6 +5304,7 @@ impl CampusRuntime {
             cached_mail_email: None,
             mail_base_url: None,
             mail_sid: None,
+            discover_lib_jwt: None,
             ereserves_token: None,
             webvpn_identity_config,
         };
@@ -12746,7 +12750,9 @@ impl CampusRuntime {
                 };
                 adapter.read_result_with_proof().await
             };
-            if result.is_err() {
+            if result.is_err()
+                && !matches!(&result, Err(error) if error.is_access_denied())
+            {
                 let first_read_expired =
                     matches!(&result, Err(error) if error.is_session_expired());
                 if let Err(reason) = self
@@ -19644,7 +19650,7 @@ impl CampusRuntime {
         crate::telemetry::observe("sports", "load_sports_records_result", async {
             self.allow_live_operation()?;
             let user = self.ensure_identity_user_for_live_read().await?;
-            self.ensure_sports_reader_session(&user).await?;
+            self.ensure_sports_venue_session(&user).await?;
 
             let mut result = {
                 let Some(adapter) = self.sports_adapter.as_ref() else {
@@ -19652,6 +19658,13 @@ impl CampusRuntime {
                 };
                 adapter.read_records_with_proof().await
             };
+            if matches!(&result, Err(error) if error.is_session_expired()) {
+                if self.refresh_sports_venue_token(&user).await.is_ok() {
+                    if let Some(adapter) = self.sports_adapter.as_ref() {
+                        result = adapter.read_records_with_proof().await;
+                    }
+                }
+            }
             if result.is_err() {
                 let first_read_expired =
                     matches!(&result, Err(error) if error.is_session_expired());
@@ -19665,6 +19678,7 @@ impl CampusRuntime {
                     self.last_sports_failure_code = Some(reason);
                     return Err(self.record_business_failure("sports", "sports_roam", reason));
                 }
+                let _ = self.refresh_sports_venue_token(&user).await;
                 let Some(adapter) = self.sports_adapter.as_ref() else {
                     return self.fail("体育场馆服务会话未建立");
                 };
@@ -21742,6 +21756,7 @@ impl CampusRuntime {
 
     fn invalidate_sports_session(&mut self) {
         self.sports_adapter = None;
+        self.teaching_study_room_adapter = None;
         self.sports_proof = None;
         // Dropping the adapter also drops everything the last venue read minted,
         // so a selector handed out earlier stops resolving instead of addressing
@@ -22234,7 +22249,21 @@ impl CampusRuntime {
             self.last_dorm_password_failure_code = Some(reason);
         }
         tracing::warn!(target:"thukit::api",event="business_read_failure",service,business_stage=stage,reason);
-        let message = format!("服务读取未确认（{reason}），详情见脱敏日志");
+        let message = match reason {
+            "library_booking_records" => {
+                format!("图书馆座位预约记录解析失败，请稍后重试（{reason}）")
+            }
+            "library_booking_token" => {
+                format!("图书馆座位预约凭证获取失败，请重新登录后重试（{reason}）")
+            }
+            "library_write_unconfirmed" => {
+                format!("图书馆座位操作结果未确认，请刷新预约记录核对（{reason}）")
+            }
+            "physical_exam_access_denied" => {
+                format!("体测成绩仅对本科生开放（{reason}）")
+            }
+            _ => format!("服务读取未确认（{reason}），详情见脱敏日志"),
+        };
         self.last_error = Some(message.clone());
         message
     }
@@ -22834,6 +22863,7 @@ impl CampusRuntime {
         self.cached_mail_email = None;
         self.mail_base_url = None;
         self.mail_sid = None;
+        self.discover_lib_jwt = None;
         self.thos = thos_runtime::ThosRuntimeState::default();
         self.invalidate_info_news_links();
         self.info_subscription_selectors.clear();
@@ -25850,12 +25880,351 @@ impl CampusRuntime {
                 )
             })?;
         self.ensure_sports_venue_session(&user).await.map_err(|_| {
+            // Identity is already authenticated; failure here means venue CAS/token
+            // exchange failed rather than missing unified login.
             crate::error::Error::new(
                 crate::error::Service::Sports,
-                crate::error::ErrorCode::SessionRequired,
+                crate::error::ErrorCode::ServiceUnavailable,
             )
         })
     }
+    #[cfg_attr(feature = "ffi-bridge", frb(ignore))]
+    pub(crate) fn teaching_study_room_adapter(
+        &self,
+    ) -> Option<&crate::teaching_study_room::TeachingStudyRoomAdapter> {
+        self.teaching_study_room_adapter.as_ref()
+    }
+
+    #[cfg_attr(feature = "ffi-bridge", frb(ignore))]
+    pub(crate) async fn ensure_teaching_study_room_ready(
+        &mut self,
+    ) -> Result<(), crate::error::Error> {
+        if self
+            .teaching_study_room_adapter
+            .as_ref()
+            .is_some_and(|a| a.has_token())
+        {
+            return Ok(());
+        }
+        let user = self
+            .ensure_identity_user_for_live_read()
+            .await
+            .map_err(|_| {
+                crate::error::Error::new(
+                    crate::error::Service::LibraryRoom,
+                    crate::error::ErrorCode::SessionRequired,
+                )
+            })?;
+        self.refresh_teaching_study_room_token_for(&user)
+            .await
+            .map_err(|_| {
+                crate::error::Error::new(
+                    crate::error::Service::LibraryRoom,
+                    crate::error::ErrorCode::ServiceUnavailable,
+                )
+            })
+    }
+
+    #[cfg_attr(feature = "ffi-bridge", frb(ignore))]
+    pub(crate) async fn refresh_teaching_study_room_token(
+        &mut self,
+    ) -> Result<(), crate::error::Error> {
+        let user = self
+            .ensure_identity_user_for_live_read()
+            .await
+            .map_err(|_| {
+                crate::error::Error::new(
+                    crate::error::Service::LibraryRoom,
+                    crate::error::ErrorCode::SessionRequired,
+                )
+            })?;
+        self.refresh_teaching_study_room_token_for(&user)
+            .await
+            .map_err(|_| {
+                crate::error::Error::new(
+                    crate::error::Service::LibraryRoom,
+                    crate::error::ErrorCode::ServiceUnavailable,
+                )
+            })
+    }
+
+    async fn refresh_teaching_study_room_token_for(
+        &mut self,
+        user: &UserIdentity,
+    ) -> Result<(), String> {
+        let has_webvpn = crate::webview_session::jar_has_webvpn_session(
+            self.identity.transport().cookie_jar(),
+        );
+        let desired_base = {
+            let direct = reqwest::Url::parse(
+                crate::teaching_study_room::DEFAULT_TEACHING_STUDY_ROOM_BASE_URL,
+            )
+            .map_err(|e| self.record_error(format!("教学楼研讨间地址无效: {e}")))?;
+            if has_webvpn {
+                let webvpn_origin = reqwest::Url::parse("https://webvpn.tsinghua.edu.cn/")
+                    .expect("static webvpn origin");
+                crate::webview_session::map_tsinghua_url_to_webvpn(&direct, &webvpn_origin)
+                    .unwrap_or(direct)
+            } else {
+                direct
+            }
+        };
+        let needs_rebuild = self
+            .teaching_study_room_adapter
+            .as_ref()
+            .is_none_or(|a| a.base_url().as_str() != desired_base.as_str());
+        if needs_rebuild {
+            let adapter =
+                crate::teaching_study_room::TeachingStudyRoomAdapter::try_with_transport(
+                    desired_base,
+                    self.identity.transport().clone(),
+                )
+                .map_err(|e| self.record_error(format!("教学楼研讨间适配器初始化失败: {e}")))?;
+            self.teaching_study_room_adapter = Some(adapter);
+        }
+        let token = {
+            let Some(adapter) = self.teaching_study_room_adapter.as_ref() else {
+                return self.fail("教学楼研讨间服务会话未建立");
+            };
+            self.establish_teaching_study_room_token(adapter).await
+        }
+        .map_err(|err| self.record_error(format!("教学楼研讨间令牌交换失败: {err}")))?;
+        if let Some(adapter) = self.teaching_study_room_adapter.as_mut() {
+            adapter.set_token(token);
+        }
+        self.persist_resume_state_after_live_read(user, "teaching_study_room");
+        Ok(())
+    }
+
+    async fn establish_teaching_study_room_token(
+        &self,
+        adapter: &crate::teaching_study_room::TeachingStudyRoomAdapter,
+    ) -> Result<String, String> {
+        let extract_tokens = |url: &reqwest::Url| -> (Option<String>, Option<String>, String) {
+            let mut uni_token = None;
+            let mut direct_token = None;
+            let mut ext_info = String::new();
+            for (k, v) in url.query_pairs() {
+                if k == "uniToken" && !v.is_empty() {
+                    uni_token = Some(v.into_owned());
+                } else if k == "token" && !v.is_empty() {
+                    direct_token = Some(v.into_owned());
+                } else if k == "extInfo" {
+                    ext_info = v.into_owned();
+                }
+            }
+            if uni_token.is_none() && direct_token.is_none() {
+                if let Some(frag) = url.fragment() {
+                    if let Some((_, query_part)) = frag.split_once('?') {
+                        if let Ok(parsed) = reqwest::Url::parse(&format!(
+                            "https://jxlytj.tsinghua.edu.cn/?{query_part}"
+                        )) {
+                            for (k, v) in parsed.query_pairs() {
+                                if k == "uniToken" && !v.is_empty() {
+                                    uni_token = Some(v.into_owned());
+                                } else if k == "token" && !v.is_empty() {
+                                    direct_token = Some(v.into_owned());
+                                } else if k == "extInfo" {
+                                    ext_info = v.into_owned();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            (uni_token, direct_token, ext_info)
+        };
+
+        let use_webvpn = adapter.base_url().host_str() == Some("webvpn.tsinghua.edu.cn");
+        let webvpn_origin =
+            reqwest::Url::parse("https://webvpn.tsinghua.edu.cn/").expect("static webvpn origin");
+        let is_target_host = |url: &reqwest::Url| -> bool {
+            matches!(
+                url.host_str(),
+                Some("jxlytj.tsinghua.edu.cn" | "webvpn.tsinghua.edu.cn")
+            )
+        };
+
+        let mut current_url = adapter
+            .fetch_cas_login_url()
+            .await
+            .map_err(|e| format!("jxlytj_cas_list: {e}"))?;
+        let transport = self.identity.transport();
+
+        for _ in 0..12 {
+            if is_target_host(&current_url) {
+                let (uni_token, direct_token, ext_info) = extract_tokens(&current_url);
+                if let Some(uni_token) = uni_token {
+                    return adapter
+                        .exchange_cas_token(&uni_token, &ext_info)
+                        .await
+                        .map_err(|e| format!("jxlytj_cas_token: {e}"));
+                }
+                if let Some(tok) = direct_token {
+                    return Ok(tok);
+                }
+            }
+            if use_webvpn && current_url.host_str() == Some("jxlytj.tsinghua.edu.cn") {
+                if let Ok(mapped) = crate::webview_session::map_tsinghua_url_to_webvpn(
+                    &current_url,
+                    &webvpn_origin,
+                ) {
+                    current_url = mapped;
+                }
+            }
+
+            let response = transport
+                .send(transport.client().get(current_url.clone()))
+                .await
+                .map_err(|e| format!("jxlytj_sso_http: {e}"))?;
+            let status = response.status();
+            let final_url = response.url().clone();
+            let location = response
+                .headers()
+                .get(reqwest::header::LOCATION)
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| final_url.join(v).ok());
+            let body = crate::telemetry::timing::read_text(response)
+                .await
+                .map_err(|e| format!("jxlytj_sso_body: {e}"))?;
+
+            if let Some(next_url) = location {
+                current_url = next_url;
+                continue;
+            }
+            if is_target_host(&final_url) {
+                let (uni_token, direct_token, ext_info) = extract_tokens(&final_url);
+                if let Some(uni_token) = uni_token {
+                    return adapter
+                        .exchange_cas_token(&uni_token, &ext_info)
+                        .await
+                        .map_err(|e| format!("jxlytj_cas_token: {e}"));
+                }
+                if let Some(tok) = direct_token {
+                    return Ok(tok);
+                }
+            }
+            if final_url.host_str() == Some("id.tsinghua.edu.cn") {
+                let page = crate::identity_execution::IdentityHttpResponse::from_service_navigation(
+                    status,
+                    final_url.clone(),
+                    None,
+                    body,
+                );
+                if let Some(checked) = self
+                    .identity
+                    .identity()
+                    .continue_service_check_single(&page, &self.fingerprint)
+                    .await
+                    .map_err(|e| format!("jxlytj_check_single: {e}"))?
+                {
+                    if let Some(next_url) = checked.redirect_location {
+                        current_url = next_url;
+                        continue;
+                    }
+                    if let Some(href) = crate::campus_html::scan(checked.body(), "a")
+                        .ok()
+                        .and_then(|links| {
+                            links.into_iter().find_map(|link| {
+                                link.attr("href")
+                                    .and_then(|h| final_url.join(h).ok())
+                                    .filter(|u| u.host_str() == Some("jxlytj.tsinghua.edu.cn"))
+                            })
+                        })
+                    {
+                        current_url = href;
+                        continue;
+                    }
+                }
+            }
+            break;
+        }
+        Err("jxlytj_cas_no_token".to_owned())
+    }
+
+    #[cfg_attr(feature = "ffi-bridge", frb(ignore))]
+    pub(crate) async fn load_invoice_list_detailed_result(
+        &mut self,
+        page: u32,
+    ) -> Result<(InvoiceListResultDto, Vec<crate::invoice_read::InvoiceExtendedDetails>), String> {
+        self.allow_live_operation()?;
+        let user = self.ensure_identity_user_for_live_read().await?;
+        self.ensure_invoice_reader_session(&user).await?;
+
+        let mut result = {
+            let Some(adapter) = self.invoice_adapter.as_ref() else {
+                return self.fail("发票服务会话未建立");
+            };
+            adapter.read_list_detailed_with_proof(page).await
+        };
+        if result.is_err() {
+            let first_read_expired = matches!(&result, Err(error) if error.is_session_expired());
+            if let Err(reason) = self
+                .roam_default_after_read_failure(crate::invoice_read::INVOICE_WEBVPN_TARGET)
+                .await
+            {
+                if first_read_expired {
+                    self.invalidate_invoice_session();
+                }
+                self.last_invoice_failure_code = Some(reason);
+                return Err(self.record_business_failure("invoice", "invoice_roam", reason));
+            }
+            let Some(adapter) = self.invoice_adapter.as_ref() else {
+                return self.fail("发票服务会话未建立");
+            };
+            result = adapter.read_list_detailed_with_proof(page).await;
+        }
+        if matches!(&result, Err(error) if error.is_session_expired()) {
+            self.invalidate_invoice_session();
+        }
+        match result {
+            Ok((read, details)) => {
+                self.invoice_proof = Some(read.proof);
+                if !self.invoice_service_is_proven() {
+                    return self.fail("发票服务会话证明未确认，请重新建立服务会话");
+                }
+                self.last_error = None;
+                self.last_invoice_failure_code = None;
+                self.persist_resume_state_after_live_read(&user, "invoice");
+                let dto = InvoiceListResultDto {
+                    page,
+                    records: read
+                        .value
+                        .records
+                        .into_iter()
+                        .map(|record| InvoiceListItemDto {
+                            business_no: record.business_no,
+                            title: record.title,
+                            issuer_department: record.issuer_department,
+                            payment_item: record.payment_item,
+                            invoice_no: record.invoice_no,
+                            issued_on: record.issued_on,
+                            note: record.note,
+                            kind: record.kind,
+                            reimbursable: record.reimbursable,
+                            red_letter: record.red_letter,
+                            bill_amount_cents: record.bill_amount_cents,
+                            invoice_amount_cents: record.invoice_amount_cents,
+                            tax_amount_cents: record.tax_amount_cents,
+                            reference: record.reference,
+                        })
+                        .collect(),
+                    total: read.value.total,
+                    generated_at: Utc::now().to_rfc3339(),
+                    source: "live".to_owned(),
+                    status: "ready".to_owned(),
+                    error: None,
+                };
+                Ok((dto, details))
+            }
+            Err(error) => {
+                let reason = error.diagnostic_code();
+                self.last_invoice_failure_code = Some(reason);
+                Err(self.record_business_failure("invoice", "invoice_read", reason))
+            }
+        }
+    }
+
 }
 
 impl CampusRuntime {
@@ -25968,6 +26337,17 @@ impl CampusRuntime {
                     if crate::webview_session::validate_tsinghua_roaming_url(next_url.as_str())
                         .is_ok()
                     {
+                        if crate::webview_session::url_has_one_time_sso_ticket(&next_url)
+                            && crate::webview_session::is_spa_ticket_handoff_host(&next_url)
+                        {
+                            let mut handed_off = map_if_needed(&next_url);
+                            if handed_off.fragment().is_none() {
+                                if let Some(ref frag) = original_fragment {
+                                    handed_off.set_fragment(Some(frag));
+                                }
+                            }
+                            return (handed_off, false, None);
+                        }
                         current_url = map_if_needed(&next_url);
                         continue;
                     }
@@ -25983,7 +26363,9 @@ impl CampusRuntime {
                 .host_str()
                 .map(str::to_ascii_lowercase)
                 .unwrap_or_default();
-            if host == "id.tsinghua.edu.cn" {
+            if host == "id.tsinghua.edu.cn"
+                || crate::webview_session::is_identity_or_login_url(&final_url)
+            {
                 let identity_client = self.identity.identity().client();
                 let evidence = identity_client.parse_login_page(&body);
                 if evidence.second_factor_marker.is_some() {
@@ -26016,12 +26398,29 @@ impl CampusRuntime {
                                 Some(String::from("该校园服务要求二次验证，请在页面内完成验证")),
                             );
                         }
-                        if let Some(ref next_url) = checked.redirect_location {
+                        let checked_next = checked.redirect_location.clone().or_else(|| {
+                            crate::webview_session::extract_html_redirect_url(
+                                &checked.final_url,
+                                checked.body(),
+                            )
+                        });
+                        if let Some(ref next_url) = checked_next {
                             if crate::webview_session::validate_tsinghua_roaming_url(
                                 next_url.as_str(),
                             )
                             .is_ok()
                             {
+                                if crate::webview_session::url_has_one_time_sso_ticket(next_url)
+                                    && crate::webview_session::is_spa_ticket_handoff_host(next_url)
+                                {
+                                    let mut handed_off = map_if_needed(next_url);
+                                    if handed_off.fragment().is_none() {
+                                        if let Some(ref frag) = original_fragment {
+                                            handed_off.set_fragment(Some(frag));
+                                        }
+                                    }
+                                    return (handed_off, false, None);
+                                }
                                 current_url = map_if_needed(next_url);
                                 continue;
                             }
@@ -26071,6 +26470,29 @@ impl CampusRuntime {
                     true,
                     Some(String::from("统一身份认证页面未自动跳转，请在页面内完成验证")),
                 );
+            }
+
+            if let Some(html_next) =
+                crate::webview_session::extract_html_redirect_url(&final_url, &body)
+            {
+                if html_next != final_url
+                    && crate::webview_session::validate_tsinghua_roaming_url(html_next.as_str())
+                        .is_ok()
+                {
+                    if crate::webview_session::url_has_one_time_sso_ticket(&html_next)
+                        && crate::webview_session::is_spa_ticket_handoff_host(&html_next)
+                    {
+                        let mut handed_off = map_if_needed(&html_next);
+                        if handed_off.fragment().is_none() {
+                            if let Some(ref frag) = original_fragment {
+                                handed_off.set_fragment(Some(frag));
+                            }
+                        }
+                        return (handed_off, false, None);
+                    }
+                    current_url = map_if_needed(&html_next);
+                    continue;
+                }
             }
 
             // Landed cleanly on a non-identity campus page (status 2xx/etc.)
@@ -26181,31 +26603,43 @@ impl CampusRuntime {
                                                 crate::webview_session::normalize_campus_webview_url(
                                                     &roaming_url,
                                                 );
-                                            let has_ticket = normalized_roaming
-                                                .query_pairs()
-                                                .any(|(k, _)| k.eq_ignore_ascii_case("ticket"));
+                                            let mut roaming_with_fragment =
+                                                normalized_roaming.clone();
+                                            crate::webview_session::preserve_url_fragment(
+                                                &mut roaming_with_fragment,
+                                                &normalized,
+                                            );
+                                            let has_ticket =
+                                                crate::webview_session::url_has_one_time_sso_ticket(
+                                                    &roaming_with_fragment,
+                                                );
                                             if let Ok(mapped) =
                                                 crate::webview_session::map_tsinghua_url_to_webvpn(
-                                                    &normalized_roaming,
+                                                    &roaming_with_fragment,
                                                     &webvpn_origin,
                                                 )
                                             {
                                                 resolved_url = mapped;
                                             } else {
-                                                resolved_url = normalized_roaming.clone();
+                                                resolved_url = roaming_with_fragment.clone();
                                             }
                                             // If INFO returned a plain landing URL without a one-time
-                                            // ticket (e.g. 93001.tsinghua.edu.cn, myhome, jxlytj),
-                                            // pre-authenticate server-side with Rust's trusted-device
-                                            // fingerprint so the WebView doesn't bounce to 2FA.
+                                            // ticket (e.g. 93001.tsinghua.edu.cn, myhome, jxlytj) or
+                                            // an identity redirect URL, pre-authenticate server-side
+                                            // with Rust's trusted-device fingerprint so the WebView
+                                            // doesn't bounce to 2FA.
                                             if !has_ticket {
                                                 let (pre_url, pre_requires_auth, pre_note) = self
                                                     .pre_authenticate_webview_url(
-                                                        &normalized_roaming,
+                                                        &roaming_with_fragment,
                                                         &webvpn_origin,
                                                     )
                                                     .await;
                                                 resolved_url = pre_url;
+                                                crate::webview_session::preserve_url_fragment(
+                                                    &mut resolved_url,
+                                                    &normalized,
+                                                );
                                                 requires_auth = pre_requires_auth;
                                                 if pre_note.is_some() {
                                                     extra_note = pre_note;
@@ -26584,33 +27018,243 @@ impl CampusRuntime {
         )
         .map_err(|e| format!("水木搜索适配器初始化失败: {e}"))?;
 
+        if let Some(token) = self
+            .discover_lib_jwt
+            .as_deref()
+            .map(str::trim)
+            .filter(|t| crate::discover_lib_read::is_compact_jwt(t))
+        {
+            adapter.set_jwt(token.to_owned());
+            return Ok(adapter);
+        }
+
         let discover_url =
             Url::parse(crate::discover_lib_read::DISCOVER_LIB_BASE_URL).expect("static discover url");
-        let jwt_from_cookie = self
-            .identity
-            .transport()
-            .cookie_jar()
-            .with_cookie_store(|store| {
-                store
-                    .iter_unexpired()
-                    .filter(|c| c.domain.matches(&discover_url))
-                    .find(|c| {
-                        let name = c.name();
-                        name.eq_ignore_ascii_case("primoExploreJwt")
-                            || name.eq_ignore_ascii_case("primo_jwt")
-                            || name.eq_ignore_ascii_case("jwt")
-                    })
-                    .map(|c| c.value().to_owned())
-            })
-            .ok()
-            .flatten();
-
-        if let Some(token) = jwt_from_cookie {
-            if !token.trim().is_empty() {
-                adapter.set_jwt(token);
-            }
+        if let Some(token) = crate::discover_lib_read::extract_primo_jwt_from_cookies(
+            self.identity.transport().cookie_jar(),
+            &discover_url,
+        ) {
+            adapter.set_jwt(token);
         }
         Ok(adapter)
+    }
+
+    async fn follow_sso_entry_collect(
+        &mut self,
+        start_url: Url,
+        max_hops: usize,
+        mut on_step: impl FnMut(&Url, Option<&str>, &crate::transport::CampusCookieStore) -> bool,
+    ) {
+        let transport = self.identity.transport().clone();
+        let webvpn_origin =
+            Url::parse(self.webvpn_identity_config.webvpn_origin().as_str()).unwrap_or_else(|_| {
+                Url::parse("https://webvpn.tsinghua.edu.cn/").expect("static webvpn origin")
+            });
+        let has_webvpn = crate::webview_session::jar_has_webvpn_session(transport.cookie_jar());
+        let map_if_needed = |url: &Url| -> Url {
+            if has_webvpn
+                && url
+                    .host_str()
+                    .map(|h| h.to_ascii_lowercase().ends_with("tsinghua.edu.cn"))
+                    .unwrap_or(false)
+            {
+                crate::webview_session::map_tsinghua_url_to_webvpn(url, &webvpn_origin)
+                    .unwrap_or_else(|_| url.clone())
+            } else {
+                url.clone()
+            }
+        };
+
+        let mut current = map_if_needed(&start_url);
+        let mut used_check_single = false;
+
+        for _ in 0..max_hops {
+            if on_step(&current, None, transport.cookie_jar()) {
+                return;
+            }
+            let Ok(req) = transport.client().get(current.clone()).build() else {
+                return;
+            };
+            let Ok(resp) = transport.execute_once(transport.client(), req).await else {
+                return;
+            };
+            let status = resp.status();
+            let final_url = resp.url().clone();
+            let location = resp
+                .headers()
+                .get(reqwest::header::LOCATION)
+                .and_then(|v| v.to_str().ok())
+                .and_then(|loc| final_url.join(loc.trim()).ok());
+
+            if on_step(&final_url, None, transport.cookie_jar()) {
+                return;
+            }
+            if let Some(ref next) = location {
+                if on_step(next, None, transport.cookie_jar()) {
+                    return;
+                }
+            }
+
+            if status.is_redirection() {
+                if let Some(next) = location {
+                    current = map_if_needed(&next);
+                    continue;
+                }
+                return;
+            }
+
+            let Ok(body) = crate::telemetry::timing::read_text(resp).await else {
+                return;
+            };
+            if on_step(&final_url, Some(&body), transport.cookie_jar()) {
+                return;
+            }
+
+            let is_id_page = final_url
+                .host_str()
+                .map(|h| h.eq_ignore_ascii_case("id.tsinghua.edu.cn"))
+                .unwrap_or(false)
+                || crate::webview_session::is_identity_or_login_url(&final_url);
+
+            if is_id_page && !used_check_single {
+                let page = crate::identity_execution::IdentityHttpResponse::from_service_navigation(
+                    status,
+                    final_url.clone(),
+                    None,
+                    body.clone(),
+                );
+                if let Ok(Some(checked)) = self
+                    .identity
+                    .identity()
+                    .continue_service_check_single(&page, &self.fingerprint)
+                    .await
+                {
+                    used_check_single = true;
+                    if on_step(&checked.final_url, Some(checked.body()), transport.cookie_jar()) {
+                        return;
+                    }
+                    let next = checked.redirect_location.clone().or_else(|| {
+                        crate::webview_session::extract_html_redirect_url(
+                            &checked.final_url,
+                            checked.body(),
+                        )
+                    });
+                    if let Some(next_url) = next {
+                        if on_step(&next_url, None, transport.cookie_jar()) {
+                            return;
+                        }
+                        current = map_if_needed(&next_url);
+                        continue;
+                    }
+                }
+                return;
+            }
+
+            if let Some(html_next) =
+                crate::webview_session::extract_html_redirect_url(&final_url, &body)
+            {
+                if html_next != final_url {
+                    if on_step(&html_next, None, transport.cookie_jar()) {
+                        return;
+                    }
+                    current = map_if_needed(&html_next);
+                    continue;
+                }
+            }
+            return;
+        }
+    }
+
+    pub(crate) async fn ensure_discover_lib_authenticated_adapter(
+        &mut self,
+        force_refresh: bool,
+    ) -> Result<crate::discover_lib_read::DiscoverLibAdapter, String> {
+        if !force_refresh {
+            let adapter = self.build_authenticated_discover_lib_adapter()?;
+            if adapter.has_jwt() {
+                return Ok(adapter);
+            }
+        } else {
+            self.discover_lib_jwt = None;
+        }
+
+        let discover_url =
+            Url::parse(crate::discover_lib_read::DISCOVER_LIB_BASE_URL).expect("static discover url");
+        let mut candidates: Vec<Url> = Vec::new();
+
+        if let Ok(groups) = self.load_info_portal_apps_all().await {
+            let mut roaming_targets = Vec::new();
+            for group in groups {
+                for app in group.apps {
+                    let target_url = app.target_url.as_deref().unwrap_or_default();
+                    let hay = format!("{} {} {}", app.name, target_url, app.roaming_path).to_lowercase();
+                    if hay.contains("discover.lib.tsinghua.edu.cn")
+                        || hay.contains("水木搜索")
+                        || hay.contains("我的图书馆")
+                        || hay.contains("馆藏检索")
+                    {
+                        let target = if !app.roaming_path.trim().is_empty() {
+                            app.roaming_path
+                        } else if !app.yyfw_id.trim().is_empty() {
+                            app.yyfw_id
+                        } else {
+                            target_url.to_owned()
+                        };
+                        if !target.trim().is_empty() {
+                            roaming_targets.push(target);
+                        }
+                    }
+                }
+            }
+            for target in roaming_targets.into_iter().take(2) {
+                if let Ok(resolved) = self.resolve_info_app_redirect_url(&target).await {
+                    if let Ok(parsed) = Url::parse(&resolved) {
+                        candidates.push(parsed);
+                    }
+                }
+            }
+        }
+
+        for path in crate::discover_lib_read::DISCOVER_LIB_SSO_ENTRY_PATHS {
+            if let Ok(u) = discover_url.join(path) {
+                candidates.push(u);
+            }
+        }
+
+        let mut discovered_jwt: Option<String> = None;
+        for entry in candidates {
+            let discover_ref = discover_url.clone();
+            self.follow_sso_entry_collect(entry, 12, |url, body, jar| {
+                if let Some(jwt) = crate::discover_lib_read::extract_primo_jwt_from_url(url) {
+                    discovered_jwt = Some(jwt);
+                    return true;
+                }
+                if let Some(html) = body {
+                    if let Some(jwt) = crate::discover_lib_read::extract_primo_jwt_from_html(html) {
+                        discovered_jwt = Some(jwt);
+                        return true;
+                    }
+                }
+                if let Some(jwt) =
+                    crate::discover_lib_read::extract_primo_jwt_from_cookies(jar, &discover_ref)
+                {
+                    discovered_jwt = Some(jwt);
+                    return true;
+                }
+                false
+            })
+            .await;
+
+            if discovered_jwt.is_some() {
+                break;
+            }
+        }
+
+        if let Some(jwt) = discovered_jwt {
+            self.discover_lib_jwt = Some(jwt);
+        }
+
+        self.build_authenticated_discover_lib_adapter()
     }
 
     /// Loads the user's current active loans from My Library (`discover.lib.tsinghua.edu.cn`).
@@ -26621,10 +27265,21 @@ impl CampusRuntime {
             self.allow_live_operation()?;
             let user = self.ensure_identity_user_for_live_read().await?;
             let adapter = self
-                .build_authenticated_discover_lib_adapter()
+                .ensure_discover_lib_authenticated_adapter(false)
+                .await
                 .map_err(|e| self.record_error(e))?;
 
-            let page = adapter.current_loans(1, 50).await.map_err(|e| {
+            let page = match adapter.current_loans(1, 50).await {
+                Err(ref e) if e.is_session_expired() => {
+                    let refreshed = self
+                        .ensure_discover_lib_authenticated_adapter(true)
+                        .await
+                        .map_err(|err| self.record_error(err))?;
+                    refreshed.current_loans(1, 50).await
+                }
+                other => other,
+            }
+            .map_err(|e| {
                 if e.is_session_expired() {
                     self.record_error("我的图书馆认证令牌未建立或已过期，请重新登录水木搜索")
                 } else {
@@ -26687,10 +27342,21 @@ impl CampusRuntime {
 
             let user = self.ensure_identity_user_for_live_read().await?;
             let adapter = self
-                .build_authenticated_discover_lib_adapter()
+                .ensure_discover_lib_authenticated_adapter(false)
+                .await
                 .map_err(|e| self.record_error(e))?;
 
-            let result = adapter.renew_selected_loans(&cleaned).await.map_err(|e| {
+            let result = match adapter.renew_selected_loans(&cleaned).await {
+                Err(ref e) if e.is_session_expired() => {
+                    let refreshed = self
+                        .ensure_discover_lib_authenticated_adapter(true)
+                        .await
+                        .map_err(|err| self.record_error(err))?;
+                    refreshed.renew_selected_loans(&cleaned).await
+                }
+                other => other,
+            }
+            .map_err(|e| {
                 if e.is_session_expired() {
                     self.record_error("我的图书馆认证令牌未建立或已过期，请重新登录水木搜索")
                 } else {
@@ -27741,19 +28407,126 @@ impl CampusRuntime {
             .map_err(|e| format!("清华邮箱适配器初始化失败: {e}"))
     }
 
+    pub(crate) async fn ensure_mail_read_adapter(
+        &mut self,
+        force_refresh: bool,
+    ) -> Result<crate::mail_read::MailAdapter, String> {
+        if !force_refresh {
+            if let Ok(adapter) = self.build_mail_read_adapter() {
+                return Ok(adapter);
+            }
+        } else {
+            self.mail_sid = None;
+            self.mail_base_url = None;
+        }
+
+        let mut candidates: Vec<Url> = Vec::new();
+        if let Ok(groups) = self.load_info_portal_apps_all().await {
+            let mut roaming_targets = Vec::new();
+            for group in groups {
+                for app in group.apps {
+                    let target_url = app.target_url.as_deref().unwrap_or_default();
+                    let hay = format!("{} {} {}", app.name, target_url, app.roaming_path).to_lowercase();
+                    if hay.contains("mails.tsinghua.edu.cn")
+                        || hay.contains("电子邮箱")
+                        || hay.contains("学生邮箱")
+                        || hay.contains("清华邮箱")
+                    {
+                        let target = if !app.roaming_path.trim().is_empty() {
+                            app.roaming_path
+                        } else if !app.yyfw_id.trim().is_empty() {
+                            app.yyfw_id
+                        } else {
+                            target_url.to_owned()
+                        };
+                        if !target.trim().is_empty() {
+                            roaming_targets.push(target);
+                        }
+                    }
+                }
+            }
+            for target in roaming_targets.into_iter().take(2) {
+                if let Ok(resolved) = self.resolve_info_app_redirect_url(&target).await {
+                    if let Ok(parsed) = Url::parse(&resolved) {
+                        candidates.push(parsed);
+                    }
+                }
+            }
+        }
+
+        for fallback in [
+            "https://mails.tsinghua.edu.cn/",
+            "https://mails.tsinghua.edu.cn/coremail/index.jsp",
+        ] {
+            if let Ok(u) = Url::parse(fallback) {
+                candidates.push(u);
+            }
+        }
+
+        let mut found: Option<(Url, String)> = None;
+        for entry in candidates {
+            self.follow_sso_entry_collect(entry, 12, |url, body, jar| {
+                let sid = crate::mail_read::extract_sid_from_url(url)
+                    .or_else(|| body.and_then(crate::mail_read::extract_sid_from_html))
+                    .or_else(|| crate::mail_read::extract_sid_from_cookies(jar, url));
+                if let Some(sid) = sid {
+                    let base = crate::mail_read::derive_mail_base_url(url);
+                    found = Some((base, sid));
+                    return true;
+                }
+                false
+            })
+            .await;
+
+            if found.is_some() {
+                break;
+            }
+        }
+
+        if let Some((base_url, sid)) = found {
+            self.record_mail_session(base_url, sid);
+        }
+
+        self.build_mail_read_adapter()
+    }
+
+    async fn ensure_mail_write_adapter(
+        &mut self,
+        force_refresh: bool,
+    ) -> Result<crate::mail_write::MailWriteAdapter, String> {
+        let read_adapter = self.ensure_mail_read_adapter(force_refresh).await?;
+        crate::mail_write::MailWriteAdapter::with_base_url(
+            self.identity.transport().clone(),
+            read_adapter.base_url().clone(),
+            read_adapter.sid().to_owned(),
+        )
+        .map_err(|e| format!("清华邮箱写操作适配器初始化失败: {e}"))
+    }
+
     /// Lists mailbox folders in Tsinghua Student Mail (`mails.tsinghua.edu.cn`, read-only).
     pub async fn load_mail_folders(&mut self) -> Result<MailFoldersResultDto, String> {
         crate::telemetry::observe("mail", "load_mail_folders", async {
             self.allow_live_operation()?;
             let user = self.ensure_identity_user_for_live_read().await?;
             let adapter = self
-                .build_mail_read_adapter()
+                .ensure_mail_read_adapter(false)
+                .await
                 .map_err(|e| self.record_error(e))?;
 
-            let folders = adapter
-                .list_folders()
-                .await
-                .map_err(|e| match e {
+            let folders = match adapter.list_folders().await {
+                Err(
+                    crate::mail_read::MailAdapterError::SessionExpired
+                    | crate::mail_read::MailAdapterError::MissingSessionId,
+                ) => {
+                    let refreshed = self
+                        .ensure_mail_read_adapter(true)
+                        .await
+                        .map_err(|err| self.record_error(err))?;
+                    refreshed.list_folders().await
+                }
+                other => other,
+            }
+            .map_err(|e| match e {
                     crate::mail_read::MailAdapterError::SessionExpired
                     | crate::mail_read::MailAdapterError::MissingSessionId => {
                         self.record_error("清华邮箱会话已过期，请重新登录清华邮箱")
@@ -27794,14 +28567,30 @@ impl CampusRuntime {
             self.allow_live_operation()?;
             let user = self.ensure_identity_user_for_live_read().await?;
             let adapter = self
-                .build_mail_read_adapter()
+                .ensure_mail_read_adapter(false)
+                .await
                 .map_err(|e| self.record_error(e))?;
 
             let effective_limit = if limit == 0 { 20 } else { limit.clamp(1, 200) };
-            let page = adapter
+            let page = match adapter
                 .list_messages(i64::from(fid), 0, effective_limit)
                 .await
-                .map_err(|e| match e {
+            {
+                Err(
+                    crate::mail_read::MailAdapterError::SessionExpired
+                    | crate::mail_read::MailAdapterError::MissingSessionId,
+                ) => {
+                    let refreshed = self
+                        .ensure_mail_read_adapter(true)
+                        .await
+                        .map_err(|err| self.record_error(err))?;
+                    refreshed
+                        .list_messages(i64::from(fid), 0, effective_limit)
+                        .await
+                }
+                other => other,
+            }
+            .map_err(|e| match e {
                     crate::mail_read::MailAdapterError::SessionExpired
                     | crate::mail_read::MailAdapterError::MissingSessionId => {
                         self.record_error("清华邮箱会话已过期，请重新登录清华邮箱")
@@ -27855,13 +28644,24 @@ impl CampusRuntime {
 
             let user = self.ensure_identity_user_for_live_read().await?;
             let adapter = self
-                .build_mail_read_adapter()
+                .ensure_mail_read_adapter(false)
+                .await
                 .map_err(|e| self.record_error(e))?;
 
-            let detail = adapter
-                .read_message(&cleaned_mid, false)
-                .await
-                .map_err(|e| match e {
+            let detail = match adapter.read_message(&cleaned_mid, false).await {
+                Err(
+                    crate::mail_read::MailAdapterError::SessionExpired
+                    | crate::mail_read::MailAdapterError::MissingSessionId,
+                ) => {
+                    let refreshed = self
+                        .ensure_mail_read_adapter(true)
+                        .await
+                        .map_err(|err| self.record_error(err))?;
+                    refreshed.read_message(&cleaned_mid, false).await
+                }
+                other => other,
+            }
+            .map_err(|e| match e {
                     crate::mail_read::MailAdapterError::SessionExpired
                     | crate::mail_read::MailAdapterError::MissingSessionId => {
                         self.record_error("清华邮箱会话已过期，请重新登录清华邮箱")
@@ -27991,19 +28791,96 @@ impl CampusRuntime {
             .map_err(|e| format!("荷塘雨课堂适配器初始化失败: {e}"))
     }
 
+    pub(crate) async fn ensure_yuketang_read_adapter(
+        &mut self,
+        force_refresh: bool,
+    ) -> Result<crate::yuketang_read::YuketangAdapter, String> {
+        let adapter = self.build_yuketang_read_adapter()?;
+        if !force_refresh && adapter.has_session_cookie() {
+            return Ok(adapter);
+        }
+
+        let base_url =
+            Url::parse(crate::yuketang_read::YUKETANG_BASE_URL).expect("static yuketang url");
+        let mut candidates: Vec<Url> = Vec::new();
+
+        if let Ok(groups) = self.load_info_portal_apps_all().await {
+            let mut roaming_targets = Vec::new();
+            for group in groups {
+                for app in group.apps {
+                    let target_url = app.target_url.as_deref().unwrap_or_default();
+                    let hay = format!("{} {} {}", app.name, target_url, app.roaming_path).to_lowercase();
+                    if hay.contains("pro.yuketang.cn")
+                        || hay.contains("荷塘雨课堂")
+                        || hay.contains("雨课堂")
+                    {
+                        let target = if !app.roaming_path.trim().is_empty() {
+                            app.roaming_path
+                        } else if !app.yyfw_id.trim().is_empty() {
+                            app.yyfw_id
+                        } else {
+                            target_url.to_owned()
+                        };
+                        if !target.trim().is_empty() {
+                            roaming_targets.push(target);
+                        }
+                    }
+                }
+            }
+            for target in roaming_targets.into_iter().take(2) {
+                if let Ok(resolved) = self.resolve_info_app_redirect_url(&target).await {
+                    if let Ok(parsed) = Url::parse(&resolved) {
+                        candidates.push(parsed);
+                    }
+                }
+            }
+        }
+
+        for path in crate::yuketang_read::YUKETANG_CAS_LOGIN_PATHS {
+            if let Ok(u) = base_url.join(path) {
+                candidates.push(u);
+            }
+        }
+
+        for entry in candidates {
+            let mut established = false;
+            self.follow_sso_entry_collect(entry, 12, |_url, _body, _jar| {
+                if adapter.has_session_cookie() {
+                    established = true;
+                    return true;
+                }
+                false
+            })
+            .await;
+            if established || adapter.has_session_cookie() {
+                break;
+            }
+        }
+
+        Ok(adapter)
+    }
+
     /// Lists student-enrolled courses on Hetang Yuketang (`pro.yuketang.cn`, read-only).
     pub async fn load_yuketang_courses(&mut self) -> Result<YuketangCoursesResultDto, String> {
         crate::telemetry::observe("yuketang", "load_yuketang_courses", async {
             self.allow_live_operation()?;
             let user = self.ensure_identity_user_for_live_read().await?;
             let adapter = self
-                .build_yuketang_read_adapter()
+                .ensure_yuketang_read_adapter(false)
+                .await
                 .map_err(|e| self.record_error(e))?;
 
-            let courses = adapter
-                .list_courses()
-                .await
-                .map_err(|e| match e {
+            let courses = match adapter.list_courses().await {
+                Err(crate::yuketang_read::YuketangAdapterError::SessionExpired) => {
+                    let refreshed = self
+                        .ensure_yuketang_read_adapter(true)
+                        .await
+                        .map_err(|err| self.record_error(err))?;
+                    refreshed.list_courses().await
+                }
+                other => other,
+            }
+            .map_err(|e| match e {
                     crate::yuketang_read::YuketangAdapterError::SessionExpired => {
                         self.record_error("荷塘雨课堂会话未建立或已过期，请先登录雨课堂")
                     }
@@ -28049,13 +28926,21 @@ impl CampusRuntime {
             }
             let user = self.ensure_identity_user_for_live_read().await?;
             let adapter = self
-                .build_yuketang_read_adapter()
+                .ensure_yuketang_read_adapter(false)
+                .await
                 .map_err(|e| self.record_error(e))?;
 
-            let page_data = adapter
-                .list_activities(classroom_id, page, offset)
-                .await
-                .map_err(|e| match e {
+            let page_data = match adapter.list_activities(classroom_id, page, offset).await {
+                Err(crate::yuketang_read::YuketangAdapterError::SessionExpired) => {
+                    let refreshed = self
+                        .ensure_yuketang_read_adapter(true)
+                        .await
+                        .map_err(|err| self.record_error(err))?;
+                    refreshed.list_activities(classroom_id, page, offset).await
+                }
+                other => other,
+            }
+            .map_err(|e| match e {
                     crate::yuketang_read::YuketangAdapterError::SessionExpired => {
                         self.record_error("荷塘雨课堂会话未建立或已过期，请先登录雨课堂")
                     }
@@ -28122,10 +29007,21 @@ impl CampusRuntime {
             }
             let user = self.ensure_identity_user_for_live_read().await?;
             let adapter = self
-                .build_yuketang_read_adapter()
+                .ensure_yuketang_read_adapter(false)
+                .await
                 .map_err(|e| self.record_error(e))?;
 
-            let info = adapter.replay_info(lesson_id).await.map_err(|e| match e {
+            let info = match adapter.replay_info(lesson_id).await {
+                Err(crate::yuketang_read::YuketangAdapterError::SessionExpired) => {
+                    let refreshed = self
+                        .ensure_yuketang_read_adapter(true)
+                        .await
+                        .map_err(|err| self.record_error(err))?;
+                    refreshed.replay_info(lesson_id).await
+                }
+                other => other,
+            }
+            .map_err(|e| match e {
                 crate::yuketang_read::YuketangAdapterError::SessionExpired => {
                     self.record_error("荷塘雨课堂会话未建立或已过期，请先登录雨课堂")
                 }
@@ -28163,13 +29059,21 @@ impl CampusRuntime {
             }
             let user = self.ensure_identity_user_for_live_read().await?;
             let adapter = self
-                .build_yuketang_read_adapter()
+                .ensure_yuketang_read_adapter(false)
+                .await
                 .map_err(|e| self.record_error(e))?;
 
-            let detail = adapter
-                .presentation_detail(presentation_id)
-                .await
-                .map_err(|e| match e {
+            let detail = match adapter.presentation_detail(presentation_id).await {
+                Err(crate::yuketang_read::YuketangAdapterError::SessionExpired) => {
+                    let refreshed = self
+                        .ensure_yuketang_read_adapter(true)
+                        .await
+                        .map_err(|err| self.record_error(err))?;
+                    refreshed.presentation_detail(presentation_id).await
+                }
+                other => other,
+            }
+            .map_err(|e| match e {
                     crate::yuketang_read::YuketangAdapterError::SessionExpired => {
                         self.record_error("荷塘雨课堂会话未建立或已过期，请先登录雨课堂")
                     }
@@ -28212,21 +29116,39 @@ impl CampusRuntime {
             self.allow_live_operation()?;
             let user = self.ensure_identity_user_for_live_read().await?;
             let adapter = self
-                .build_yuketang_read_adapter()
+                .ensure_yuketang_read_adapter(false)
+                .await
                 .map_err(|e| self.record_error(e))?;
 
-            let info = match adapter.user_info().await {
-                Ok(info) => info,
+            let first_attempt = match adapter.user_info().await {
+                Ok(info) => Ok(info),
                 Err(crate::yuketang_read::YuketangAdapterError::SessionExpired) => {
-                    return Err(self.record_error("荷塘雨课堂会话未建立或已过期，请先登录雨课堂"));
+                    Err(crate::yuketang_read::YuketangAdapterError::SessionExpired)
                 }
-                Err(_) => adapter.basic_user_info().await.map_err(|e| match e {
-                    crate::yuketang_read::YuketangAdapterError::SessionExpired => {
-                        self.record_error("荷塘雨课堂会话未建立或已过期，请先登录雨课堂")
-                    }
-                    other => self.record_error(format!("读取雨课堂用户信息失败: {other}")),
-                })?,
+                Err(_) => adapter.basic_user_info().await,
             };
+            let info = match first_attempt {
+                Err(crate::yuketang_read::YuketangAdapterError::SessionExpired) => {
+                    let refreshed = self
+                        .ensure_yuketang_read_adapter(true)
+                        .await
+                        .map_err(|err| self.record_error(err))?;
+                    match refreshed.user_info().await {
+                        Ok(info) => Ok(info),
+                        Err(crate::yuketang_read::YuketangAdapterError::SessionExpired) => {
+                            Err(crate::yuketang_read::YuketangAdapterError::SessionExpired)
+                        }
+                        Err(_) => refreshed.basic_user_info().await,
+                    }
+                }
+                other => other,
+            }
+            .map_err(|e| match e {
+                crate::yuketang_read::YuketangAdapterError::SessionExpired => {
+                    self.record_error("荷塘雨课堂会话未建立或已过期，请先登录雨课堂")
+                }
+                other => self.record_error(format!("读取雨课堂用户信息失败: {other}")),
+            })?;
 
             self.last_error = None;
             self.persist_resume_state_after_live_read(&user, "yuketang_user_info");
@@ -28266,13 +29188,21 @@ impl CampusRuntime {
                 }
                 let user = self.ensure_identity_user_for_live_read().await?;
                 let adapter = self
-                    .build_yuketang_read_adapter()
+                    .ensure_yuketang_read_adapter(false)
+                    .await
                     .map_err(|e| self.record_error(e))?;
 
-                let detail = adapter
-                    .lesson_presentation_detail(presentation_id)
-                    .await
-                    .map_err(|e| match e {
+                let detail = match adapter.lesson_presentation_detail(presentation_id).await {
+                    Err(crate::yuketang_read::YuketangAdapterError::SessionExpired) => {
+                        let refreshed = self
+                            .ensure_yuketang_read_adapter(true)
+                            .await
+                            .map_err(|err| self.record_error(err))?;
+                        refreshed.lesson_presentation_detail(presentation_id).await
+                    }
+                    other => other,
+                }
+                .map_err(|e| match e {
                         crate::yuketang_read::YuketangAdapterError::SessionExpired => {
                             self.record_error("荷塘雨课堂会话未建立或已过期，请先登录雨课堂")
                         }
@@ -28324,13 +29254,21 @@ impl CampusRuntime {
             }
             let user = self.ensure_identity_user_for_live_read().await?;
             let adapter = self
-                .build_yuketang_read_adapter()
+                .ensure_yuketang_read_adapter(false)
+                .await
                 .map_err(|e| self.record_error(e))?;
 
-            let detail = adapter
-                .card_detail(classroom_id, card_id)
-                .await
-                .map_err(|e| match e {
+            let detail = match adapter.card_detail(classroom_id, card_id).await {
+                Err(crate::yuketang_read::YuketangAdapterError::SessionExpired) => {
+                    let refreshed = self
+                        .ensure_yuketang_read_adapter(true)
+                        .await
+                        .map_err(|err| self.record_error(err))?;
+                    refreshed.card_detail(classroom_id, card_id).await
+                }
+                other => other,
+            }
+            .map_err(|e| match e {
                     crate::yuketang_read::YuketangAdapterError::SessionExpired => {
                         self.record_error("荷塘雨课堂会话未建立或已过期，请先登录雨课堂")
                     }
@@ -28480,10 +29418,21 @@ impl CampusRuntime {
             self.allow_live_operation()?;
             let user = self.ensure_identity_user_for_live_read().await?;
             let adapter = self
-                .build_authenticated_discover_lib_adapter()
+                .ensure_discover_lib_authenticated_adapter(false)
+                .await
                 .map_err(|e| self.record_error(e))?;
 
-            let counters = adapter.account_counters("zh_CN").await.map_err(|e| {
+            let counters = match adapter.account_counters("zh_CN").await {
+                Err(ref e) if e.is_session_expired() => {
+                    let refreshed = self
+                        .ensure_discover_lib_authenticated_adapter(true)
+                        .await
+                        .map_err(|err| self.record_error(err))?;
+                    refreshed.account_counters("zh_CN").await
+                }
+                other => other,
+            }
+            .map_err(|e| {
                 if e.is_session_expired() {
                     self.record_error("我的图书馆认证令牌未建立或已过期，请重新登录水木搜索")
                 } else {
@@ -28516,16 +29465,24 @@ impl CampusRuntime {
             self.allow_live_operation()?;
             let user = self.ensure_identity_user_for_live_read().await?;
             let adapter = self
-                .build_authenticated_discover_lib_adapter()
+                .ensure_discover_lib_authenticated_adapter(false)
+                .await
                 .map_err(|e| self.record_error(e))?;
 
             let effective_offset = offset.max(1);
             let effective_bulk = if bulk == 0 { 50 } else { bulk.clamp(1, 100) };
 
-            let page = adapter
-                .loan_history(effective_offset, effective_bulk)
-                .await
-                .map_err(|e| {
+            let page = match adapter.loan_history(effective_offset, effective_bulk).await {
+                Err(ref e) if e.is_session_expired() => {
+                    let refreshed = self
+                        .ensure_discover_lib_authenticated_adapter(true)
+                        .await
+                        .map_err(|err| self.record_error(err))?;
+                    refreshed.loan_history(effective_offset, effective_bulk).await
+                }
+                other => other,
+            }
+            .map_err(|e| {
                     if e.is_session_expired() {
                         self.record_error("我的图书馆认证令牌未建立或已过期，请重新登录水木搜索")
                     } else {
@@ -28576,13 +29533,21 @@ impl CampusRuntime {
             self.allow_live_operation()?;
             let user = self.ensure_identity_user_for_live_read().await?;
             let adapter = self
-                .build_authenticated_discover_lib_adapter()
+                .ensure_discover_lib_authenticated_adapter(false)
+                .await
                 .map_err(|e| self.record_error(e))?;
 
-            let holds = adapter
-                .holds()
-                .await
-                .map_err(|e| {
+            let holds = match adapter.holds().await {
+                Err(ref e) if e.is_session_expired() => {
+                    let refreshed = self
+                        .ensure_discover_lib_authenticated_adapter(true)
+                        .await
+                        .map_err(|err| self.record_error(err))?;
+                    refreshed.holds().await
+                }
+                other => other,
+            }
+            .map_err(|e| {
                     if e.is_session_expired() {
                         self.record_error("我的图书馆认证令牌未建立或已过期，请重新登录水木搜索")
                     } else {
@@ -28628,10 +29593,21 @@ impl CampusRuntime {
 
             let user = self.ensure_identity_user_for_live_read().await?;
             let adapter = self
-                .build_authenticated_discover_lib_adapter()
+                .ensure_discover_lib_authenticated_adapter(false)
+                .await
                 .map_err(|e| self.record_error(e))?;
 
-            adapter.cancel_hold(&cleaned).await.map_err(|e| {
+            match adapter.cancel_hold(&cleaned).await {
+                Err(ref e) if e.is_session_expired() => {
+                    let refreshed = self
+                        .ensure_discover_lib_authenticated_adapter(true)
+                        .await
+                        .map_err(|err| self.record_error(err))?;
+                    refreshed.cancel_hold(&cleaned).await
+                }
+                other => other,
+            }
+            .map_err(|e| {
                 if e.is_session_expired() {
                     self.record_error("我的图书馆认证令牌未建立或已过期，请重新登录水木搜索")
                 } else {
@@ -28659,13 +29635,21 @@ impl CampusRuntime {
             self.allow_live_operation()?;
             let user = self.ensure_identity_user_for_live_read().await?;
             let adapter = self
-                .build_authenticated_discover_lib_adapter()
+                .ensure_discover_lib_authenticated_adapter(false)
+                .await
                 .map_err(|e| self.record_error(e))?;
 
-            let fines = adapter
-                .fines()
-                .await
-                .map_err(|e| {
+            let fines = match adapter.fines().await {
+                Err(ref e) if e.is_session_expired() => {
+                    let refreshed = self
+                        .ensure_discover_lib_authenticated_adapter(true)
+                        .await
+                        .map_err(|err| self.record_error(err))?;
+                    refreshed.fines().await
+                }
+                other => other,
+            }
+            .map_err(|e| {
                     if e.is_session_expired() {
                         self.record_error("我的图书馆认证令牌未建立或已过期，请重新登录水木搜索")
                     } else {
@@ -29539,10 +30523,24 @@ impl CampusRuntime {
             self.allow_live_operation()?;
             let user = self.ensure_identity_user_for_live_read().await?;
             let adapter = self
-                .build_mail_read_adapter()
+                .ensure_mail_read_adapter(false)
+                .await
                 .map_err(|e| self.record_error(e))?;
 
-            let profile = adapter.user_profile().await.map_err(|e| match e {
+            let profile = match adapter.user_profile().await {
+                Err(
+                    crate::mail_read::MailAdapterError::SessionExpired
+                    | crate::mail_read::MailAdapterError::MissingSessionId,
+                ) => {
+                    let refreshed = self
+                        .ensure_mail_read_adapter(true)
+                        .await
+                        .map_err(|err| self.record_error(err))?;
+                    refreshed.user_profile().await
+                }
+                other => other,
+            }
+            .map_err(|e| match e {
                 crate::mail_read::MailAdapterError::SessionExpired
                 | crate::mail_read::MailAdapterError::MissingSessionId => {
                     self.record_error("清华邮箱会话已过期，请重新登录清华邮箱")
@@ -29587,10 +30585,24 @@ impl CampusRuntime {
 
             let user = self.ensure_identity_user_for_live_read().await?;
             let adapter = self
-                .build_mail_write_adapter()
+                .ensure_mail_write_adapter(false)
+                .await
                 .map_err(|e| self.record_error(e))?;
 
-            let result = adapter.mark_read(&cleaned, read).await.map_err(|e| match e {
+            let result = match adapter.mark_read(&cleaned, read).await {
+                Err(
+                    crate::mail_write::MailWriteError::SessionExpired
+                    | crate::mail_write::MailWriteError::MissingSessionId,
+                ) => {
+                    let refreshed = self
+                        .ensure_mail_write_adapter(true)
+                        .await
+                        .map_err(|err| self.record_error(err))?;
+                    refreshed.mark_read(&cleaned, read).await
+                }
+                other => other,
+            }
+            .map_err(|e| match e {
                 crate::mail_write::MailWriteError::SessionExpired
                 | crate::mail_write::MailWriteError::MissingSessionId => {
                     self.record_error("清华邮箱会话已过期，请重新登录清华邮箱")
@@ -29631,13 +30643,24 @@ impl CampusRuntime {
 
             let user = self.ensure_identity_user_for_live_read().await?;
             let adapter = self
-                .build_mail_write_adapter()
+                .ensure_mail_write_adapter(false)
+                .await
                 .map_err(|e| self.record_error(e))?;
 
-            let result = adapter
-                .mark_flagged(&cleaned, flagged)
-                .await
-                .map_err(|e| match e {
+            let result = match adapter.mark_flagged(&cleaned, flagged).await {
+                Err(
+                    crate::mail_write::MailWriteError::SessionExpired
+                    | crate::mail_write::MailWriteError::MissingSessionId,
+                ) => {
+                    let refreshed = self
+                        .ensure_mail_write_adapter(true)
+                        .await
+                        .map_err(|err| self.record_error(err))?;
+                    refreshed.mark_flagged(&cleaned, flagged).await
+                }
+                other => other,
+            }
+            .map_err(|e| match e {
                     crate::mail_write::MailWriteError::SessionExpired
                     | crate::mail_write::MailWriteError::MissingSessionId => {
                         self.record_error("清华邮箱会话已过期，请重新登录清华邮箱")
@@ -29664,19 +30687,38 @@ impl CampusRuntime {
         let needs_token = self
             .sports_adapter
             .as_ref()
-            .is_some_and(|adapter| !adapter.has_venue_token());
+            .is_none_or(|adapter| !adapter.has_venue_token());
         if needs_token {
-            let token = {
-                let Some(adapter) = self.sports_adapter.as_ref() else {
-                    return self.fail("体育场馆服务会话未建立");
-                };
-                self.establish_sports_venue_token(adapter).await
+            self.refresh_sports_venue_token(user).await?;
+        }
+        if !self
+            .sports_adapter
+            .as_ref()
+            .is_some_and(|adapter| adapter.has_venue_token())
+        {
+            return self.fail("体育场馆令牌未就绪，请重试");
+        }
+        Ok(())
+    }
+
+    async fn refresh_sports_venue_token(&mut self, user: &UserIdentity) -> Result<(), String> {
+        self.ensure_sports_reader_session(user).await?;
+        let token = {
+            let Some(adapter) = self.sports_adapter.as_ref() else {
+                return self.fail("体育场馆服务会话未建立");
             };
-            if let Ok(token) = token {
-                if let Some(adapter) = self.sports_adapter.as_mut() {
-                    adapter.set_venue_token(token);
-                }
-            }
+            self.establish_sports_venue_token(adapter).await
+        }
+        .map_err(|err| self.record_error(format!("体育场馆令牌交换失败: {err}")))?;
+        if let Some(adapter) = self.sports_adapter.as_mut() {
+            adapter.set_venue_token(token);
+        }
+        if !self
+            .sports_adapter
+            .as_ref()
+            .is_some_and(|adapter| adapter.has_venue_token())
+        {
+            return self.fail("体育场馆令牌未就绪，请重试");
         }
         Ok(())
     }
@@ -29699,7 +30741,7 @@ impl CampusRuntime {
                 page_size.clamp(1, 100)
             };
 
-            let result = {
+            let mut result = {
                 let Some(adapter) = self.sports_adapter.as_ref() else {
                     return self.fail("体育场馆服务会话未建立");
                 };
@@ -29707,6 +30749,15 @@ impl CampusRuntime {
                     .read_venue_user_credit(effective_page, effective_size)
                     .await
             };
+            if matches!(&result, Err(e) if e.is_session_expired()) {
+                self.refresh_sports_venue_token(&user).await?;
+                let Some(adapter) = self.sports_adapter.as_ref() else {
+                    return self.fail("体育场馆服务会话未建立");
+                };
+                result = adapter
+                    .read_venue_user_credit(effective_page, effective_size)
+                    .await;
+            }
 
             let records = result
                 .map_err(|e| {
@@ -29773,7 +30824,7 @@ impl CampusRuntime {
                 page_size.clamp(1, 100)
             };
 
-            let result = {
+            let mut result = {
                 let Some(adapter) = self.sports_adapter.as_ref() else {
                     return self.fail("体育场馆服务会话未建立");
                 };
@@ -29787,6 +30838,21 @@ impl CampusRuntime {
                     )
                     .await
             };
+            if matches!(&result, Err(e) if e.is_session_expired()) {
+                self.refresh_sports_venue_token(&user).await?;
+                let Some(adapter) = self.sports_adapter.as_ref() else {
+                    return self.fail("体育场馆服务会话未建立");
+                };
+                result = adapter
+                    .read_venue_history_records(
+                        &cleaned_year,
+                        &cleaned_start,
+                        &cleaned_end,
+                        effective_page,
+                        effective_size,
+                    )
+                    .await;
+            }
 
             let records = result
                 .map_err(|e| {

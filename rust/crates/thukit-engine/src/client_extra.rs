@@ -194,6 +194,13 @@ impl Client {
 
     /// Borrows the new sports-venue (`venue/site`) period availability, credit,
     /// history, booking, and cancellation client.
+    /// Teaching building study room reservation (`jxlytj.tsinghua.edu.cn`, `/site`).
+    pub fn teaching_study_room(&mut self) -> TeachingStudyRoomClient<'_> {
+        TeachingStudyRoomClient {
+            runtime: &mut self.runtime,
+        }
+    }
+
     pub fn sports_venue(&mut self) -> SportsVenueClient<'_> {
         let cache_scope = self.current_cache_scope();
         SportsVenueClient {
@@ -491,28 +498,68 @@ impl DiscoverLibClient<'_> {
             .map_err(map_discover_lib_error)
     }
 
+    async fn authenticated_adapter(
+        &mut self,
+        force_refresh: bool,
+    ) -> Result<DiscoverLibAdapter, Error> {
+        if !force_refresh {
+            if let Some(token) = &self.jwt {
+                let adapter = self.adapter()?;
+                adapter.set_jwt(token.clone());
+                return Ok(adapter);
+            }
+        } else {
+            self.jwt = None;
+        }
+        self.runtime
+            .ensure_discover_lib_authenticated_adapter(force_refresh)
+            .await
+            .map_err(|_| Error::new(Service::Library, ErrorCode::SessionExpired))
+    }
+
     /// Fetches authenticated My Library account counters (loans, requests, fines).
     pub async fn counters(&mut self, lang: &str) -> Result<LibraryAccountCounters, Error> {
-        self.adapter()?
-            .account_counters(lang)
-            .await
-            .map_err(map_discover_lib_error)
+        let adapter = self.authenticated_adapter(false).await?;
+        match adapter.account_counters(lang).await {
+            Err(ref e) if e.is_session_expired() => {
+                let refreshed = self.authenticated_adapter(true).await?;
+                refreshed
+                    .account_counters(lang)
+                    .await
+                    .map_err(map_discover_lib_error)
+            }
+            other => other.map_err(map_discover_lib_error),
+        }
     }
 
     /// Fetches a page of current active loans.
     pub async fn loans(&mut self, offset: u32, bulk: u32) -> Result<LibraryLoanPage, Error> {
-        self.adapter()?
-            .current_loans(offset, bulk)
-            .await
-            .map_err(map_discover_lib_error)
+        let adapter = self.authenticated_adapter(false).await?;
+        match adapter.current_loans(offset, bulk).await {
+            Err(ref e) if e.is_session_expired() => {
+                let refreshed = self.authenticated_adapter(true).await?;
+                refreshed
+                    .current_loans(offset, bulk)
+                    .await
+                    .map_err(map_discover_lib_error)
+            }
+            other => other.map_err(map_discover_lib_error),
+        }
     }
 
     /// Fetches a page of historical loans.
     pub async fn loan_history(&mut self, offset: u32, bulk: u32) -> Result<LibraryLoanPage, Error> {
-        self.adapter()?
-            .loan_history(offset, bulk)
-            .await
-            .map_err(map_discover_lib_error)
+        let adapter = self.authenticated_adapter(false).await?;
+        match adapter.loan_history(offset, bulk).await {
+            Err(ref e) if e.is_session_expired() => {
+                let refreshed = self.authenticated_adapter(true).await?;
+                refreshed
+                    .loan_history(offset, bulk)
+                    .await
+                    .map_err(map_discover_lib_error)
+            }
+            other => other.map_err(map_discover_lib_error),
+        }
     }
 
     /// Renews the selected loan IDs.
@@ -520,26 +567,44 @@ impl DiscoverLibClient<'_> {
         &mut self,
         loan_ids: &[String],
     ) -> Result<LibraryRenewResult, Error> {
-        self.adapter()?
-            .renew_selected_loans(loan_ids)
-            .await
-            .map_err(map_discover_lib_error)
+        let adapter = self.authenticated_adapter(false).await?;
+        match adapter.renew_selected_loans(loan_ids).await {
+            Err(ref e) if e.is_session_expired() => {
+                let refreshed = self.authenticated_adapter(true).await?;
+                refreshed
+                    .renew_selected_loans(loan_ids)
+                    .await
+                    .map_err(map_discover_lib_error)
+            }
+            other => other.map_err(map_discover_lib_error),
+        }
     }
 
     /// Renews all specified loans via the bulk-renewal endpoint.
     pub async fn renew_all(&mut self, loan_ids: &[String]) -> Result<LibraryRenewResult, Error> {
-        self.adapter()?
-            .renew_all_loans(loan_ids)
-            .await
-            .map_err(map_discover_lib_error)
+        let adapter = self.authenticated_adapter(false).await?;
+        match adapter.renew_all_loans(loan_ids).await {
+            Err(ref e) if e.is_session_expired() => {
+                let refreshed = self.authenticated_adapter(true).await?;
+                refreshed
+                    .renew_all_loans(loan_ids)
+                    .await
+                    .map_err(map_discover_lib_error)
+            }
+            other => other.map_err(map_discover_lib_error),
+        }
     }
 
     /// Lists active hold / booking requests.
     pub async fn requests(&mut self) -> Result<Vec<LibraryHoldRecord>, Error> {
-        self.adapter()?
-            .holds()
-            .await
-            .map_err(map_discover_lib_error)
+        let adapter = self.authenticated_adapter(false).await?;
+        match adapter.holds().await {
+            Err(ref e) if e.is_session_expired() => {
+                let refreshed = self.authenticated_adapter(true).await?;
+                refreshed.holds().await.map_err(map_discover_lib_error)
+            }
+            other => other.map_err(map_discover_lib_error),
+        }
     }
 
     /// Cancels one or more hold / booking requests by request ID.
@@ -547,30 +612,47 @@ impl DiscoverLibClient<'_> {
         if request_ids.is_empty() {
             return Err(Error::new(Service::Library, ErrorCode::InvalidInput));
         }
-        let adapter = self.adapter()?;
+        let mut adapter = self.authenticated_adapter(false).await?;
         for request_id in request_ids {
-            adapter
-                .cancel_hold(request_id)
-                .await
-                .map_err(map_discover_lib_error)?;
+            match adapter.cancel_hold(request_id).await {
+                Err(ref e) if e.is_session_expired() => {
+                    adapter = self.authenticated_adapter(true).await?;
+                    adapter
+                        .cancel_hold(request_id)
+                        .await
+                        .map_err(map_discover_lib_error)?;
+                }
+                other => other.map_err(map_discover_lib_error)?,
+            }
         }
         Ok(())
     }
 
     /// Cancels a single hold request by `request_id`.
     pub async fn cancel_hold(&mut self, request_id: &str) -> Result<(), Error> {
-        self.adapter()?
-            .cancel_hold(request_id)
-            .await
-            .map_err(map_discover_lib_error)
+        let adapter = self.authenticated_adapter(false).await?;
+        match adapter.cancel_hold(request_id).await {
+            Err(ref e) if e.is_session_expired() => {
+                let refreshed = self.authenticated_adapter(true).await?;
+                refreshed
+                    .cancel_hold(request_id)
+                    .await
+                    .map_err(map_discover_lib_error)
+            }
+            other => other.map_err(map_discover_lib_error),
+        }
     }
 
     /// Lists fines and fees on the authenticated library account.
     pub async fn fines(&mut self) -> Result<Vec<LibraryFineRecord>, Error> {
-        self.adapter()?
-            .fines()
-            .await
-            .map_err(map_discover_lib_error)
+        let adapter = self.authenticated_adapter(false).await?;
+        match adapter.fines().await {
+            Err(ref e) if e.is_session_expired() => {
+                let refreshed = self.authenticated_adapter(true).await?;
+                refreshed.fines().await.map_err(map_discover_lib_error)
+            }
+            other => other.map_err(map_discover_lib_error),
+        }
     }
 }
 
@@ -875,24 +957,35 @@ pub struct YuketangClient<'client> {
 }
 
 impl YuketangClient<'_> {
-    fn adapter(&self) -> Result<YuketangAdapter, Error> {
-        YuketangAdapter::new(self.runtime.shared_transport()).map_err(map_yuketang_error)
+    async fn adapter(&mut self, force_refresh: bool) -> Result<YuketangAdapter, Error> {
+        self.runtime
+            .ensure_yuketang_read_adapter(force_refresh)
+            .await
+            .map_err(|_| Error::new(Service::Learn, ErrorCode::SessionExpired))
     }
 
     /// Fetches authenticated user info via `/v2/api/web/userinfo`.
     pub async fn user_info(&mut self) -> Result<YuketangUserInfo, Error> {
-        self.adapter()?
-            .user_info()
-            .await
-            .map_err(map_yuketang_error)
+        let adapter = self.adapter(false).await?;
+        match adapter.user_info().await {
+            Err(YuketangAdapterError::SessionExpired) => {
+                let refreshed = self.adapter(true).await?;
+                refreshed.user_info().await.map_err(map_yuketang_error)
+            }
+            other => other.map_err(map_yuketang_error),
+        }
     }
 
     /// Lists enrolled student classrooms.
     pub async fn courses(&mut self) -> Result<Vec<YuketangCourse>, Error> {
-        self.adapter()?
-            .list_courses()
-            .await
-            .map_err(map_yuketang_error)
+        let adapter = self.adapter(false).await?;
+        match adapter.list_courses().await {
+            Err(YuketangAdapterError::SessionExpired) => {
+                let refreshed = self.adapter(true).await?;
+                refreshed.list_courses().await.map_err(map_yuketang_error)
+            }
+            other => other.map_err(map_yuketang_error),
+        }
     }
 
     /// Fetches paginated learning-activity logs for one classroom.
@@ -902,10 +995,17 @@ impl YuketangClient<'_> {
         page: u32,
         offset: u32,
     ) -> Result<YuketangActivityPage, Error> {
-        self.adapter()?
-            .list_activities(classroom_id, page, offset)
-            .await
-            .map_err(map_yuketang_error)
+        let adapter = self.adapter(false).await?;
+        match adapter.list_activities(classroom_id, page, offset).await {
+            Err(YuketangAdapterError::SessionExpired) => {
+                let refreshed = self.adapter(true).await?;
+                refreshed
+                    .list_activities(classroom_id, page, offset)
+                    .await
+                    .map_err(map_yuketang_error)
+            }
+            other => other.map_err(map_yuketang_error),
+        }
     }
 
     /// Fetches slide/card details for a classroom card.
@@ -914,10 +1014,17 @@ impl YuketangClient<'_> {
         classroom_id: u64,
         card_id: u64,
     ) -> Result<YuketangCardDetail, Error> {
-        self.adapter()?
-            .card_detail(classroom_id, card_id)
-            .await
-            .map_err(map_yuketang_error)
+        let adapter = self.adapter(false).await?;
+        match adapter.card_detail(classroom_id, card_id).await {
+            Err(YuketangAdapterError::SessionExpired) => {
+                let refreshed = self.adapter(true).await?;
+                refreshed
+                    .card_detail(classroom_id, card_id)
+                    .await
+                    .map_err(map_yuketang_error)
+            }
+            other => other.map_err(map_yuketang_error),
+        }
     }
 
     /// Fetches presentation slides by presentation ID.
@@ -925,18 +1032,32 @@ impl YuketangClient<'_> {
         &mut self,
         presentation_id: u64,
     ) -> Result<YuketangPresentationDetail, Error> {
-        self.adapter()?
-            .presentation_detail(presentation_id)
-            .await
-            .map_err(map_yuketang_error)
+        let adapter = self.adapter(false).await?;
+        match adapter.presentation_detail(presentation_id).await {
+            Err(YuketangAdapterError::SessionExpired) => {
+                let refreshed = self.adapter(true).await?;
+                refreshed
+                    .presentation_detail(presentation_id)
+                    .await
+                    .map_err(map_yuketang_error)
+            }
+            other => other.map_err(map_yuketang_error),
+        }
     }
 
     /// Fetches basic user info via `/v2/api/web/userinfo/basic`.
     pub async fn basic_user_info(&mut self) -> Result<YuketangUserInfo, Error> {
-        self.adapter()?
-            .basic_user_info()
-            .await
-            .map_err(map_yuketang_error)
+        let adapter = self.adapter(false).await?;
+        match adapter.basic_user_info().await {
+            Err(YuketangAdapterError::SessionExpired) => {
+                let refreshed = self.adapter(true).await?;
+                refreshed
+                    .basic_user_info()
+                    .await
+                    .map_err(map_yuketang_error)
+            }
+            other => other.map_err(map_yuketang_error),
+        }
     }
 
     /// Fetches v2 lesson presentation slides by presentation ID.
@@ -944,18 +1065,32 @@ impl YuketangClient<'_> {
         &mut self,
         presentation_id: u64,
     ) -> Result<YuketangPresentationDetail, Error> {
-        self.adapter()?
-            .lesson_presentation_detail(presentation_id)
-            .await
-            .map_err(map_yuketang_error)
+        let adapter = self.adapter(false).await?;
+        match adapter.lesson_presentation_detail(presentation_id).await {
+            Err(YuketangAdapterError::SessionExpired) => {
+                let refreshed = self.adapter(true).await?;
+                refreshed
+                    .lesson_presentation_detail(presentation_id)
+                    .await
+                    .map_err(map_yuketang_error)
+            }
+            other => other.map_err(map_yuketang_error),
+        }
     }
 
     /// Fetches recorded lesson replay metadata by lesson ID.
     pub async fn replay_info(&mut self, lesson_id: u64) -> Result<YuketangReplayInfo, Error> {
-        self.adapter()?
-            .replay_info(lesson_id)
-            .await
-            .map_err(map_yuketang_error)
+        let adapter = self.adapter(false).await?;
+        match adapter.replay_info(lesson_id).await {
+            Err(YuketangAdapterError::SessionExpired) => {
+                let refreshed = self.adapter(true).await?;
+                refreshed
+                    .replay_info(lesson_id)
+                    .await
+                    .map_err(map_yuketang_error)
+            }
+            other => other.map_err(map_yuketang_error),
+        }
     }
 }
 
@@ -983,17 +1118,34 @@ impl MailClient<'_> {
         self
     }
 
-    fn adapter(&self) -> Result<MailAdapter, Error> {
-        let sid = self
-            .sid
-            .as_deref()
-            .ok_or_else(|| Error::new(Service::ServiceHall, ErrorCode::SessionRequired))?;
-        MailAdapter::new(self.runtime.shared_transport(), sid).map_err(map_mail_error)
+    async fn adapter(&mut self, force_refresh: bool) -> Result<MailAdapter, Error> {
+        if !force_refresh {
+            if let Some(sid) = self.sid.as_deref() {
+                return MailAdapter::new(self.runtime.shared_transport(), sid)
+                    .map_err(map_mail_error);
+            }
+        } else {
+            self.sid = None;
+        }
+        let adapter = self
+            .runtime
+            .ensure_mail_read_adapter(force_refresh)
+            .await
+            .map_err(|_| Error::new(Service::ServiceHall, ErrorCode::SessionRequired))?;
+        self.sid = Some(adapter.sid().to_owned());
+        Ok(adapter)
     }
 
     /// Lists all mailbox folders.
     pub async fn folders(&mut self) -> Result<Vec<MailFolder>, Error> {
-        self.adapter()?.list_folders().await.map_err(map_mail_error)
+        let adapter = self.adapter(false).await?;
+        match adapter.list_folders().await {
+            Err(MailAdapterError::SessionExpired | MailAdapterError::MissingSessionId) => {
+                let refreshed = self.adapter(true).await?;
+                refreshed.list_folders().await.map_err(map_mail_error)
+            }
+            other => other.map_err(map_mail_error),
+        }
     }
 
     /// Lists messages in `folder_id` starting at `start` with page size `limit`.
@@ -1003,10 +1155,17 @@ impl MailClient<'_> {
         start: u32,
         limit: u32,
     ) -> Result<MailMessageListPage, Error> {
-        self.adapter()?
-            .list_messages(folder_id, start, limit)
-            .await
-            .map_err(map_mail_error)
+        let adapter = self.adapter(false).await?;
+        match adapter.list_messages(folder_id, start, limit).await {
+            Err(MailAdapterError::SessionExpired | MailAdapterError::MissingSessionId) => {
+                let refreshed = self.adapter(true).await?;
+                refreshed
+                    .list_messages(folder_id, start, limit)
+                    .await
+                    .map_err(map_mail_error)
+            }
+            other => other.map_err(map_mail_error),
+        }
     }
 
     /// Reads a single message by ID, optionally marking it as read.
@@ -1015,23 +1174,39 @@ impl MailClient<'_> {
         message_id: &str,
         mark_read: bool,
     ) -> Result<MailMessageDetail, Error> {
-        self.adapter()?
-            .read_message(message_id, mark_read)
-            .await
-            .map_err(map_mail_error)
+        let adapter = self.adapter(false).await?;
+        match adapter.read_message(message_id, mark_read).await {
+            Err(MailAdapterError::SessionExpired | MailAdapterError::MissingSessionId) => {
+                let refreshed = self.adapter(true).await?;
+                refreshed
+                    .read_message(message_id, mark_read)
+                    .await
+                    .map_err(map_mail_error)
+            }
+            other => other.map_err(map_mail_error),
+        }
     }
 
-    fn write_adapter(&self) -> Result<MailWriteAdapter, Error> {
-        let sid = self
-            .sid
-            .as_deref()
-            .ok_or_else(|| Error::new(Service::ServiceHall, ErrorCode::SessionRequired))?;
-        MailWriteAdapter::new(self.runtime.shared_transport(), sid).map_err(map_mail_write_error)
+    async fn write_adapter(&mut self, force_refresh: bool) -> Result<MailWriteAdapter, Error> {
+        let read_adapter = self.adapter(force_refresh).await?;
+        MailWriteAdapter::with_base_url(
+            self.runtime.shared_transport(),
+            read_adapter.base_url().clone(),
+            read_adapter.sid().to_owned(),
+        )
+        .map_err(map_mail_write_error)
     }
 
     /// Fetches user mailbox attributes (`user:getAttrs`).
     pub async fn user_attrs(&mut self) -> Result<MailUserProfile, Error> {
-        self.adapter()?.user_profile().await.map_err(map_mail_error)
+        let adapter = self.adapter(false).await?;
+        match adapter.user_profile().await {
+            Err(MailAdapterError::SessionExpired | MailAdapterError::MissingSessionId) => {
+                let refreshed = self.adapter(true).await?;
+                refreshed.user_profile().await.map_err(map_mail_error)
+            }
+            other => other.map_err(map_mail_error),
+        }
     }
 
     /// Composes and sends a new email message (`mbox:compose` with `deliver`).
@@ -1039,10 +1214,17 @@ impl MailClient<'_> {
         &mut self,
         req: &MailComposeRequest,
     ) -> Result<MailComposeResult, Error> {
-        self.write_adapter()?
-            .compose_and_send(req)
-            .await
-            .map_err(map_mail_write_error)
+        let adapter = self.write_adapter(false).await?;
+        match adapter.compose_and_send(req).await {
+            Err(MailWriteError::SessionExpired | MailWriteError::MissingSessionId) => {
+                let refreshed = self.write_adapter(true).await?;
+                refreshed
+                    .compose_and_send(req)
+                    .await
+                    .map_err(map_mail_write_error)
+            }
+            other => other.map_err(map_mail_write_error),
+        }
     }
 
     /// Saves a composed email as a draft (`mbox:compose` with `save`).
@@ -1050,10 +1232,14 @@ impl MailClient<'_> {
         &mut self,
         req: &MailComposeRequest,
     ) -> Result<MailComposeResult, Error> {
-        self.write_adapter()?
-            .save_draft(req)
-            .await
-            .map_err(map_mail_write_error)
+        let adapter = self.write_adapter(false).await?;
+        match adapter.save_draft(req).await {
+            Err(MailWriteError::SessionExpired | MailWriteError::MissingSessionId) => {
+                let refreshed = self.write_adapter(true).await?;
+                refreshed.save_draft(req).await.map_err(map_mail_write_error)
+            }
+            other => other.map_err(map_mail_write_error),
+        }
     }
 
     /// Marks one or more messages as read or unread.
@@ -1062,10 +1248,17 @@ impl MailClient<'_> {
         mids: &[String],
         read: bool,
     ) -> Result<MailMutationResult, Error> {
-        self.write_adapter()?
-            .mark_read(mids, read)
-            .await
-            .map_err(map_mail_write_error)
+        let adapter = self.write_adapter(false).await?;
+        match adapter.mark_read(mids, read).await {
+            Err(MailWriteError::SessionExpired | MailWriteError::MissingSessionId) => {
+                let refreshed = self.write_adapter(true).await?;
+                refreshed
+                    .mark_read(mids, read)
+                    .await
+                    .map_err(map_mail_write_error)
+            }
+            other => other.map_err(map_mail_write_error),
+        }
     }
 
     /// Marks one or more messages as flagged (starred) or unflagged.
@@ -1074,10 +1267,17 @@ impl MailClient<'_> {
         mids: &[String],
         flagged: bool,
     ) -> Result<MailMutationResult, Error> {
-        self.write_adapter()?
-            .mark_flagged(mids, flagged)
-            .await
-            .map_err(map_mail_write_error)
+        let adapter = self.write_adapter(false).await?;
+        match adapter.mark_flagged(mids, flagged).await {
+            Err(MailWriteError::SessionExpired | MailWriteError::MissingSessionId) => {
+                let refreshed = self.write_adapter(true).await?;
+                refreshed
+                    .mark_flagged(mids, flagged)
+                    .await
+                    .map_err(map_mail_write_error)
+            }
+            other => other.map_err(map_mail_write_error),
+        }
     }
 
     /// Moves one or more messages to `target_fid`.
@@ -1086,10 +1286,17 @@ impl MailClient<'_> {
         mids: &[String],
         target_fid: i64,
     ) -> Result<MailMutationResult, Error> {
-        self.write_adapter()?
-            .move_messages(mids, target_fid)
-            .await
-            .map_err(map_mail_write_error)
+        let adapter = self.write_adapter(false).await?;
+        match adapter.move_messages(mids, target_fid).await {
+            Err(MailWriteError::SessionExpired | MailWriteError::MissingSessionId) => {
+                let refreshed = self.write_adapter(true).await?;
+                refreshed
+                    .move_messages(mids, target_fid)
+                    .await
+                    .map_err(map_mail_write_error)
+            }
+            other => other.map_err(map_mail_write_error),
+        }
     }
 
     /// Deletes one or more messages (moving to Trash or permanently deleting).
@@ -1098,10 +1305,17 @@ impl MailClient<'_> {
         mids: &[String],
         permanent: bool,
     ) -> Result<MailMutationResult, Error> {
-        self.write_adapter()?
-            .delete_messages(mids, permanent)
-            .await
-            .map_err(map_mail_write_error)
+        let adapter = self.write_adapter(false).await?;
+        match adapter.delete_messages(mids, permanent).await {
+            Err(MailWriteError::SessionExpired | MailWriteError::MissingSessionId) => {
+                let refreshed = self.write_adapter(true).await?;
+                refreshed
+                    .delete_messages(mids, permanent)
+                    .await
+                    .map_err(map_mail_write_error)
+            }
+            other => other.map_err(map_mail_write_error),
+        }
     }
 }
 
@@ -1341,6 +1555,7 @@ impl SportsVenueClient<'_> {
                 .await
                 .map_err(map_sports_read_error);
         }
+        self.runtime.ensure_sports_venue_ready().await?;
         let adapter = self
             .runtime
             .sports_adapter()
@@ -1366,6 +1581,7 @@ impl SportsVenueClient<'_> {
                 .await
                 .map_err(map_sports_read_error);
         }
+        self.runtime.ensure_sports_venue_ready().await?;
         let adapter = self
             .runtime
             .sports_adapter()
@@ -1392,6 +1608,7 @@ impl SportsVenueClient<'_> {
                 .await
                 .map_err(map_sports_read_error);
         }
+        self.runtime.ensure_sports_venue_ready().await?;
         let adapter = self
             .runtime
             .sports_adapter()
@@ -1873,5 +2090,214 @@ impl CampusExtrasClient<'_> {
             .fetch_archive_destination_overview()
             .await
             .map_err(map_campus_extras_error)
+    }
+}
+
+/// Native client for Tsinghua Teaching Building Study Room Reservation (`jxlytj.tsinghua.edu.cn`).
+pub struct TeachingStudyRoomClient<'a> {
+    runtime: &'a mut CampusRuntime,
+}
+
+fn map_teaching_study_room_error(
+    error: crate::teaching_study_room::TeachingStudyRoomError,
+) -> Error {
+    use crate::teaching_study_room::TeachingStudyRoomError as E;
+    let code = match error {
+        E::InvalidInput(_) => ErrorCode::InvalidInput,
+        E::SessionExpired => ErrorCode::SessionExpired,
+        E::Transport(_) => ErrorCode::NetworkUnavailable,
+        E::HttpStatus { .. } => ErrorCode::ServiceUnavailable,
+        E::InvalidBaseUrl | E::InvalidResponse(_) => ErrorCode::InvalidResponse,
+        E::UpstreamRefused(_) => ErrorCode::ServiceUnavailable,
+    };
+    Error::new(Service::LibraryRoom, code)
+}
+
+impl TeachingStudyRoomClient<'_> {
+    pub async fn scenes(
+        &mut self,
+    ) -> Result<Vec<crate::teaching_study_room::TeachingStudyRoomScene>, Error> {
+        self.runtime.ensure_teaching_study_room_ready().await?;
+        let first = {
+            let adapter = self
+                .runtime
+                .teaching_study_room_adapter()
+                .ok_or_else(|| Error::new(Service::LibraryRoom, ErrorCode::SessionRequired))?;
+            adapter.read_scenes().await
+        };
+        match first {
+            Ok(v) => Ok(v),
+            Err(e) if e.is_session_expired() => {
+                self.runtime.refresh_teaching_study_room_token().await?;
+                let adapter = self
+                    .runtime
+                    .teaching_study_room_adapter()
+                    .ok_or_else(|| Error::new(Service::LibraryRoom, ErrorCode::SessionRequired))?;
+                adapter
+                    .read_scenes()
+                    .await
+                    .map_err(map_teaching_study_room_error)
+            }
+            Err(e) => Err(map_teaching_study_room_error(e)),
+        }
+    }
+
+    pub async fn choose_sites(
+        &mut self,
+        scene_uuid: &str,
+    ) -> Result<Vec<crate::teaching_study_room::TeachingStudyRoomItem>, Error> {
+        self.runtime.ensure_teaching_study_room_ready().await?;
+        let first = {
+            let adapter = self
+                .runtime
+                .teaching_study_room_adapter()
+                .ok_or_else(|| Error::new(Service::LibraryRoom, ErrorCode::SessionRequired))?;
+            adapter.read_choose_sites(scene_uuid).await
+        };
+        match first {
+            Ok(v) => Ok(v),
+            Err(e) if e.is_session_expired() => {
+                self.runtime.refresh_teaching_study_room_token().await?;
+                let adapter = self
+                    .runtime
+                    .teaching_study_room_adapter()
+                    .ok_or_else(|| Error::new(Service::LibraryRoom, ErrorCode::SessionRequired))?;
+                adapter
+                    .read_choose_sites(scene_uuid)
+                    .await
+                    .map_err(map_teaching_study_room_error)
+            }
+            Err(e) => Err(map_teaching_study_room_error(e)),
+        }
+    }
+
+    pub async fn availability(
+        &mut self,
+        scene_uuid: &str,
+        date: &str,
+        page_num: u32,
+        page_size: u32,
+    ) -> Result<Vec<crate::teaching_study_room::TeachingStudyRoomItem>, Error> {
+        self.runtime.ensure_teaching_study_room_ready().await?;
+        let first = {
+            let adapter = self
+                .runtime
+                .teaching_study_room_adapter()
+                .ok_or_else(|| Error::new(Service::LibraryRoom, ErrorCode::SessionRequired))?;
+            adapter
+                .read_availability(scene_uuid, date, page_num, page_size)
+                .await
+        };
+        match first {
+            Ok(v) => Ok(v),
+            Err(e) if e.is_session_expired() => {
+                self.runtime.refresh_teaching_study_room_token().await?;
+                let adapter = self
+                    .runtime
+                    .teaching_study_room_adapter()
+                    .ok_or_else(|| Error::new(Service::LibraryRoom, ErrorCode::SessionRequired))?;
+                adapter
+                    .read_availability(scene_uuid, date, page_num, page_size)
+                    .await
+                    .map_err(map_teaching_study_room_error)
+            }
+            Err(e) => Err(map_teaching_study_room_error(e)),
+        }
+    }
+
+    pub async fn my_reservations(
+        &mut self,
+        page_num: u32,
+        page_size: u32,
+    ) -> Result<Vec<crate::teaching_study_room::TeachingStudyRoomReservation>, Error> {
+        self.runtime.ensure_teaching_study_room_ready().await?;
+        let first = {
+            let adapter = self
+                .runtime
+                .teaching_study_room_adapter()
+                .ok_or_else(|| Error::new(Service::LibraryRoom, ErrorCode::SessionRequired))?;
+            adapter.read_my_reservations(page_num, page_size).await
+        };
+        match first {
+            Ok(v) => Ok(v),
+            Err(e) if e.is_session_expired() => {
+                self.runtime.refresh_teaching_study_room_token().await?;
+                let adapter = self
+                    .runtime
+                    .teaching_study_room_adapter()
+                    .ok_or_else(|| Error::new(Service::LibraryRoom, ErrorCode::SessionRequired))?;
+                adapter
+                    .read_my_reservations(page_num, page_size)
+                    .await
+                    .map_err(map_teaching_study_room_error)
+            }
+            Err(e) => Err(map_teaching_study_room_error(e)),
+        }
+    }
+
+    pub async fn history_reservations(
+        &mut self,
+        year: &str,
+        start_date: &str,
+        end_date: &str,
+        page_num: u32,
+        page_size: u32,
+    ) -> Result<Vec<crate::teaching_study_room::TeachingStudyRoomReservation>, Error> {
+        self.runtime.ensure_teaching_study_room_ready().await?;
+        let first = {
+            let adapter = self
+                .runtime
+                .teaching_study_room_adapter()
+                .ok_or_else(|| Error::new(Service::LibraryRoom, ErrorCode::SessionRequired))?;
+            adapter
+                .read_history_reservations(year, start_date, end_date, page_num, page_size)
+                .await
+        };
+        match first {
+            Ok(v) => Ok(v),
+            Err(e) if e.is_session_expired() => {
+                self.runtime.refresh_teaching_study_room_token().await?;
+                let adapter = self
+                    .runtime
+                    .teaching_study_room_adapter()
+                    .ok_or_else(|| Error::new(Service::LibraryRoom, ErrorCode::SessionRequired))?;
+                adapter
+                    .read_history_reservations(year, start_date, end_date, page_num, page_size)
+                    .await
+                    .map_err(map_teaching_study_room_error)
+            }
+            Err(e) => Err(map_teaching_study_room_error(e)),
+        }
+    }
+
+    pub async fn add_reserve(
+        &mut self,
+        req: &crate::teaching_study_room::TeachingStudyRoomAddReserveRequest,
+    ) -> Result<crate::teaching_study_room::TeachingStudyRoomWriteReceipt, Error> {
+        self.runtime.ensure_teaching_study_room_ready().await?;
+        let adapter = self
+            .runtime
+            .teaching_study_room_adapter()
+            .ok_or_else(|| Error::new(Service::LibraryRoom, ErrorCode::SessionRequired))?;
+        adapter
+            .add_reserve(req)
+            .await
+            .map_err(map_teaching_study_room_error)
+    }
+
+    pub async fn cancel_reserve(
+        &mut self,
+        reserve_uuid: &str,
+        reason: Option<&str>,
+    ) -> Result<crate::teaching_study_room::TeachingStudyRoomWriteReceipt, Error> {
+        self.runtime.ensure_teaching_study_room_ready().await?;
+        let adapter = self
+            .runtime
+            .teaching_study_room_adapter()
+            .ok_or_else(|| Error::new(Service::LibraryRoom, ErrorCode::SessionRequired))?;
+        adapter
+            .cancel_reserve(reserve_uuid, reason)
+            .await
+            .map_err(map_teaching_study_room_error)
     }
 }

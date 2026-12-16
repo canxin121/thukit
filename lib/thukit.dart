@@ -36,6 +36,7 @@ part 'src/water.dart';
 part 'src/sports.dart';
 part 'src/reserves.dart';
 part 'src/library_room.dart';
+part 'src/teaching_study_room.dart';
 part 'src/course_score.dart';
 part 'src/learn.dart';
 part 'src/registrar_calendar.dart';
@@ -366,6 +367,7 @@ class ThuKitClient {
         sports = SportsClient._(handle),
         reserves = ReservesClient._(handle),
         libraryRoom = LibraryRoomClient._(handle),
+        teachingStudyRoom = TeachingStudyRoomClient._(handle),
         courseScore = CourseScoreClient._(handle),
         learn = LearnClient._(handle),
         news = NewsClient._(handle),
@@ -492,6 +494,9 @@ class ThuKitClient {
   /// to the INFO/WebVPN session this client already holds, and no reservation
   /// is reachable through it.
   final LibraryRoomClient libraryRoom;
+
+  /// Teaching building study room reservation (`jxlytj.tsinghua.edu.cn`).
+  final TeachingStudyRoomClient teachingStudyRoom;
 
   /// One course result looked up by course number.
   final CourseScoreClient courseScore;

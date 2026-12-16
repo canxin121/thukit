@@ -326,6 +326,9 @@ pub enum PhysicalExamParseError {
     #[error("physical-exam response is an expired or timed-out page")]
     ExpiredPage,
 
+    #[error("体测成绩仅对本科生开放")]
+    AccessDenied,
+
     #[error("physical-exam response is not a JSON document")]
     NotJson,
 
@@ -389,6 +392,7 @@ impl PhysicalExamAdapterError {
             Self::Parse(PhysicalExamParseError::EmptyBody) => "physical_exam_body_empty",
             Self::Parse(PhysicalExamParseError::LoginPage) => "physical_exam_auth_required",
             Self::Parse(PhysicalExamParseError::ExpiredPage) => "physical_exam_auth_required",
+            Self::Parse(PhysicalExamParseError::AccessDenied) => "physical_exam_access_denied",
             Self::Parse(PhysicalExamParseError::NotJson) => "physical_exam_not_json",
             Self::Parse(PhysicalExamParseError::NotObject) => "physical_exam_not_object",
             Self::Parse(PhysicalExamParseError::MissingSuccessFlag) => "physical_exam_envelope",
@@ -404,6 +408,10 @@ impl PhysicalExamAdapterError {
             Self::Parse(error) => error.is_session_expired(),
             _ => false,
         }
+    }
+
+    pub fn is_access_denied(&self) -> bool {
+        matches!(self, Self::Parse(PhysicalExamParseError::AccessDenied))
     }
 }
 
@@ -629,7 +637,12 @@ impl PhysicalExamAdapter {
         if status != StatusCode::OK && status != StatusCode::CREATED {
             return Err(PhysicalExamAdapterError::HttpStatus { status });
         }
-        if final_url.path() != expected_path
+        let actual_path = final_url
+            .path()
+            .split(';')
+            .next()
+            .unwrap_or(final_url.path());
+        if actual_path != expected_path
             || final_url.query() != Some(plan.query)
             || final_url.fragment().is_some()
             || !path_within_base(&self.base_url, &final_url)
@@ -685,6 +698,56 @@ impl fmt::Debug for PhysicalExamAdapter {
 /// parse failure.  A body that cannot be read as this deployment's JSON
 /// object is an error, because an unparseable answer is not evidence that the
 /// student has no score.
+fn unwrap_json_envelope(raw: &str) -> &str {
+    let trimmed = raw.trim();
+    // Unwrap `<pre>...</pre>` if a WebVPN/servlet wrapper returns JSON inside HTML pre tags.
+    if let Some(rest) = trimmed
+        .strip_prefix("<pre>")
+        .or_else(|| trimmed.strip_prefix("<PRE>"))
+    {
+        if let Some(inner) = rest
+            .strip_suffix("</pre>")
+            .or_else(|| rest.strip_suffix("</PRE>"))
+        {
+            return inner.trim();
+        }
+    }
+    // Unwrap simple JSONP `callback({...})` / `callback([...])`.
+    if !trimmed.starts_with('{') && !trimmed.starts_with('[') && trimmed.ends_with(')') {
+        if let Some(open) = trimmed.find('(') {
+            let prefix = trimmed[..open].trim();
+            if !prefix.is_empty()
+                && prefix
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'$' || b == b'.')
+            {
+                let inner = trimmed[open + 1..trimmed.len() - 1].trim();
+                if inner.starts_with('{') || inner.starts_with('[') {
+                    return inner;
+                }
+            }
+        }
+    }
+    trimmed
+}
+
+fn is_false_flag(value: &serde_json::Value) -> bool {
+    match value {
+        serde_json::Value::Bool(false) => true,
+        serde_json::Value::String(s) => s.trim().eq_ignore_ascii_case(NO_RESULT_FLAG),
+        serde_json::Value::Number(n) => n.as_i64() == Some(0),
+        _ => false,
+    }
+}
+
+fn is_physical_exam_access_denied(body: &str) -> bool {
+    let lower = body.to_ascii_lowercase();
+    lower.contains("jsp.accessdenied.cgnbdnkf")
+        || body.contains("此功能不对您开放")
+        || body.contains("您无权限访问")
+        || body.contains("仅对本科生开放")
+}
+
 pub fn parse_physical_exam_json(body: &str) -> Result<PhysicalExamReport, PhysicalExamParseError> {
     let trimmed = body.strip_prefix('\u{feff}').unwrap_or(body).trim();
     if trimmed.is_empty() {
@@ -695,23 +758,75 @@ pub fn parse_physical_exam_json(body: &str) -> Result<PhysicalExamReport, Physic
         PageClass::Expired => return Err(PhysicalExamParseError::ExpiredPage),
         PageClass::Unknown => {}
     }
-    if !trimmed.starts_with('{') {
+    if is_physical_exam_access_denied(trimmed) {
+        return Err(PhysicalExamParseError::AccessDenied);
+    }
+    let candidate = unwrap_json_envelope(trimmed);
+    if !candidate.starts_with('{') && !candidate.starts_with('[') && candidate != "null" {
         return Err(PhysicalExamParseError::NotJson);
     }
     let root: serde_json::Value =
-        serde_json::from_str(trimmed).map_err(|_| PhysicalExamParseError::NotJson)?;
-    let Some(object) = root.as_object() else {
-        return Err(PhysicalExamParseError::NotObject);
+        serde_json::from_str(candidate).map_err(|_| PhysicalExamParseError::NotJson)?;
+
+    let object = match &root {
+        serde_json::Value::Null => return Ok(PhysicalExamReport::empty_report()),
+        serde_json::Value::Array(items) => {
+            let Some(first) = items.first() else {
+                return Ok(PhysicalExamReport::empty_report());
+            };
+            match first {
+                serde_json::Value::Null => return Ok(PhysicalExamReport::empty_report()),
+                serde_json::Value::Object(map) => map,
+                _ => return Err(PhysicalExamParseError::NotObject),
+            }
+        }
+        serde_json::Value::Object(map) => {
+            if map.get("success").is_some_and(is_false_flag) {
+                return Ok(PhysicalExamReport::empty_report());
+            }
+            // Unwrap nested container (`data`, `rows`, `result`, `cj`, `object`) if present.
+            let mut inner_obj = None;
+            for key in ["data", "rows", "result", "cj", "object"] {
+                if let Some(nested) = map.get(key) {
+                    match nested {
+                        serde_json::Value::Null => return Ok(PhysicalExamReport::empty_report()),
+                        serde_json::Value::Object(m) => {
+                            inner_obj = Some(m);
+                            break;
+                        }
+                        serde_json::Value::Array(arr) => {
+                            let Some(first) = arr.first() else {
+                                return Ok(PhysicalExamReport::empty_report());
+                            };
+                            if let Some(m) = first.as_object() {
+                                inner_obj = Some(m);
+                                break;
+                            }
+                            return Err(PhysicalExamParseError::NotObject);
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            inner_obj.unwrap_or(map)
+        }
+        _ => return Err(PhysicalExamParseError::NotObject),
     };
-    if object.get("success").and_then(serde_json::Value::as_str) == Some(NO_RESULT_FLAG) {
+    if object.get("success").is_some_and(is_false_flag) {
         return Ok(PhysicalExamReport::empty_report());
     }
 
     let field = |name: &'static str| -> Result<Option<String>, PhysicalExamParseError> {
-        match object.get(name) {
+        let value = object
+            .get(name)
+            .or_else(|| object.get(&name.to_ascii_uppercase()));
+        match value {
             None | Some(serde_json::Value::Null) => Ok(None),
             Some(serde_json::Value::String(value)) => Ok(bounded_text(value)),
             Some(serde_json::Value::Number(value)) => Ok(bounded_text(value.to_string().as_str())),
+            Some(serde_json::Value::Bool(flag)) => {
+                Ok(Some(if *flag { "是" } else { "否" }.to_owned()))
+            }
             Some(_) => Err(PhysicalExamParseError::InvalidField { field: name }),
         }
     };
@@ -918,5 +1033,55 @@ fn hex_value(value: u8) -> Option<u8> {
         b'a'..=b'f' => Some(value - b'a' + 10),
         b'A'..=b'F' => Some(value - b'A' + 10),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_physical_exam_json_handles_array_wrappers_bools_uppercase_and_jsonp() {
+        // Array with single record and uppercase keys + boolean exemption
+        let arr_body = r#"[{"SG":"178.5","TZ":68,"sgtzfs":"100","sfmc":false,"zf":"88.5"}]"#;
+        let report = parse_physical_exam_json(arr_body).expect("array body should parse");
+        assert!(!report.no_result);
+        assert_eq!(report.height.as_deref(), Some("178.5"));
+        assert_eq!(report.weight.as_deref(), Some("68"));
+        assert_eq!(report.exemption.as_deref(), Some("否"));
+        assert_eq!(report.total.as_deref(), Some("88.5"));
+
+        // Empty array -> no_result empty report
+        let empty_arr = parse_physical_exam_json("[]").expect("empty array should be empty report");
+        assert!(empty_arr.no_result);
+
+        // Wrapped {"data": {...}} and boolean success: false
+        let wrapped = r#"{"success":true,"data":{"sg":"170","tz":"60","zf":"90"}}"#;
+        let report2 = parse_physical_exam_json(wrapped).expect("data wrapper should parse");
+        assert_eq!(report2.height.as_deref(), Some("170"));
+        assert_eq!(report2.total.as_deref(), Some("90"));
+
+        let bool_false = parse_physical_exam_json(r#"{"success":false}"#)
+            .expect("bool false should be empty report");
+        assert!(bool_false.no_result);
+
+        // JSONP and <pre> wrappers
+        let jsonp = parse_physical_exam_json(r#"cb({"sg":"172","zf":"85"})"#)
+            .expect("jsonp should parse");
+        assert_eq!(jsonp.height.as_deref(), Some("172"));
+
+        let pre = parse_physical_exam_json(r#"<pre>{"sg":"173","zf":"86"}</pre>"#)
+            .expect("pre wrapper should parse");
+        assert_eq!(pre.height.as_deref(), Some("173"));
+
+        // Null -> empty report
+        let null_rep = parse_physical_exam_json("null").expect("null should be empty report");
+        assert!(null_rep.no_result);
+
+        // Graduate access-denied GBK/HTML page
+        let denied = parse_physical_exam_json("<html><body>???jsp.accessDenied.cgnbdnkf???</body></html>");
+        assert_eq!(denied, Err(PhysicalExamParseError::AccessDenied));
+        let denied_zh = parse_physical_exam_json("<div>此功能不对您开放</div>");
+        assert_eq!(denied_zh, Err(PhysicalExamParseError::AccessDenied));
     }
 }

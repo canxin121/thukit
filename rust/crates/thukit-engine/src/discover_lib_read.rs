@@ -81,6 +81,11 @@ pub const DISCOVER_FINES_PATH: &str = "/tsinghuasearch/primo/fines";
 
 /// Header carrying the Primo Explore JWT (`Bearer <token>`).
 pub const PRIMO_AUTHORIZATION_HEADER: &str = "PrimoAuthorization";
+/// Candidate SSO login entry paths on `discover.lib.tsinghua.edu.cn`.
+pub const DISCOVER_LIB_SSO_ENTRY_PATHS: &[&str] = &[
+    "/tsinghuasearch/primo/login",
+    "/tsinghuasearch/login",
+];
 
 /// Default combined search scope (print + electronic / Primo Central).
 pub const DEFAULT_SEARCH_SCOPE: &str = "default_scope";
@@ -347,6 +352,15 @@ impl DiscoverLibAdapter {
         }
     }
 
+    /// Returns whether a non-empty Primo JWT is currently loaded on this adapter.
+    pub fn has_jwt(&self) -> bool {
+        self.jwt
+            .read()
+            .ok()
+            .and_then(|g| g.as_ref().map(|t| !t.trim().is_empty()))
+            .unwrap_or(false)
+    }
+
     /// Clears the cached JWT token.
     pub fn clear_jwt(&self) {
         if let Ok(mut guard) = self.jwt.write() {
@@ -401,6 +415,7 @@ impl DiscoverLibAdapter {
         if options.page_size == 0 || options.page_size > 50 {
             return Err(DiscoverLibError::InvalidInput("page_size must be between 1 and 50"));
         }
+        let had_cached_jwt = self.jwt().is_some();
         let token = match self.jwt() {
             Some(existing) => existing,
             None => self.fetch_guest_jwt().await?,
@@ -417,11 +432,24 @@ impl DiscoverLibAdapter {
 
         let url = self.endpoint(DISCOVER_LIST_DATA_PATH)?;
         let request = self
-            .attach_jwt(self.transport.client().post(url), &token)?
+            .attach_jwt(self.transport.client().post(url.clone()), &token)?
             .header(ACCEPT, "application/json")
             .form(&form);
-        let body = self.send_and_read(request).await?;
-        parse_search_page(&body, trimmed, options)
+        let first_attempt = match self.send_and_read(request).await {
+            Ok(body) => parse_search_page(&body, trimmed, options),
+            Err(err) => Err(err),
+        };
+        if had_cached_jwt && matches!(&first_attempt, Err(err) if err.is_session_expired()) {
+            self.clear_jwt();
+            let fresh_token = self.fetch_guest_jwt().await?;
+            let retry_request = self
+                .attach_jwt(self.transport.client().post(url), &fresh_token)?
+                .header(ACCEPT, "application/json")
+                .form(&form);
+            let retry_body = self.send_and_read(retry_request).await?;
+            return parse_search_page(&retry_body, trimmed, options);
+        }
+        first_attempt
     }
 
     /// Fetches authenticated "我的图书馆" summary counters (`GET /tsinghuasearch/primo/counters`).
@@ -604,10 +632,25 @@ impl DiscoverLibAdapter {
             .await
             .map_err(|err| DiscoverLibError::Transport(TransportError::Request(err)))?;
         let status = response.status();
-        if status == StatusCode::UNAUTHORIZED {
+        let final_url = response.url().clone();
+        let redirect_loc = response
+            .headers()
+            .get(reqwest::header::LOCATION)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|loc| final_url.join(loc.trim()).ok());
+        if status == StatusCode::UNAUTHORIZED
+            || status == StatusCode::FORBIDDEN
+            || looks_like_discover_login_url(&final_url)
+            || redirect_loc
+                .as_ref()
+                .is_some_and(looks_like_discover_login_url)
+        {
             return Err(DiscoverLibError::SessionExpired);
         }
         let body = read_response_text(response).await?;
+        if looks_like_html_body(&body) {
+            return Err(DiscoverLibError::SessionExpired);
+        }
         if status != StatusCode::OK {
             return Err(DiscoverLibError::HttpStatus { status });
         }
@@ -630,6 +673,120 @@ pub fn format_primo_search_expr(keyword: &str) -> String {
     }
     let sanitized = trimmed.replace('"', " ");
     format!("any,contains,\"{sanitized}\"")
+}
+
+/// Returns `true` when `token` looks like a compact three-segment JWT (`header.payload.sig`).
+pub fn is_compact_jwt(token: &str) -> bool {
+    let cleaned = token.trim().trim_matches('"');
+    if cleaned.len() < 16 || cleaned.len() > 8192 {
+        return false;
+    }
+    let mut parts = cleaned.split('.');
+    let Some(h) = parts.next() else { return false; };
+    let Some(p) = parts.next() else { return false; };
+    let Some(s) = parts.next() else { return false; };
+    if parts.next().is_some() || h.is_empty() || p.is_empty() || s.is_empty() {
+        return false;
+    }
+    [h, p, s].iter().all(|seg| {
+        seg.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'='))
+    })
+}
+
+/// Extracts a Primo Explore JWT from URL query parameters or hash-fragment query parameters
+/// (e.g., `?jwt=...`, `?primoExploreJwt=...`, `#/tsinghua?jwt=...`).
+pub fn extract_primo_jwt_from_url(url: &Url) -> Option<String> {
+    const KEYS: &[&str] = &["primoExploreJwt", "primo_jwt", "jwt", "token", "auth_token"];
+    for (k, v) in url.query_pairs() {
+        if KEYS.iter().any(|key| k.eq_ignore_ascii_case(key)) && is_compact_jwt(&v) {
+            return Some(v.trim().to_owned());
+        }
+    }
+    if let Some(frag) = url.fragment() {
+        if let Some((_, query_part)) = frag.split_once('?') {
+            for pair in query_part.split('&') {
+                if let Some((k, v)) = pair.split_once('=') {
+                    if KEYS.iter().any(|key| k.eq_ignore_ascii_case(key)) && is_compact_jwt(v) {
+                        return Some(v.trim().to_owned());
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Extracts a Primo Explore JWT from an HTML/JS response body (e.g. inline
+/// `primoExploreJwt`, `localStorage.setItem`, or redirect URL).
+pub fn extract_primo_jwt_from_html(body: &str) -> Option<String> {
+    let lower = body.to_ascii_lowercase();
+    for needle in [
+        "primoexplorejwt=",
+        r#"primoexplorejwt":""#,
+        r#"primoexplorejwt": ""#,
+        "primoexplorejwt','",
+        "primoexplorejwt', '",
+        r#""jwt":""#,
+        r#""jwt": ""#,
+        "?jwt=",
+        "&jwt=",
+    ] {
+        let mut offset = 0;
+        while let Some(pos) = lower[offset..].find(needle) {
+            let start = offset + pos + needle.len();
+            if start < body.len() {
+                let candidate: String = body[start..]
+                    .chars()
+                    .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '='))
+                    .collect();
+                if is_compact_jwt(&candidate) {
+                    return Some(candidate);
+                }
+            }
+            offset = start;
+        }
+    }
+    None
+}
+
+/// Extracts an unexpired Primo Explore JWT cookie from the shared cookie jar.
+pub fn extract_primo_jwt_from_cookies(
+    jar: &crate::transport::CampusCookieStore,
+    base_url: &Url,
+) -> Option<String> {
+    jar.with_cookie_store(|store| {
+        store
+            .iter_unexpired()
+            .filter(|c| c.domain.matches(base_url))
+            .find(|c| {
+                let name = c.name();
+                name.eq_ignore_ascii_case("primoExploreJwt")
+                    || name.eq_ignore_ascii_case("primo_jwt")
+                    || name.eq_ignore_ascii_case("jwt")
+            })
+            .map(|c| c.value().trim().trim_matches('"').to_owned())
+            .filter(|v| !v.is_empty())
+    })
+    .ok()
+    .flatten()
+}
+
+fn looks_like_discover_login_url(url: &Url) -> bool {
+    let host = url.host_str().unwrap_or_default().to_ascii_lowercase();
+    let path = url.path().to_ascii_lowercase();
+    host == "id.tsinghua.edu.cn"
+        || path.contains("/do/off/ui/auth/login")
+        || path.contains("/shibboleth")
+        || path.ends_with("/login")
+}
+
+fn looks_like_html_body(body: &str) -> bool {
+    let trimmed = body.trim_start();
+    trimmed.starts_with("<!DOCTYPE")
+        || trimmed.starts_with("<!doctype")
+        || trimmed.starts_with("<html")
+        || trimmed.starts_with("<HTML")
 }
 
 /// Parses the guest JWT from `POST /tsinghuasearch/primo/jwt`.
@@ -1828,6 +1985,50 @@ mod tests {
         assert_eq!(
             format_primo_search_expr("title,contains,\"Rust\""),
             "title,contains,\"Rust\""
+        );
+    }
+
+    #[test]
+    fn extracts_primo_jwt_from_url_fragment_html_and_cookies() {
+        let sample_jwt = "eyJhbGciOiJIUzI1NiJ9.eyJ1c2VyIjoiMjAyNDAwMDAwMSJ9.c2lnbmF0dXJlMTIz";
+        assert!(is_compact_jwt(sample_jwt));
+        assert!(!is_compact_jwt("not-a-jwt"));
+
+        let query_url = Url::parse(&format!(
+            "https://discover.lib.tsinghua.edu.cn/tsinghua/?jwt={sample_jwt}"
+        ))
+        .unwrap();
+        assert_eq!(
+            extract_primo_jwt_from_url(&query_url).as_deref(),
+            Some(sample_jwt)
+        );
+
+        let frag_url = Url::parse(&format!(
+            "https://discover.lib.tsinghua.edu.cn/tsinghua/#/home?primoExploreJwt={sample_jwt}&lang=zh_CN"
+        ))
+        .unwrap();
+        assert_eq!(
+            extract_primo_jwt_from_url(&frag_url).as_deref(),
+            Some(sample_jwt)
+        );
+
+        let html = format!(
+            r#"<script>localStorage.setItem('primoExploreJwt','{sample_jwt}');</script>"#
+        );
+        assert_eq!(
+            extract_primo_jwt_from_html(&html).as_deref(),
+            Some(sample_jwt)
+        );
+
+        let transport = CampusHttpTransport::new("thukit-test/0.1").expect("transport");
+        let base = Url::parse(DISCOVER_LIB_BASE_URL).unwrap();
+        transport.cookie_jar().add_cookie_str(
+            &format!("primoExploreJwt={sample_jwt}; Domain=discover.lib.tsinghua.edu.cn; Path=/"),
+            &base,
+        );
+        assert_eq!(
+            extract_primo_jwt_from_cookies(transport.cookie_jar(), &base).as_deref(),
+            Some(sample_jwt)
         );
     }
 }

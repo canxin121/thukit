@@ -475,6 +475,11 @@ impl Client {
     }
 
     /// Borrows extended sports-venue booking and order helpers.
+    /// Teaching building study room reservation (`jxlytj.tsinghua.edu.cn`, `/site`).
+    pub fn teaching_study_room(&mut self) -> thukit_engine::client_extra::TeachingStudyRoomClient<'_> {
+        self.inner.teaching_study_room()
+    }
+
     pub fn sports_venue(&mut self) -> thukit_engine::client_extra::SportsVenueClient<'_> {
         self.inner.sports_venue()
     }
@@ -1010,6 +1015,17 @@ impl InvoiceClient<'_> {
     /// outside that range is refused before any request.
     pub async fn list(&mut self, page: u32) -> Result<ReadResult<InvoicePage>, Error> {
         self.inner.list(page).await
+    }
+
+    /// Reads one page of issued e-invoices together with extended display metadata.
+    pub async fn list_detailed(
+        &mut self,
+        page: u32,
+    ) -> Result<
+        ReadResult<(InvoicePage, Vec<thukit_engine::invoice_read::InvoiceExtendedDetails>)>,
+        Error,
+    > {
+        self.inner.list_detailed(page).await
     }
 
     /// Reads one invoice's document.

@@ -385,6 +385,98 @@ pub fn extract_sid_from_url(url: &Url) -> Option<String> {
         .filter(|v| !v.is_empty())
 }
 
+/// Extracts a Coremail `sid` token from an HTML redirect or Coremail web shell body
+/// (e.g., `<meta http-equiv="refresh" ...?sid=...>`, `location.href="...?sid=..."`,
+/// or inline JS `sid: "..."`).
+pub fn extract_sid_from_html(body: &str) -> Option<String> {
+    fn clean_sid(raw: &str) -> Option<String> {
+        let token: String = raw
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+            .collect();
+        if token.len() >= 8 && token.len() <= 128 {
+            Some(token)
+        } else {
+            None
+        }
+    }
+
+    let bytes = body.as_bytes();
+    let lower = body.to_ascii_lowercase();
+    for needle in ["?sid=", "&sid=", "&amp;sid="] {
+        let mut offset = 0;
+        while let Some(pos) = lower[offset..].find(needle) {
+            let start = offset + pos + needle.len();
+            if start < bytes.len() {
+                if let Some(sid) = clean_sid(&body[start..]) {
+                    return Some(sid);
+                }
+            }
+            offset = start;
+        }
+    }
+    for needle in [
+        r#""sid":""#,
+        r#""sid": ""#,
+        "'sid':'",
+        "'sid': '",
+        r#"sid:""#,
+        r#"sid: ""#,
+    ] {
+        let mut offset = 0;
+        while let Some(pos) = lower[offset..].find(needle) {
+            let start = offset + pos + needle.len();
+            if start < bytes.len() {
+                if let Some(sid) = clean_sid(&body[start..]) {
+                    return Some(sid);
+                }
+            }
+            offset = start;
+        }
+    }
+    None
+}
+
+/// Reads an unexpired Coremail `Coremail.sid` or `sid` cookie from the shared jar.
+pub fn extract_sid_from_cookies(
+    jar: &crate::transport::CampusCookieStore,
+    base_url: &Url,
+) -> Option<String> {
+    jar.with_cookie_store(|store| {
+        store
+            .iter_unexpired()
+            .filter(|c| c.domain.matches(base_url))
+            .find(|c| {
+                let name = c.name();
+                name.eq_ignore_ascii_case("Coremail.sid") || name.eq_ignore_ascii_case("sid")
+            })
+            .map(|c| c.value().trim().to_owned())
+            .filter(|v| !v.is_empty())
+    })
+    .ok()
+    .flatten()
+}
+
+/// Derives the Coremail base URL from a post-SSO URL, preserving any WebVPN path
+/// prefix (such as `/https/<encoded_host>/`) before `/coremail/`.
+pub fn derive_mail_base_url(final_url: &Url) -> Url {
+    let mut base_url = final_url.clone();
+    base_url.set_query(None);
+    base_url.set_fragment(None);
+    let path_lower = base_url.path().to_ascii_lowercase();
+    if let Some(idx) = path_lower.find("/coremail/") {
+        let prefix = format!("{}/", &base_url.path()[..idx]);
+        base_url.set_path(&prefix);
+    } else if path_lower.ends_with("/coremail") {
+        let idx = base_url.path().len() - "/coremail".len();
+        let prefix = format!("{}/", &base_url.path()[..idx]);
+        base_url.set_path(&prefix);
+    } else {
+        base_url.set_path("/");
+    }
+    base_url
+}
+
 /// Parses a `func=mbox:getAllFolders` JSON response.
 pub fn parse_folders_response(body: &str) -> Result<Vec<MailFolder>, MailAdapterError> {
     let root = unwrap_coremail_ok(body)?;
@@ -931,6 +1023,48 @@ mod tests {
         assert_eq!(
             rpc.as_str(),
             "https://mails.tsinghua.edu.cn/coremail/s/json?sid=BAaBcDeFgHiJkLmN&func=mbox%3AgetAllFolders"
+        );
+    }
+
+    #[test]
+    fn extracts_sid_from_html_cookies_and_derives_webvpn_base_url() {
+        let html_meta = r#"<html><meta http-equiv="refresh" content="0;url=/coremail/XT5/index.jsp?sid=BAaBcDeFgHiJkLmN"></html>"#;
+        assert_eq!(
+            extract_sid_from_html(html_meta).as_deref(),
+            Some("BAaBcDeFgHiJkLmN")
+        );
+
+        let html_js = r#"<script>window.gMain={"sid": "XYz1234567890abc"};</script>"#;
+        assert_eq!(
+            extract_sid_from_html(html_js).as_deref(),
+            Some("XYz1234567890abc")
+        );
+
+        let direct = Url::parse("https://mails.tsinghua.edu.cn/coremail/XT5/index.jsp?sid=TEST12345678")
+            .expect("url");
+        assert_eq!(
+            derive_mail_base_url(&direct).as_str(),
+            "https://mails.tsinghua.edu.cn/"
+        );
+
+        let webvpn = Url::parse(
+            "https://webvpn.tsinghua.edu.cn/https/77726476706e69737468656265737421/coremail/XT5/index.jsp?sid=TEST12345678",
+        )
+        .expect("webvpn url");
+        assert_eq!(
+            derive_mail_base_url(&webvpn).as_str(),
+            "https://webvpn.tsinghua.edu.cn/https/77726476706e69737468656265737421/"
+        );
+
+        let transport = CampusHttpTransport::new("thukit-test/0.1").expect("transport");
+        let origin = Url::parse(MAIL_BASE_URL).expect("origin");
+        transport.cookie_jar().add_cookie_str(
+            "Coremail.sid=COOKIE_SID_12345; Domain=mails.tsinghua.edu.cn; Path=/",
+            &origin,
+        );
+        assert_eq!(
+            extract_sid_from_cookies(transport.cookie_jar(), &origin).as_deref(),
+            Some("COOKIE_SID_12345")
         );
     }
 }

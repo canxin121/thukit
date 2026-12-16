@@ -899,7 +899,12 @@ impl RegistrarClient {
         if !registrar_origin_is_allowed(&self.config.registrar_base_url, &final_url)? {
             return Err(RegistrarClientError::UnexpectedOrigin);
         }
-        if final_url.path() != expected_url.path() {
+        let actual_path = final_url
+            .path()
+            .split(';')
+            .next()
+            .unwrap_or(final_url.path());
+        if actual_path != expected_url.path() {
             return Err(RegistrarClientError::InvalidConfig {
                 message: "grade response ended outside the requested route".to_owned(),
             });

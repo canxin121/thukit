@@ -280,6 +280,25 @@ async fn load_reservations_inner(
     })
 }
 
+
+/// Ensures the dedicated `LibraryBooking` Identity handoff is active before
+/// dispatching a single-shot booking or cancellation POST.
+///
+/// Only the read-only home-page token probe is retried across the handoff; the
+/// write POST itself is still dispatched strictly once.
+async fn ensure_library_booking_handoff(
+    runtime: &mut CampusRuntime,
+    user: &UserIdentity,
+    adapter: &LibraryWriteAdapter,
+) -> Result<(), String> {
+    if adapter.read_access_token().await.is_ok() {
+        return Ok(());
+    }
+    runtime
+        .establish_identity_app_target(user, ServiceSecondFactorTarget::LibraryBooking)
+        .await
+}
+
 /// Books one seat of a section whose window this Runtime already confirmed.
 pub(super) async fn book_seat(
     runtime: &mut CampusRuntime,
@@ -353,6 +372,7 @@ pub(super) async fn book_seat(
     // The account's own id enters the request here and nowhere else.  The
     // adapter re-validates it as an all-digit student id before it can become a
     // form value.
+    ensure_library_booking_handoff(runtime, &user, &adapter).await?;
     let student_id = runtime.resolve_student_id_for_user(&user).await?;
     let outcome = adapter.book_seat(&plan, &student_id).await;
     let status = finish_write(runtime, "library_booking", outcome)?;
@@ -404,6 +424,7 @@ pub(super) async fn cancel_booking(
         }
     };
     debug_assert_eq!(plan.operation, LibraryWriteOperation::CancelBooking);
+    ensure_library_booking_handoff(runtime, &user, &adapter).await?;
     let student_id = runtime.resolve_student_id_for_user(&user).await?;
     let outcome = adapter.cancel_booking(&plan, &student_id).await;
     let status = finish_write(runtime, "library_booking", outcome)?;

@@ -448,6 +448,7 @@ impl LiveValidationLedger {
             "library_room_catalog",
             "library_room_records",
             "library_reservations",
+            "teaching_study_room",
             "laundry_buildings",
             "laundry_rooms",
             "water_user",

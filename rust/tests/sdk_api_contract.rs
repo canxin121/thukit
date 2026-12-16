@@ -426,57 +426,73 @@ fn signed_out_interaction_and_logout_state_contract() {
 async fn unauthenticated_domain_methods_return_structured_sdk_errors() {
     let mut handle = memory_handle();
 
-    let checks: Vec<(&str, thukit::sdk_api::SdkErrorDto)> = vec![
-        ("registrar_grades", handle.registrar_grades().await.unwrap_err()),
-        (
-            "registrar_semester_schedule",
-            handle.registrar_semester_schedule().await.unwrap_err(),
-        ),
-        ("registrar_exams", handle.registrar_exams().await.unwrap_err()),
-        ("library_directory", handle.library_directory().await.unwrap_err()),
-        (
-            "library_reservations",
-            handle.library_reservations().await.unwrap_err(),
-        ),
-        (
-            "campus_card_account",
-            handle.campus_card_account().await.unwrap_err(),
-        ),
-        (
-            "electricity_remainder",
-            handle.electricity_remainder().await.unwrap_err(),
-        ),
-        (
-            "sports_venue_user_credit_json",
-            handle.sports_venue_user_credit_json(1, 10).await.unwrap_err(),
-        ),
-        (
-            "bank_finance_comprehensive_summary_json",
-            handle
-                .bank_finance_comprehensive_summary_json()
-                .await
-                .unwrap_err(),
-        ),
-        (
-            "info_service_hall_count_json",
-            handle.info_service_hall_count_json().await.unwrap_err(),
-        ),
-        (
-            "info_department_template_json",
-            handle
-                .info_department_template_json("100".to_owned())
-                .await
-                .unwrap_err(),
-        ),
-        (
-            "classroom_my_applications_json",
-            handle.classroom_my_applications_json().await.unwrap_err(),
-        ),
-        (
-            "mail_user_attrs_json",
-            handle.mail_user_attrs_json("".to_owned()).await.unwrap_err(),
-        ),
-    ];
+    let mut checks: Vec<(&str, thukit::sdk_api::SdkErrorDto)> = Vec::new();
+    checks.push((
+        "registrar_grades",
+        Box::pin(handle.registrar_grades()).await.unwrap_err(),
+    ));
+    checks.push((
+        "registrar_semester_schedule",
+        Box::pin(handle.registrar_semester_schedule())
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "registrar_exams",
+        Box::pin(handle.registrar_exams()).await.unwrap_err(),
+    ));
+    checks.push((
+        "library_directory",
+        Box::pin(handle.library_directory()).await.unwrap_err(),
+    ));
+    checks.push((
+        "library_reservations",
+        Box::pin(handle.library_reservations()).await.unwrap_err(),
+    ));
+    checks.push((
+        "campus_card_account",
+        Box::pin(handle.campus_card_account()).await.unwrap_err(),
+    ));
+    checks.push((
+        "electricity_remainder",
+        Box::pin(handle.electricity_remainder()).await.unwrap_err(),
+    ));
+    checks.push((
+        "sports_venue_user_credit_json",
+        Box::pin(handle.sports_venue_user_credit_json(1, 10))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "bank_finance_comprehensive_summary_json",
+        Box::pin(handle.bank_finance_comprehensive_summary_json())
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "info_service_hall_count_json",
+        Box::pin(handle.info_service_hall_count_json())
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "info_department_template_json",
+        Box::pin(handle.info_department_template_json("100".to_owned()))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "classroom_my_applications_json",
+        Box::pin(handle.classroom_my_applications_json())
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "mail_user_attrs_json",
+        Box::pin(handle.mail_user_attrs_json("".to_owned()))
+            .await
+            .unwrap_err(),
+    ));
 
     for (name, err) in checks {
         assert!(!err.code.is_empty(), "{name}: error code must not be empty");

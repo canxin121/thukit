@@ -35,7 +35,7 @@ use crate::webvpn_url::{endpoint_is_allowed, resolve_endpoint};
 pub const DEFAULT_UNDERGRADUATE_XK_BASE_URL: &str = "https://zhjwxk.cic.tsinghua.edu.cn";
 
 /// Default direct origin for graduate course selection.
-pub const DEFAULT_GRADUATE_XK_BASE_URL: &str = "https://yjsy.cic.tsinghua.edu.cn";
+pub const DEFAULT_GRADUATE_XK_BASE_URL: &str = "https://zhjw.cic.tsinghua.edu.cn";
 
 /// Alternate shared registrar host serving graduate course selection.
 pub const ALTERNATE_GRADUATE_XK_BASE_URL: &str = "https://zhjw.cic.tsinghua.edu.cn";
@@ -570,6 +570,9 @@ impl CourseSelectionAdapter {
             return Err(CourseSelectionError::SessionExpired);
         }
         if !status.is_success() {
+            if is_unpublished_term_notice(&body) {
+                return Ok(body);
+            }
             return Err(CourseSelectionError::HttpStatus { status });
         }
         Ok(body)
@@ -596,6 +599,14 @@ impl fmt::Debug for CourseSelectionAdapter {
 }
 
 /// Parses an undergraduate or graduate selected-courses HTML table (`xkqkSearch`).
+fn is_unpublished_term_notice(body: &str) -> bool {
+    body.contains("最新数据还未发布")
+        || body.contains("数据还未发布")
+        || body.contains("还未发布")
+        || body.contains("尚未开放")
+        || body.contains("未开放选课")
+}
+
 pub fn parse_selected_courses_html(
     body: &str,
     stage: CourseSelectionStage,
@@ -620,6 +631,9 @@ fn parse_selected_or_wish_html(
     default_status: CourseSelectionStatus,
 ) -> Result<Vec<SelectedCourseRecord>, CourseSelectionParseError> {
     check_html_envelope(body)?;
+    if is_unpublished_term_notice(body) {
+        return Ok(Vec::new());
+    }
     let (headers, rows) = find_course_table(body)?;
 
     let col_code = find_column(&headers, &["课程号", "课号"]);
@@ -676,6 +690,9 @@ pub fn parse_course_catalog_html(
     stage: CourseSelectionStage,
 ) -> Result<Vec<CourseCatalogEntry>, CourseSelectionParseError> {
     check_html_envelope(body)?;
+    if is_unpublished_term_notice(body) {
+        return Ok(Vec::new());
+    }
     let (headers, rows) = find_course_table(body)?;
 
     let col_code = find_column(&headers, &["课程号", "课号"]);
@@ -742,30 +759,104 @@ fn check_html_envelope(body: &str) -> Result<(), CourseSelectionParseError> {
     Ok(())
 }
 
-/// Locates the first HTML `<table>` containing a course header row (`课程号`/`课号`
-/// and `课程名`/`课程名称`) and returns `(normalized_headers, data_rows)`.
+fn collect_tables_recursive(
+    fragment: &str,
+    out: &mut Vec<RawElement>,
+    depth: usize,
+) -> Result<(), CourseSelectionParseError> {
+    if depth > 16 {
+        return Ok(());
+    }
+    for table in campus_html::scan(fragment, "table")? {
+        let inner = table.inner().to_owned();
+        out.push(table);
+        if inner.contains("<table") || inner.contains("<TABLE") {
+            collect_tables_recursive(&inner, out, depth + 1)?;
+        }
+    }
+    Ok(())
+}
+
+fn direct_table_rows(table: &RawElement) -> Result<Vec<RawElement>, ScanError> {
+    let mut rows = Vec::new();
+    for section in ["thead", "tbody", "tfoot"] {
+        for part in campus_html::direct_children(table.inner(), section)? {
+            rows.extend(campus_html::direct_children(part.inner(), "tr")?);
+        }
+    }
+    if !rows.is_empty() {
+        return Ok(rows);
+    }
+    campus_html::direct_children(table.inner(), "tr")
+}
+
+fn is_course_header_row(cells: &[RawElement]) -> Option<Vec<String>> {
+    if cells.len() < 3 {
+        return None;
+    }
+    if cells
+        .iter()
+        .any(|c| c.inner().contains("<table") || c.inner().contains("<TABLE"))
+    {
+        return None;
+    }
+    let labels: Vec<String> = cells
+        .iter()
+        .map(|c| c.text().split_whitespace().collect::<String>())
+        .collect();
+    let code_idx = labels
+        .iter()
+        .position(|l| l.chars().count() <= 32 && (l.contains("课程号") || l.contains("课号")))?;
+    let name_idx = labels.iter().position(|l| {
+        l.chars().count() <= 32 && (l.contains("课程名") || l.contains("课程名称") || l == "课名")
+    })?;
+    if code_idx == name_idx {
+        return None;
+    }
+    Some(labels)
+}
+
+fn is_empty_course_selection_page(body: &str) -> bool {
+    const EMPTY_MARKERS: &[&str] = &[
+        "没有符合条件的记录",
+        "没有符合条件的课程",
+        "暂无选课记录",
+        "暂无选课信息",
+        "暂无数据",
+        "暂无记录",
+        "共0条",
+        "共 0 条",
+        "0条记录",
+        "未查询到",
+        "未找到",
+        "没有找到",
+        "没有记录",
+        "非选课时间",
+        "不在选课时间",
+        "选课未开放",
+        "未开放选课",
+    ];
+    EMPTY_MARKERS.iter().any(|marker| body.contains(marker))
+}
+
+/// Locates the HTML `<table>` containing a course header row (`课程号`/`课号`
+/// and `课程名`/`课程名称`)—including tables nested inside legacy Struts layout
+/// tables and split-header (`table_t` + `table_h`) layouts—and returns
+/// `(normalized_headers, data_rows)`.
 fn find_course_table(
     body: &str,
 ) -> Result<(Vec<String>, Vec<Vec<RawElement>>), CourseSelectionParseError> {
-    let tables = campus_html::scan(body, "table")?;
-    for table in tables {
-        let rows = campus_html::scan(table.inner(), "tr")?;
+    let mut tables = Vec::new();
+    collect_tables_recursive(body, &mut tables, 0)?;
+
+    for (t_idx, table) in tables.iter().enumerate() {
+        let rows = direct_table_rows(table)?;
         let mut header_index = None;
         let mut headers = Vec::new();
 
         for (idx, row) in rows.iter().enumerate() {
             let cells = extract_row_cells(row)?;
-            if cells.len() < 3 {
-                continue;
-            }
-            let labels: Vec<String> = cells.iter().map(|c| c.text()).collect();
-            let has_code = labels
-                .iter()
-                .any(|l| l.contains("课程号") || l.contains("课号"));
-            let has_name = labels
-                .iter()
-                .any(|l| l.contains("课程名") || l.contains("课程名称"));
-            if has_code && has_name {
+            if let Some(labels) = is_course_header_row(&cells) {
                 header_index = Some(idx);
                 headers = labels;
                 break;
@@ -776,12 +867,43 @@ fn find_course_table(
             let mut data_rows = Vec::new();
             for row in rows.iter().skip(h_idx + 1) {
                 let cells = extract_row_cells(row)?;
-                if cells.len() >= 3 {
+                if cells.len() >= 3
+                    && !cells
+                        .iter()
+                        .any(|c| c.inner().contains("<table") || c.inner().contains("<TABLE"))
+                {
                     data_rows.push(cells);
+                }
+            }
+            // Handle split fixed-header tables (e.g., `<table id="table_t">` header
+            // followed immediately by `<table id="table_h">` body rows).
+            if data_rows.is_empty() {
+                if let Some(next_table) = tables.get(t_idx + 1) {
+                    let next_rows = direct_table_rows(next_table)?;
+                    let next_is_header = next_rows
+                        .first()
+                        .and_then(|r| extract_row_cells(r).ok())
+                        .and_then(|c| is_course_header_row(&c))
+                        .is_some();
+                    if !next_is_header {
+                        for row in next_rows {
+                            let cells = extract_row_cells(&row)?;
+                            if cells.len() >= 3
+                                && !cells.iter().any(|c| {
+                                    c.inner().contains("<table") || c.inner().contains("<TABLE")
+                                })
+                            {
+                                data_rows.push(cells);
+                            }
+                        }
+                    }
                 }
             }
             return Ok((headers, data_rows));
         }
+    }
+    if is_empty_course_selection_page(body) {
+        return Ok((Vec::new(), Vec::new()));
     }
     Err(CourseSelectionParseError::MissingTable)
 }
@@ -1103,5 +1225,64 @@ mod tests {
         assert!(form.contains(&("p_xnxq".to_owned(), "2025-2026-2".to_owned())));
         assert!(form.contains(&("p_kcm".to_owned(), "数据结构".to_owned())));
         assert!(form.contains(&("page".to_owned(), "2".to_owned())));
+    }
+
+    #[test]
+    fn parse_selected_courses_handles_nested_layout_table_and_split_header_table() {
+        // Nested layout table wrapping the actual selected-courses table
+        let nested_html = r#"
+        <html><body>
+        <table class="outer_layout">
+            <tr><td>
+                <table class="inner_data">
+                    <thead>
+                        <tr><th>课程号</th><th>课序号</th><th>课程名</th><th>学分</th><th>主讲教师</th><th>选课状态</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr><td>30240243</td><td>0</td><td>操作系统</td><td>3.0</td><td>陈渝</td><td>已选上</td></tr>
+                    </tbody>
+                </table>
+            </td></tr>
+        </table>
+        </body></html>
+        "#;
+        let records = parse_selected_courses_html(nested_html, CourseSelectionStage::Undergraduate)
+            .expect("nested layout table should parse");
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].course_code, "30240243");
+        assert_eq!(records[0].course_name, "操作系统");
+        assert_eq!(records[0].status, CourseSelectionStatus::Selected);
+
+        // Split fixed-header table_t + body table_h
+        let split_html = r#"
+        <html><body>
+        <table id="table_t">
+            <tr><th>课程号</th><th>课序号</th><th>课程名</th><th>学分</th><th>选课状态</th></tr>
+        </table>
+        <div class="scroll">
+            <table id="table_h">
+                <tr><td>80240343</td><td>1</td><td>高级计算机网络</td><td>3.0</td><td>待抽签</td></tr>
+            </table>
+        </div>
+        </body></html>
+        "#;
+        let split_records = parse_selected_courses_html(split_html, CourseSelectionStage::Graduate)
+            .expect("split header/body tables should parse");
+        assert_eq!(split_records.len(), 1);
+        assert_eq!(split_records[0].course_code, "80240343");
+        assert_eq!(split_records[0].status, CourseSelectionStatus::PendingLottery);
+    }
+
+    #[test]
+    fn parse_course_catalog_handles_empty_result_and_closed_window_without_missing_table() {
+        let empty_html = r#"<html><body><div class="msg">没有符合条件的记录</div></body></html>"#;
+        let entries = parse_course_catalog_html(empty_html, CourseSelectionStage::Undergraduate)
+            .expect("empty result page should return empty vec");
+        assert!(entries.is_empty());
+
+        let closed_html = r#"<html><body><p>当前非选课时间，暂未开放选课查询</p></body></html>"#;
+        let selected = parse_selected_courses_html(closed_html, CourseSelectionStage::Undergraduate)
+            .expect("closed window page should return empty vec");
+        assert!(selected.is_empty());
     }
 }

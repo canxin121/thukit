@@ -59,6 +59,12 @@ pub const YUKETANG_STUDENT_IDENTITY: u8 = 2;
 /// `xtbz` platform header value observed in the `pro.yuketang.cn` frontend bundle.
 pub const YUKETANG_XTBZ_HEADER: &str = "xtbz";
 pub const YUKETANG_XTBZ_VALUE: &str = "ykt";
+/// Candidate CAS / Tsinghua SSO entry paths on `pro.yuketang.cn`.
+pub const YUKETANG_CAS_LOGIN_PATHS: &[&str] = &[
+    "/v/index/cas_login",
+    "/pro/lms/cas",
+    "/cas/login",
+];
 
 /// Maximum JSON response size accepted from Yuketang endpoints.
 const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
@@ -294,6 +300,37 @@ impl YuketangAdapter {
         &self.transport
     }
 
+    /// Returns `true` when the shared cookie jar currently holds an unexpired
+    /// `sessionid` cookie scoped to this adapter's base URL.
+    pub fn has_session_cookie(&self) -> bool {
+        self.transport
+            .cookie_jar()
+            .with_cookie_store(|store| {
+                store.iter_unexpired().any(|c| {
+                    c.domain.matches(&self.base_url)
+                        && c.name().eq_ignore_ascii_case("sessionid")
+                        && !c.value().trim().is_empty()
+                })
+            })
+            .unwrap_or(false)
+    }
+
+    /// Reads the current `csrftoken` cookie value scoped to `self.base_url`, if present.
+    pub fn csrf_cookie_value(&self) -> Option<String> {
+        self.transport
+            .cookie_jar()
+            .with_cookie_store(|store| {
+                store
+                    .iter_unexpired()
+                    .filter(|c| c.domain.matches(&self.base_url))
+                    .find(|c| c.name().eq_ignore_ascii_case("csrftoken"))
+                    .map(|c| c.value().trim().to_owned())
+                    .filter(|v| !v.is_empty())
+            })
+            .ok()
+            .flatten()
+    }
+
     /// Verifies the current session and fetches user info via `GET /v2/api/web/userinfo`.
     pub async fn user_info(&self) -> Result<YuketangUserInfo, YuketangAdapterError> {
         let url = self.endpoint_url(YUKETANG_USERINFO_PATH, &[])?;
@@ -415,13 +452,18 @@ impl YuketangAdapter {
         let referer_header = HeaderValue::from_str(referer.as_str())
             .map_err(|err| YuketangAdapterError::InvalidBaseUrl(err.to_string()))?;
 
-        let req = self
+        let mut req = self
             .transport
             .client()
             .get(url)
             .header(ACCEPT, "application/json, text/plain, */*")
             .header(YUKETANG_XTBZ_HEADER, YUKETANG_XTBZ_VALUE)
             .header(REFERER, referer_header);
+        if let Some(csrf) = self.csrf_cookie_value() {
+            if let Ok(val) = HeaderValue::from_str(&csrf) {
+                req = req.header("X-CSRFToken", val);
+            }
+        }
         let response = self
             .transport
             .send(req)
@@ -692,9 +734,15 @@ fn unwrap_v2_data(body: &str) -> Result<Value, YuketangAdapterError> {
     let errcode = root.get("errcode").and_then(Value::as_i64).unwrap_or(0);
     if errcode != 0 {
         let message = json_str(&root, &["errmsg", "msg"]).unwrap_or_default();
+        let msg_lower = message.to_ascii_lowercase();
         if errcode == V2_ERRCODE_NO_SESSION
+            || errcode == 401
             || (401_000..=401_999).contains(&errcode)
-            || message.to_ascii_lowercase().contains("sessionid")
+            || msg_lower.contains("sessionid")
+            || msg_lower.contains("unauthenticated")
+            || msg_lower.contains("not login")
+            || message.contains("未登录")
+            || message.contains("请登录")
         {
             return Err(YuketangAdapterError::SessionExpired);
         }
@@ -714,7 +762,15 @@ fn unwrap_v3_data(body: &str) -> Result<Value, YuketangAdapterError> {
     let code = root.get("code").and_then(Value::as_i64).unwrap_or(0);
     if code != 0 {
         let message = json_str(&root, &["msg", "message"]).unwrap_or_default();
-        if code == V3_CODE_UNAUTHENTICATED || message.eq_ignore_ascii_case("UNAUTHENTICATED") {
+        let msg_lower = message.to_ascii_lowercase();
+        if code == V3_CODE_UNAUTHENTICATED
+            || code == 401
+            || (401_000..=401_999).contains(&code)
+            || message.eq_ignore_ascii_case("UNAUTHENTICATED")
+            || msg_lower.contains("session")
+            || message.contains("未登录")
+            || message.contains("请登录")
+        {
             return Err(YuketangAdapterError::SessionExpired);
         }
         return Err(YuketangAdapterError::ApiError { code, message });
@@ -871,6 +927,14 @@ fn looks_like_html(body: &str) -> bool {
         || trimmed.starts_with("<!doctype")
         || trimmed.starts_with("<html")
         || trimmed.starts_with("<HTML")
+}
+
+/// Returns `true` when `url` targets `pro.yuketang.cn` or a `*.yuketang.cn` host.
+pub fn is_yuketang_host(url: &Url) -> bool {
+    url.host_str().is_some_and(|h| {
+        let lower = h.to_ascii_lowercase();
+        lower == "pro.yuketang.cn" || lower == "yuketang.cn" || lower.ends_with(".yuketang.cn")
+    })
 }
 
 #[cfg(test)]
@@ -1052,5 +1116,37 @@ mod tests {
             YuketangAdapter::with_base_url(transport, bad),
             Err(YuketangAdapterError::InvalidBaseUrl(_))
         ));
+    }
+
+    #[test]
+    fn detects_session_and_csrf_cookies_in_jar() {
+        let transport = CampusHttpTransport::new("thukit-test/0.1").expect("transport");
+        let adapter = YuketangAdapter::new(transport.clone()).expect("adapter");
+        assert!(!adapter.has_session_cookie());
+        assert_eq!(adapter.csrf_cookie_value(), None);
+
+        let origin = Url::parse(YUKETANG_BASE_URL).expect("origin");
+        transport
+            .cookie_jar()
+            .add_cookie_str("sessionid=abc123; Domain=pro.yuketang.cn; Path=/", &origin);
+        transport
+            .cookie_jar()
+            .add_cookie_str("csrftoken=csrf999; Domain=pro.yuketang.cn; Path=/", &origin);
+        assert!(adapter.has_session_cookie());
+        assert_eq!(adapter.csrf_cookie_value().as_deref(), Some("csrf999"));
+    }
+
+    #[test]
+    fn maps_extended_v2_and_v3_auth_errors_to_session_expired() {
+        assert!(matches!(
+            parse_user_info(r#"{"errcode":401,"errmsg":"未登录"}"#),
+            Err(YuketangAdapterError::SessionExpired)
+        ));
+        assert!(matches!(
+            parse_basic_user_info(r#"{"code":401002,"msg":"session expired","data":""}"#),
+            Err(YuketangAdapterError::SessionExpired)
+        ));
+        assert!(is_yuketang_host(&Url::parse("https://pro.yuketang.cn/v2/web/index").unwrap()));
+        assert!(!is_yuketang_host(&Url::parse("https://evil-yuketang.cn/").unwrap()));
     }
 }

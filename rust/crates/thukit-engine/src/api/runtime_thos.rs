@@ -690,15 +690,37 @@ pub(super) async fn read_course_score(
         return Err("课程成绩查询账号会话未确认，请重新登录".into());
     }
     runtime.thos.bind(&user, &transport);
-    let client = ThosClient::new(&info.config().webvpn_base_url, transport)
+    let webvpn_base_url = info.config().webvpn_base_url.clone();
+    let client = ThosClient::new(&webvpn_base_url, transport.clone())
         .map_err(|error| error.message().to_owned())?;
+
+    // Helper: roam ROAM_ID, refreshing the INFO session once if roaming fails.
+    async fn re_roam_thos(runtime: &mut CampusRuntime, user: &UserIdentity) -> Result<(), String> {
+        let first_roam = if let Some(info) = runtime.info_adapter.as_ref() {
+            info.additional_roaming(crate::thos::ROAM_ID).await.is_ok()
+        } else {
+            false
+        };
+        if first_roam {
+            return Ok(());
+        }
+        runtime.invalidate_service_session(ServiceId::Info);
+        runtime.ensure_info_reader_session(user).await?;
+        let info = runtime
+            .info_adapter
+            .as_ref()
+            .ok_or("课程成绩查询缺少门户会话")?;
+        info.additional_roaming(crate::thos::ROAM_ID)
+            .await
+            .map_err(|_| "网上服务大厅会话续接未确认，请重新建立登录会话".to_owned())?;
+        Ok(())
+    }
+
     match client.counts().await {
         Ok(_) => {}
-        Err(ThosError::Session) if !runtime.thos.handoff_attempted => {
+        Err(ThosError::Session) => {
             runtime.thos.handoff_attempted = true;
-            info.additional_roaming(crate::thos::ROAM_ID)
-                .await
-                .map_err(|_| "网上服务大厅会话续接未确认，请重新建立登录会话".to_owned())?;
+            re_roam_thos(runtime, &user).await?;
             client
                 .counts()
                 .await
@@ -706,8 +728,25 @@ pub(super) async fn read_course_score(
         }
         Err(error) => return Err(error.message().into()),
     }
+
     let score = match client.course_score(course_id, &student_id).await {
         Ok(score) => score,
+        Err(ThosError::Session) => {
+            runtime.thos.handoff_attempted = true;
+            re_roam_thos(runtime, &user).await?;
+            match client.course_score(course_id, &student_id).await {
+                Ok(score) => score,
+                Err(error) => {
+                    let reason = course_score_reason(error);
+                    runtime.last_course_score_failure_code = Some(reason);
+                    return Err(runtime.record_business_failure(
+                        "course_score",
+                        "course_score_lookup",
+                        reason,
+                    ));
+                }
+            }
+        }
         Err(error) => {
             let reason = course_score_reason(error);
             runtime.last_course_score_failure_code = Some(reason);

@@ -74,7 +74,7 @@ pub const ELECTRICITY_PAYMENT_HISTORY_PATH: &str = "/Netweb_List/netweb_ele_pay_
 /// The recharge page is intentionally kept as a boundary constant only in
 /// the documentation.  There is no write method or route plan for it here.
 /// Its ASP.NET ViewState must never be collected by a read-only client.
-pub const ELECTRICITY_RECHARGE_NOT_IN_READ_PROFILE: &str = "/netweb_user/recharge_ele.aspx";
+pub const ELECTRICITY_RECHARGE_NOT_IN_READ_PROFILE: &str = "/web_netweb_user/recharge_ele.aspx";
 
 /// Canonical WebView-only entry URL for dormitory electricity recharge.
 ///
@@ -82,7 +82,7 @@ pub const ELECTRICITY_RECHARGE_NOT_IN_READ_PROFILE: &str = "/netweb_user/recharg
 /// ViewState scrape in this engine); callers such as `thudo` open this URL
 /// directly in an authenticated campus WebView.
 pub const ELECTRICITY_RECHARGE_WEBVIEW_URL: &str =
-    "https://myhome.tsinghua.edu.cn/netweb_user/recharge_ele.aspx";
+    "http://myhome.tsinghua.edu.cn/web_netweb_user/recharge_ele.aspx";
 
 const ELECTRICITY_TIMEOUT_MESSAGE: &str = "time out用户登陆超时或访问内容不存在。请重试";
 const MAX_HTML_BYTES: usize = 4 * 1024 * 1024;
@@ -1537,7 +1537,7 @@ mod webview_helper_tests {
         let url = profile.recharge_webview_url();
         assert_eq!(url, ELECTRICITY_RECHARGE_WEBVIEW_URL);
         assert!(url.ends_with(ELECTRICITY_RECHARGE_NOT_IN_READ_PROFILE));
-        let validated = crate::webview_session::validate_webview_target_url(url)
+        let validated = crate::webview_session::validate_webview_entry_url(url)
             .expect("canonical recharge URL must pass WebView validation");
         assert_eq!(validated.as_str(), ELECTRICITY_RECHARGE_WEBVIEW_URL);
     }
@@ -1548,7 +1548,7 @@ mod webview_helper_tests {
         let direct = Url::parse("https://myhome.tsinghua.edu.cn/").unwrap();
         assert_eq!(
             profile.recharge_webview_url_for_base(&direct).unwrap().as_str(),
-            "https://myhome.tsinghua.edu.cn/netweb_user/recharge_ele.aspx"
+            "https://myhome.tsinghua.edu.cn/web_netweb_user/recharge_ele.aspx"
         );
 
         let webvpn = Url::parse(
@@ -1557,7 +1557,7 @@ mod webview_helper_tests {
         .unwrap();
         assert_eq!(
             profile.recharge_webview_url_for_base(&webvpn).unwrap().as_str(),
-            "https://webvpn.tsinghua.edu.cn/http/77726476706e69737468656265737421fdee49932a3526446d0187ab9040227bca90a6e14cc9/netweb_user/recharge_ele.aspx"
+            "https://webvpn.tsinghua.edu.cn/http/77726476706e69737468656265737421fdee49932a3526446d0187ab9040227bca90a6e14cc9/web_netweb_user/recharge_ele.aspx"
         );
 
         let with_query = Url::parse("https://myhome.tsinghua.edu.cn/?a=1").unwrap();

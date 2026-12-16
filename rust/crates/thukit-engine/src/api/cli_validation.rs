@@ -524,6 +524,12 @@ pub const CHECKS: &[CheckSpec] = &[
         ["library_session"]
     ),
     check!(
+        "teaching_study_room",
+        "teaching_study_room",
+        "教学楼研讨间场景、可约时段与本人预约（只读）",
+        ["identity_session"]
+    ),
+    check!(
         "laundry_buildings",
         "laundry",
         "洗衣楼栋目录（三方只读）",
@@ -2115,7 +2121,43 @@ async fn execute_case(
         "library_reservations" => {
             let result = runtime.load_library_reservations().await?;
             validation_scope::require_live_validation_result(&result.source, &result.status)?;
+            if result
+                .reservations
+                .iter()
+                .any(|item| item.position.trim().is_empty() || item.status.trim().is_empty())
+            {
+                return Err("library_reservations_empty_fields".into());
+            }
             return Ok(Outcome::Passed(Some(result.reservations.len())));
+        }
+        "teaching_study_room" => {
+            runtime
+                .ensure_teaching_study_room_ready()
+                .await
+                .map_err(|e| format!("teaching_study_room_session: {e:?}"))?;
+            let adapter = runtime
+                .teaching_study_room_adapter()
+                .ok_or_else(|| "teaching_study_room_adapter_missing".to_owned())?
+                .clone();
+            let scenes = adapter
+                .read_scenes()
+                .await
+                .map_err(|e| format!("teaching_study_room_scenes: {e}"))?;
+            let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+            let mut total_items = scenes.len();
+            if let Some(first_scene) = scenes.first() {
+                let avail = adapter
+                    .read_availability(&first_scene.uuid, &today, 1, 20)
+                    .await
+                    .map_err(|e| format!("teaching_study_room_availability: {e}"))?;
+                total_items += avail.len();
+            }
+            let my_res = adapter
+                .read_my_reservations(1, 20)
+                .await
+                .map_err(|e| format!("teaching_study_room_my_reservations: {e}"))?;
+            total_items += my_res.len();
+            return Ok(Outcome::Passed(Some(total_items)));
         }
         "laundry_buildings" => {
             // The three vendors are separate third-party services with no

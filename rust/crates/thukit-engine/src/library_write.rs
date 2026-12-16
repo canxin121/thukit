@@ -64,6 +64,9 @@ pub const LIBRARY_BOOK_PATH_PREFIX: &str = "/api.php/spaces/";
 pub const LIBRARY_BOOK_PATH_SUFFIX: &str = "/book";
 /// The account's own reservation list.  This route answers HTML, not JSON.
 pub const LIBRARY_BOOKING_RECORD_PATH: &str = "/user/index/book";
+/// The native JSON reservation list endpoint (`GET /api.php/profile/books`).
+/// Preferred over scraping `/user/index/book` HTML; falls back to HTML if unavailable.
+pub const LIBRARY_BOOKING_RECORDS_API_PATH: &str = "/api.php/profile/books";
 /// The cancellation route: this prefix, then the identifier the reservation
 /// list itself reported for the row.
 pub const LIBRARY_CANCEL_BOOKING_PATH_PREFIX: &str = "/api.php/profile/books/";
@@ -103,6 +106,16 @@ const SOCKET_WRITE_STATE_FIELD: &str = "isavailable";
 /// The column count the reference observes for one reservation row, and the
 /// four columns it reads from that row.  See the module documentation: the
 /// count is proved on every row before any index is used.
+/// Real `/user/index/book` HTML rows carry 8 `<td>` cells (indices 0..=7).
+/// In DOM `childNodes` (where whitespace text nodes occupy even indices),
+/// `<td>` indices 2, 3, 5, 7 appear at odd childNodes indices 5, 7, 11, 15.
+const STANDARD_RECORD_CELLS: usize = 8;
+const STANDARD_POSITION_CELL: usize = 2;
+const STANDARD_TIME_CELL: usize = 3;
+const STANDARD_STATUS_CELL: usize = 5;
+const STANDARD_ACTION_CELL: usize = 7;
+
+/// Legacy synthetic 16-cell layout retained for backward compatibility.
 const OBSERVED_RECORD_CELLS: usize = 16;
 const OBSERVED_POSITION_CELL: usize = 5;
 const OBSERVED_TIME_CELL: usize = 7;
@@ -515,7 +528,24 @@ pub fn extract_access_token(body: &str) -> Result<LibraryAccessToken, LibraryWri
     let mut search_from = 0usize;
     while let Some(found) = body[search_from..].find(ACCESS_TOKEN_MARKER) {
         let after_marker = search_from + found + ACCESS_TOKEN_MARKER.len();
-        if let Some(value) = first_double_quoted(&body[after_marker..])
+        let tail = &body[after_marker..];
+        let candidate = if let Some(after_quote) = tail
+            .strip_prefix('"')
+            .or_else(|| tail.strip_prefix('\''))
+        {
+            let rest = after_quote.trim_start();
+            if let Some(after_sep) = rest.strip_prefix(':').or_else(|| rest.strip_prefix('=')) {
+                first_quoted(after_sep)
+            } else if let Some(tag_end) = after_quote.find('>') {
+                let tag_tail = &after_quote[..tag_end];
+                find_html_value_attr(tag_tail)
+            } else {
+                None
+            }
+        } else {
+            first_quoted(tail)
+        };
+        if let Some(value) = candidate
             && let Some(token) = LibraryAccessToken::new(value)
         {
             return Ok(token);
@@ -531,12 +561,162 @@ pub fn extract_access_token(body: &str) -> Result<LibraryAccessToken, LibraryWri
     Err(LibraryWriteParseError::MissingAccessToken)
 }
 
+fn find_html_value_attr(tag_tail: &str) -> Option<&str> {
+    let lower = tag_tail.to_ascii_lowercase();
+    let idx = lower.find("value")?;
+    let after = tag_tail[idx + "value".len()..].trim_start();
+    let after_eq = after.strip_prefix('=')?;
+    first_quoted(after_eq)
+}
+
 /// Parses the reservation list page.
 ///
 /// A page with no table body at all is an error, never an empty list, so a
 /// truncated, replaced or error page cannot read as "no reservations".  A page
 /// whose table body is present and holds no rows *is* a legitimate empty answer,
 /// which is the distinction the reference makes.
+/// Parses the native JSON reservation list returned by `GET /api.php/profile/books`:
+/// `{"status":1,"data":{"list":[{"id":...,"no":...,"space":...,"beginTime":...,"endTime":...,"statusName":...,"status":...,"submsg":...}]}}`.
+pub fn parse_booking_records_json(
+    body: &str,
+) -> Result<LibraryBookingRecords, LibraryWriteParseError> {
+    let body = strip_utf8_bom(body).trim();
+    if body.is_empty() {
+        return Err(LibraryWriteParseError::EmptyBody);
+    }
+    match campus_html::classify_page(body) {
+        PageClass::Login => return Err(LibraryWriteParseError::LoginHtml),
+        PageClass::Expired => return Err(LibraryWriteParseError::ExpiredHtml),
+        PageClass::Unknown => {}
+    }
+    if body.len() > MAX_BOOKING_HTML_BYTES {
+        return Err(LibraryWriteParseError::TooLarge);
+    }
+    if !body.starts_with('{') && !body.starts_with('[') {
+        return Err(LibraryWriteParseError::UnexpectedHtml);
+    }
+    let root: serde_json::Value =
+        serde_json::from_str(body).map_err(|_| LibraryWriteParseError::UnexpectedHtml)?;
+    if let Some(status) = root.get("status").and_then(|v| v.as_i64()) {
+        if status == 0 {
+            let msg = root
+                .get("msg")
+                .or_else(|| root.get("message"))
+                .and_then(|v| v.as_str())
+                .unwrap_or_default();
+            if msg.contains("登录") || msg.contains("超时") || msg.contains("未授权") {
+                return Err(LibraryWriteParseError::LoginHtml);
+            }
+        }
+    }
+    let list_opt = root
+        .get("data")
+        .and_then(|d| {
+            d.get("list")
+                .or_else(|| d.get("rows"))
+                .or_else(|| d.get("records"))
+                .and_then(|v| v.as_array())
+                .or_else(|| d.as_array())
+        })
+        .or_else(|| root.get("list").and_then(|v| v.as_array()))
+        .or_else(|| root.as_array());
+
+    let Some(items) = list_opt else {
+        // Explicit `{"status": 1, "data": null}` or `{"status": 1, "data": {}}` means empty list.
+        if root.get("status").and_then(|v| v.as_i64()) == Some(1) {
+            return Ok(LibraryBookingRecords {
+                records: Vec::new(),
+            });
+        }
+        return Err(LibraryWriteParseError::MissingTable);
+    };
+    if items.len() > MAX_BOOKING_RECORDS {
+        return Err(LibraryWriteParseError::TooManyRecords);
+    }
+
+    let mut records = Vec::with_capacity(items.len());
+    for item in items {
+        let space = item
+            .get("space")
+            .or_else(|| item.get("spaceName"))
+            .or_else(|| item.get("areaName"))
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .unwrap_or_default();
+        let seat_no = item
+            .get("no")
+            .or_else(|| item.get("seatNo"))
+            .or_else(|| item.get("name"))
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .unwrap_or_default();
+        let position = match (space.is_empty(), seat_no.is_empty()) {
+            (false, false) if !space.contains(seat_no) => format!("{space}:{seat_no}"),
+            (false, _) => space.to_owned(),
+            (true, false) => seat_no.to_owned(),
+            (true, true) => "图书馆座位".to_owned(),
+        };
+
+        let begin = json_scalar_string(item.get("beginTime").or_else(|| item.get("startTime")));
+        let end = json_scalar_string(item.get("endTime"));
+        let time = match (begin.is_empty(), end.is_empty()) {
+            (false, false) => format!("{begin} - {end}"),
+            (false, true) => begin,
+            (true, false) => end,
+            (true, true) => json_scalar_string(item.get("time")),
+        };
+
+        let status_name = item
+            .get("statusName")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .or_else(|| {
+                item.get("submsg")
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned)
+            })
+            .unwrap_or_else(|| json_scalar_string(item.get("status")));
+
+        let raw_id = json_scalar_string(item.get("id"));
+        let status_code = item.get("status").and_then(|v| v.as_i64());
+        let is_terminal = status_name.contains("取消")
+            || status_name.contains("结束")
+            || status_name.contains("违约")
+            || status_name.contains("完成")
+            || status_name.contains("失效")
+            || status_name.contains("释放");
+        let can_cancel_flag = item
+            .get("canCancel")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(!is_terminal && matches!(status_code, None | Some(1) | Some(2) | Some(3)));
+        let cancellation_id = if can_cancel_flag && is_cancellation_id(&raw_id) {
+            Some(raw_id)
+        } else {
+            None
+        };
+
+        records.push(LibraryBookingRecord {
+            position: position.chars().take(MAX_RECORD_CELL_CHARS).collect(),
+            time: time.chars().take(MAX_RECORD_CELL_CHARS).collect(),
+            status: status_name.chars().take(MAX_RECORD_CELL_CHARS).collect(),
+            cancellation_id,
+        });
+    }
+    Ok(LibraryBookingRecords { records })
+}
+
+fn json_scalar_string(value: Option<&serde_json::Value>) -> String {
+    match value {
+        Some(serde_json::Value::String(s)) => s.trim().to_owned(),
+        Some(serde_json::Value::Number(n)) => n.to_string(),
+        _ => String::new(),
+    }
+}
+
 pub fn parse_booking_records(body: &str) -> Result<LibraryBookingRecords, LibraryWriteParseError> {
     let body = strip_utf8_bom(body);
     if body.trim().is_empty() {
@@ -569,54 +749,183 @@ pub fn parse_booking_records(body: &str) -> Result<LibraryBookingRecords, Librar
     if rows.len() > MAX_BOOKING_RECORDS {
         return Err(LibraryWriteParseError::TooManyRecords);
     }
+    if rows.len() == 1 && is_empty_placeholder_row(&rows[0])? {
+        return Ok(LibraryBookingRecords {
+            records: Vec::new(),
+        });
+    }
+    let header_layout = extract_record_header_layout(body);
     let records = rows
         .iter()
         .enumerate()
-        .map(|(index, row)| parse_booking_record(row, index))
+        .map(|(index, row)| parse_booking_record(row, index, header_layout.as_ref()))
         .collect::<Result<Vec<_>, _>>()?;
     Ok(LibraryBookingRecords { records })
+}
+
+#[derive(Debug, Clone, Copy)]
+struct RecordColumnLayout {
+    column_count: Option<usize>,
+    position: usize,
+    time: usize,
+    status: usize,
+    action: Option<usize>,
+}
+
+fn extract_record_header_layout(body: &str) -> Option<RecordColumnLayout> {
+    let heads = campus_html::scan(body, "thead").ok()?;
+    for head in heads {
+        let rows = campus_html::direct_children(head.inner(), "tr").ok()?;
+        for row in rows {
+            let mut headers = campus_html::direct_children(row.inner(), "th").ok()?;
+            if headers.is_empty() {
+                headers = campus_html::direct_children(row.inner(), "td").ok()?;
+            }
+            if headers.len() < 4 {
+                continue;
+            }
+            let mut position = None;
+            let mut time = None;
+            let mut status = None;
+            let mut action = None;
+            for (idx, cell) in headers.iter().enumerate() {
+                let label = cell.text().trim().to_owned();
+                if position.is_none()
+                    && (label.contains("位置")
+                        || label.contains("座位")
+                        || label.contains("地点")
+                        || label.contains("空间"))
+                {
+                    position = Some(idx);
+                } else if label.contains("时间") || label.contains("时段") {
+                    // Prefer booking/start time over sign-in time.
+                    if time.is_none()
+                        || (label.contains("预约") && !label.contains("签到"))
+                    {
+                        time = Some(idx);
+                    }
+                } else if label.contains("状态") {
+                    if status.is_none() || label == "状态" || label.contains("预约状态") {
+                        status = Some(idx);
+                    }
+                } else if action.is_none() && label.contains("操作") {
+                    action = Some(idx);
+                }
+            }
+            if let (Some(position), Some(time), Some(status)) = (position, time, status) {
+                return Some(RecordColumnLayout {
+                    column_count: Some(headers.len()),
+                    position,
+                    time,
+                    status,
+                    action,
+                });
+            }
+        }
+    }
+    None
+}
+
+fn is_empty_placeholder_row(row: &RawElement) -> Result<bool, LibraryWriteParseError> {
+    let cells = campus_html::direct_children(row.inner(), "td")?;
+    if cells.len() != 1 {
+        return Ok(false);
+    }
+    let text = cells[0].text();
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return Ok(true);
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    Ok(trimmed.contains("暂无")
+        || trimmed.contains("没有")
+        || trimmed.contains("无记录")
+        || trimmed.contains("无数据")
+        || trimmed.contains("空")
+        || lower.contains("no data")
+        || lower.contains("no record")
+        || lower.contains("empty"))
+}
+
+fn resolve_row_layout(
+    cell_count: usize,
+    header_layout: Option<&RecordColumnLayout>,
+) -> Option<RecordColumnLayout> {
+    if let Some(layout) = header_layout {
+        let max_idx = [
+            Some(layout.position),
+            Some(layout.time),
+            Some(layout.status),
+            layout.action,
+        ]
+        .into_iter()
+        .flatten()
+        .max()
+        .unwrap_or(0);
+        if layout.column_count.is_none_or(|c| c == cell_count) && max_idx < cell_count {
+            return Some(*layout);
+        }
+    }
+    match cell_count {
+        STANDARD_RECORD_CELLS => Some(RecordColumnLayout {
+            column_count: Some(STANDARD_RECORD_CELLS),
+            position: STANDARD_POSITION_CELL,
+            time: STANDARD_TIME_CELL,
+            status: STANDARD_STATUS_CELL,
+            action: Some(STANDARD_ACTION_CELL),
+        }),
+        OBSERVED_RECORD_CELLS => Some(RecordColumnLayout {
+            column_count: Some(OBSERVED_RECORD_CELLS),
+            position: OBSERVED_POSITION_CELL,
+            time: OBSERVED_TIME_CELL,
+            status: OBSERVED_STATUS_CELL,
+            action: Some(OBSERVED_ACTION_CELL),
+        }),
+        _ => None,
+    }
 }
 
 fn parse_booking_record(
     row: &RawElement,
     index: usize,
+    header_layout: Option<&RecordColumnLayout>,
 ) -> Result<LibraryBookingRecord, LibraryWriteParseError> {
     let cells = campus_html::direct_children(row.inner(), "td")?;
-    // The layout proof.  Reading indexes out of a row whose column count this
-    // deployment changed would report one column's value in another's place, so a
-    // mismatch fails the page instead.
-    if cells.len() != OBSERVED_RECORD_CELLS {
+    let Some(layout) = resolve_row_layout(cells.len(), header_layout) else {
         return Err(LibraryWriteParseError::InvalidRecord {
             index,
             column: "<row>",
         });
-    }
-    let position = cells[OBSERVED_POSITION_CELL].text();
+    };
+    let position = cells[layout.position].text().trim().to_owned();
     if !is_record_position(&position) {
         return Err(LibraryWriteParseError::InvalidRecord {
             index,
             column: "position",
         });
     }
-    let time = cells[OBSERVED_TIME_CELL].text();
+    let time = cells[layout.time].text().trim().to_owned();
     if !is_record_time(&time) {
         return Err(LibraryWriteParseError::InvalidRecord {
             index,
             column: "time",
         });
     }
-    let status = cells[OBSERVED_STATUS_CELL].text();
+    let status = cells[layout.status].text().trim().to_owned();
     if !is_record_status(&status) {
         return Err(LibraryWriteParseError::InvalidRecord {
             index,
             column: "status",
         });
     }
+    let cancellation_id = layout
+        .action
+        .and_then(|idx| cancellation_id_in(cells[idx].inner()));
     Ok(LibraryBookingRecord {
         position,
         time,
         status,
-        cancellation_id: cancellation_id_in(cells[OBSERVED_ACTION_CELL].inner()),
+        cancellation_id,
     })
 }
 
@@ -624,18 +933,28 @@ fn parse_booking_record(
 /// if it has one.
 ///
 /// The identifier is taken from the argument of the observed `menuDel(...)` call
-/// rather than from a child index, so a row that nests its control differently is
-/// still read correctly — and a row with no such call simply has no
-/// cancellation, which is what the service means by a reservation that can no
-/// longer be cancelled.
+/// rather than from a child index, supporting both quoted (`menuDel('123')`) and
+/// unquoted numeric (`menuDel(123)`) arguments without scanning past the call's
+/// closing parenthesis into unrelated HTML attributes.
 fn cancellation_id_in(source: &str) -> Option<String> {
     let mut search_from = 0usize;
     while let Some(found) = source[search_from..].find(MENU_DELETION_MARKER) {
         let after_marker = search_from + found + MENU_DELETION_MARKER.len();
-        if let Some(value) = first_quoted(&source[after_marker..])
-            && is_cancellation_id(value)
+        let rest = source[after_marker..].trim_start();
+        if let Some(after_paren) = rest.strip_prefix('(')
+            && let Some(close_idx) = after_paren.find(')')
         {
-            return Some(value.to_owned());
+            let args = after_paren[..close_idx].trim();
+            let first_arg = if args.starts_with('\'') || args.starts_with('"') {
+                first_quoted(args)
+            } else {
+                args.split(',').next().map(str::trim)
+            };
+            if let Some(value) = first_arg
+                && is_cancellation_id(value)
+            {
+                return Some(value.to_owned());
+            }
         }
         search_from = after_marker;
     }
@@ -670,6 +989,11 @@ pub fn classify_library_write(body: &str) -> LibraryWriteOutcome {
         },
         Some(serde_json::Value::Bool(true)) => LibraryWriteOutcome::Accepted,
         Some(serde_json::Value::Bool(false)) => LibraryWriteOutcome::Refused,
+        Some(serde_json::Value::String(text)) => match text.trim().to_ascii_lowercase().as_str() {
+            "1" | "true" | "success" | "ok" => LibraryWriteOutcome::Accepted,
+            "0" | "false" | "fail" | "failed" | "error" => LibraryWriteOutcome::Refused,
+            _ => LibraryWriteOutcome::Unrecognized,
+        },
         _ => LibraryWriteOutcome::Unrecognized,
     }
 }
@@ -866,6 +1190,17 @@ impl LibraryWriteAdapter {
     pub async fn read_booking_records_page(
         &self,
     ) -> Result<LibraryBookingRecords, LibraryAdapterError> {
+        match self.execute_read(LIBRARY_BOOKING_RECORDS_API_PATH).await {
+            Ok(response) => match parse_booking_records_json(&response.body) {
+                Ok(records) => return Ok(records),
+                Err(err) if matches!(err, LibraryWriteParseError::LoginHtml | LibraryWriteParseError::ExpiredHtml) => {
+                    return Err(LibraryAdapterError::WriteParse(err));
+                }
+                Err(_) => {}
+            },
+            Err(err) if err.is_session_expired() => return Err(err),
+            Err(_) => {}
+        }
         let response = self.execute_read(LIBRARY_BOOKING_RECORD_PATH).await?;
         parse_booking_records(&response.body).map_err(LibraryAdapterError::WriteParse)
     }
@@ -1344,13 +1679,6 @@ fn strip_utf8_bom(body: &str) -> &str {
     body.strip_prefix('\u{feff}').unwrap_or(body)
 }
 
-/// Returns the contents of the first double-quoted string in `source`.
-fn first_double_quoted(source: &str) -> Option<&str> {
-    let start = source.find('"')? + 1;
-    let end = source[start..].find('"')? + start;
-    Some(&source[start..end])
-}
-
 /// Returns the contents of the first single- or double-quoted string in
 /// `source`, using the quote character it found to bound the value.
 fn first_quoted(source: &str) -> Option<&str> {
@@ -1370,47 +1698,52 @@ fn is_cancellation_id(value: &str) -> bool {
         })
 }
 
-/// The service formats a reservation's location as `library-area:seat`.  The
-/// colon is the only shape evidence available, so it is required; a row whose
-/// location column does not carry one is treated as unrecognized rather than
-/// reported as a location.
+/// Validates a reservation's location text (e.g. `北馆3F:A01`,
+/// `北馆-G层 G01:G01-001`, or `人文社科图书馆 二层：201`).
 fn is_record_position(value: &str) -> bool {
-    if value.is_empty() || value.chars().count() > MAX_RECORD_CELL_CHARS {
-        return false;
-    }
-    let Some((head, tail)) = value.split_once(':') else {
-        return false;
-    };
-    !head.is_empty()
-        && !tail.is_empty()
-        && !tail.contains(':')
-        && !value.chars().any(char::is_whitespace)
-        && !value.chars().any(char::is_control)
+    let trimmed = value.trim();
+    !trimmed.is_empty()
+        && trimmed.chars().count() <= MAX_RECORD_CELL_CHARS
+        && !trimmed.chars().any(char::is_control)
 }
 
-/// The service prints a reservation time as `YYYY-MM-DD HH:MM[:SS]`.  This is the
-/// second independent shape check, so a shifted column cannot turn an arbitrary
-/// cell into a reported time.
+/// Validates a reservation time cell, accepting `YYYY-MM-DD`,
+/// `YYYY-MM-DD HH:MM[:SS]`, and time ranges starting with `YYYY-MM-DD`
+/// (such as `2026-12-16 08:00 - 22:00` or `2026-12-16 08:00~22:00`).
 fn is_record_time(value: &str) -> bool {
-    /// The positions of the twelve digits in `YYYY-MM-DD HH:MM`.
-    const DIGITS: [usize; 12] = [0, 1, 2, 3, 5, 6, 8, 9, 11, 12, 14, 15];
-    let bytes = value.as_bytes();
-    if !matches!(bytes.len(), 16 | 19) || !value.is_ascii() {
-        return false;
-    }
-    if DIGITS.iter().any(|index| !bytes[*index].is_ascii_digit())
-        || bytes[4] != b'-'
-        || bytes[7] != b'-'
-        || bytes[10] != b' '
-        || bytes[13] != b':'
+    let trimmed = value.trim();
+    if trimmed.is_empty()
+        || trimmed.chars().count() > MAX_RECORD_CELL_CHARS
+        || trimmed.chars().any(char::is_control)
     {
         return false;
     }
-    match bytes.len() {
-        16 => true,
-        19 => bytes[16] == b':' && bytes[17..].iter().all(u8::is_ascii_digit),
-        _ => false,
+    let bytes = trimmed.as_bytes();
+    if bytes.len() < 10 {
+        return false;
     }
+    const DATE_DIGITS: [usize; 8] = [0, 1, 2, 3, 5, 6, 8, 9];
+    if DATE_DIGITS.iter().any(|index| !bytes[*index].is_ascii_digit())
+        || bytes[4] != b'-'
+        || bytes[7] != b'-'
+    {
+        return false;
+    }
+    if bytes.len() == 10 {
+        return true;
+    }
+    if bytes[10] != b' ' {
+        return false;
+    }
+    if bytes.len() >= 16 {
+        const TIME_DIGITS: [usize; 4] = [11, 12, 14, 15];
+        if TIME_DIGITS.iter().any(|index| !bytes[*index].is_ascii_digit())
+            || bytes[13] != b':'
+        {
+            return false;
+        }
+    }
+    true
 }
 
 fn is_record_status(value: &str) -> bool {
@@ -1564,7 +1897,99 @@ mod tests {
         assert_eq!(classify_library_write(r#"{"status":true}"#), LibraryWriteOutcome::Accepted);
         assert_eq!(classify_library_write(r#"{"status":0,"msg":"已占用"}"#), LibraryWriteOutcome::Refused);
         assert_eq!(classify_library_write(r#"{"status":false}"#), LibraryWriteOutcome::Refused);
+        assert_eq!(classify_library_write(r#"{"status":"1"}"#), LibraryWriteOutcome::Accepted);
+        assert_eq!(classify_library_write(r#"{"status":"success"}"#), LibraryWriteOutcome::Accepted);
+        assert_eq!(classify_library_write(r#"{"status":"0","msg":"已占用"}"#), LibraryWriteOutcome::Refused);
         assert_eq!(classify_library_write(""), LibraryWriteOutcome::Unrecognized);
         assert_eq!(classify_library_write("<html>err</html>"), LibraryWriteOutcome::Unrecognized);
+    }
+
+    #[test]
+    fn parse_booking_records_supports_real_8_td_layout_and_empty_placeholder() {
+        let html = r#"
+        <html><body>
+          <table>
+            <tbody>
+              <tr>
+                <td>1001</td>
+                <td>座位预约</td>
+                <td>北馆-G层 G01:G01-001</td>
+                <td>2026-12-20 08:00:00</td>
+                <td>--</td>
+                <td>已预约</td>
+                <td>正常</td>
+                <td><a href="javascript:void(0)" onclick="menuDel(556677)">取消预约</a></td>
+              </tr>
+              <tr>
+                <td>1002</td>
+                <td>座位预约</td>
+                <td>人文社科图书馆 二层：201</td>
+                <td>2026-12-19 08:00 - 22:00</td>
+                <td>2026-12-19 08:05</td>
+                <td>已结束</td>
+                <td>正常</td>
+                <td><span class="muted">不可取消</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </body></html>"#;
+
+        let parsed = parse_booking_records(html).unwrap();
+        assert_eq!(parsed.records.len(), 2);
+        assert_eq!(parsed.records[0].position, "北馆-G层 G01:G01-001");
+        assert_eq!(parsed.records[0].time, "2026-12-20 08:00:00");
+        assert_eq!(parsed.records[0].status, "已预约");
+        assert_eq!(parsed.records[0].cancellation_id.as_deref(), Some("556677"));
+
+        assert_eq!(parsed.records[1].position, "人文社科图书馆 二层：201");
+        assert_eq!(parsed.records[1].time, "2026-12-19 08:00 - 22:00");
+        assert_eq!(parsed.records[1].status, "已结束");
+        assert_eq!(parsed.records[1].cancellation_id, None);
+
+        let empty_placeholder = r#"
+        <html><body>
+          <table><tbody><tr><td colspan="8">暂无预约记录</td></tr></tbody></table>
+        </body></html>"#;
+        assert!(parse_booking_records(empty_placeholder).unwrap().records.is_empty());
+    }
+
+    #[test]
+    fn parse_booking_records_supports_thead_guided_column_layout() {
+        let html = r#"
+        <html><body>
+          <table>
+            <thead>
+              <tr><th>编号</th><th>座位位置</th><th>预约时间</th><th>预约状态</th><th>操作</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>1</td>
+                <td>李文正馆-3F:A12</td>
+                <td>2026-12-21 14:00</td>
+                <td>预约成功</td>
+                <td><button onclick="menuDel('abc_99', 1)" class="btn-del">取消</button></td>
+              </tr>
+            </tbody>
+          </table>
+        </body></html>"#;
+
+        let parsed = parse_booking_records(html).unwrap();
+        assert_eq!(parsed.records.len(), 1);
+        assert_eq!(parsed.records[0].position, "李文正馆-3F:A12");
+        assert_eq!(parsed.records[0].time, "2026-12-21 14:00");
+        assert_eq!(parsed.records[0].status, "预约成功");
+        assert_eq!(parsed.records[0].cancellation_id.as_deref(), Some("abc_99"));
+    }
+
+    #[test]
+    fn extract_access_token_supports_single_quotes_json_and_hidden_input() {
+        let single_quoted = "<script>var access_token = 'tok_single_1';</script>";
+        assert_eq!(extract_access_token(single_quoted).unwrap().expose(), "tok_single_1");
+
+        let json_like = r#"<script>window.__CFG = {"access_token": "tok_json_2"};</script>"#;
+        assert_eq!(extract_access_token(json_like).unwrap().expose(), "tok_json_2");
+
+        let hidden_input = r#"<form><input name="access_token" type="hidden" value="tok_input_3"></form>"#;
+        assert_eq!(extract_access_token(hidden_input).unwrap().expose(), "tok_input_3");
     }
 }

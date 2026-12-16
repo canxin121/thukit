@@ -225,6 +225,116 @@ pub enum CourseState {
     NotCompleted,
 }
 
+fn is_not_completed_label(text: &str) -> bool {
+    let upper = text.to_ascii_uppercase();
+    matches!(upper.as_str(), "W" | "F" | "I" | "NP" | "FAIL")
+        || text.contains("未修")
+        || text.contains("拟修")
+        || text.contains("待修")
+        || text.contains("未选")
+        || text.contains("不及格")
+        || text.contains("未通过")
+        || text.contains("退课")
+        || text.contains("缺考")
+        || text.contains("缓考")
+        || text.contains("作废")
+}
+
+fn is_elected_label(text: &str) -> bool {
+    text.contains("选课")
+        || text.contains("已选")
+        || text.contains("在修")
+        || text.contains("进行中")
+        || text.contains("修读中")
+        || text.contains("在读")
+        || text.contains("正在修读")
+        || text.contains("未出成绩")
+        || text.contains("未登分")
+        || text.contains("待登分")
+        || text.contains("未录")
+        || text.contains("暂未出成绩")
+        || text.contains("选修中")
+        || text.contains("本学期")
+}
+
+fn classify_course_state(
+    raw_grade: &str,
+    raw_status: Option<&str>,
+    semester_hint: Option<&str>,
+    empty_means_completed: bool,
+) -> (CourseState, Option<String>) {
+    let grade_trimmed = raw_grade.trim();
+    let status_trimmed = raw_status.map(str::trim).filter(|s| !s.is_empty());
+
+    // Prefer explicit status column when provided (e.g., graduate 修读状态).
+    if let Some(status) = status_trimmed {
+        if is_elected_label(status) {
+            let grade = if grade_trimmed.is_empty()
+                || matches!(grade_trimmed, "-" | "--" | "选课")
+            {
+                None
+            } else {
+                Some(grade_trimmed.to_owned())
+            };
+            return (CourseState::Elected, grade);
+        }
+        if is_not_completed_label(status) {
+            let grade = if grade_trimmed.is_empty()
+                || matches!(grade_trimmed, "-" | "--" | "未修" | "拟修" | "待修")
+            {
+                None
+            } else {
+                Some(grade_trimmed.to_owned())
+            };
+            return (CourseState::NotCompleted, grade);
+        }
+    }
+
+    let has_semester = semester_hint
+        .map(str::trim)
+        .is_some_and(|s| !s.is_empty() && s != "-" && s != "--");
+
+    // In graduate completion tables (`yjs_grpyjhzd_grpyjhwcqk`), in-progress /
+    // currently enrolled courses carry literal grade `"已修"` with empty GPA and
+    // empty semester (`学年学期`), whereas finished courses carry a concrete
+    // grade or a populated semester.
+    if grade_trimmed == "已修" && !has_semester {
+        return (CourseState::Elected, None);
+    }
+
+    if grade_trimmed.is_empty() || matches!(grade_trimmed, "-" | "--") {
+        if has_semester {
+            return (CourseState::Elected, None);
+        }
+        if empty_means_completed && grade_trimmed.is_empty() {
+            return (CourseState::Completed, None);
+        }
+        return (CourseState::NotCompleted, None);
+    }
+
+    if grade_trimmed == "未修"
+        || grade_trimmed.contains("未修")
+        || grade_trimmed.contains("拟修")
+        || grade_trimmed.contains("待修")
+        || grade_trimmed.contains("未选")
+    {
+        return (CourseState::NotCompleted, None);
+    }
+
+    if is_elected_label(grade_trimmed) {
+        if grade_trimmed == "选课" {
+            return (CourseState::Elected, None);
+        }
+        return (CourseState::Elected, Some(grade_trimmed.to_owned()));
+    }
+
+    if is_not_completed_label(grade_trimmed) {
+        return (CourseState::NotCompleted, Some(grade_trimmed.to_owned()));
+    }
+
+    (CourseState::Completed, Some(grade_trimmed.to_owned()))
+}
+
 /// One course row from the completion report.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CourseCompletion {
@@ -1039,22 +1149,15 @@ pub fn parse_graduate_program_completion_html(
         let credit = texts[base + 2].trim().parse::<f64>().unwrap_or(0.0);
         let raw_grade = texts[base + 4].trim();
         let raw_point = texts[base + 5].trim();
+        let raw_semester = texts[base + 6].trim();
         let point = raw_point.parse::<f64>().ok();
 
-        let (grade, state) = if raw_grade.is_empty()
-            || raw_grade == "-"
-            || raw_grade == "--"
-            || raw_grade.contains("未修")
-            || raw_grade == "W"
-            || raw_grade == "F"
-            || raw_grade == "I"
-        {
-            (None, CourseState::NotCompleted)
-        } else if raw_grade.contains("已选") || raw_grade.contains("在修") {
-            (Some(raw_grade.to_owned()), CourseState::Elected)
-        } else {
-            (Some(raw_grade.to_owned()), CourseState::Completed)
-        };
+        let (state, grade) = classify_course_state(
+            raw_grade,
+            None,
+            Some(raw_semester),
+            false,
+        );
 
         if course_sets.is_empty() {
             let group_name = if base > 0 && !texts[base - 1].is_empty() {
@@ -1486,15 +1589,16 @@ fn parse_excluded_course_row(
             field: "credit",
         },
     )?;
-    let grade = cell_text(cells, EXCLUDED_GRADE_CELL);
+    let raw_grade = cell_text(cells, EXCLUDED_GRADE_CELL);
     let point = optional_cell_number(cells, EXCLUDED_POINT_CELL)?;
+    let (state, grade) = classify_course_state(&raw_grade, None, None, true);
     Ok(CourseCompletion {
         course_id,
         name,
         credit,
         point,
-        grade: if grade.is_empty() { None } else { Some(grade) },
-        state: CourseState::Completed,
+        grade,
+        state,
     })
 }
 
@@ -1615,13 +1719,7 @@ fn parse_course_row(
         });
     }
     let grade_or_state = cell_text(cells, level + 3);
-    let (state, grade) = match grade_or_state.as_str() {
-        "未修" => (CourseState::NotCompleted, None),
-        "选课" => (CourseState::Elected, None),
-        "" => (CourseState::Completed, None),
-        "W" | "F" | "I" => (CourseState::NotCompleted, Some(grade_or_state)),
-        other => (CourseState::Completed, Some(other.to_owned())),
-    };
+    let (state, grade) = classify_course_state(&grade_or_state, None, None, true);
     let point_text = cell_text(cells, level + 4);
     let point = if point_text.is_empty() {
         None
@@ -2192,5 +2290,90 @@ mod tests {
             parse_graduate_personal_plan_html("<html><title>清华大学WebVPN</title></html>"),
             Err(ProgramParseError::LoginPage)
         );
+    }
+
+    #[test]
+    fn classify_course_state_distinguishes_elected_completed_and_not_completed() {
+        assert_eq!(
+            classify_course_state("选课", None, None, true),
+            (CourseState::Elected, None)
+        );
+        assert_eq!(
+            classify_course_state("在修", None, None, true),
+            (CourseState::Elected, Some("在修".to_owned()))
+        );
+        assert_eq!(
+            classify_course_state("进行中", None, None, true),
+            (CourseState::Elected, Some("进行中".to_owned()))
+        );
+        assert_eq!(
+            classify_course_state("已选", None, None, true),
+            (CourseState::Elected, Some("已选".to_owned()))
+        );
+        assert_eq!(
+            classify_course_state("未出成绩", None, None, true),
+            (CourseState::Elected, Some("未出成绩".to_owned()))
+        );
+        // Graduate row with empty grade but populated semester -> Elected
+        assert_eq!(
+            classify_course_state("", None, Some("2026-2027-1"), false),
+            (CourseState::Elected, None)
+        );
+        // Graduate row with empty grade and empty semester -> NotCompleted
+        assert_eq!(
+            classify_course_state("", None, Some(""), false),
+            (CourseState::NotCompleted, None)
+        );
+        // Graduate row with literal "已修" and empty semester -> Elected (in-progress)
+        assert_eq!(
+            classify_course_state("已修", None, Some(""), false),
+            (CourseState::Elected, None)
+        );
+        // Graduate row with literal "已修" and non-empty semester -> Completed
+        assert_eq!(
+            classify_course_state("已修", None, Some("2025-2026-1"), false),
+            (CourseState::Completed, Some("已修".to_owned()))
+        );
+        assert_eq!(
+            classify_course_state("未修", None, None, true),
+            (CourseState::NotCompleted, None)
+        );
+        assert_eq!(
+            classify_course_state("不及格", None, None, true),
+            (CourseState::NotCompleted, Some("不及格".to_owned()))
+        );
+        assert_eq!(
+            classify_course_state("A-", None, None, true),
+            (CourseState::Completed, Some("A-".to_owned()))
+        );
+    }
+
+    #[test]
+    fn parse_graduate_program_completion_html_recognizes_in_progress_courses() {
+        let html = r#"
+        <html><body>
+        <table>
+            <tr><th>课组</th><th>课程号</th><th>课程名</th><th>学分</th><th>考核方式</th><th>成绩</th><th>绩点</th><th>学年学期</th></tr>
+            <tr>
+                <td rowspan="3">公共必修课（拟完成3学分，已获得1学分）</td>
+                <td>60240013</td><td>自然辩证法概论</td><td>1.0</td><td>考查</td><td>A</td><td>4.0</td><td>2025-2026-1</td>
+            </tr>
+            <tr>
+                <td>80240343</td><td>高级计算机网络</td><td>3.0</td><td>考试</td><td>进行中</td><td></td><td>2026-2027-1</td>
+            </tr>
+            <tr>
+                <td>80240555</td><td>分布式系统</td><td>2.0</td><td>考试</td><td></td><td></td><td>2026-2027-1</td>
+            </tr>
+        </table>
+        </body></html>
+        "#;
+        let report = parse_graduate_program_completion_html(html)
+            .expect("graduate completion html should parse");
+        assert_eq!(report.course_sets.len(), 1);
+        let courses = &report.course_sets[0].courses;
+        assert_eq!(courses.len(), 3);
+        assert_eq!(courses[0].state, CourseState::Completed);
+        assert_eq!(courses[1].state, CourseState::Elected);
+        assert_eq!(courses[2].state, CourseState::Elected);
     }
 }
