@@ -66,18 +66,87 @@ fn optional_labels(row: &Map<String, Value>, field: &str) -> Result<Vec<String>,
     let Some(value) = row.get(field) else {
         return Ok(Vec::new());
     };
-    let labels = value.as_array().ok_or_else(|| invalid(KIND))?;
-    if labels.len() > 100 {
-        return Err(invalid(KIND));
+    match value {
+        Value::Null => Ok(Vec::new()),
+        Value::String(raw) => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                return Ok(Vec::new());
+            }
+            let parts: Vec<&str> = trimmed
+                .split([',', '，'])
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .collect();
+            if parts.len() > 100 {
+                return Err(invalid(KIND));
+            }
+            parts
+                .into_iter()
+                .map(|part| text(&Value::String(part.to_owned()), KIND))
+                .collect()
+        }
+        Value::Array(labels) => {
+            if labels.len() > 100 {
+                return Err(invalid(KIND));
+            }
+            let mut out = Vec::with_capacity(labels.len());
+            for item in labels {
+                match item {
+                    Value::Null => continue,
+                    Value::String(s) if s.trim().is_empty() => continue,
+                    other => out.push(text(other, KIND)?),
+                }
+            }
+            Ok(out)
+        }
+        _ => Err(invalid(KIND)),
     }
-    labels.iter().map(|value| text(value, KIND)).collect()
 }
 
-/// Reference shape: `object: [{id, titile, pxz, fbdwmcList, lmmcList, bt}]`.
-/// The upstream spelling `titile` is preserved at the parsing boundary.
+fn parse_subscription_order(row: &Map<String, Value>) -> Result<i64, NewsParseError> {
+    const KIND: &str = "subscriptions";
+    let Some(value) = row.get("pxz") else {
+        return Ok(0);
+    };
+    let parsed = match value {
+        Value::Null => return Ok(0),
+        Value::Number(num) => {
+            if let Some(i) = num.as_i64() {
+                i
+            } else if let Some(f) = num.as_f64() {
+                if !f.is_finite() || f.fract() != 0.0 {
+                    return Err(invalid(KIND));
+                }
+                f as i64
+            } else {
+                return Err(invalid(KIND));
+            }
+        }
+        Value::String(raw) => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                return Ok(0);
+            }
+            trimmed.parse::<i64>().map_err(|_| invalid(KIND))?
+        }
+        _ => return Err(invalid(KIND)),
+    };
+    if !(0..=1_000_000).contains(&parsed) {
+        return Err(invalid(KIND));
+    }
+    Ok(parsed)
+}
+
+/// Reference shape: `object: [{id, titile|title, pxz, fbdwmcList, lmmcList, bt}]`.
+/// Preserves the upstream spelling `titile` while also accepting `title`,
+/// nullable arrays, and numeric/string/null `pxz`.
 pub fn parse_news_subscriptions(body: &str) -> Result<Vec<NewsSubscriptionRule>, NewsParseError> {
     const KIND: &str = "subscriptions";
     let object = personal_root(body, KIND)?;
+    if object.is_null() {
+        return Ok(Vec::new());
+    }
     let rows = object.as_array().ok_or_else(|| invalid(KIND))?;
     if rows.len() > MAX_SUBSCRIPTIONS {
         return Err(invalid(KIND));
@@ -86,11 +155,12 @@ pub fn parse_news_subscriptions(body: &str) -> Result<Vec<NewsSubscriptionRule>,
     let mut rules = Vec::with_capacity(rows.len());
     for value in rows {
         let row = value.as_object().ok_or_else(|| invalid(KIND))?;
-        let id = row
-            .get("id")
-            .and_then(Value::as_str)
-            .ok_or_else(|| invalid(KIND))?;
-        let id = normalize_identifier(id, "id").map_err(|_| invalid(KIND))?;
+        let raw_id = match row.get("id") {
+            Some(Value::String(s)) => s.clone(),
+            Some(Value::Number(n)) => n.to_string(),
+            _ => return Err(invalid(KIND)),
+        };
+        let id = normalize_identifier(&raw_id, "id").map_err(|_| invalid(KIND))?;
         if id.len() > 128
             || id.chars().any(|character| {
                 character.is_whitespace() || matches!(character, '/' | '\\' | '?' | '#' | '&' | '=')
@@ -101,12 +171,16 @@ pub fn parse_news_subscriptions(body: &str) -> Result<Vec<NewsSubscriptionRule>,
         if !seen.insert(id.clone()) {
             return Err(invalid(KIND));
         }
-        let title = text(row.get("titile").ok_or_else(|| invalid(KIND))?, KIND)?;
-        let order = row
-            .get("pxz")
-            .and_then(Value::as_i64)
-            .filter(|value| (0..=1_000_000).contains(value))
-            .ok_or_else(|| invalid(KIND))?;
+        let title_value = row
+            .get("titile")
+            .filter(|v| !v.is_null())
+            .or_else(|| row.get("title").filter(|v| !v.is_null()));
+        let title = match title_value {
+            Some(Value::String(raw)) if raw.trim().is_empty() => String::new(),
+            Some(value) => text(value, KIND)?,
+            None => String::new(),
+        };
+        let order = parse_subscription_order(row)?;
         let sources = optional_labels(row, "fbdwmcList")?;
         let channels = optional_labels(row, "lmmcList")?;
         let keyword = match row.get("bt") {
@@ -194,4 +268,78 @@ pub fn parse_news_subscription_page(body: &str) -> Result<NewsPage, NewsParseErr
         feed: NewsFeedKind::Subscription,
         items,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_news_subscriptions_handles_null_arrays_title_spelling_and_pxz_variants() {
+        let body = r#"{
+            "result": "success",
+            "object": [
+                {
+                    "id": "sub-2",
+                    "titile": "教务通知",
+                    "pxz": "2",
+                    "fbdwmcList": null,
+                    "lmmcList": ["本科生", null, ""],
+                    "bt": null
+                },
+                {
+                    "id": "sub-1",
+                    "title": "科研动态",
+                    "pxz": null,
+                    "fbdwmcList": ["科研院"],
+                    "lmmcList": null
+                },
+                {
+                    "id": "sub-3",
+                    "titile": "全校公告",
+                    "pxz": 1,
+                    "fbdwmcList": "教务处, 研究生院",
+                    "bt": "选课"
+                }
+            ]
+        }"#;
+
+        let rules = parse_news_subscriptions(body).expect("should parse real-world subscription shapes");
+        assert_eq!(rules.len(), 3);
+        assert_eq!(rules[0].id, "sub-1");
+        assert_eq!(rules[0].title, "科研动态");
+        assert_eq!(rules[0].order, 0);
+        assert_eq!(rules[0].sources, vec!["科研院"]);
+        assert!(rules[0].channels.is_empty());
+        assert_eq!(rules[0].keyword, "");
+
+        assert_eq!(rules[1].id, "sub-3");
+        assert_eq!(rules[1].title, "全校公告");
+        assert_eq!(rules[1].order, 1);
+        assert_eq!(rules[1].sources, vec!["教务处", "研究生院"]);
+        assert_eq!(rules[1].keyword, "选课");
+
+        assert_eq!(rules[2].id, "sub-2");
+        assert_eq!(rules[2].title, "教务通知");
+        assert_eq!(rules[2].order, 2);
+        assert!(rules[2].sources.is_empty());
+        assert_eq!(rules[2].channels, vec!["本科生"]);
+    }
+
+    #[test]
+    fn parse_news_subscriptions_handles_null_object_and_rejects_bad_pxz() {
+        let empty = parse_news_subscriptions(r#"{"result":"success","object":null}"#)
+            .expect("null object should yield empty list");
+        assert!(empty.is_empty());
+
+        let bad_pxz = parse_news_subscriptions(
+            r#"{"result":"success","object":[{"id":"sub-1","titile":"x","pxz":"abc"}]}"#,
+        );
+        assert!(matches!(
+            bad_pxz,
+            Err(NewsParseError::CatalogMalformedPayload {
+                kind: "subscriptions"
+            })
+        ));
+    }
 }

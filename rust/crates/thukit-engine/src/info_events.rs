@@ -666,6 +666,17 @@ pub fn build_view_filter_paths(view: InfoEventViewKind) -> (String, String) {
     )
 }
 
+/// Builds query parameters for `/b/hdrc_fg/index/{view}/condition/{hdlx,fbdw}`,
+/// always including `cjf` (defaults to `"-1"`) so the backend does not return
+/// `{"result":"success","object":null}`.
+pub fn build_view_filter_params(
+    filter: &InfoEventFilter,
+) -> Result<Vec<(String, String)>, InfoEventsError> {
+    let mut params = Vec::with_capacity(3);
+    append_event_filter_params(&mut params, filter)?;
+    Ok(params)
+}
+
 /// Builds the query pair for [`EVENTS_SUBSCRIBE_TYPES_PATH`] (always includes `fbdw`, even when empty).
 pub fn build_subscribe_event_types_query(
     department_code: Option<&str>,
@@ -760,9 +771,27 @@ pub fn parse_events_page(body: &str) -> Result<InfoEventPage, InfoEventsError> {
     let root = parse_json_envelope(body, CTX)?;
     let container = unwrap_object_container(&root);
 
+    if let Some(entries) = container.as_array() {
+        let groups = parse_date_groups_or_flat_items(entries, false, CTX)?;
+        let item_count: u64 = groups.iter().map(|g| g.events.len() as u64).sum();
+        return Ok(InfoEventPage {
+            page: 1,
+            total_pages: u32::from(item_count > 0),
+            total_rows: item_count,
+            has_more: false,
+            groups,
+        });
+    }
+
     let obj = container
         .as_object()
         .ok_or_else(|| malformed(CTX, "expected JSON object container"))?;
+
+    let obj = obj
+        .get("page")
+        .and_then(Value::as_object)
+        .or_else(|| obj.get("data").and_then(Value::as_object))
+        .unwrap_or(obj);
 
     let (raw_collection, is_grouped_hint) = if let Some(v) = obj.get("daylist").or_else(|| obj.get("dayList")) {
         (v, true)
@@ -771,6 +800,10 @@ pub fn parse_events_page(body: &str) -> Result<InfoEventPage, InfoEventsError> {
         .or_else(|| obj.get("resultsList"))
         .or_else(|| obj.get("dataList"))
         .or_else(|| obj.get("list"))
+        .or_else(|| obj.get("rows"))
+        .or_else(|| obj.get("records"))
+        .or_else(|| obj.get("items"))
+        .or_else(|| obj.get("hdrcList"))
     {
         (v, false)
     } else {
@@ -780,9 +813,14 @@ pub fn parse_events_page(body: &str) -> Result<InfoEventPage, InfoEventsError> {
         ));
     };
 
-    let entries = raw_collection
-        .as_array()
-        .ok_or_else(|| malformed(CTX, "events collection must be a JSON array"))?;
+    let empty_entries: Vec<Value> = Vec::new();
+    let entries = if raw_collection.is_null() {
+        &empty_entries
+    } else {
+        raw_collection
+            .as_array()
+            .ok_or_else(|| malformed(CTX, "events collection must be a JSON array"))?
+    };
 
     let groups = parse_date_groups_or_flat_items(entries, is_grouped_hint, CTX)?;
 
@@ -1093,7 +1131,11 @@ pub fn parse_event_categories(body: &str) -> Result<Vec<InfoEventCategoryOption>
         arr
     } else if let Some(obj) = container.as_object() {
         obj.get("resultList")
+            .or_else(|| obj.get("hdlxList"))
             .or_else(|| obj.get("list"))
+            .or_else(|| obj.get("rows"))
+            .or_else(|| obj.get("records"))
+            .or_else(|| obj.get("items"))
             .or_else(|| obj.get("data"))
             .or_else(|| obj.get("children"))
             .and_then(Value::as_array)
@@ -1166,7 +1208,11 @@ pub fn parse_event_departments(
         arr
     } else if let Some(obj) = container.as_object() {
         obj.get("resultList")
+            .or_else(|| obj.get("fbdwList"))
             .or_else(|| obj.get("list"))
+            .or_else(|| obj.get("rows"))
+            .or_else(|| obj.get("records"))
+            .or_else(|| obj.get("items"))
             .or_else(|| obj.get("data"))
             .and_then(Value::as_array)
             .ok_or_else(|| malformed(CTX, "missing department array"))?
@@ -3402,14 +3448,19 @@ pub async fn fetch_view_event_filters(
     view: InfoEventViewKind,
 ) -> Result<InfoEventViewFilters, InfoEventsError> {
     let (hdlx_path, fbdw_path) = build_view_filter_paths(view);
+    let params = build_view_filter_params(&InfoEventFilter::default())?;
+    let query_refs: Vec<(&str, &str)> = params
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
     let hdlx_body = session
-        .post_portal_form(coordinator, &hdlx_path, &[], &[])
+        .post_portal_form(coordinator, &hdlx_path, &[], &query_refs)
         .await
         .map_err(|err| InfoEventsError::Session {
             message: err.to_string(),
         })?;
     let fbdw_body = session
-        .post_portal_form(coordinator, &fbdw_path, &[], &[])
+        .post_portal_form(coordinator, &fbdw_path, &[], &query_refs)
         .await
         .map_err(|err| InfoEventsError::Session {
             message: err.to_string(),
@@ -4701,5 +4752,49 @@ mod tests {
         assert_eq!(flat.len(), 1);
         assert_eq!(flat[0].id, "m-1");
         assert_eq!(flat[0].date, "2026-04-15");
+    }
+
+    #[test]
+    fn events_all_and_view_filter_params_include_default_cjf_and_parse_variants() {
+        let all_params = build_events_all_params(1, &InfoEventFilter::default()).unwrap();
+        assert_eq!(
+            all_params,
+            vec![
+                ("currentPage".to_owned(), "1".to_owned()),
+                ("cjf".to_owned(), "-1".to_owned()),
+            ]
+        );
+
+        let filter_params = build_view_filter_params(&InfoEventFilter::default()).unwrap();
+        assert_eq!(filter_params, vec![("cjf".to_owned(), "-1".to_owned())]);
+
+        let page_rows = parse_events_page(
+            r#"{"result":"success","object":{"currentPage":1,"totalRows":1,"rows":[{"hdrcid":"r-1","bt":"学术报告","hdrq":"2026-12-16"}]}}"#,
+        )
+        .expect("rows page");
+        assert_eq!(page_rows.total_rows, 1);
+        assert_eq!(page_rows.groups.len(), 1);
+        assert_eq!(page_rows.groups[0].events[0].id, "r-1");
+
+        let page_null = parse_events_page(
+            r#"{"result":"success","object":{"currentPage":1,"totalRows":0,"resultList":null}}"#,
+        )
+        .expect("null resultList page");
+        assert!(page_null.groups.is_empty());
+        assert_eq!(page_null.total_rows, 0);
+
+        let cats = parse_event_categories(
+            r#"{"result":"success","object":{"hdlxList":[{"hdlxm":"01","hdlxmc":"学术讲座"}]}}"#,
+        )
+        .expect("wrapped hdlxList");
+        assert_eq!(cats.len(), 1);
+        assert_eq!(cats[0].code, "01");
+
+        let depts = parse_event_departments(
+            r#"{"result":"success","object":{"fbdwList":[{"fbdwnm":"100","fbdwmc":"计算机系"}]}}"#,
+        )
+        .expect("wrapped fbdwList");
+        assert_eq!(depts.len(), 1);
+        assert_eq!(depts[0].code, "100");
     }
 }

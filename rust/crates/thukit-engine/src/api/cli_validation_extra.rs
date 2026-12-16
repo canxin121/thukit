@@ -20,7 +20,7 @@ pub const EXTRA_CHECKS: &[CheckSpec] = &[
     CheckSpec {
         id: "career_fairs",
         service: "career",
-        label: "学生职业发展中心当日宣讲会（公开只读）",
+        label: "学生职业发展中心近期宣讲会与岗位检索（公开只读）",
         dependencies: &[],
     },
     CheckSpec {
@@ -125,18 +125,60 @@ async fn run_hall_events(runtime: &CampusRuntime) -> Result<Outcome, String> {
     Ok(Outcome::Passed(Some(page.events.len())))
 }
 
-async fn run_career_fairs(runtime: &CampusRuntime) -> Result<Outcome, String> {
+async fn run_career_fairs(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
     let adapter = crate::career_read::CareerAdapter::new(runtime.identity.transport().clone());
     let beijing = FixedOffset::east_opt(8 * 3600).expect("valid UTC+8 offset");
-    let today = Utc::now()
-        .with_timezone(&beijing)
-        .format("%Y%m%d")
-        .to_string();
-    let talks = adapter
-        .list_talks_by_date(&today)
+    let now = Utc::now().with_timezone(&beijing);
+    let today = now.format("%Y%m%d").to_string();
+
+    // Fetch talk calendar first so we sample real dates with talks in the current/recent 30-day
+    // window instead of hard-coding only today (which often has 0 talks on weekends/holidays).
+    let calendar = adapter
+        .list_talk_calendar()
         .await
         .map_err(career_error_code)?;
-    Ok(Outcome::Passed(Some(talks.len())))
+    let mut candidate_dates: Vec<String> = calendar
+        .iter()
+        .map(|d| d.date.replace('-', "").trim().to_owned())
+        .filter(|d| d.len() == 8 && d.chars().all(|c| c.is_ascii_digit()))
+        .take(3)
+        .collect();
+    if candidate_dates.is_empty() {
+        candidate_dates.push(today);
+    }
+
+    let mut talks_total = 0usize;
+    for date in &candidate_dates {
+        let talks = adapter
+            .list_talks_by_date(date)
+            .await
+            .map_err(career_error_code)?;
+        for (idx, talk) in talks.iter().enumerate() {
+            if talk.title.trim().is_empty() {
+                return Err(format!("career_fair_{date}_{idx}_missing_title"));
+            }
+        }
+        talks_total += talks.len();
+        if talks_total > 0 {
+            break;
+        }
+    }
+
+    // Also cover `CampusRuntime::search_career_jobs` on page 1.
+    let jobs = runtime
+        .search_career_jobs(None, None, None, None, None, 1)
+        .await
+        .map_err(|e| format!("career_search_jobs_failed: {e}"))?;
+    for (idx, job) in jobs.jobs.iter().enumerate() {
+        if job.title.trim().is_empty() {
+            return Err(format!("career_search_job_{idx}_missing_title"));
+        }
+    }
+    let total = talks_total + calendar.len() + jobs.jobs.len();
+    if jobs.jobs.is_empty() && talks_total == 0 {
+        return Err("career_fairs_and_jobs_empty".into());
+    }
+    Ok(Outcome::Passed(Some(total)))
 }
 
 async fn run_library_traffic(runtime: &CampusRuntime) -> Result<Outcome, String> {
@@ -262,42 +304,36 @@ async fn run_campus_bus(runtime: &CampusRuntime) -> Result<Outcome, String> {
     Ok(Outcome::Passed(Some(snap.routes.len())))
 }
 
-async fn run_sports_venue_credit(runtime: &CampusRuntime) -> Result<Outcome, String> {
-    let Some(adapter) = runtime.sports_adapter() else {
-        return Err("sports_adapter_unavailable".into());
-    };
-    let records = adapter
-        .read_venue_user_credit(1, 10)
+async fn run_sports_venue_credit(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
+    let res = runtime
+        .load_sports_venue_credit(1, 10)
         .await
-        .map_err(|err| err.diagnostic_code().to_owned())?;
-    Ok(Outcome::Passed(Some(records.len())))
+        .map_err(|err| format!("sports_venue_credit_failed: {err}"))?;
+    if res.page_num != 1 || res.page_size != 10 {
+        return Err("sports_venue_credit_invalid_pagination".into());
+    }
+    Ok(Outcome::Passed(Some(res.records.len())))
 }
 
-async fn run_sports_venue_history(runtime: &CampusRuntime) -> Result<Outcome, String> {
-    let Some(adapter) = runtime.sports_adapter() else {
-        return Err("sports_adapter_unavailable".into());
-    };
+async fn run_sports_venue_history(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
     let beijing = FixedOffset::east_opt(8 * 3600).expect("valid UTC+8 offset");
     let year = Utc::now().with_timezone(&beijing).format("%Y").to_string();
     let start = format!("{year}-01-01");
     let end = format!("{year}-12-31");
-    let records = adapter
-        .read_venue_history_records(&year, &start, &end, 1, 10)
+    let res = runtime
+        .load_sports_venue_history(year, start, end, 1, 10)
         .await
-        .map_err(|err| err.diagnostic_code().to_owned())?;
-    validate_sports_venue_history(&records)?;
-    Ok(Outcome::Passed(Some(records.len())))
+        .map_err(|err| format!("sports_venue_history_failed: {err}"))?;
+    validate_sports_venue_history_dto(&res.records)?;
+    Ok(Outcome::Passed(Some(res.records.len())))
 }
 
-async fn run_program_full_plan(runtime: &CampusRuntime) -> Result<Outcome, String> {
-    let Some(adapter) = runtime.program_adapter() else {
-        return Err("program_adapter_unavailable".into());
-    };
-    let read = adapter
-        .read_graduate_full_plan_with_proof()
+async fn run_program_full_plan(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
+    let res = runtime
+        .load_graduate_full_plan()
         .await
-        .map_err(|err| err.diagnostic_code().to_owned())?;
-    let set_count = validate_program_full_plan(&read.value.course_sets)?;
+        .map_err(|err| format!("program_full_plan_failed: {err}"))?;
+    let set_count = validate_program_full_plan(&res.plan.course_sets)?;
     Ok(Outcome::Passed(Some(set_count)))
 }
 
@@ -350,6 +386,26 @@ async fn run_sports_captcha_image(runtime: &mut CampusRuntime) -> Result<Outcome
 }
 
 
+fn validate_sports_venue_history_dto(
+    records: &[super::SportsVenueHistoryRecordDto],
+) -> Result<(), String> {
+    for (idx, record) in records.iter().enumerate() {
+        if record.resv_time.trim().is_empty() {
+            return Err(format!("sports_venue_history_record_{idx}_missing_time"));
+        }
+        let has_venue_name = !record.scene_name.trim().is_empty()
+            || record.site_names.iter().any(|name| !name.trim().is_empty());
+        if !has_venue_name {
+            return Err(format!("sports_venue_history_record_{idx}_missing_venue"));
+        }
+        if record.status.trim().is_empty() {
+            return Err(format!("sports_venue_history_record_{idx}_missing_status"));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
 fn validate_sports_venue_history(
     records: &[crate::sports_read::VenueHistoryRecord],
 ) -> Result<(), String> {

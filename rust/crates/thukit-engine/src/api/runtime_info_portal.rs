@@ -10,14 +10,12 @@ use super::*;
 use crate::{
     info_events::{
         EVENTS_ADD_FAVORITE_PREFIX, EVENTS_ADD_LIKE_PREFIX, EVENTS_ADD_SUBSCRIBE_PATH,
-        EVENTS_ALL_PATH, EVENTS_DEL_FAVORITE_PREFIX, EVENTS_DEL_LIKE_PREFIX,
-        EVENTS_DEL_SUBSCRIBE_PREFIX, EVENTS_DETAIL_PATH, EVENTS_FILTER_CATEGORY_PATH,
-        EVENTS_FILTER_DEPARTMENT_PATH, EVENTS_MODULE_ID, EVENTS_SEARCH_PATH,
+        EVENTS_DEL_FAVORITE_PREFIX, EVENTS_DEL_LIKE_PREFIX,
+        EVENTS_DEL_SUBSCRIBE_PREFIX, EVENTS_DETAIL_PATH, EVENTS_MODULE_ID, EVENTS_SEARCH_PATH,
         EVENTS_SUBSCRIBE_RULES_PATH, InfoEventCategoryOption, InfoEventDepartmentOption,
         InfoEventDetail, InfoEventItem, InfoEventMonthDay, InfoEventPage,
         InfoEventSubscriptionRule, InfoEventWriteResult, build_event_subscription_dygz,
-        build_events_search_payload, export_event_to_ics, parse_event_categories,
-        parse_event_departments, parse_event_detail_html, parse_event_subscription_rules,
+        build_events_search_payload, export_event_to_ics, parse_event_detail_html, parse_event_subscription_rules,
         parse_event_write_result, parse_events_page,
     },
     info_extras_read::{
@@ -226,10 +224,10 @@ impl CampusRuntime {
         let mut res = adapter
             .post_portal_form(&self.coordinator, path, form, query)
             .await;
-        if let Ok(ref body) = res
-            && crate::info_workbench::looks_like_workbench_login_response(body)
-        {
-            res = Err(InfoSessionError::LoginRequired);
+        if let Ok(ref body) = res {
+            if crate::info_workbench::looks_like_workbench_login_response(body) {
+                res = Err(InfoSessionError::LoginRequired);
+            }
         }
         if matches!(&res, Err(err) if Self::is_recoverable_info_portal_error(err)) {
             self.refresh_info_portal_session_for_retry(operation).await?;
@@ -800,18 +798,24 @@ impl CampusRuntime {
         if page == 0 {
             return Err(self.record_error("page number must be at least 1"));
         }
-        let page_str = page.to_string();
-        let mut form: Vec<(&str, &str)> = vec![("page", page_str.as_str())];
-        if let Some(cat) = category.map(str::trim).filter(|s| !s.is_empty()) {
-            form.push(("hdlxm", cat));
-        }
-        if let Some(dept) = department.map(str::trim).filter(|s| !s.is_empty()) {
-            form.push(("fbdwnm", dept));
-        }
-        let body = self
-            .info_post_form("info_events_list", EVENTS_ALL_PATH, &form, &[])
-            .await?;
-        parse_events_page(&body).map_err(|err| self.record_error(format!("events parse: {err}")))
+        self.ensure_info_portal_session().await?;
+        let Some(adapter) = self.info_adapter.as_ref() else {
+            return Err(self.record_error("INFO 服务会话尚未建立"));
+        };
+        let filter = crate::info_events::InfoEventFilter {
+            cjf: None,
+            category_code: category
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned),
+            department_code: department
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned),
+        };
+        crate::info_events::fetch_events_all(adapter, &self.coordinator, page, &filter)
+            .await
+            .map_err(|err| self.record_error(format!("events parse: {err}")))
     }
 
     /// Searches campus events via the Elasticsearch-backed `getHdrcSearchPageList`
@@ -835,29 +839,18 @@ impl CampusRuntime {
     pub async fn load_info_event_filters(
         &mut self,
     ) -> Result<(Vec<InfoEventCategoryOption>, Vec<InfoEventDepartmentOption>), String> {
-        let cat_body = self
-            .info_post_form(
-                "info_event_categories",
-                EVENTS_FILTER_CATEGORY_PATH,
-                &[],
-                &[],
-            )
-            .await?;
-        let categories = parse_event_categories(&cat_body)
-            .map_err(|err| self.record_error(format!("event categories: {err}")))?;
-
-        let dept_body = self
-            .info_post_form(
-                "info_event_departments",
-                EVENTS_FILTER_DEPARTMENT_PATH,
-                &[],
-                &[],
-            )
-            .await?;
-        let departments = parse_event_departments(&dept_body)
-            .map_err(|err| self.record_error(format!("event departments: {err}")))?;
-
-        Ok((categories, departments))
+        self.ensure_info_portal_session().await?;
+        let Some(adapter) = self.info_adapter.as_ref() else {
+            return Err(self.record_error("INFO 服务会话尚未建立"));
+        };
+        let filters = crate::info_events::fetch_view_event_filters(
+            adapter,
+            &self.coordinator,
+            crate::info_events::InfoEventViewKind::All,
+        )
+        .await
+        .map_err(|err| self.record_error(format!("event filters: {err}")))?;
+        Ok((filters.categories, filters.departments))
     }
 
     /// Loads the SSR HTML detail page of a campus event.
@@ -1525,12 +1518,30 @@ impl CampusRuntime {
         &mut self,
         file_id: &str,
     ) -> Result<InfoDownloadedFile, String> {
-        let path = news_attachment_download_path(file_id)
+        let _validated = news_attachment_download_path(file_id)
             .map_err(|err| self.record_error(format!("news attachment path: {err}")))?;
+        let clean = file_id.trim();
+        let direct_path = format!(
+            "{}/{clean}",
+            crate::info_service_hall::SERVICE_HALL_FILE_DOWNLOAD_PREFIX
+        );
+        if let Ok(file) = self
+            .info_get_bytes(
+                "info_news_attachment_download_direct",
+                &direct_path,
+                &[],
+                MAX_INFO_ATTACHMENT_DOWNLOAD_BYTES,
+            )
+            .await
+        {
+            if !file.bytes.is_empty() && !looks_like_html_document_bytes(&file.bytes) {
+                return Ok(file);
+            }
+        }
         self.info_get_bytes(
             "info_news_attachment_download",
-            &path,
-            &[],
+            crate::info_extras_read::NEWS_ATTACHMENT_DOWNLOAD_PATH,
+            &[("fileId", clean)],
             MAX_INFO_ATTACHMENT_DOWNLOAD_BYTES,
         )
         .await
@@ -2357,13 +2368,44 @@ impl CampusRuntime {
         &mut self,
         wjid: &str,
     ) -> Result<Vec<u8>, String> {
-        self.ensure_info_portal_session().await?;
-        let Some(adapter) = self.info_adapter.as_ref() else {
-            return Err(self.record_error("INFO 服务会话尚未建立"));
-        };
-        crate::info_service_hall::download_service_hall_file(adapter, &self.coordinator, wjid)
+        let clean = validate_safe_path_segment("wjid", wjid)?;
+        let primary_err = match self
+            .info_get_bytes(
+                "info_service_hall_file_download",
+                crate::info_service_hall::SERVICE_HALL_FILE_PREVIEW_PATH,
+                &[("fileId", clean.as_str())],
+                MAX_INFO_ATTACHMENT_DOWNLOAD_BYTES,
+            )
             .await
-            .map_err(|err| self.record_error(format!("info service hall file: {err}")))
+        {
+            Ok(file) if !file.bytes.is_empty() && !looks_like_html_document_bytes(&file.bytes) => {
+                return Ok(file.bytes);
+            }
+            Ok(_) => "primary preview route returned empty or HTML document".to_owned(),
+            Err(err) => err,
+        };
+
+        let direct_path = format!(
+            "{}/{clean}",
+            crate::info_service_hall::SERVICE_HALL_FILE_DOWNLOAD_PREFIX
+        );
+        match self
+            .info_get_bytes(
+                "info_service_hall_file_download_direct",
+                &direct_path,
+                &[],
+                MAX_INFO_ATTACHMENT_DOWNLOAD_BYTES,
+            )
+            .await
+        {
+            Ok(file) if !file.bytes.is_empty() && !looks_like_html_document_bytes(&file.bytes) => {
+                Ok(file.bytes)
+            }
+            Ok(_) => Err(self.record_error(format!(
+                "info service hall file: returned empty or HTML document ({primary_err})"
+            ))),
+            Err(err) => Err(err),
+        }
     }
 
     pub async fn load_info_service_department_name(
@@ -3024,75 +3066,173 @@ impl CampusRuntime {
             .map_err(|err| self.record_error(format!("graduate personal plan: {err}")))
     }
 
+    // --- Cloud & CourseSelection SDK adapter helpers ---
+
+    pub(crate) async fn ensure_cloud_read_adapter(
+        &mut self,
+        force_refresh: bool,
+    ) -> Result<crate::cloud_read::CloudAdapter, String> {
+        self.allow_live_operation()?;
+        let _ = self.ensure_identity_user_for_live_read().await;
+        if force_refresh || !self.has_cloud_session_cookie() {
+            self.try_bootstrap_cloud_sso_session().await;
+        }
+        self.build_cloud_read_adapter()
+    }
+
+    pub(crate) async fn ensure_cloud_write_adapter(
+        &mut self,
+        force_refresh: bool,
+    ) -> Result<crate::cloud_write::CloudWriteAdapter, String> {
+        self.allow_live_operation()?;
+        let _ = self.ensure_identity_user_for_live_read().await;
+        if force_refresh || !self.has_cloud_session_cookie() {
+            self.try_bootstrap_cloud_sso_session().await;
+        } else {
+            self.ensure_cloud_csrf_cookie().await;
+        }
+        self.build_cloud_write_adapter()
+    }
+
+    pub(crate) async fn ensure_course_selection_adapter(
+        &mut self,
+        stage: crate::course_selection_read::CourseSelectionStage,
+    ) -> Result<crate::course_selection_read::CourseSelectionAdapter, String> {
+        let base_url = match self.ensure_zhjw_base_url().await {
+            Ok(url) => url,
+            Err(_) => {
+                let config = match stage {
+                    crate::course_selection_read::CourseSelectionStage::Undergraduate => {
+                        crate::course_selection_read::CourseSelectionAdapterConfig::undergraduate_default()
+                    }
+                    crate::course_selection_read::CourseSelectionStage::Graduate => {
+                        crate::course_selection_read::CourseSelectionAdapterConfig::graduate_default()
+                    }
+                }
+                .map_err(|e| format!("选课适配器初始化失败: {e}"))?;
+                config.base_url().clone()
+            }
+        };
+        crate::course_selection_read::CourseSelectionAdapter::with_transport(
+            base_url,
+            stage,
+            self.identity.transport().clone(),
+        )
+        .map_err(|e| format!("选课适配器初始化失败: {e}"))
+    }
+
     // --- school_calendar (官方 INFO 校历 via P_XSSY_YSJ_XL) ---
 
     pub async fn load_official_info_school_calendar(
         &mut self,
     ) -> Result<crate::school_calendar::OfficialSchoolCalendarInfo, String> {
         self.ensure_info_portal_session().await?;
-        let (base_url, items) = {
-            let Some(adapter) = self.info_adapter.as_ref() else {
-                return Err(self.record_error("INFO 服务会话尚未建立"));
-            };
-            let base = adapter.client().config().base_url.to_string();
-            let items = crate::info_news::fetch_student_right_sections(
-                adapter,
-                &self.coordinator,
-                crate::school_calendar::INFO_SCHOOL_CALENDAR_CARD_ID,
-            )
-            .await
-            .map_err(|err| self.record_error(format!("official school calendar card: {err}")))?;
-            (base, items)
-        };
+        let base_url = self
+            .info_adapter
+            .as_ref()
+            .map(|adapter| adapter.client().config().base_url.to_string())
+            .ok_or_else(|| self.record_error("INFO 服务会话尚未建立"))?;
 
-        let first = items.first();
-        let xxid = first
-            .map(|item| item.id.trim())
-            .filter(|id| !id.is_empty());
-        let lmid = first
-            .and_then(|item| item.channel_id.as_deref())
-            .map(str::trim)
-            .filter(|id| !id.is_empty())
-            .unwrap_or(crate::school_calendar::INFO_SCHOOL_CALENDAR_COLUMN_ID);
+        let mut xxid: Option<String> = None;
+        let mut fallback_url: Option<String> = None;
+        let mut lmid = crate::school_calendar::INFO_SCHOOL_CALENDAR_COLUMN_ID.to_owned();
 
-        let body = if let Some(xxid) = xxid {
-            self.info_post_form(
-                "info_official_school_calendar_detail",
-                crate::school_calendar::INFO_SCHOOL_CALENDAR_DETAIL_PATH,
-                &[("xxid", xxid), ("lmid", lmid)],
+        if let Ok(card_body) = self
+            .info_post_form(
+                "info_official_school_calendar_card",
+                crate::info_news::NEWS_STU_RIGHT_SECTIONS_PATH,
+                &[("lmid", crate::school_calendar::INFO_SCHOOL_CALENDAR_CARD_ID)],
                 &[],
             )
-            .await?
-        } else if let Some(url) = first
-            .and_then(|item| item.url.as_deref())
-            .map(str::trim)
-            .filter(|u| !u.is_empty())
+            .await
         {
+            if let Ok(items) = crate::info_news::parse_student_right_sections(&card_body) {
+                if let Some(first) = items.first() {
+            if let Some(ch) = first
+                .channel_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|id| !id.is_empty())
+            {
+                lmid = ch.to_owned();
+            }
+            fallback_url = first
+                .url
+                .as_deref()
+                .map(str::trim)
+                .filter(|u| !u.is_empty())
+                .map(str::to_owned);
+            let direct_id = first.id.trim();
+            if !direct_id.is_empty() {
+                xxid = Some(direct_id.to_owned());
+            } else if let Some(url) = fallback_url.as_deref() {
+                xxid = extract_xxid_from_url(url);
+            }
+                }
+            }
+        }
+
+        if xxid.is_none() {
+            if let Ok(home_items) = self
+                .load_info_home_news(crate::school_calendar::INFO_SCHOOL_CALENDAR_COLUMN_ID)
+                .await
+            {
+                if let Some(first) = home_items.first() {
+            let direct_id = first.id.trim();
+            if !direct_id.is_empty() {
+                xxid = Some(direct_id.to_owned());
+            } else {
+                let url = first.url.trim();
+                if !url.is_empty() {
+                    xxid = extract_xxid_from_url(url);
+                    if fallback_url.is_none() {
+                        fallback_url = Some(url.to_owned());
+                    }
+                }
+            }
+                }
+            }
+        }
+
+        let body = if let Some(xxid) = xxid.as_deref() {
+            self.info_get_page(
+                "info_official_school_calendar_detail",
+                crate::school_calendar::INFO_SCHOOL_CALENDAR_DETAIL_PATH,
+                &[("xxid", xxid), ("preview", "N")],
+            )
+            .await?
+        } else if let Some(url) = fallback_url.as_deref() {
             self.info_get_page("info_official_school_calendar_page", url, &[])
                 .await?
         } else {
-            self.info_post_form(
+            self.info_get_page(
                 "info_official_school_calendar_detail",
                 crate::school_calendar::INFO_SCHOOL_CALENDAR_DETAIL_PATH,
-                &[("lmid", lmid)],
-                &[],
+                &[("lmid", lmid.as_str()), ("preview", "N")],
             )
             .await?
         };
 
-        crate::school_calendar::parse_official_school_calendar_json(&body, Some(base_url.as_str()))
-            .or_else(|_| {
-                crate::school_calendar::parse_official_school_calendar_html(
-                    &body,
-                    Some(base_url.as_str()),
-                )
-            })
-            .map_err(|err| {
-                self.record_error(format!(
-                    "official school calendar parse: {}",
-                    err.diagnostic_code()
-                ))
-            })
+        let normalized = normalize_official_school_calendar_detail_body(&body);
+        crate::school_calendar::parse_official_school_calendar_json(
+            &normalized,
+            Some(base_url.as_str()),
+        )
+        .or_else(|_| {
+            crate::school_calendar::parse_official_school_calendar_json(&body, Some(base_url.as_str()))
+        })
+        .or_else(|_| {
+            crate::school_calendar::parse_official_school_calendar_html(
+                &body,
+                Some(base_url.as_str()),
+            )
+        })
+        .map_err(|err| {
+            self.record_error(format!(
+                "official school calendar parse: {}",
+                err.diagnostic_code()
+            ))
+        })
     }
 
     // --- info_portal_apps Wave 2 ---
@@ -3790,6 +3930,62 @@ fn xjg_search_to_service_items(
         .collect()
 }
 
+fn looks_like_html_document_bytes(bytes: &[u8]) -> bool {
+    let prefix = std::str::from_utf8(&bytes[..bytes.len().min(512)])
+        .unwrap_or("")
+        .trim_start_matches('\u{feff}')
+        .trim_start()
+        .to_ascii_lowercase();
+    prefix.starts_with("<!doctype html")
+        || prefix.starts_with("<html")
+        || prefix.starts_with("<head")
+        || prefix.starts_with("<script")
+}
+
+fn extract_xxid_from_url(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let parsed = Url::parse(trimmed)
+        .or_else(|_| Url::parse(&format!("https://info.tsinghua.edu.cn/{}", trimmed.trim_start_matches('/'))))
+        .ok()?;
+    parsed.query_pairs().find_map(|(k, v)| {
+        let key = k.trim();
+        let val = v.trim();
+        if (key.eq_ignore_ascii_case("xxid") || key.eq_ignore_ascii_case("id")) && !val.is_empty() {
+            Some(val.to_owned())
+        } else {
+            None
+        }
+    })
+}
+
+fn normalize_official_school_calendar_detail_body(body: &str) -> String {
+    let trimmed = body.trim_start_matches('\u{feff}').trim();
+    let Ok(mut root) = serde_json::from_str::<serde_json::Value>(trimmed) else {
+        return body.to_owned();
+    };
+    let Some(root_obj) = root.as_object_mut() else {
+        return body.to_owned();
+    };
+    let Some(obj) = root_obj.get_mut("object").and_then(serde_json::Value::as_object_mut) else {
+        return body.to_owned();
+    };
+    let Some(mut dto) = obj.get("xxDto").and_then(serde_json::Value::as_object).cloned() else {
+        return body.to_owned();
+    };
+    for key in ["fjList", "attachments", "files"] {
+        if !dto.contains_key(key)
+            && let Some(val) = obj.get(key)
+        {
+            dto.insert(key.to_owned(), val.clone());
+        }
+    }
+    root_obj.insert("object".to_owned(), serde_json::Value::Object(dto));
+    serde_json::to_string(&root).unwrap_or_else(|_| body.to_owned())
+}
+
 #[cfg(test)]
 mod runtime_info_portal_tests {
     use super::*;
@@ -3797,6 +3993,41 @@ mod runtime_info_portal_tests {
         XjgDepartmentDetail, XjgDepartmentDirectory, XjgDepartmentSummary, XjgServiceContact,
         XjgServiceItem, XjgServiceSearchResult, XjgStaffContact,
     };
+
+    #[test]
+    fn official_school_calendar_helpers_unwrap_xxdto_and_extract_xxid() {
+        assert_eq!(
+            extract_xxid_from_url("/f/info/xxfb_fg/xnzx/template/detail?xxid=CAL2026&lmid=LM_XL"),
+            Some("CAL2026".to_owned())
+        );
+        assert_eq!(extract_xxid_from_url("/f/info/no_id"), None);
+
+        let wrapped = r#"{
+            "result": "success",
+            "object": {
+                "xxDto": {
+                    "xxid": "CAL2026",
+                    "lmid": "LM_XL",
+                    "bt": "2025-2026学年校历",
+                    "nr": "<p><img src=\"/b/ckeditor/downloadFiles?wjid=IMG01&amp;dxid=LM_XL\"/></p>"
+                }
+            }
+        }"#;
+        let normalized = normalize_official_school_calendar_detail_body(wrapped);
+        let parsed = crate::school_calendar::parse_official_school_calendar_json(
+            &normalized,
+            Some("https://info2021.tsinghua.edu.cn"),
+        )
+        .expect("should parse unwrapped xxDto calendar detail");
+        assert_eq!(parsed.xxid.as_deref(), Some("CAL2026"));
+        assert_eq!(parsed.title, "2025-2026学年校历");
+        assert_eq!(
+            parsed.calendar_image_urls,
+            vec!["https://info2021.tsinghua.edu.cn/b/ckeditor/downloadFiles?wjid=IMG01&dxid=LM_XL"]
+        );
+        assert!(looks_like_html_document_bytes(b"<!DOCTYPE html><html><body>login</body></html>"));
+        assert!(!looks_like_html_document_bytes(b"%PDF-1.7\n..."));
+    }
 
     #[test]
     fn format_info_portal_error_preserves_http_status_code() {

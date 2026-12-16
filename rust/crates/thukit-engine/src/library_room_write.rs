@@ -94,11 +94,21 @@ pub enum LibraryRoomWriteError {
     #[error("study-room CAB/WebVPN session has expired or is not established")]
     SessionExpired,
 
-    #[error("study-room service rejected write with code {code}")]
-    ServiceRejected { code: i64 },
+    #[error("{}", format_service_rejected(*code, message.as_deref()))]
+    ServiceRejected {
+        code: i64,
+        message: Option<String>,
+    },
 
     #[error("study-room write outcome could not be confirmed")]
     Unconfirmed,
+}
+
+fn format_service_rejected(code: i64, message: Option<&str>) -> String {
+    match message.map(str::trim).filter(|m| !m.is_empty()) {
+        Some(msg) => format!("study-room service rejected write with code {code}: {msg}"),
+        None => format!("study-room service rejected write with code {code}"),
+    }
 }
 
 impl LibraryRoomWriteError {
@@ -551,7 +561,20 @@ fn parse_cab_envelope(body: &str) -> Result<Option<Value>, LibraryRoomWriteError
         .and_then(Value::as_i64)
         .ok_or(LibraryRoomWriteError::Unconfirmed)?;
     if code != ENVELOPE_OK {
-        return Err(LibraryRoomWriteError::ServiceRejected { code });
+        let message = object
+            .get("message")
+            .or_else(|| object.get("msg"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| {
+                s.chars()
+                    .filter(|c| !c.is_control())
+                    .take(256)
+                    .collect::<String>()
+            })
+            .filter(|s| !s.is_empty());
+        return Err(LibraryRoomWriteError::ServiceRejected { code, message });
     }
     Ok(object.get(ENVELOPE_DATA_KEY).cloned())
 }
@@ -809,10 +832,47 @@ mod tests {
                 resv_id: Some(777),
             }
         );
+        let rejected = parse_book_room_response(r#"{"code":40001,"message":"冲突"}"#)
+            .expect_err("expected service rejection");
         assert!(matches!(
-            parse_book_room_response(r#"{"code":40001,"message":"冲突"}"#),
-            Err(LibraryRoomWriteError::ServiceRejected { code: 40001 })
+            &rejected,
+            LibraryRoomWriteError::ServiceRejected {
+                code: 40001,
+                message: Some(msg),
+            } if msg == "冲突"
         ));
+        assert_eq!(
+            rejected.to_string(),
+            "study-room service rejected write with code 40001: 冲突"
+        );
+
+        let rejected_msg_key = parse_book_room_response(r#"{"code":20001,"msg":"每人每天限约一次"}"#)
+            .expect_err("expected service rejection from msg field");
+        assert!(matches!(
+            &rejected_msg_key,
+            LibraryRoomWriteError::ServiceRejected {
+                code: 20001,
+                message: Some(msg),
+            } if msg == "每人每天限约一次"
+        ));
+        assert_eq!(
+            rejected_msg_key.to_string(),
+            "study-room service rejected write with code 20001: 每人每天限约一次"
+        );
+
+        let rejected_no_msg = parse_book_room_response(r#"{"code":20002,"message":"   "}"#)
+            .expect_err("expected service rejection without message");
+        assert!(matches!(
+            &rejected_no_msg,
+            LibraryRoomWriteError::ServiceRejected {
+                code: 20002,
+                message: None,
+            }
+        ));
+        assert_eq!(
+            rejected_no_msg.to_string(),
+            "study-room service rejected write with code 20002"
+        );
         assert!(matches!(
             parse_cancel_room_response(r#"{"code":0,"message":"ok","data":null}"#, "u-42"),
             Ok(LibraryRoomCancelReceipt { uuid }) if uuid == "u-42"

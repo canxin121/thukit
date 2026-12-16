@@ -1921,6 +1921,56 @@ pub struct VenueHistoryRecord {
     pub status: String,
 }
 
+
+fn collect_venue_scene_page_samples(
+    scene_uuid: &str,
+    default_site_type: &str,
+    page_json: &serde_json::Value,
+    max_per_scene: usize,
+    max_total: usize,
+    samples: &mut Vec<(String, String, String)>,
+) {
+    if samples.len() >= max_total {
+        return;
+    }
+    let items_opt = page_json.get("data").and_then(|d| {
+        d.as_array()
+            .or_else(|| d.get("records").and_then(|v| v.as_array()))
+            .or_else(|| d.get("rows").and_then(|v| v.as_array()))
+            .or_else(|| d.get("list").and_then(|v| v.as_array()))
+    });
+    let Some(items) = items_opt else {
+        return;
+    };
+    let mut added_for_scene = 0usize;
+    for item in items {
+        if added_for_scene >= max_per_scene || samples.len() >= max_total {
+            break;
+        }
+        let Some(site_uuid) = item
+            .get("uuid")
+            .or_else(|| item.get("siteUuid"))
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+        else {
+            continue;
+        };
+        if samples
+            .iter()
+            .any(|(sc, st, _)| sc == scene_uuid && st == site_uuid)
+        {
+            continue;
+        }
+        let st = item
+            .get("siteType")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or(default_site_type);
+        samples.push((scene_uuid.to_owned(), site_uuid.to_owned(), st.to_owned()));
+        added_for_scene += 1;
+    }
+}
+
 impl SportsAdapter {
     /// Discovers `(scene_uuid, site_uuid, site_type)` tuples from `/api/site/scene/list`
     /// and `/api/reserve/current/page` for period-availability queries.
@@ -1937,8 +1987,15 @@ impl SportsAdapter {
             .get("data")
             .and_then(|v| v.as_array())
             .ok_or(SportsAdapterError::UnexpectedDeployment)?;
+        const MAX_SCENES: usize = 8;
+        const MAX_SITES_PER_SCENE: usize = 2;
+        const MAX_TOTAL_SAMPLES: usize = 16;
+
         let mut samples = Vec::new();
-        for scene in scenes.iter().take(8) {
+        for scene in scenes.iter().take(MAX_SCENES) {
+            if samples.len() >= MAX_TOTAL_SAMPLES {
+                break;
+            }
             let scene_uuid = scene
                 .get("sceneUuid")
                 .or_else(|| scene.get("uuid"))
@@ -1963,38 +2020,14 @@ impl SportsAdapter {
                 .venue_api_post("/api/reserve/current/page", token, &payload)
                 .await
             {
-                let items_opt = page_json
-                    .get("data")
-                    .and_then(|d| {
-                        d.as_array()
-                            .or_else(|| d.get("records").and_then(|v| v.as_array()))
-                            .or_else(|| d.get("rows").and_then(|v| v.as_array()))
-                            .or_else(|| d.get("list").and_then(|v| v.as_array()))
-                    });
-                if let Some(items) = items_opt {
-                    for item in items.iter().take(2) {
-                        if let Some(site_uuid) = item
-                            .get("uuid")
-                            .or_else(|| item.get("siteUuid"))
-                            .and_then(|v| v.as_str())
-                            .filter(|s| !s.is_empty())
-                        {
-                            let st = item
-                                .get("siteType")
-                                .and_then(|v| v.as_str())
-                                .filter(|s| !s.is_empty())
-                                .unwrap_or(default_site_type);
-                            samples.push((
-                                scene_uuid.to_owned(),
-                                site_uuid.to_owned(),
-                                st.to_owned(),
-                            ));
-                        }
-                    }
-                }
-                if !samples.is_empty() {
-                    return Ok(samples);
-                }
+                collect_venue_scene_page_samples(
+                    scene_uuid,
+                    default_site_type,
+                    &page_json,
+                    MAX_SITES_PER_SCENE,
+                    MAX_TOTAL_SAMPLES,
+                    &mut samples,
+                );
             }
         }
         Ok(samples)
@@ -3162,5 +3195,37 @@ mod venue_page_parser_tests {
         assert_eq!(hist[0].resv_uuid, "h-nested-1");
         assert_eq!(hist[0].resv_time, "2026-01-01 07:00:00-07:50:00");
         assert_eq!(hist[0].status, "FINISHED");
+    }
+
+    #[test]
+    fn collect_venue_scene_page_samples_spans_multiple_scenes_up_to_cap() {
+        let mut samples = Vec::new();
+        for idx in 1..=8 {
+            let scene_uuid = format!("scene-{idx}");
+            let page_json = serde_json::json!({
+                "code": 200,
+                "data": {
+                    "records": [
+                        { "uuid": format!("site-{idx}-a"), "siteType": "DEV" },
+                        { "uuid": format!("site-{idx}-b"), "siteType": "SITE" },
+                        { "uuid": format!("site-{idx}-c"), "siteType": "DEV" }
+                    ]
+                }
+            });
+            collect_venue_scene_page_samples(&scene_uuid, "DEV", &page_json, 2, 16, &mut samples);
+        }
+        assert_eq!(samples.len(), 16);
+        assert_eq!(samples[0], ("scene-1".into(), "site-1-a".into(), "DEV".into()));
+        assert_eq!(samples[1], ("scene-1".into(), "site-1-b".into(), "SITE".into()));
+        assert_eq!(samples[14], ("scene-8".into(), "site-8-a".into(), "DEV".into()));
+        assert_eq!(samples[15], ("scene-8".into(), "site-8-b".into(), "SITE".into()));
+
+        // Adding a 9th scene respects the total cap of 16.
+        let extra_json = serde_json::json!({
+            "code": 200,
+            "data": [{ "uuid": "site-9-a" }]
+        });
+        collect_venue_scene_page_samples("scene-9", "DEV", &extra_json, 2, 16, &mut samples);
+        assert_eq!(samples.len(), 16);
     }
 }

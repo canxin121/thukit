@@ -551,12 +551,15 @@ pub fn parse_messages_response(
         let sent_at = item.get("sentDate").and_then(parse_coremail_timestamp);
         let size_bytes = json_u64(item, &["size"]).unwrap_or(0);
         let flags = item.get("flags");
+        // Coremail XT5 omits `flags.read` when a message is unread (e.g.
+        // `flags: {}` or `flags: {"archived": true}`) and only sets
+        // `flags.read: true` once read.
         let unread = flags
             .and_then(|f| f.get("read"))
             .and_then(Value::as_bool)
             .map(|read| !read)
             .or_else(|| item.get("unread").and_then(Value::as_bool))
-            .unwrap_or(false);
+            .unwrap_or_else(|| flags.and_then(Value::as_object).is_some());
         let flagged = flags
             .and_then(|f| f.get("flagged"))
             .and_then(Value::as_bool)
@@ -951,6 +954,34 @@ mod tests {
         assert!(msg.received_at.is_some());
         assert!(msg.sent_at.is_some());
         assert_eq!(msg.to, vec!["student@mails.tsinghua.edu.cn"]);
+    }
+
+    #[test]
+    fn parse_messages_list_treats_sparse_coremail_flags_without_read_as_unread() {
+        let body = r#"{
+            "code": "S_OK",
+            "total": 2,
+            "var": [
+                {
+                    "id": "1:unread_sparse",
+                    "fid": 1,
+                    "subject": "Unread sparse",
+                    "from": "a@mails.tsinghua.edu.cn",
+                    "flags": {"archived": true}
+                },
+                {
+                    "id": "1:read_explicit",
+                    "fid": 1,
+                    "subject": "Read explicit",
+                    "from": "a@mails.tsinghua.edu.cn",
+                    "flags": {"archived": true, "read": true}
+                }
+            ]
+        }"#;
+        let page = parse_messages_response(body, 1, 0, 20).expect("sparse flags should parse");
+        assert_eq!(page.messages.len(), 2);
+        assert!(page.messages[0].unread);
+        assert!(!page.messages[1].unread);
     }
 
     #[test]

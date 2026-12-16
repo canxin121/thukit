@@ -2833,11 +2833,21 @@ impl InfoSessionAdapter {
     ) -> Result<crate::info_extras_read::InfoDownloadedFile, InfoSessionError> {
         self.ensure_info_snapshot(coordinator)?;
         let mut current_url = self.config.target_url(path)?;
+        let csrf_token = if path.starts_with("/b/") && !query.iter().any(|(k, _)| *k == "_csrf") {
+            Some(self.news_csrf(coordinator).await?)
+        } else {
+            None
+        };
         let mut response = None;
         for hop in 0..5 {
             let mut req_builder = self.transport.client().get(current_url.clone());
-            if hop == 0 && !query.is_empty() {
-                req_builder = req_builder.query(query);
+            if hop == 0 {
+                if !query.is_empty() {
+                    req_builder = req_builder.query(query);
+                }
+                if let Some(ref csrf) = csrf_token {
+                    req_builder = req_builder.query(&[("_csrf", csrf.as_str())]);
+                }
             }
             let request = req_builder.build().map_err(|error| {
                 InfoSessionError::InvalidConfig(format!("INFO portal binary GET request: {error}"))
@@ -2897,7 +2907,7 @@ impl InfoSessionAdapter {
             .and_then(|value| value.to_str().ok())
             .and_then(crate::info_extras_read::parse_content_disposition_filename);
 
-        if is_authentication_status(status) || self.config.is_identity_login_target(&final_url) {
+        if status == StatusCode::UNAUTHORIZED || self.config.is_identity_login_target(&final_url) {
             return Err(InfoSessionError::LoginRequired);
         }
         if let Some(loc) = location.as_deref()

@@ -770,8 +770,21 @@ pub fn parse_department_apps_page(
     let arr = extract_array(&payload, &["dataList", "appList", "list", "rows", "data"])
         .ok_or_else(|| malformed(CTX, "missing apps list array"))?;
 
-    let mut items = Vec::with_capacity(arr.len());
+    let mut flattened: Vec<&Value> = Vec::with_capacity(arr.len());
     for entry in arr {
+        if let Some(group_items) = entry
+            .as_object()
+            .and_then(|o| o.get("item"))
+            .and_then(Value::as_array)
+        {
+            flattened.extend(group_items.iter());
+        } else {
+            flattened.push(entry);
+        }
+    }
+
+    let mut items = Vec::with_capacity(flattened.len());
+    for entry in flattened {
         let obj = entry
             .as_object()
             .ok_or_else(|| malformed(CTX, "app item must be an object"))?;
@@ -1511,9 +1524,10 @@ pub async fn resolve_department_route(
             return Ok(resolution);
         }
 
-        // Some endpoints reject HEAD (405/501) or require GET to emit a redirect/body.
+        // Some endpoints/WebVPN proxies reject HEAD (403/405/501) or require GET to emit a redirect/body.
         if !use_get
-            && (status == StatusCode::METHOD_NOT_ALLOWED
+            && (status == StatusCode::FORBIDDEN
+                || status == StatusCode::METHOD_NOT_ALLOWED
                 || status == StatusCode::NOT_IMPLEMENTED
                 || status.is_success())
         {

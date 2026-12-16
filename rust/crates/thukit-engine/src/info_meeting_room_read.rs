@@ -207,7 +207,7 @@ pub fn parse_info_meeting_room_list_html(
         });
     }
 
-    Err(InfoMeetingRoomError::Parse(
+Err(InfoMeetingRoomError::Parse(
         "no recognizable meeting room table or card list found".to_owned(),
     ))
 }

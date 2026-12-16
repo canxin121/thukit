@@ -375,7 +375,17 @@ pub(super) async fn book_seat(
     ensure_library_booking_handoff(runtime, &user, &adapter).await?;
     let student_id = runtime.resolve_student_id_for_user(&user).await?;
     let outcome = adapter.book_seat(&plan, &student_id).await;
-    let status = finish_write(runtime, "library_booking", outcome)?;
+    let refusal_code = if matches!(outcome, Ok(LibraryWriteOutcome::Refused)) {
+        adapter.last_refusal_code()
+    } else {
+        None
+    };
+    let status = finish_write(runtime, "library_booking", outcome).map_err(|err| {
+        if let Some(code) = refusal_code {
+            runtime.last_raw_error = Some(code.to_owned());
+        }
+        err
+    })?;
     // The service confirmed the booking, so this seat is no longer part of the
     // inventory this Runtime may book from and the caller's seat handle must not
     // be usable for a second dispatch.

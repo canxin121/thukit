@@ -445,10 +445,8 @@ async fn run_ecollection_journals(runtime: &CampusRuntime) -> Result<Outcome, St
         .ecollection_journal_subjects()
         .await
         .map_err(|_| "ecollection_journal_subjects_failed".to_owned())?;
-    let adapter =
-        crate::ecollection_read::EcollectionAdapter::new(runtime.identity.transport().clone());
-    let topbar = adapter
-        .list_journal_topbar()
+    let topbar = runtime
+        .ecollection_journal_topbar()
         .await
         .map_err(|_| "ecollection_journal_topbar_failed".to_owned())?;
     if subjects.is_empty() && topbar.is_empty() {
@@ -631,11 +629,88 @@ async fn run_cloud_root_dir(runtime: &mut CampusRuntime) -> Result<Outcome, Stri
 }
 
 async fn run_cloud_search(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
-    let result = runtime
-        .search_cloud_files("pdf".to_owned(), None, Some(1), Some(10))
-        .await
-        .map_err(|_| "cloud_search_failed".to_owned())?;
-    Ok(Outcome::Passed(Some(result.results.len())))
+    let extract_kw = |name: &str| -> Option<String> {
+        let raw = name.trim();
+        if raw.is_empty() || raw.starts_with("__thukit_check_") {
+            return None;
+        }
+        let stem = raw
+            .rsplit_once('.')
+            .map(|(s, _)| s)
+            .unwrap_or(raw)
+            .trim();
+        let candidate = if stem.chars().count() >= 2 { stem } else { raw };
+        let trimmed: String = candidate.chars().take(16).collect();
+        if trimmed.chars().count() >= 2 {
+            Some(trimmed)
+        } else {
+            None
+        }
+    };
+
+    let mut file_candidates: Vec<String> = Vec::new();
+    let mut other_candidates: Vec<String> = Vec::new();
+    if let Ok(libs) = runtime.load_cloud_libraries().await {
+        for lib in libs.libraries.iter().filter(|l| !l.encrypted) {
+            if let Ok(entries) = runtime.list_cloud_dir(lib.id.clone(), "/".to_owned()).await {
+                for entry in &entries.entries {
+                    let Some(kw) = extract_kw(&entry.name) else {
+                        continue;
+                    };
+                    let is_file = entry.entry_type.eq_ignore_ascii_case("file");
+                    if !file_candidates.contains(&kw) && !other_candidates.contains(&kw) {
+                        if is_file {
+                            file_candidates.push(kw);
+                        } else {
+                            other_candidates.push(kw);
+                        }
+                    }
+                }
+            }
+            if file_candidates.len() >= 5 {
+                break;
+            }
+        }
+    }
+
+    let mut candidates: Vec<String> = Vec::with_capacity(5);
+    for kw in file_candidates.into_iter().chain(other_candidates) {
+        if !candidates.contains(&kw) {
+            candidates.push(kw);
+        }
+        if candidates.len() >= 5 {
+            break;
+        }
+    }
+
+    let used_dynamic = !candidates.is_empty();
+    if candidates.is_empty() {
+        candidates.push("pdf".to_owned());
+    }
+
+    let mut last_len = 0usize;
+    for kw in candidates {
+        let result = runtime
+            .search_cloud_files(kw, None, Some(1), Some(10))
+            .await
+            .map_err(|e| format!("cloud_search_failed: {e}"))?;
+        last_len = result.results.len();
+        if !result.results.is_empty() {
+            if result
+                .results
+                .iter()
+                .any(|h| h.fullpath.trim().is_empty() || h.name.trim().is_empty())
+            {
+                return Err("cloud_search_hit_missing_path_or_name".into());
+            }
+            return Ok(Outcome::Passed(Some(result.results.len())));
+        }
+    }
+
+    if used_dynamic {
+        return Err("cloud_search_dynamic_keyword_no_hits".into());
+    }
+    Ok(Outcome::Passed(Some(last_len)))
 }
 
 async fn run_cloud_share_links(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
@@ -788,6 +863,27 @@ async fn run_cloud_crud_sandbox(runtime: &mut CampusRuntime) -> Result<Outcome, 
         if shares_after.iter().any(|s| s.token == share.token) {
             return Err("cloud_crud_share_still_present_after_delete".into());
         }
+        let shares_after_repo = read_adapter
+            .list_share_links(Some(&repo_id), None)
+            .await
+            .map_err(|e| format!("cloud_crud_verify_share_delete_repo_failed: {e}"))?;
+        if shares_after_repo.iter().any(|s| s.token == share.token) {
+            return Err("cloud_crud_share_still_present_in_repo_list".into());
+        }
+        if let Ok(share_url) = reqwest::Url::parse(share.link.trim()) {
+            let transport = runtime.identity.transport().clone();
+            if let Ok(req) = transport.client().get(share_url).build() {
+                if let Ok(resp) = transport.execute_once(transport.client(), req).await {
+                    let status = resp.status().as_u16();
+                    let body = resp.text().await.unwrap_or_default();
+                    let still_active = status == 200
+                        && (body.contains(&payload) || body.contains(renamed_file));
+                    if still_active {
+                        return Err("cloud_crud_share_link_still_accessible".into());
+                    }
+                }
+            }
+        }
 
         // 7. Delete file & delete temp directory -> verify gone
         write_adapter
@@ -857,8 +953,12 @@ async fn run_cloud_crud_sandbox(runtime: &mut CampusRuntime) -> Result<Outcome, 
 // ===========================================================================
 
 async fn run_mail_session(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
-    if runtime.build_mail_read_adapter().is_ok() {
-        return Ok(Outcome::Passed(Some(1)));
+    if let Ok(adapter) = runtime.build_mail_read_adapter() {
+        if let Ok(folders) = adapter.list_folders().await {
+            if !folders.is_empty() {
+                return Ok(Outcome::Passed(Some(folders.len())));
+            }
+        }
     }
     // Attempt automatic Coremail session bootstrap via INFO Portal app roaming.
     let apps = runtime
@@ -949,8 +1049,15 @@ async fn run_mail_session(runtime: &mut CampusRuntime) -> Result<Outcome, String
         }
     }
 
-    if runtime.build_mail_read_adapter().is_ok() {
-        Ok(Outcome::Passed(Some(1)))
+    if let Ok(adapter) = runtime.build_mail_read_adapter() {
+        let folders = adapter
+            .list_folders()
+            .await
+            .map_err(|e| format!("mail_session_online_probe_failed: {e}"))?;
+        if folders.is_empty() {
+            return Err("mail_session_online_probe_folders_empty".into());
+        }
+        Ok(Outcome::Passed(Some(folders.len())))
     } else {
         Ok(Outcome::Skipped("mail_sso_session_unavailable"))
     }
@@ -1083,19 +1190,39 @@ async fn run_mail_write_sandbox(runtime: &mut CampusRuntime) -> Result<Outcome, 
         if !detail.subject.contains(short_tok) {
             return Err("mail_sandbox_draft_subject_mismatch".into());
         }
-        // Toggle flags on our own draft only
-        write_adapter
-            .mark_flagged(std::slice::from_ref(&mid), true)
+        // Toggle flags via CampusRuntime methods on our own draft and verify via read-back
+        runtime
+            .mark_mail_flagged(vec![mid.clone()], true)
             .await
             .map_err(|e| format!("mail_sandbox_flag_on_failed: {e}"))?;
-        write_adapter
-            .mark_flagged(std::slice::from_ref(&mid), false)
+        let draft_page_flag_on = read_adapter
+            .list_messages(2, 0, 20)
+            .await
+            .map_err(|e| format!("mail_sandbox_readback_flag_on_failed: {e}"))?;
+        if !draft_page_flag_on
+            .messages
+            .iter()
+            .any(|m| m.id == mid && m.flagged)
+        {
+            return Err("mail_sandbox_flag_on_not_reflected".into());
+        }
+        runtime
+            .mark_mail_flagged(vec![mid.clone()], false)
             .await
             .map_err(|e| format!("mail_sandbox_flag_off_failed: {e}"))?;
-        write_adapter
-            .mark_read(std::slice::from_ref(&mid), true)
+        let draft_page_flag_off = read_adapter
+            .list_messages(2, 0, 20)
             .await
-            .map_err(|e| format!("mail_sandbox_mark_read_failed: {e}"))?;
+            .map_err(|e| format!("mail_sandbox_readback_flag_off_failed: {e}"))?;
+        if !draft_page_flag_off
+            .messages
+            .iter()
+            .any(|m| m.id == mid && !m.flagged)
+        {
+            return Err("mail_sandbox_flag_off_not_reflected".into());
+        }
+        // Coremail ignores read/unread flag toggles on Drafts (fid=2);
+        // mark_mail_read toggle + read-back verification is performed on the delivered Inbox (fid=1) copy below.
         steps_completed += 1;
 
         // Move sandbox draft to Trash (fid=4) to verify mail_move_messages, then delete permanently
@@ -1129,13 +1256,32 @@ async fn run_mail_write_sandbox(runtime: &mut CampusRuntime) -> Result<Outcome, 
         }
         steps_completed += 1;
 
-        // 2. Self-send + cleanup (only when own Tsinghua address is confirmed)
-        if let Ok(profile) = read_adapter.user_profile().await {
-            if let Some(self_email) = profile
+        // 2. Self-send + cleanup (never silently skip when user_profile fails)
+        let self_email = match read_adapter.user_profile().await {
+            Ok(profile) => profile
                 .email
                 .as_deref()
                 .map(str::trim)
                 .filter(|e| e.ends_with("tsinghua.edu.cn"))
+                .map(str::to_owned),
+            Err(profile_err) => {
+                // Fallback to INFO profile email before failing explicitly.
+                let fallback = runtime
+                    .load_info_user_profile()
+                    .await
+                    .ok()
+                    .and_then(|p| p.email)
+                    .map(|e| e.trim().to_owned())
+                    .filter(|e| e.ends_with("tsinghua.edu.cn"));
+                if fallback.is_none() {
+                    return Err(format!("mail_sandbox_user_profile_failed: {profile_err}"));
+                }
+                fallback
+            }
+        }
+        .ok_or_else(|| "mail_sandbox_self_email_unavailable".to_owned())?;
+        {
+            let self_email = self_email.as_str();
             {
                 let send_req = crate::mail_write::MailComposeRequest {
                     account: Some(self_email.to_owned()),
@@ -1170,22 +1316,68 @@ async fn run_mail_write_sandbox(runtime: &mut CampusRuntime) -> Result<Outcome, 
                         return Err("mail_sandbox_sent_still_present_after_delete".into());
                     }
                 }
-                // Poll Inbox (fid=1) for the delivered copy, permanently delete it, and verify gone.
+                // Poll Inbox (fid=1) for the delivered copy, verify mark_mail_read toggle + restore,
+                // then permanently delete it and verify gone.
                 let mut inbox_copy_deleted = false;
                 for _ in 0..5 {
                     tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
                     if let Ok(page) = read_adapter.list_messages(1, 0, 20).await {
-                        let matched: Vec<String> = page
+                        let matched_msgs: Vec<(String, bool)> = page
                             .messages
                             .into_iter()
                             .filter(|m| m.subject.contains(short_tok))
-                            .map(|m| m.id)
+                            .map(|m| (m.id, m.unread))
                             .collect();
-                        if !matched.is_empty() {
+                        if !matched_msgs.is_empty() {
+                            let matched: Vec<String> =
+                                matched_msgs.iter().map(|(id, _)| id.clone()).collect();
+                            for id in &matched {
+                                if !created_mids.contains(id) {
+                                    created_mids.push(id.clone());
+                                }
+                            }
+                            let (inbox_mid, orig_unread) = &matched_msgs[0];
+                            // Step 1: toggle read/unread state on Inbox (fid=1) and verify via read-back
+                            let first_mark_read = *orig_unread;
+                            runtime
+                                .mark_mail_read(vec![inbox_mid.clone()], first_mark_read)
+                                .await
+                                .map_err(|e| format!("mail_sandbox_inbox_mark_read_toggle_failed: {e}"))?;
+                            let inbox_after_toggle = read_adapter
+                                .list_messages(1, 0, 20)
+                                .await
+                                .map_err(|e| format!("mail_sandbox_inbox_readback_toggle_failed: {e}"))?;
+                            if !inbox_after_toggle
+                                .messages
+                                .iter()
+                                .any(|m| m.id == *inbox_mid && m.unread == !first_mark_read)
+                            {
+                                return Err("mail_sandbox_inbox_mark_read_toggle_not_reflected".into());
+                            }
+                            // Step 2: restore original read/unread state on Inbox (fid=1) and verify via read-back
+                            let restore_mark_read = !*orig_unread;
+                            runtime
+                                .mark_mail_read(vec![inbox_mid.clone()], restore_mark_read)
+                                .await
+                                .map_err(|e| format!("mail_sandbox_inbox_mark_read_restore_failed: {e}"))?;
+                            let inbox_after_restore = read_adapter
+                                .list_messages(1, 0, 20)
+                                .await
+                                .map_err(|e| format!("mail_sandbox_inbox_readback_restore_failed: {e}"))?;
+                            if !inbox_after_restore
+                                .messages
+                                .iter()
+                                .any(|m| m.id == *inbox_mid && m.unread == *orig_unread)
+                            {
+                                return Err("mail_sandbox_inbox_mark_read_restore_not_reflected".into());
+                            }
+                            steps_completed += 1;
+
                             write_adapter
                                 .delete_messages(&matched, true)
                                 .await
                                 .map_err(|e| format!("mail_sandbox_delete_inbox_copy_failed: {e}"))?;
+                            created_mids.retain(|id| !matched.contains(id));
                             inbox_copy_deleted = true;
                             steps_completed += 1;
                             break;
@@ -1276,14 +1468,27 @@ async fn run_info_events(runtime: &mut CampusRuntime) -> Result<Outcome, String>
     let page = runtime
         .load_info_events(None, None, 1)
         .await
-        .map_err(|_| "info_events_failed".to_owned())?;
+        .map_err(|e| format!("info_events_failed: {e}"))?;
     let (cats, depts) = runtime
         .load_info_event_filters()
         .await
-        .map_err(|_| "info_event_filters_failed".to_owned())?;
-    Ok(Outcome::Passed(Some(
-        page.groups.len() + cats.len() + depts.len(),
-    )))
+        .map_err(|e| format!("info_event_filters_failed: {e}"))?;
+    for (g_idx, group) in page.groups.iter().enumerate() {
+        for (e_idx, item) in group.events.iter().enumerate() {
+            if item.id.trim().is_empty() || item.title.trim().is_empty() {
+                return Err(format!("info_events_group_{g_idx}_item_{e_idx}_incomplete"));
+            }
+        }
+    }
+    let event_items: usize = page.groups.iter().map(|g| g.events.len()).sum();
+    let total = event_items + cats.len() + depts.len();
+    if event_items == 0 && cats.is_empty() && depts.is_empty() {
+        return Err("info_events_and_filters_empty".into());
+    }
+    if cats.is_empty() && depts.is_empty() {
+        return Err("info_event_filters_empty".into());
+    }
+    Ok(Outcome::Passed(Some(total)))
 }
 
 async fn run_info_events_calendar(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
@@ -1318,12 +1523,15 @@ async fn run_info_portal_apps(runtime: &mut CampusRuntime) -> Result<Outcome, St
 }
 
 fn is_info_expected_business_restriction(err: &str) -> bool {
-    err.contains("403")
-        || err.contains("404")
-        || err.contains("无权限")
+    let lower = err.to_ascii_lowercase();
+    err.contains("无权限")
         || err.contains("没有权限")
-        || err.contains("出错了")
-        || err.to_ascii_lowercase().contains("forbidden")
+        || err.contains("权限不足")
+        || err.contains("非教职工")
+        || err.contains("仅限教职工")
+        || lower.contains("http status 403")
+        || lower.contains("status 403")
+        || lower.contains("forbidden")
 }
 
 async fn run_info_portal_apps_recommended(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
@@ -1343,7 +1551,7 @@ async fn run_info_portal_apps_recommended(runtime: &mut CampusRuntime) -> Result
 }
 
 async fn run_info_service_hall(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
-    let _count = runtime
+    let count = runtime
         .load_info_service_hall_count()
         .await
         .map_err(|e| format!("info_service_hall_count_failed: {e}"))?;
@@ -1363,6 +1571,18 @@ async fn run_info_service_hall(runtime: &mut CampusRuntime) -> Result<Outcome, S
         .map_err(|e| format!("info_service_hall_list_failed: {e}"))?;
     if page.items.is_empty() {
         return Err("info_service_hall_empty".into());
+    }
+    if count.total_items == 0 {
+        return Err("info_service_hall_count_total_zero".into());
+    }
+    if count.online_count > count.total_items {
+        return Err("info_service_hall_online_exceeds_total".into());
+    }
+    if page.total_rows != count.total_items {
+        return Err(format!(
+            "info_service_hall_count_mismatch: count.total_items={} != page.total_rows={}",
+            count.total_items, page.total_rows
+        ));
     }
     let mut total_checked = page.items.len();
     if page.total_rows > page.items.len() as u64 && page.total_pages >= 2 {
@@ -1448,7 +1668,7 @@ async fn run_info_unified_search(runtime: &mut CampusRuntime) -> Result<Outcome,
 /// Checks current like state -> toggles once -> verifies flipped -> restores original state.
 async fn run_info_like_toggle_sandbox(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
     let page = runtime
-        .load_info_news(1, 5, None, None)
+        .load_info_news_with_policy_api(1, 5, None, None, super::RuntimeReadPolicy::Refresh)
         .await
         .map_err(|e| format!("info_like_news_load_failed: {e}"))?;
     let xxid = page
@@ -1482,15 +1702,26 @@ async fn run_info_like_toggle_sandbox(runtime: &mut CampusRuntime) -> Result<Out
     }
     .await;
 
-    // Always restore original state even if verification above failed.
-    let restore_res = runtime
-        .set_info_news_like(&xxid, orig)
-        .await
-        .map_err(|_| "info_like_restore_failed".to_owned());
+    // Always restore original state even if verification above failed, then verify restored state.
+    let restore_res: Result<(), String> = async {
+        runtime
+            .set_info_news_like(&xxid, orig)
+            .await
+            .map_err(|_| "info_like_restore_failed".to_owned())?;
+        let restored = runtime
+            .check_info_news_is_like(&xxid)
+            .await
+            .map_err(|_| "info_like_check_restored_failed".to_owned())?;
+        if restored != orig {
+            return Err("info_like_restore_not_reflected".into());
+        }
+        Ok(())
+    }
+    .await;
 
     toggle_res?;
     restore_res?;
-    Ok(Outcome::Passed(Some(2)))
+    Ok(Outcome::Passed(Some(3)))
 }
 
 // ===========================================================================
@@ -1639,15 +1870,33 @@ async fn run_learn_ics_export(runtime: &mut CampusRuntime) -> Result<Outcome, St
 }
 
 async fn run_yuketang_user_info(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
-    let adapter = match runtime.build_yuketang_read_adapter() {
+    let adapter = match runtime.ensure_yuketang_read_adapter(false).await {
         Ok(a) => a,
-        Err(_) => return Ok(Outcome::Skipped("yuketang_session_not_present")),
+        Err(err) => {
+            let lower = err.to_ascii_lowercase();
+            let raw_lower = runtime.last_raw_error().unwrap_or("").to_ascii_lowercase();
+            let is_login_limitation = lower.contains("wechat")
+                || lower.contains("qr")
+                || lower.contains("session")
+                || lower.contains("401")
+                || lower.contains("unauthorized")
+                || raw_lower.contains("wechat")
+                || raw_lower.contains("qr")
+                || err.contains("微信")
+                || err.contains("扫码")
+                || err.contains("会话")
+                || err.contains("登录");
+            if is_login_limitation {
+                return Ok(Outcome::Skipped("yuketang_sso_requires_wechat_or_unavailable"));
+            }
+            return Err(format!("yuketang_sso_bootstrap_failed: {err}"));
+        }
     };
     if matches!(
         adapter.user_info().await,
         Err(crate::yuketang_read::YuketangAdapterError::SessionExpired)
     ) {
-        return Ok(Outcome::Skipped("yuketang_session_not_present"));
+        return Ok(Outcome::Skipped("yuketang_sso_requires_wechat_or_unavailable"));
     }
     let info = runtime
         .load_yuketang_user_info()
@@ -1661,15 +1910,62 @@ async fn run_yuketang_user_info(runtime: &mut CampusRuntime) -> Result<Outcome, 
         .await
         .map_err(|e| format!("yuketang_courses_failed: {e}"))?;
     let mut verified_count = courses.courses.len() + 1;
-    if let Some(first_course) = courses.courses.first() {
-        if first_course.classroom_id == 0 {
+    let mut checked_replay = false;
+    let mut checked_presentation = false;
+    let mut checked_card = false;
+    for course in courses.courses.iter().take(5) {
+        if course.classroom_id == 0 {
             return Err("yuketang_course_classroom_id_zero".into());
         }
         let activities = runtime
-            .load_yuketang_activities(first_course.classroom_id, 1, 0)
+            .load_yuketang_activities(course.classroom_id, 1, 0)
             .await
             .map_err(|e| format!("yuketang_activities_failed: {e}"))?;
         verified_count += activities.activities.len();
+        for act in &activities.activities {
+            if act.id == 0 {
+                continue;
+            }
+            if !checked_replay && act.kind == "replay" {
+                let replay = runtime
+                    .load_yuketang_replay_info(act.id)
+                    .await
+                    .map_err(|e| format!("yuketang_replay_info_failed: {e}"))?;
+                if replay.replay.lesson_id == 0 {
+                    return Err("yuketang_replay_info_lesson_id_zero".into());
+                }
+                checked_replay = true;
+                verified_count += 1;
+            } else if !checked_presentation && act.kind == "presentation" {
+                let pres = runtime
+                    .load_yuketang_presentation_detail(act.id)
+                    .await
+                    .map_err(|e| format!("yuketang_presentation_detail_failed: {e}"))?;
+                if pres.presentation.presentation_id == 0 {
+                    return Err("yuketang_presentation_detail_id_zero".into());
+                }
+                checked_presentation = true;
+                verified_count += 1;
+            } else if !checked_card
+                && matches!(act.kind.as_str(), "homework" | "quiz" | "announcement" | "other")
+            {
+                let card = runtime
+                    .load_yuketang_card_detail(course.classroom_id, act.id)
+                    .await
+                    .map_err(|e| format!("yuketang_card_detail_failed: {e}"))?;
+                if card.card.card_id == 0 {
+                    return Err("yuketang_card_detail_id_zero".into());
+                }
+                checked_card = true;
+                verified_count += 1;
+            }
+            if checked_replay && checked_presentation && checked_card {
+                break;
+            }
+        }
+        if checked_replay && checked_presentation && checked_card {
+            break;
+        }
     }
     Ok(Outcome::Passed(Some(verified_count)))
 }
@@ -1802,44 +2098,43 @@ async fn run_finance_comprehensive(runtime: &mut CampusRuntime) -> Result<Outcom
         }
         Err(e) => return Err(format!("finance_dorm_fee_failed: {e}")),
     };
-    // `zxjcx.tsinghua.edu.cn:8081` (stipend) may time out over WebVPN off-campus
-    // and `zhjw.cic.tsinghua.edu.cn` (medical insurance) may require its own
-    // registrar-era/on-campus session or return HTTP 500; refresh INFO once on
-    // session/500 failure, then degrade only on network timeout or campus/server
-    // restriction while propagating parser/contract errors.
-    let is_expected_finance_env_limit = |err: &str| -> bool {
+    // Strictly tolerate only off-campus network timeouts / zhjw HTTP 500/502/504 on
+    // `load_medical_insurance_info` and `load_stipend_aid_query`. Never swallow auth/session
+    // errors (401/403/session/登录/会话/权限) or primary tuition/bank/dorm query failures.
+    let is_auth_error = |err: &str| -> bool {
         let lower = err.to_ascii_lowercase();
-        lower.contains("timed out")
-            || lower.contains("timeout")
-            || lower.contains("http request failed")
-            || lower.contains("transport failed")
-            || lower.contains("connect")
-            || lower.contains("dns")
-            || lower.contains("network")
-            || lower.contains("unexpected http status 401")
-            || lower.contains("unexpected http status 403")
-            || lower.contains("unexpected http status 500")
-            || lower.contains("unexpected http status 502")
-            || lower.contains("unexpected http status 504")
-            || lower.contains("http status 500")
+        lower.contains("401")
             || lower.contains("403")
-            || lower.contains("401")
+            || lower.contains("unauthorized")
+            || lower.contains("forbidden")
             || lower.contains("session")
-            || err.contains("超时")
-            || err.contains("网络")
-            || err.contains("校内")
             || err.contains("登录")
             || err.contains("会话")
             || err.contains("权限")
     };
+    let is_expected_finance_env_limit = |err: &str, raw: Option<&str>, allow_zhjw_500: bool| -> bool {
+        let raw_str = raw.unwrap_or("");
+        if is_auth_error(err) || is_auth_error(raw_str) {
+            return false;
+        }
+        let combined = format!("{} {}", err.to_ascii_lowercase(), raw_str.to_ascii_lowercase());
+        let is_timeout_or_connect = combined.contains("timed out")
+            || combined.contains("timeout")
+            || combined.contains("connect")
+            || combined.contains("dns")
+            || combined.contains("error sending request for url")
+            || err.contains("超时")
+            || err.contains("校内");
+        let is_5xx = combined.contains("unexpected http status 502")
+            || combined.contains("unexpected http status 504")
+            || (allow_zhjw_500
+                && (combined.contains("unexpected http status 500")
+                    || combined.contains("http status 500")));
+        is_timeout_or_connect || is_5xx
+    };
     let stipend = match runtime.load_stipend_aid_query().await {
         Ok(v) => Some(v),
-        Err(e)
-            if is_expected_finance_env_limit(runtime.last_raw_error().unwrap_or(&e))
-                || is_expected_finance_env_limit(&e) =>
-        {
-            None
-        }
+        Err(e) if is_expected_finance_env_limit(&e, runtime.last_raw_error(), false) => None,
         Err(e) => {
             return Err(format!(
                 "finance_stipend_aid_failed: {} (raw: {})",
@@ -1850,12 +2145,7 @@ async fn run_finance_comprehensive(runtime: &mut CampusRuntime) -> Result<Outcom
     };
     let insurance = match runtime.load_medical_insurance_info().await {
         Ok(v) => Some(v),
-        Err(e)
-            if is_expected_finance_env_limit(runtime.last_raw_error().unwrap_or(&e))
-                || is_expected_finance_env_limit(&e) =>
-        {
-            None
-        }
+        Err(e) if is_expected_finance_env_limit(&e, runtime.last_raw_error(), true) => None,
         Err(e) => {
             return Err(format!(
                 "finance_medical_insurance_failed: {} (raw: {})",
@@ -1936,13 +2226,38 @@ async fn run_assessment_history(runtime: &mut CampusRuntime) -> Result<Outcome, 
 }
 
 async fn run_discover_lib_account(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
-    if runtime
-        .build_authenticated_discover_lib_adapter()
-        .ok()
-        .and_then(|a| a.jwt())
-        .is_none()
-    {
-        return Ok(Outcome::Skipped("discover_lib_user_jwt_not_present"));
+    // 1. Always verify real discover catalog search chain first.
+    let catalog = runtime
+        .search_discover_catalog("清华".to_owned(), None, None, 0, 5)
+        .await
+        .map_err(|e| format!("discover_lib_search_catalog_failed: {e}"))?;
+    if catalog.hits.is_empty() || catalog.total == 0 {
+        return Err("discover_lib_search_catalog_empty".into());
+    }
+
+    // 2. Attempt Primo VE SAML SSO bootstrap for My Library JWT; if upstream SAML entry
+    // returns 404 and yields no JWT, report Skipped with exact reason rather than false failure.
+    let adapter = match runtime.ensure_discover_lib_authenticated_adapter(false).await {
+        Ok(adapter) => adapter,
+        Err(e) => {
+            let combined = format!(
+                "{} {}",
+                e.to_ascii_lowercase(),
+                runtime.last_raw_error().unwrap_or("").to_ascii_lowercase()
+            );
+            if combined.contains("404")
+                && (combined.contains("primo")
+                    || combined.contains("saml")
+                    || combined.contains("discover.lib")
+                    || combined.contains("login"))
+            {
+                return Ok(Outcome::Skipped("discover_lib_primo_ve_saml_404_no_jwt"));
+            }
+            return Err(format!("discover_lib_sso_bootstrap_failed: {e}"));
+        }
+    };
+    if adapter.jwt().is_none() {
+        return Ok(Outcome::Skipped("discover_lib_primo_ve_saml_404_no_jwt"));
     }
     let counters = runtime
         .load_discover_account_counters()
@@ -1995,7 +2310,8 @@ async fn run_discover_lib_account(runtime: &mut CampusRuntime) -> Result<Outcome
         return Err("discover_lib_fines_incomplete_record".into());
     }
     Ok(Outcome::Passed(Some(
-        loans.loans.len()
+        catalog.hits.len()
+            + loans.loans.len()
             + loan_history.loans.len()
             + holds.holds.len()
             + fines.fines.len()

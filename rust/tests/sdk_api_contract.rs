@@ -540,3 +540,1620 @@ async fn write_and_high_risk_sdk_methods_fail_closed_offline() {
         err.code
     );
 }
+
+
+fn assert_sdk_error_well_formed(name: &str, err: &thukit::sdk_api::SdkErrorDto) {
+    assert!(!err.code.is_empty(), "{name}: error code must not be empty");
+    assert!(!err.service.is_empty(), "{name}: service must not be empty");
+    assert!(
+        !err.diagnostic_id.is_empty(),
+        "{name}: diagnostic_id must not be empty"
+    );
+}
+
+#[test]
+fn remaining_sync_preference_and_credential_helpers_contract() {
+    use thukit::sdk_api::ExperiencePreferencesDto;
+
+    let mut handle = memory_handle();
+    let prefs = ExperiencePreferencesDto {
+        compact: true,
+        auto_refresh: false,
+        preload: false,
+        section_order: vec!["schedule".to_owned()],
+        hidden_sections: vec![],
+        pinned_services: vec![],
+        dormitory: None,
+        laundry_building: None,
+    };
+    let err = handle
+        .save_experience_preferences(prefs)
+        .expect_err("save_experience_preferences when signed out must require session");
+    assert_eq!(err.code, "session_required");
+    assert_sdk_error_well_formed("save_experience_preferences", &err);
+
+    // Memory-only handle without credential store: forgetting credentials must either succeed cleanly or return structured error.
+    if let Err(err) = handle.forget_saved_self_service_credentials("nonexistent-user".to_owned()) {
+        assert_sdk_error_well_formed("forget_saved_self_service_credentials", &err);
+    }
+}
+
+#[tokio::test]
+async fn offline_contract_academic_learn() {
+
+    let mut handle = memory_handle();
+    let mut checks: Vec<(&str, thukit::sdk_api::SdkErrorDto)> = Vec::new();
+
+    // Learn domain
+    checks.push((
+        "learn_announcements",
+        Box::pin(handle.learn_announcements("bad-course-ref".to_owned()))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "learn_homework",
+        Box::pin(handle.learn_homework("bad-course-ref".to_owned()))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "learn_homework_detail",
+        Box::pin(handle.learn_homework_detail("bad-hw-ref".to_owned()))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "learn_files",
+        Box::pin(handle.learn_files("bad-course-ref".to_owned()))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "learn_file_categories",
+        Box::pin(handle.learn_file_categories("bad-course-ref".to_owned()))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "learn_discussions",
+        Box::pin(handle.learn_discussions("bad-course-ref".to_owned()))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "learn_save_file",
+        Box::pin(handle.learn_save_file(
+            "bad-file-ref".to_owned(),
+            "/tmp/thukit_offline_dummy.bin".to_owned(),
+        ))
+        .await
+        .unwrap_err(),
+    ));
+    checks.push((
+        "learn_mark_announcement_read",
+        Box::pin(handle.learn_mark_announcement_read("c1".to_owned(), "a1".to_owned()))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "learn_set_announcement_favorite",
+        Box::pin(handle.learn_set_announcement_favorite("a1".to_owned(), true))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "learn_create_discussion_post",
+        Box::pin(handle.learn_create_discussion_post(
+            "c1".to_owned(),
+            None,
+            "title".to_owned(),
+            "body".to_owned(),
+        ))
+        .await
+        .unwrap_err(),
+    ));
+    checks.push((
+        "learn_reply_discussion",
+        Box::pin(handle.learn_reply_discussion(
+            "c1".to_owned(),
+            "t1".to_owned(),
+            None,
+            "reply".to_owned(),
+        ))
+        .await
+        .unwrap_err(),
+    ));
+
+    for (name, err) in &checks {
+        assert_sdk_error_well_formed(name, err);
+    }
+}
+
+#[tokio::test]
+async fn offline_contract_registrar_assessment_graduate_yuketang() {
+    use thukit::sdk_api::AssessmentAnswersDto;
+
+    let mut handle = memory_handle();
+    let mut checks: Vec<(&str, thukit::sdk_api::SdkErrorDto)> = Vec::new();
+    checks.push((
+        "calendar_learn_terms",
+        Box::pin(handle.calendar_learn_terms()).await.unwrap_err(),
+    ));
+    checks.push((
+        "registrar_exam_course",
+        Box::pin(handle.registrar_exam_course(
+            "00000000".to_owned(),
+            "0".to_owned(),
+            "2025-2026-2".to_owned(),
+        ))
+        .await
+        .unwrap_err(),
+    ));
+    checks.push((
+        "physical_exam_result",
+        Box::pin(handle.physical_exam_result()).await.unwrap_err(),
+    ));
+    checks.push((
+        "program_completion_result",
+        Box::pin(handle.program_completion_result())
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "assessment_list_result",
+        Box::pin(handle.assessment_list_result()).await.unwrap_err(),
+    ));
+    checks.push((
+        "assessment_form_result",
+        Box::pin(handle.assessment_form_result("bad-form-ref".to_owned()))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "assessment_submit",
+        Box::pin(handle.assessment_submit(AssessmentAnswersDto {
+            reference_id: "bad-form-ref".to_owned(),
+            score: 5,
+            comment: None,
+            teachers: vec![],
+            assistants: vec![],
+        }))
+        .await
+        .unwrap_err(),
+    ));
+    checks.push((
+        "assessment_history_evaluations_json",
+        Box::pin(handle.assessment_history_evaluations_json())
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "course_score_result",
+        Box::pin(handle.course_score_result("00000000".to_owned()))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "graduate_income_result",
+        Box::pin(handle.graduate_income_result("2026-01".to_owned(), "2026-12".to_owned()))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "graduate_progress_overview_json",
+        Box::pin(handle.graduate_progress_overview_json())
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "graduate_english_transcript_json",
+        Box::pin(handle.graduate_english_transcript_json())
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "self_print_applications_json",
+        Box::pin(handle.self_print_applications_json("transcript".to_owned()))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "download_self_print_transcript_pdf",
+        Box::pin(handle.download_self_print_transcript_pdf("sq-bad".to_owned()))
+            .await
+            .unwrap_err(),
+    ));
+
+    for (name, err) in &checks {
+        assert_sdk_error_well_formed(name, err);
+    }
+}
+
+#[tokio::test]
+async fn offline_contract_course_selection_and_yuketang() {
+    let mut handle = memory_handle();
+    let mut checks: Vec<(&str, thukit::sdk_api::SdkErrorDto)> = Vec::new();
+    // Course selection: invalid stage must be rejected as invalid_input
+    let cs_err = Box::pin(handle.course_selection_selected_courses_json(
+        "invalid_stage".to_owned(),
+        "2025-2026-2".to_owned(),
+    ))
+    .await
+    .unwrap_err();
+    assert_eq!(cs_err.code, "invalid_input");
+    checks.push(("course_selection_selected_courses_json", cs_err));
+
+    let cs_wish_err = Box::pin(handle.course_selection_wish_list_json(
+        "invalid_stage".to_owned(),
+        "2025-2026-2".to_owned(),
+    ))
+    .await
+    .unwrap_err();
+    assert_eq!(cs_wish_err.code, "invalid_input");
+    checks.push(("course_selection_wish_list_json", cs_wish_err));
+
+    let cs_cat_err = Box::pin(handle.course_selection_search_catalog_json(
+        "invalid_stage".to_owned(),
+        "2025-2026-2".to_owned(),
+        None,
+        None,
+        None,
+        None,
+        None,
+        Some(1),
+    ))
+    .await
+    .unwrap_err();
+    assert_eq!(cs_cat_err.code, "invalid_input");
+    checks.push(("course_selection_search_catalog_json", cs_cat_err));
+
+    // Yuketang
+    checks.push((
+        "yuketang_user_info_json",
+        Box::pin(handle.yuketang_user_info_json()).await.unwrap_err(),
+    ));
+    checks.push((
+        "yuketang_courses_json",
+        Box::pin(handle.yuketang_courses_json()).await.unwrap_err(),
+    ));
+    checks.push((
+        "yuketang_learn_logs_json",
+        Box::pin(handle.yuketang_learn_logs_json(1, 0, 10))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "yuketang_card_detail_json",
+        Box::pin(handle.yuketang_card_detail_json(1, 1))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "yuketang_presentation_json",
+        Box::pin(handle.yuketang_presentation_json(1))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "yuketang_replay_info_json",
+        Box::pin(handle.yuketang_replay_info_json(1))
+            .await
+            .unwrap_err(),
+    ));
+
+    for (name, err) in &checks {
+        assert_sdk_error_well_formed(name, err);
+    }
+}
+
+#[tokio::test]
+async fn offline_contract_library_classroom_reserves() {
+    use thukit::sdk_api::LibraryDayDto;
+
+    let mut handle = memory_handle();
+    let mut checks: Vec<(&str, thukit::sdk_api::SdkErrorDto)> = Vec::new();
+
+    // Library seats / rooms
+    checks.push((
+        "library_floors",
+        Box::pin(handle.library_floors("bad-lib-ref".to_owned()))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "library_sections",
+        Box::pin(handle.library_sections("bad-floor-ref".to_owned(), LibraryDayDto::Today))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "library_time_windows",
+        Box::pin(handle.library_time_windows("bad-sec-ref".to_owned()))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "library_seats",
+        Box::pin(handle.library_seats("bad-win-ref".to_owned()))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "library_sockets",
+        Box::pin(handle.library_sockets("bad-avail-ref".to_owned()))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "library_reserve",
+        Box::pin(handle.library_reserve("bad-win-ref".to_owned(), "bad-seat-ref".to_owned()))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "library_cancel",
+        Box::pin(handle.library_cancel("bad-res-ref".to_owned()))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "library_room_catalog_result",
+        Box::pin(handle.library_room_catalog_result())
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "library_room_records_result",
+        Box::pin(handle.library_room_records_result(
+            "2026-01-01".to_owned(),
+            "2026-01-02".to_owned(),
+        ))
+        .await
+        .unwrap_err(),
+    ));
+    checks.push((
+        "library_room_book",
+        Box::pin(handle.library_room_book(
+            1,
+            1,
+            vec![],
+            "2026-12-20 09:00".to_owned(),
+            "2026-12-20 10:00".to_owned(),
+            "study".to_owned(),
+            None,
+            None,
+            0,
+            0,
+            0,
+        ))
+        .await
+        .unwrap_err(),
+    ));
+    checks.push((
+        "library_room_cancel_reservation",
+        Box::pin(handle.library_room_cancel_reservation("bad-uuid".to_owned(), None))
+            .await
+            .unwrap_err(),
+    ));
+
+    // Classroom & Reserves
+    checks.push((
+        "classroom_buildings",
+        Box::pin(handle.classroom_buildings()).await.unwrap_err(),
+    ));
+    checks.push((
+        "classroom_availability",
+        Box::pin(handle.classroom_availability("bad-bldg-ref".to_owned(), Some(1)))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "reserves_search_result",
+        Box::pin(handle.reserves_search_result("physics".to_owned(), 1))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "reserves_detail_result",
+        Box::pin(handle.reserves_detail_result("bad-book-ref".to_owned()))
+            .await
+            .unwrap_err(),
+    ));
+
+    for (name, err) in &checks {
+        assert_sdk_error_well_formed(name, err);
+    }
+}
+
+#[tokio::test]
+async fn offline_contract_teaching_study_room() {
+
+    let mut handle = memory_handle();
+    let mut checks: Vec<(&str, thukit::sdk_api::SdkErrorDto)> = Vec::new();
+    // Teaching study room
+    checks.push((
+        "teaching_study_room_scenes_json",
+        Box::pin(handle.teaching_study_room_scenes_json())
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "teaching_study_room_choose_sites_json",
+        Box::pin(handle.teaching_study_room_choose_sites_json("scene-1".to_owned()))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "teaching_study_room_availability_json",
+        Box::pin(handle.teaching_study_room_availability_json(
+            "scene-1".to_owned(),
+            "2026-12-20".to_owned(),
+            1,
+            10,
+        ))
+        .await
+        .unwrap_err(),
+    ));
+    checks.push((
+        "teaching_study_room_my_reservations_json",
+        Box::pin(handle.teaching_study_room_my_reservations_json(1, 10))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "teaching_study_room_history_reservations_json",
+        Box::pin(handle.teaching_study_room_history_reservations_json(
+            "2026".to_owned(),
+            "2026-01-01".to_owned(),
+            "2026-12-31".to_owned(),
+            1,
+            10,
+        ))
+        .await
+        .unwrap_err(),
+    ));
+    checks.push((
+        "teaching_study_room_add_reserve_json",
+        Box::pin(handle.teaching_study_room_add_reserve_json(
+            "scene-1".to_owned(),
+            "site-1".to_owned(),
+            "2026-12-20".to_owned(),
+            "09:00".to_owned(),
+            "10:00".to_owned(),
+            "study".to_owned(),
+            vec![],
+            None,
+        ))
+        .await
+        .unwrap_err(),
+    ));
+    checks.push((
+        "teaching_study_room_cancel_reserve_json",
+        Box::pin(handle.teaching_study_room_cancel_reserve_json("res-1".to_owned(), None))
+            .await
+            .unwrap_err(),
+    ));
+
+    for (name, err) in &checks {
+        assert_sdk_error_well_formed(name, err);
+    }
+}
+
+#[tokio::test]
+async fn offline_contract_discover_lib() {
+    let mut handle = memory_handle();
+    let mut checks: Vec<(&str, thukit::sdk_api::SdkErrorDto)> = Vec::new();
+    // Discover Lib (authenticated user endpoints)
+    checks.push((
+        "discover_lib_loans_json",
+        Box::pin(handle.discover_lib_loans_json(0, 10))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "discover_lib_loan_history_json",
+        Box::pin(handle.discover_lib_loan_history_json(0, 10))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "discover_lib_requests_json",
+        Box::pin(handle.discover_lib_requests_json())
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "discover_lib_fines_json",
+        Box::pin(handle.discover_lib_fines_json())
+            .await
+            .unwrap_err(),
+    ));
+
+    for (name, err) in &checks {
+        assert_sdk_error_well_formed(name, err);
+    }
+}
+
+#[tokio::test]
+async fn offline_contract_sports() {
+    use thukit::sdk_api::VenueReserveTimeRangeDto;
+
+    let mut handle = memory_handle();
+    let mut checks: Vec<(&str, thukit::sdk_api::SdkErrorDto)> = Vec::new();
+    // Sports
+    checks.push((
+        "sports_resources_result",
+        Box::pin(handle.sports_resources_result(
+            "3998000".to_owned(),
+            "4045681".to_owned(),
+            "2026-12-20".to_owned(),
+        ))
+        .await
+        .unwrap_err(),
+    ));
+    checks.push((
+        "sports_records_result",
+        Box::pin(handle.sports_records_result()).await.unwrap_err(),
+    ));
+    checks.push((
+        "sports_captcha",
+        Box::pin(handle.sports_captcha()).await.unwrap_err(),
+    ));
+    checks.push((
+        "sports_cancel_reservation",
+        Box::pin(handle.sports_cancel_reservation("bad-res-ref".to_owned()))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "sports_venue_period_availability_json",
+        Box::pin(handle.sports_venue_period_availability_json(
+            "scene-1".to_owned(),
+            "site-1".to_owned(),
+            "1".to_owned(),
+            "2026-12-20".to_owned(),
+            "2026-12-20".to_owned(),
+            "09:00".to_owned(),
+            "10:00".to_owned(),
+        ))
+        .await
+        .unwrap_err(),
+    ));
+    checks.push((
+        "sports_venue_history_records_json",
+        Box::pin(handle.sports_venue_history_records_json(
+            "2026".to_owned(),
+            "2026-01-01".to_owned(),
+            "2026-12-31".to_owned(),
+            1,
+            10,
+        ))
+        .await
+        .unwrap_err(),
+    ));
+    checks.push((
+        "sports_venue_add_reserve",
+        Box::pin(handle.sports_venue_add_reserve(
+            "scene-1".to_owned(),
+            None,
+            "site-1".to_owned(),
+            None,
+            "1".to_owned(),
+            vec![],
+            vec![VenueReserveTimeRangeDto {
+                start_time: "09:00".to_owned(),
+                end_time: "10:00".to_owned(),
+            }],
+            None,
+            None,
+            None,
+            None,
+            None,
+        ))
+        .await
+        .unwrap_err(),
+    ));
+    checks.push((
+        "sports_venue_cancel_reserve",
+        Box::pin(handle.sports_venue_cancel_reserve("res-1".to_owned()))
+            .await
+            .unwrap_err(),
+    ));
+
+    for (name, err) in &checks {
+        assert_sdk_error_well_formed(name, err);
+    }
+}
+
+#[tokio::test]
+async fn offline_contract_finance_card_electricity_invoice_cloud_mail() {
+    use thukit::sdk_api::{BankLedgerDto, CampusCardTransactionTypeDto};
+
+    let mut handle = memory_handle();
+    let mut checks: Vec<(&str, thukit::sdk_api::SdkErrorDto)> = Vec::new();
+
+    // Campus card & electricity
+    checks.push((
+        "campus_card_transactions",
+        Box::pin(handle.campus_card_transactions(
+            "2026-12-01".to_owned(),
+            "2026-12-15".to_owned(),
+            CampusCardTransactionTypeDto::Any,
+        ))
+        .await
+        .unwrap_err(),
+    ));
+    checks.push((
+        "campus_card_submit_password",
+        Box::pin(handle.campus_card_submit_password("000000".to_owned()))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "campus_card_report_loss",
+        Box::pin(handle.campus_card_report_loss("000000".to_owned()))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "campus_card_cancel_loss",
+        Box::pin(handle.campus_card_cancel_loss("000000".to_owned()))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "campus_card_change_transaction_password",
+        Box::pin(
+            handle.campus_card_change_transaction_password("000000".to_owned(), "111111".to_owned()),
+        )
+        .await
+        .unwrap_err(),
+    ));
+    checks.push((
+        "campus_card_modify_spending_limit",
+        Box::pin(handle.campus_card_modify_spending_limit("000000".to_owned(), 5000, 10000))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "campus_card_top_up_from_bank",
+        Box::pin(handle.campus_card_top_up_from_bank(1000))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "electricity_payment_history",
+        Box::pin(handle.electricity_payment_history())
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "electricity_reset_home_password",
+        Box::pin(handle.electricity_reset_home_password("123456".to_owned()))
+            .await
+            .unwrap_err(),
+    ));
+
+    // Bank & Invoice
+    checks.push((
+        "bank_payment_ledger_result",
+        Box::pin(handle.bank_payment_ledger_result(BankLedgerDto::Main))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "bank_tuition_payment_info_json",
+        Box::pin(handle.bank_tuition_payment_info_json())
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "bank_account_info_json",
+        Box::pin(handle.bank_account_info_json()).await.unwrap_err(),
+    ));
+    checks.push((
+        "bank_dorm_fee_info_json",
+        Box::pin(handle.bank_dorm_fee_info_json()).await.unwrap_err(),
+    ));
+    checks.push((
+        "bank_stipend_aid_query_json",
+        Box::pin(handle.bank_stipend_aid_query_json())
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "bank_graduate_income_summary_json",
+        Box::pin(handle.bank_graduate_income_summary_json())
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "bank_medical_insurance_info_json",
+        Box::pin(handle.bank_medical_insurance_info_json())
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "invoice_list_result",
+        Box::pin(handle.invoice_list_result(1)).await.unwrap_err(),
+    ));
+    checks.push((
+        "invoice_document_result",
+        Box::pin(handle.invoice_document_result("bad-inv-ref".to_owned()))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "invoice_list_detailed_json",
+        Box::pin(handle.invoice_list_detailed_json(1))
+            .await
+            .unwrap_err(),
+    ));
+
+    for (name, err) in &checks {
+        assert_sdk_error_well_formed(name, err);
+    }
+}
+
+#[tokio::test]
+async fn offline_contract_cloud() {
+    let mut handle = memory_handle();
+    // Cloud: auth_mode="token" with missing auth_token must fail offline with invalid_input
+    let bad_mode = Some("token".to_owned());
+    let cloud_checks: Vec<(&str, thukit::sdk_api::SdkErrorDto)> = vec![
+        (
+            "cloud_server_info_json",
+            Box::pin(handle.cloud_server_info_json(bad_mode.clone(), None))
+                .await
+                .unwrap_err(),
+        ),
+        (
+            "cloud_repos_json",
+            Box::pin(handle.cloud_repos_json(bad_mode.clone(), None))
+                .await
+                .unwrap_err(),
+        ),
+        (
+            "cloud_list_dir_json",
+            Box::pin(handle.cloud_list_dir_json(
+                "repo-1".to_owned(),
+                "/".to_owned(),
+                bad_mode.clone(),
+                None,
+            ))
+            .await
+            .unwrap_err(),
+        ),
+        (
+            "cloud_search_files_json",
+            Box::pin(handle.cloud_search_files_json(
+                "notes".to_owned(),
+                None,
+                Some(1),
+                Some(10),
+                bad_mode.clone(),
+                None,
+            ))
+            .await
+            .unwrap_err(),
+        ),
+        (
+            "cloud_download_link",
+            Box::pin(handle.cloud_download_link(
+                "repo-1".to_owned(),
+                "/a.txt".to_owned(),
+                false,
+                bad_mode.clone(),
+                None,
+            ))
+            .await
+            .unwrap_err(),
+        ),
+        (
+            "cloud_share_links_json",
+            Box::pin(handle.cloud_share_links_json(None, None, bad_mode.clone(), None))
+                .await
+                .unwrap_err(),
+        ),
+        (
+            "cloud_create_dir_json",
+            Box::pin(handle.cloud_create_dir_json(
+                "repo-1".to_owned(),
+                "/new".to_owned(),
+                bad_mode.clone(),
+                None,
+                None,
+            ))
+            .await
+            .unwrap_err(),
+        ),
+        (
+            "cloud_delete_dir_json",
+            Box::pin(handle.cloud_delete_dir_json(
+                "repo-1".to_owned(),
+                "/old".to_owned(),
+                bad_mode.clone(),
+                None,
+                None,
+            ))
+            .await
+            .unwrap_err(),
+        ),
+        (
+            "cloud_delete_file_json",
+            Box::pin(handle.cloud_delete_file_json(
+                "repo-1".to_owned(),
+                "/a.txt".to_owned(),
+                bad_mode.clone(),
+                None,
+                None,
+            ))
+            .await
+            .unwrap_err(),
+        ),
+        (
+            "cloud_rename_entry_json",
+            Box::pin(handle.cloud_rename_entry_json(
+                "repo-1".to_owned(),
+                "/a.txt".to_owned(),
+                "b.txt".to_owned(),
+                false,
+                bad_mode.clone(),
+                None,
+                None,
+            ))
+            .await
+            .unwrap_err(),
+        ),
+        (
+            "cloud_get_upload_link",
+            Box::pin(handle.cloud_get_upload_link(
+                "repo-1".to_owned(),
+                "/".to_owned(),
+                bad_mode.clone(),
+                None,
+                None,
+            ))
+            .await
+            .unwrap_err(),
+        ),
+        (
+            "cloud_upload_file_bytes_json",
+            Box::pin(handle.cloud_upload_file_bytes_json(
+                "https://cloud.tsinghua.edu.cn/upload".to_owned(),
+                "/".to_owned(),
+                "a.txt".to_owned(),
+                vec![1, 2, 3],
+                false,
+                bad_mode.clone(),
+                None,
+                None,
+            ))
+            .await
+            .unwrap_err(),
+        ),
+        (
+            "cloud_create_share_link_json",
+            Box::pin(handle.cloud_create_share_link_json(
+                "repo-1".to_owned(),
+                "/a.txt".to_owned(),
+                None,
+                None,
+                None,
+                None,
+                None,
+                bad_mode.clone(),
+                None,
+                None,
+            ))
+            .await
+            .unwrap_err(),
+        ),
+        (
+            "cloud_delete_share_link_json",
+            Box::pin(handle.cloud_delete_share_link_json(
+                "tok".to_owned(),
+                bad_mode.clone(),
+                None,
+                None,
+            ))
+            .await
+            .unwrap_err(),
+        ),
+        (
+            "cloud_inspect_sync_diff_json",
+            Box::pin(handle.cloud_inspect_sync_diff_json(
+                "/tmp/thukit_nonexistent_sync".to_owned(),
+                None,
+                bad_mode.clone(),
+                None,
+            ))
+            .await
+            .unwrap_err(),
+        ),
+        (
+            "cloud_push_sync_json",
+            Box::pin(handle.cloud_push_sync_json(
+                "/tmp/thukit_nonexistent_sync".to_owned(),
+                None,
+                vec![],
+                bad_mode.clone(),
+                None,
+                None,
+            ))
+            .await
+            .unwrap_err(),
+        ),
+        (
+            "cloud_pull_sync_json",
+            Box::pin(handle.cloud_pull_sync_json(
+                "/tmp/thukit_nonexistent_sync".to_owned(),
+                None,
+                vec![],
+                bad_mode,
+                None,
+            ))
+            .await
+            .unwrap_err(),
+        ),
+    ];
+    for (name, err) in &cloud_checks {
+        assert_eq!(err.code, "invalid_input", "{name}: expected invalid_input");
+        assert_sdk_error_well_formed(name, err);
+    }
+}
+
+#[tokio::test]
+async fn offline_contract_mail() {
+    let mut handle = memory_handle();
+    let mut checks: Vec<(&str, thukit::sdk_api::SdkErrorDto)> = Vec::new();
+    // Mail (empty sid without signed-in session must fail closed offline)
+    checks.push((
+        "mail_folders_json",
+        Box::pin(handle.mail_folders_json(String::new()))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "mail_messages_json",
+        Box::pin(handle.mail_messages_json(String::new(), 1, 0, 10))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "mail_read_message_json",
+        Box::pin(handle.mail_read_message_json(String::new(), "mid-1".to_owned(), false))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "mail_compose_and_send_json",
+        Box::pin(handle.mail_compose_and_send_json(
+            String::new(),
+            None,
+            vec!["a@example.com".to_owned()],
+            vec![],
+            vec![],
+            "subj".to_owned(),
+            "body".to_owned(),
+            false,
+            None,
+        ))
+        .await
+        .unwrap_err(),
+    ));
+    checks.push((
+        "mail_save_draft_json",
+        Box::pin(handle.mail_save_draft_json(
+            String::new(),
+            None,
+            vec![],
+            vec![],
+            vec![],
+            "subj".to_owned(),
+            "body".to_owned(),
+            false,
+            None,
+        ))
+        .await
+        .unwrap_err(),
+    ));
+    checks.push((
+        "mail_mark_read_json",
+        Box::pin(handle.mail_mark_read_json(String::new(), vec!["mid-1".to_owned()], true))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "mail_mark_flagged_json",
+        Box::pin(handle.mail_mark_flagged_json(String::new(), vec!["mid-1".to_owned()], true))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "mail_move_messages_json",
+        Box::pin(handle.mail_move_messages_json(String::new(), vec!["mid-1".to_owned()], 1))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "mail_delete_messages_json",
+        Box::pin(handle.mail_delete_messages_json(String::new(), vec!["mid-1".to_owned()], false))
+            .await
+            .unwrap_err(),
+    ));
+
+    for (name, err) in &checks {
+        assert_sdk_error_well_formed(name, err);
+    }
+}
+
+#[tokio::test]
+async fn offline_contract_auth_and_self_service() {
+    use thukit::sdk_api::SecondFactorMethodDto;
+
+    let mut handle = memory_handle();
+    let mut checks: Vec<(&str, thukit::sdk_api::SdkErrorDto)> = Vec::new();
+
+    // Auth / Self-Service / Service Hall / News
+    let reval_status = Box::pin(handle.identity_revalidate_restored_session())
+        .await
+        .expect("identity_revalidate_restored_session when signed out must return SignedOut status");
+    assert_eq!(reval_status.identity.state, AccountStateDto::SignedOut);
+    checks.push((
+        "send_identity_code",
+        Box::pin(handle.send_identity_code(SecondFactorMethodDto::Sms))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "submit_identity_code",
+        Box::pin(handle.submit_identity_code(SecondFactorMethodDto::Sms, "123456".to_owned()))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "self_service_account",
+        Box::pin(handle.self_service_account()).await.unwrap_err(),
+    ));
+    checks.push((
+        "self_service_online_devices",
+        Box::pin(handle.self_service_online_devices())
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "self_service_usage",
+        Box::pin(handle.self_service_usage()).await.unwrap_err(),
+    ));
+    checks.push((
+        "self_service_disconnect_device",
+        Box::pin(handle.self_service_disconnect_device("bad-dev-ref".to_owned()))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "start_saved_self_service_login",
+        Box::pin(handle.start_saved_self_service_login("nobody".to_owned()))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "refresh_self_service_captcha",
+        Box::pin(handle.refresh_self_service_captcha())
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "submit_self_service_captcha",
+        Box::pin(handle.submit_self_service_captcha("abcd".to_owned(), None))
+            .await
+            .unwrap_err(),
+    ));
+    for (name, err) in &checks {
+        assert_sdk_error_well_formed(name, err);
+    }
+}
+
+#[tokio::test]
+async fn offline_contract_service_hall_and_news() {
+    use thukit::sdk_api::{ServiceHallReadPolicyDto, ServiceHallTaskViewDto};
+
+    let mut handle = memory_handle();
+    let mut checks: Vec<(&str, thukit::sdk_api::SdkErrorDto)> = Vec::new();
+    checks.push((
+        "service_hall_pending",
+        Box::pin(handle.service_hall_pending(ServiceHallReadPolicyDto::CacheOnly))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "service_hall_services",
+        Box::pin(handle.service_hall_services(ServiceHallReadPolicyDto::CacheOnly))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "service_hall_tasks",
+        Box::pin(handle.service_hall_tasks(
+            ServiceHallTaskViewDto::Completed,
+            ServiceHallReadPolicyDto::CacheOnly,
+        ))
+        .await
+        .unwrap_err(),
+    ));
+    checks.push((
+        "service_hall_phase_details",
+        Box::pin(handle.service_hall_phase_details(
+            "bad-task-ref".to_owned(),
+            ServiceHallReadPolicyDto::CacheOnly,
+        ))
+        .await
+        .unwrap_err(),
+    ));
+    checks.push((
+        "news_articles",
+        Box::pin(handle.news_articles(1, 10, None, None, ReadPolicyDto::CacheOnly))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "news_search",
+        Box::pin(handle.news_search(1, "清华".to_owned(), None, false, ReadPolicyDto::CacheOnly))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "news_article",
+        Box::pin(handle.news_article("bad-art-ref".to_owned(), ReadPolicyDto::CacheOnly))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "news_favorites",
+        Box::pin(handle.news_favorites()).await.unwrap_err(),
+    ));
+    checks.push((
+        "news_subscriptions",
+        Box::pin(handle.news_subscriptions()).await.unwrap_err(),
+    ));
+    checks.push((
+        "news_subscription_articles",
+        Box::pin(handle.news_subscription_articles("bad-sub-ref".to_owned(), 1))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "news_add_favorite",
+        Box::pin(handle.news_add_favorite("bad-art-ref".to_owned()))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "news_remove_favorite",
+        Box::pin(handle.news_remove_favorite("bad-art-ref".to_owned()))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "news_add_subscription",
+        Box::pin(handle.news_add_subscription(None, None, Some("kw".to_owned())))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "news_remove_subscription",
+        Box::pin(handle.news_remove_subscription("bad-sub-ref".to_owned()))
+            .await
+            .unwrap_err(),
+    ));
+
+    for (name, err) in &checks {
+        assert_sdk_error_well_formed(name, err);
+    }
+}
+
+#[tokio::test]
+async fn offline_contract_info_portal_part1() {
+    let mut handle = memory_handle();
+    let mut checks: Vec<(&str, thukit::sdk_api::SdkErrorDto)> = Vec::new();
+    // Hall invalid channel parameter validation
+    let hall_err = Box::pin(handle.hall_recent_events_json("not_a_channel".to_owned(), 5))
+        .await
+        .unwrap_err();
+    assert_eq!(hall_err.code, "invalid_input");
+    checks.push(("hall_recent_events_json", hall_err));
+
+    // Info portal read/write/preference/zhjw endpoints (unauthenticated must fail closed offline)
+    checks.push((
+        "info_portal_messages_json",
+        Box::pin(handle.info_portal_messages_json(false, 1))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "info_portal_message_detail_json",
+        Box::pin(handle.info_portal_message_detail_json("msg-1".to_owned()))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "mark_info_portal_message_read",
+        Box::pin(handle.mark_info_portal_message_read("msg-1".to_owned()))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "info_workbench_apps_json",
+        Box::pin(handle.info_workbench_apps_json())
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "info_login_logs_json",
+        Box::pin(handle.info_login_logs_json()).await.unwrap_err(),
+    ));
+    checks.push((
+        "info_events_json",
+        Box::pin(handle.info_events_json(None, None, 1))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "info_event_filters_json",
+        Box::pin(handle.info_event_filters_json())
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "info_event_detail_json",
+        Box::pin(handle.info_event_detail_json("ev-1".to_owned()))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "search_info_events_json",
+        Box::pin(handle.search_info_events_json("讲座".to_owned(), "all".to_owned(), 1))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "set_info_event_favorite",
+        Box::pin(handle.set_info_event_favorite("ev-1".to_owned(), true))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "info_favorite_events_json",
+        Box::pin(handle.info_favorite_events_json(false, 1))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "info_portal_app_filters_json",
+        Box::pin(handle.info_portal_app_filters_json())
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "info_portal_apps_all_json",
+        Box::pin(handle.info_portal_apps_all_json())
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "search_info_portal_apps_json",
+        Box::pin(handle.search_info_portal_apps_json("选课".to_owned(), 1))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "set_info_portal_app_favorite",
+        Box::pin(handle.set_info_portal_app_favorite("app-1".to_owned(), true))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "info_search_suggestions_json",
+        Box::pin(handle.info_search_suggestions_json(Some("清华".to_owned())))
+            .await
+            .unwrap_err(),
+    ));
+    for (name, err) in &checks {
+        assert_sdk_error_well_formed(name, err);
+    }
+}
+
+#[tokio::test]
+async fn offline_contract_info_portal_part2() {
+    let mut handle = memory_handle();
+    let mut checks: Vec<(&str, thukit::sdk_api::SdkErrorDto)> = Vec::new();
+    checks.push((
+        "info_workbench_todos_more_json",
+        Box::pin(handle.info_workbench_todos_more_json())
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "info_workbench_todos_done_json",
+        Box::pin(handle.info_workbench_todos_done_json(1))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "info_workbench_favorite_departments_json",
+        Box::pin(handle.info_workbench_favorite_departments_json())
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "clear_info_workbench_todo_cache",
+        Box::pin(handle.clear_info_workbench_todo_cache())
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "update_info_workbench_favorite_sort",
+        Box::pin(handle.update_info_workbench_favorite_sort(vec!["id1".to_owned()]))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "info_events_month_calendar_json",
+        Box::pin(handle.info_events_month_calendar_json(2026, 12))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "info_events_day_json",
+        Box::pin(handle.info_events_day_json("2026-12-16".to_owned()))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "info_subscribed_events_json",
+        Box::pin(handle.info_subscribed_events_json(false, 1))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "info_event_subscription_rules_json",
+        Box::pin(handle.info_event_subscription_rules_json())
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "add_info_event_subscription_json",
+        Box::pin(handle.add_info_event_subscription_json(None, None, Some("学术".to_owned())))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "delete_info_event_subscription",
+        Box::pin(handle.delete_info_event_subscription("rule-1".to_owned()))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "set_info_event_like",
+        Box::pin(handle.set_info_event_like("ev-1".to_owned(), true))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "set_info_portal_app_like",
+        Box::pin(handle.set_info_portal_app_like("app-1".to_owned(), true))
+            .await
+            .unwrap_err(),
+    ));
+    for (name, err) in &checks {
+        assert_sdk_error_well_formed(name, err);
+    }
+}
+
+#[tokio::test]
+async fn offline_contract_info_portal_part3a() {
+    let mut handle = memory_handle();
+    let mut checks: Vec<(&str, thukit::sdk_api::SdkErrorDto)> = Vec::new();
+    checks.push((
+        "info_portal_apps_json",
+        Box::pin(handle.info_portal_apps_json(None, None, None, 1, 10))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "info_portal_suggested_apps_json",
+        Box::pin(handle.info_portal_suggested_apps_json())
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "info_portal_self_favorite_app_ids",
+        Box::pin(handle.info_portal_self_favorite_app_ids())
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "info_unified_search_counts_json",
+        Box::pin(handle.info_unified_search_counts_json("清华".to_owned()))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "info_unified_search_json",
+        Box::pin(handle.info_unified_search_json("清华".to_owned(), 1, 10))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "info_department_service_items_json",
+        Box::pin(handle.info_department_service_items_json("100".to_owned()))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "search_info_department_service_items_json",
+        Box::pin(handle.search_info_department_service_items_json("证明".to_owned()))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "info_service_hall_list_json",
+        Box::pin(handle.info_service_hall_list_json(1, 10, None, None, None, None, None, None))
+            .await
+            .unwrap_err(),
+    ));
+    for (name, err) in &checks {
+        assert_sdk_error_well_formed(name, err);
+    }
+}
+
+#[tokio::test]
+async fn offline_contract_info_portal_part3b() {
+    let mut handle = memory_handle();
+    let mut checks: Vec<(&str, thukit::sdk_api::SdkErrorDto)> = Vec::new();
+    checks.push((
+        "info_service_hall_init_codes_json",
+        Box::pin(handle.info_service_hall_init_codes_json())
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "info_service_hall_common_list_json",
+        Box::pin(handle.info_service_hall_common_list_json())
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "info_service_hall_favorites_list_json",
+        Box::pin(handle.info_service_hall_favorites_list_json())
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "info_department_directory_json",
+        Box::pin(handle.info_department_directory_json())
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "campus_headlines_json",
+        Box::pin(handle.campus_headlines_json()).await.unwrap_err(),
+    ));
+    checks.push((
+        "student_news_channels_json",
+        Box::pin(handle.student_news_channels_json())
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "set_info_news_like",
+        Box::pin(handle.set_info_news_like("xx-1".to_owned(), true))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "info_official_school_calendar_json",
+        Box::pin(handle.info_official_school_calendar_json())
+            .await
+            .unwrap_err(),
+    ));
+    for (name, err) in &checks {
+        assert_sdk_error_well_formed(name, err);
+    }
+}
+
+#[tokio::test]
+async fn offline_contract_info_portal_part4_zhjw_and_prefs() {
+    let mut handle = memory_handle();
+    let mut checks: Vec<(&str, thukit::sdk_api::SdkErrorDto)> = Vec::new();
+    checks.push((
+        "info_all_completed_grades_json",
+        Box::pin(handle.info_all_completed_grades_json())
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "info_student_status_info_json",
+        Box::pin(handle.info_student_status_info_json())
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "info_student_photo_bytes",
+        Box::pin(handle.info_student_photo_bytes())
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "info_open_office_hours_json",
+        Box::pin(handle.info_open_office_hours_json())
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "info_cet_ticket_info_json",
+        Box::pin(handle.info_cet_ticket_info_json())
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "info_major_training_plan_json",
+        Box::pin(handle.info_major_training_plan_json())
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "info_thesis_review_status_json",
+        Box::pin(handle.info_thesis_review_status_json())
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "info_thesis_defense_info_json",
+        Box::pin(handle.info_thesis_defense_info_json())
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "info_graduation_pre_apply_status_json",
+        Box::pin(handle.info_graduation_pre_apply_status_json())
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "info_graduation_clearance_status_json",
+        Box::pin(handle.info_graduation_clearance_status_json())
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "info_set_profile_preference",
+        Box::pin(handle.info_set_profile_preference("lang".to_owned(), "zh".to_owned()))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "info_set_portal_language",
+        Box::pin(handle.info_set_portal_language("zh".to_owned()))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "resolve_info_app_redirect_url",
+        Box::pin(handle.resolve_info_app_redirect_url("app-1".to_owned()))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "download_info_news_attachment",
+        Box::pin(handle.download_info_news_attachment("file-1".to_owned()))
+            .await
+            .unwrap_err(),
+    ));
+
+    for (name, err) in &checks {
+        assert_sdk_error_well_formed(name, err);
+    }
+}

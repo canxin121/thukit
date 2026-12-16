@@ -268,6 +268,19 @@ pub struct LibraryRoomCatalog {
     pub kinds: Vec<LibraryRoomKind>,
 }
 
+impl LibraryRoom {
+    /// Infers minimum required users from room/kind names (e.g. `"单人"`, `"1人"`, `"2人"`, `"3-6人"`).
+    pub fn inferred_min_users(&self, kind_name: &str) -> Option<u32> {
+        infer_min_users_from_labels(&self.name, kind_name)
+    }
+
+    /// Returns `true` when this room is eligible for single-user reservation
+    /// (inferred minimum users is `<= 1`, or labeled as single/personal study room).
+    pub fn is_single_user_eligible(&self, kind_name: &str) -> bool {
+        self.inferred_min_users(kind_name).is_some_and(|n| n <= 1)
+    }
+}
+
 impl LibraryRoomCatalog {
     pub fn is_empty(&self) -> bool {
         self.kinds.iter().all(|kind| kind.rooms.is_empty())
@@ -276,6 +289,74 @@ impl LibraryRoomCatalog {
     /// The number of reservable devices in the catalogue.
     pub fn room_count(&self) -> usize {
         self.kinds.iter().map(|kind| kind.rooms.len()).sum()
+    }
+
+    /// Filters rooms in the catalogue that are eligible for single-user booking.
+    pub fn single_user_rooms(&self) -> Vec<(&LibraryRoomKind, &LibraryRoom)> {
+        let mut out = Vec::new();
+        for kind in &self.kinds {
+            for room in &kind.rooms {
+                if room.is_single_user_eligible(&kind.kind_name) {
+                    out.push((kind, room));
+                }
+            }
+        }
+        out
+    }
+}
+
+/// Extended study-room metadata preserving backward-compatible [`LibraryRoom`]
+/// fields while exposing optional user-count lower/upper bounds and capacity.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct LibraryRoomDetail {
+    pub device_id: u64,
+    pub name: String,
+    pub min_reserve_minutes: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_users: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_users: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capacity: Option<u32>,
+}
+
+impl LibraryRoomDetail {
+    /// Returns `true` when `min_users` is explicitly `<= 1`, or when `min_users`
+    /// is absent and `capacity == Some(1)`.
+    pub fn is_single_user_eligible(&self) -> bool {
+        if let Some(min_u) = self.min_users {
+            return min_u <= 1;
+        }
+        self.capacity.is_some_and(|cap| cap <= 1)
+    }
+}
+
+/// Extended room kind containing [`LibraryRoomDetail`] entries.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct LibraryRoomKindDetail {
+    pub kind_id: u64,
+    pub kind_name: String,
+    pub rooms: Vec<LibraryRoomDetail>,
+}
+
+/// Extended catalogue preserving user-count bounds (`min_users` / `capacity`)
+/// for single-user study room filtering.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct LibraryRoomCatalogDetail {
+    pub kinds: Vec<LibraryRoomKindDetail>,
+}
+
+impl LibraryRoomCatalogDetail {
+    pub fn single_user_rooms(&self) -> Vec<(&LibraryRoomKindDetail, &LibraryRoomDetail)> {
+        let mut out = Vec::new();
+        for kind in &self.kinds {
+            for room in &kind.rooms {
+                if room.is_single_user_eligible() {
+                    out.push((kind, room));
+                }
+            }
+        }
+        out
     }
 }
 
@@ -601,6 +682,16 @@ impl LibraryRoomAdapter {
             value,
             proof: self.business_proof(LibraryRoomOperation::ReadCatalog),
         })
+    }
+
+    /// Reads the room catalogue including optional `min_users` / `max_users` / `capacity`
+    /// attributes for single-user study room filtering.
+    pub async fn read_catalog_detailed(
+        &self,
+    ) -> Result<LibraryRoomCatalogDetail, LibraryRoomAdapterError> {
+        let plan = self.profile.catalog_request();
+        let body = self.get(&plan).await?;
+        parse_library_room_catalog_detailed_json(&body).map_err(map_parse_error)
     }
 
     /// Returns CAB's next Identity address from its fixed `auth/address`
@@ -947,6 +1038,132 @@ fn parse_kind(
     })
 }
 
+fn optional_u32_field(
+    object: &serde_json::Map<String, serde_json::Value>,
+    keys: &[&str],
+) -> Option<u32> {
+    keys.iter().find_map(|key| {
+        object.get(*key).and_then(|value| {
+            value
+                .as_u64()
+                .and_then(|n| u32::try_from(n).ok())
+                .or_else(|| {
+                    value
+                        .as_str()
+                        .and_then(|s| s.trim().parse::<u32>().ok())
+                })
+        })
+    })
+}
+
+fn infer_min_users_from_labels(room_name: &str, kind_name: &str) -> Option<u32> {
+    let combined = format!("{kind_name} {room_name}");
+    if combined.contains("单人")
+        || combined.contains("个人")
+        || combined.contains("1人")
+        || combined.contains("一人")
+    {
+        return Some(1);
+    }
+    let chars: Vec<char> = combined.chars().collect();
+    for i in 0..chars.len() {
+        if chars[i] == '人' && i > 0 {
+            let mut j = i;
+            while j > 0 && chars[j - 1].is_ascii_digit() {
+                j -= 1;
+            }
+            if j == i {
+                continue;
+            }
+            let right_num: Option<u32> = chars[j..i].iter().collect::<String>().parse().ok();
+            if j > 0 && matches!(chars[j - 1], '-' | '~' | '～' | '至' | '—') {
+                let sep_idx = j - 1;
+                let mut k = sep_idx;
+                while k > 0 && chars[k - 1].is_ascii_digit() {
+                    k -= 1;
+                }
+                if k < sep_idx {
+                    if let Ok(left_num) = chars[k..sep_idx].iter().collect::<String>().parse::<u32>() {
+                        if left_num > 0 {
+                            return Some(left_num);
+                        }
+                    }
+                }
+            }
+            if let Some(n) = right_num.filter(|&n| n > 0) {
+                return Some(n);
+            }
+        }
+    }
+    None
+}
+
+/// Parses the room catalogue while preserving optional `min_users` / `max_users`
+/// / `capacity` fields (with name-based fallback inference for `min_users`).
+pub fn parse_library_room_catalog_detailed_json(
+    body: &str,
+) -> Result<LibraryRoomCatalogDetail, LibraryRoomParseError> {
+    let data = envelope(body)?;
+    let kinds_json = data.as_array().ok_or(LibraryRoomParseError::Malformed {
+        context: "catalogue is not a list",
+    })?;
+    if kinds_json.len() > MAX_KINDS {
+        return Err(LibraryRoomParseError::TooManyEntries);
+    }
+    let mut kinds = Vec::with_capacity(kinds_json.len());
+    for (index, entry) in kinds_json.iter().enumerate() {
+        let object = entry
+            .as_object()
+            .ok_or(LibraryRoomParseError::Malformed { context: "kind" })?;
+        let kind_id = positive_id(object.get("kindId"), index)?;
+        let kind_name = required_text(object.get("kindName"), index)?;
+        let rooms_json = object
+            .get("roomInfos")
+            .and_then(serde_json::Value::as_array)
+            .ok_or(LibraryRoomParseError::MissingField { row: index })?;
+        if rooms_json.len() > MAX_ROOMS_PER_KIND {
+            return Err(LibraryRoomParseError::TooManyEntries);
+        }
+        let mut rooms = Vec::with_capacity(rooms_json.len());
+        for room in rooms_json {
+            let room = room
+                .as_object()
+                .ok_or(LibraryRoomParseError::Malformed { context: "room" })?;
+            let device_id = positive_id(room.get("devId"), index)?;
+            let name = required_text(room.get("devName"), index)?;
+            let min_reserve_minutes = positive_id(room.get("minResvTime"), index)?;
+            let min_users = optional_u32_field(
+                room,
+                &["minUser", "minUsers", "minPeople", "minPerson", "minNum"],
+            )
+            .or_else(|| infer_min_users_from_labels(&name, &kind_name));
+            let max_users = optional_u32_field(
+                room,
+                &["maxUser", "maxUsers", "maxPeople", "maxPerson", "maxNum"],
+            );
+            let capacity = optional_u32_field(
+                room,
+                &["capacity", "seatCount", "seatNum", "maxSeat"],
+            )
+            .or(max_users);
+            rooms.push(LibraryRoomDetail {
+                device_id,
+                name,
+                min_reserve_minutes,
+                min_users,
+                max_users,
+                capacity,
+            });
+        }
+        kinds.push(LibraryRoomKindDetail {
+            kind_id,
+            kind_name,
+            rooms,
+        });
+    }
+    Ok(LibraryRoomCatalogDetail { kinds })
+}
+
 /// Parses the account's own reservation list.
 pub fn parse_library_room_records_json(
     body: &str,
@@ -1232,5 +1449,52 @@ fn hex_value(value: u8) -> Option<u8> {
         b'a'..=b'f' => Some(value - b'a' + 10),
         b'A'..=b'F' => Some(value - b'A' + 10),
         _ => None,
+    }
+}
+
+
+#[cfg(test)]
+mod single_user_filter_tests {
+    use super::*;
+
+    #[test]
+    fn parses_min_users_and_capacity_for_single_user_filtering() {
+        let json = r#"{
+            "code": 0,
+            "data": [
+                {
+                    "kindId": 10,
+                    "kindName": "单人研读间",
+                    "roomInfos": [
+                        {"devId": 1001, "devName": "北馆G层单人研读间01", "minResvTime": 60, "minUser": 1, "maxUser": 1, "capacity": 1}
+                    ]
+                },
+                {
+                    "kindId": 20,
+                    "kindName": "多人研读间",
+                    "roomInfos": [
+                        {"devId": 2001, "devName": "北馆3层3-6人研读间01", "minResvTime": 60, "minUser": 3, "maxUser": 6},
+                        {"devId": 2002, "devName": "北馆2层1人研修间02", "minResvTime": 60}
+                    ]
+                }
+            ]
+        }"#;
+
+        let detailed = parse_library_room_catalog_detailed_json(json).expect("detailed catalog");
+        let single = detailed.single_user_rooms();
+        assert_eq!(single.len(), 2);
+        assert_eq!(single[0].1.device_id, 1001);
+        assert_eq!(single[0].1.min_users, Some(1));
+        assert_eq!(single[0].1.capacity, Some(1));
+        assert_eq!(single[1].1.device_id, 2002);
+        assert_eq!(single[1].1.min_users, Some(1));
+
+        let basic = parse_library_room_catalog_json(json).expect("basic catalog");
+        assert_eq!(basic.single_user_rooms().len(), 2);
+        assert_eq!(
+            basic.kinds[1].rooms[0].inferred_min_users(&basic.kinds[1].kind_name),
+            Some(3)
+        );
+        assert!(!basic.kinds[1].rooms[0].is_single_user_eligible(&basic.kinds[1].kind_name));
     }
 }

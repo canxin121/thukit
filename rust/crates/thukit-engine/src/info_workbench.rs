@@ -2141,26 +2141,102 @@ pub fn parse_common_services_list(
     const CTX: &str = "common_services_list";
     let root = parse_json_envelope(body, CTX, MAX_WORKBENCH_RESPONSE_BYTES)?;
     let rows = require_object_array(&root, CTX)?;
+    const GROUP_ARRAY_KEYS: &[&str] = &[
+        "children",
+        "list",
+        "yyfwList",
+        "appList",
+        "items",
+        "dataList",
+        "resultList",
+        "rows",
+        "yyfwxxList",
+        "fwList",
+        "apps",
+        "data",
+    ];
     let is_grouped = rows.iter().any(|v| {
-        v.as_object()
-            .and_then(|o| o.get("children"))
-            .is_some_and(Value::is_array)
+        v.as_object().is_some_and(|o| {
+            !o.contains_key("yyfwmc")
+                && (GROUP_ARRAY_KEYS
+                    .iter()
+                    .any(|k| o.get(*k).is_some_and(|val| val.is_array() || val.is_null()))
+                    || o.values().any(Value::is_array))
+        })
     });
     if !is_grouped {
-        return parse_workbench_apps(body);
+        if let Ok(flat) = parse_workbench_apps(body) {
+            return Ok(flat);
+        }
+        // Fallback for flat rows that use alternate title/name keys (e.g. fwmc/sxmc/mc/title/name).
+        let mut apps = Vec::new();
+        for (index, item_val) in rows.iter().enumerate() {
+            let Some(row) = item_val.as_object() else {
+                continue;
+            };
+            let Some(name) = ["yyfwmc", "sxmc", "fwmc", "mc", "name", "title", "fzmc"]
+                .iter()
+                .find_map(|k| {
+                    row.get(*k)
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                })
+                .map(str::to_owned)
+            else {
+                continue;
+            };
+            let favorite_id = optional_indexed_string(row, index, "scid", CTX)?;
+            let mut yyfw_id = optional_indexed_string(row, index, "yyfwid", CTX)?;
+            if yyfw_id.is_empty() {
+                if let Some(id_val) = row
+                    .get("id")
+                    .or_else(|| row.get("fzid"))
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    yyfw_id = id_val.to_owned();
+                }
+            }
+            let name_en = optional_indexed_string(row, index, "yyfwywmc", CTX)?;
+            let category = optional_indexed_string(row, index, "fwlbmc", CTX)?;
+            let department = optional_indexed_string(row, index, "fzbmmc", CTX)?;
+            let url = optional_indexed_string(row, index, "url", CTX)?;
+            let mobile_friendly = parse_optional_bool_flag(row, index, "sbsp", CTX)?;
+            apps.push(InfoWorkbenchApp {
+                favorite_id,
+                yyfw_id,
+                name,
+                name_en,
+                category,
+                department,
+                url,
+                mobile_friendly,
+            });
+        }
+        return Ok(apps);
     }
     let mut apps = Vec::new();
     for group in rows {
         let Some(group_obj) = group.as_object() else {
             continue;
         };
-        let group_title = group_obj
-            .get("title")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
+        let group_title = ["title", "fwlbmc", "flmc", "fzmc", "groupName", "mc", "name"]
+            .iter()
+            .find_map(|k| {
+                group_obj
+                    .get(*k)
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+            })
             .map(str::to_owned);
-        let Some(children) = group_obj.get("children").and_then(Value::as_array) else {
+        let Some(children) = GROUP_ARRAY_KEYS
+            .iter()
+            .find_map(|k| group_obj.get(*k).and_then(Value::as_array))
+            .or_else(|| group_obj.values().find_map(Value::as_array))
+        else {
             continue;
         };
         for (index, child_val) in children.iter().enumerate() {
@@ -2338,7 +2414,7 @@ pub async fn fetch_favorite_apps_grouped(
         .map_err(|err| InfoWorkbenchError::Session {
             message: err.to_string(),
         })?;
-    parse_workbench_apps(&body)
+    parse_common_services_list(&body)
 }
 
 /// Fetches the common services list via `/b/info/gxfw_fg/common/cyfwList`.
@@ -2568,7 +2644,7 @@ fn parse_workbench_news_preview_rows(
         let channel = first_optional_string(row, index, &["lmmc", "lm", "channel"], ctx)?;
         let source =
             first_optional_string(row, index, &["fbdw", "fbdwmc", "lydw", "xxly", "source"], ctx)?;
-        let published_at = first_optional_string(
+        let published_at = first_optional_id_string(
             row,
             index,
             &["fbsjStr", "fbsj", "cjsjStr", "cjsj", "time"],

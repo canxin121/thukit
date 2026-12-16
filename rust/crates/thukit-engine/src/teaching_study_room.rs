@@ -467,7 +467,14 @@ impl TeachingStudyRoomAdapter {
         }
     }
 
-    /// Reads daily room availability and time slots (`POST /site/api/reserve/current/page`).
+    /// Reads daily room availability and time slots.
+    ///
+    /// For Beijing today, queries `POST /site/api/reserve/current/page` with
+    /// `"resvKind": "CURRENT_RESERVE"`. For future dates, uses
+    /// `"resvKind": "PERIOD_RESERVE"` (with `reserveStartDate`/`reserveEndDate`)
+    /// and reconciles per-room future-date slots via
+    /// `POST /site/api/reserve/current/period` so future queries never silently
+    /// return today's occupancy.
     pub async fn read_availability(
         &self,
         scene_uuid: &str,
@@ -480,19 +487,117 @@ impl TeachingStudyRoomAdapter {
         if date.is_empty() || date.chars().any(char::is_control) {
             return Err(TeachingStudyRoomError::InvalidInput("date must not be empty"));
         }
-        let mut payload = serde_json::json!({
-            "reserveDate": date,
-            "pageNum": page_num.max(1),
-            "pageSize": page_size.clamp(1, 100),
-            "resvKind": "CURRENT_RESERVE",
-        });
-        if !scene_uuid.is_empty() {
-            payload["sceneUuid"] = serde_json::Value::String(scene_uuid.to_owned());
+        let today = campus_today_iso();
+        let is_future = is_future_date_relative_to(date, &today);
+        let payload = build_availability_page_payload(
+            scene_uuid,
+            date,
+            is_future,
+            page_num,
+            page_size,
+        );
+        let json = match self.post_json("/api/reserve/current/page", &payload).await {
+            Ok(val) => {
+                if is_future && extract_data_array(&val).is_empty() {
+                    let catalog_payload = build_availability_page_payload(
+                        scene_uuid,
+                        date,
+                        false,
+                        page_num,
+                        page_size,
+                    );
+                    self.post_json("/api/reserve/current/page", &catalog_payload)
+                        .await
+                        .unwrap_or(val)
+                } else {
+                    val
+                }
+            }
+            Err(e) if is_future && !e.is_session_expired() => {
+                let catalog_payload = build_availability_page_payload(
+                    scene_uuid,
+                    date,
+                    false,
+                    page_num,
+                    page_size,
+                );
+                self.post_json("/api/reserve/current/page", &catalog_payload)
+                    .await?
+            }
+            Err(e) => return Err(e),
+        };
+
+        let mut rooms = parse_availability_page_json(&json, scene_uuid);
+        if !is_future || rooms.is_empty() {
+            return Ok(rooms);
         }
+
+        // Check whether `/api/reserve/current/page` already returned entries
+        // explicitly stamped with `date`; if not, query `/api/reserve/current/period`
+        // per room (capped to keep latency bounded) to get true future-date slots.
+        let raw_items = extract_data_array(&json);
+        let max_period_probes = (page_size.clamp(1, 20) as usize).min(rooms.len());
+        for (idx, room) in rooms.iter_mut().take(max_period_probes).enumerate() {
+            let raw_item = raw_items.get(idx).copied();
+            let already_for_date = raw_item
+                .and_then(|item| opt_str(item, &["currentDate", "reserveDate", "date"]))
+                .is_some_and(|d| d == date);
+            if already_for_date {
+                continue;
+            }
+            let site_type = raw_item
+                .and_then(|item| opt_str(item, &["siteType", "relatedType"]))
+                .unwrap_or_else(|| "DEV".to_owned());
+            let target_scene = if room.scene_uuid.trim().is_empty() {
+                scene_uuid
+            } else {
+                room.scene_uuid.as_str()
+            };
+            if let Ok(Some((open_status, reserve_status, slots))) = self
+                .read_period_availability(
+                    target_scene,
+                    &room.uuid,
+                    &site_type,
+                    date,
+                    date,
+                    "07:00",
+                    "23:00",
+                )
+                .await
+            {
+                room.open_status = open_status;
+                room.reserve_status = reserve_status;
+                room.slots = slots;
+            }
+        }
+        Ok(rooms)
+    }
+
+    /// Reads future-date period availability for a specific study room via
+    /// `POST /site/api/reserve/current/period` (`resvKind: "PERIOD_RESERVE"`).
+    pub async fn read_period_availability(
+        &self,
+        scene_uuid: &str,
+        site_uuid: &str,
+        site_type: &str,
+        start_date: &str,
+        end_date: &str,
+        start_time: &str,
+        end_time: &str,
+    ) -> Result<Option<(String, String, Vec<TeachingStudyRoomSlot>)>, TeachingStudyRoomError> {
+        let payload = build_period_availability_payload(
+            scene_uuid,
+            site_uuid,
+            site_type,
+            start_date,
+            end_date,
+            start_time,
+            end_time,
+        );
         let json = self
-            .post_json("/api/reserve/current/page", &payload)
+            .post_json("/api/reserve/current/period", &payload)
             .await?;
-        Ok(parse_availability_page_json(&json, scene_uuid))
+        Ok(parse_period_availability_json(&json, start_date.trim()))
     }
 
     /// Reads current / active personal reservations (`POST /site/api/reserve/reserveRecord`).
@@ -742,6 +847,118 @@ pub fn parse_scenes_json(json: &serde_json::Value) -> Vec<TeachingStudyRoomScene
             })
         })
         .collect()
+}
+
+/// Returns today's date in Beijing time (`UTC+8`, `YYYY-MM-DD`).
+fn campus_today_iso() -> String {
+    let beijing = chrono::FixedOffset::east_opt(8 * 3600).expect("valid UTC+8");
+    chrono::Utc::now()
+        .with_timezone(&beijing)
+        .format("%Y-%m-%d")
+        .to_string()
+}
+
+/// Returns `true` when `date` (`YYYY-MM-DD`) is strictly after `today` (`YYYY-MM-DD`).
+pub fn is_future_date_relative_to(date: &str, today: &str) -> bool {
+    let Ok(target) = chrono::NaiveDate::parse_from_str(date.trim(), "%Y-%m-%d") else {
+        return false;
+    };
+    let Ok(base) = chrono::NaiveDate::parse_from_str(today.trim(), "%Y-%m-%d") else {
+        return false;
+    };
+    target > base
+}
+
+/// Builds the JSON payload for `POST /site/api/reserve/current/page`.
+///
+/// Uses `"CURRENT_RESERVE"` for today and `"PERIOD_RESERVE"` with
+/// `reserveStartDate`/`reserveEndDate` for future dates.
+pub fn build_availability_page_payload(
+    scene_uuid: &str,
+    date: &str,
+    is_future: bool,
+    page_num: u32,
+    page_size: u32,
+) -> serde_json::Value {
+    let resv_kind = if is_future {
+        "PERIOD_RESERVE"
+    } else {
+        "CURRENT_RESERVE"
+    };
+    let mut payload = serde_json::json!({
+        "reserveDate": date.trim(),
+        "pageNum": page_num.max(1),
+        "pageSize": page_size.clamp(1, 100),
+        "resvKind": resv_kind,
+    });
+    if is_future {
+        payload["reserveStartDate"] = serde_json::Value::String(date.trim().to_owned());
+        payload["reserveEndDate"] = serde_json::Value::String(date.trim().to_owned());
+    }
+    if !scene_uuid.trim().is_empty() {
+        payload["sceneUuid"] = serde_json::Value::String(scene_uuid.trim().to_owned());
+    }
+    payload
+}
+
+/// Builds the JSON payload for `POST /site/api/reserve/current/period`.
+pub fn build_period_availability_payload(
+    scene_uuid: &str,
+    site_uuid: &str,
+    site_type: &str,
+    start_date: &str,
+    end_date: &str,
+    start_time: &str,
+    end_time: &str,
+) -> serde_json::Value {
+    serde_json::json!({
+        "sceneUuid": scene_uuid.trim(),
+        "siteUuid": site_uuid.trim(),
+        "siteType": if site_type.trim().is_empty() { "DEV" } else { site_type.trim() },
+        "resvKind": "PERIOD_RESERVE",
+        "reserveStartDate": start_date.trim(),
+        "reserveEndDate": end_date.trim(),
+        "startTime": start_time.trim(),
+        "endTime": end_time.trim(),
+    })
+}
+
+/// Parses `POST /site/api/reserve/current/period` JSON (`data.groupReserveVos`)
+/// for a specific `target_date` (`YYYY-MM-DD`), returning
+/// `(open_status, reserve_status, slots)`.
+pub fn parse_period_availability_json(
+    json: &serde_json::Value,
+    target_date: &str,
+) -> Option<(String, String, Vec<TeachingStudyRoomSlot>)> {
+    let target_date = target_date.trim();
+    let groups = json
+        .get("data")
+        .and_then(|d| {
+            d.get("groupReserveVos")
+                .and_then(|v| v.as_array())
+                .or_else(|| d.as_array())
+        })?;
+    let entry = groups.iter().find(|g| {
+        opt_str(g, &["currentDate", "reserveDate", "date"])
+            .is_some_and(|d| d == target_date)
+    })?;
+    let open_status = entry
+        .get("openRule")
+        .and_then(|r| r.get("openStatus"))
+        .and_then(|v| v.as_str())
+        .or_else(|| entry.get("openStatus").and_then(|v| v.as_str()))
+        .unwrap_or("Y")
+        .to_owned();
+    let reserve_status = entry
+        .get("reserveStatus")
+        .and_then(|r| r.get("reserveStatus"))
+        .and_then(|v| v.as_str())
+        .or_else(|| entry.get("reserveStatus").and_then(|v| v.as_str()))
+        .unwrap_or("Y")
+        .to_owned();
+    let base_bookable = open_status == "Y" && reserve_status == "Y";
+    let slots = parse_room_slots(entry, base_bookable);
+    Some((open_status, reserve_status, slots))
 }
 
 /// Parses `/site/api/site/choose` response JSON.
@@ -1158,5 +1375,87 @@ mod tests {
             extract_cas_login_url(&json).as_deref(),
             Some("https://id.tsinghua.edu.cn/do/off/ui/auth/login/form/bb12822e26db8e02277789b4df8fb30f/0")
         );
+    }
+
+    #[test]
+    fn future_date_detection_and_period_payloads_distinguish_today_from_tomorrow() {
+        assert!(!is_future_date_relative_to("2026-12-16", "2026-12-16"));
+        assert!(!is_future_date_relative_to("2026-12-15", "2026-12-16"));
+        assert!(is_future_date_relative_to("2026-12-17", "2026-12-16"));
+
+        let today_payload = build_availability_page_payload("sc-1", "2026-12-16", false, 1, 20);
+        assert_eq!(today_payload["resvKind"], "CURRENT_RESERVE");
+        assert!(today_payload.get("reserveStartDate").is_none());
+
+        let tomorrow_payload = build_availability_page_payload("sc-1", "2026-12-17", true, 1, 20);
+        assert_eq!(tomorrow_payload["resvKind"], "PERIOD_RESERVE");
+        assert_eq!(tomorrow_payload["reserveDate"], "2026-12-17");
+        assert_eq!(tomorrow_payload["reserveStartDate"], "2026-12-17");
+        assert_eq!(tomorrow_payload["reserveEndDate"], "2026-12-17");
+
+        let period_payload = build_period_availability_payload(
+            "sc-1",
+            "room-1",
+            "DEV",
+            "2026-12-17",
+            "2026-12-17",
+            "07:00",
+            "23:00",
+        );
+        assert_eq!(period_payload["resvKind"], "PERIOD_RESERVE");
+        assert_eq!(period_payload["siteUuid"], "room-1");
+        assert_eq!(period_payload["reserveStartDate"], "2026-12-17");
+        assert_eq!(period_payload["reserveEndDate"], "2026-12-17");
+    }
+
+    #[test]
+    fn parses_period_availability_group_reserve_vos_for_target_future_date() {
+        let json = serde_json::json!({
+            "code": 200,
+            "data": {
+                "groupReserveVos": [
+                    {
+                        "currentDate": "2026-12-16",
+                        "openRule": {
+                            "openStatus": "Y",
+                            "openTime": [{"startTime": "08:00", "endTime": "11:00"}]
+                        },
+                        "reserveStatus": {
+                            "reserveStatus": "Y",
+                            "reserveInfo": [
+                                {"startTime": "08:00", "endTime": "11:00"}
+                            ]
+                        }
+                    },
+                    {
+                        "currentDate": "2026-12-17",
+                        "openRule": {
+                            "openStatus": "Y",
+                            "openTime": [{"startTime": "08:00", "endTime": "11:00"}]
+                        },
+                        "reserveStatus": {
+                            "reserveStatus": "Y",
+                            "reserveInfo": [
+                                {"startTime": "09:00", "endTime": "10:00"}
+                            ]
+                        }
+                    }
+                ]
+            }
+        });
+        let (today_open, today_resv, today_slots) =
+            parse_period_availability_json(&json, "2026-12-16").expect("today entry");
+        assert_eq!(today_open, "Y");
+        assert_eq!(today_resv, "Y");
+        assert!(today_slots.iter().all(|s| !s.available));
+
+        let (tmrw_open, tmrw_resv, tmrw_slots) =
+            parse_period_availability_json(&json, "2026-12-17").expect("tomorrow entry");
+        assert_eq!(tmrw_open, "Y");
+        assert_eq!(tmrw_resv, "Y");
+        assert_eq!(tmrw_slots.len(), 3);
+        assert!(tmrw_slots[0].available);
+        assert!(!tmrw_slots[1].available);
+        assert!(tmrw_slots[2].available);
     }
 }

@@ -212,7 +212,23 @@ impl CampusExtrasAdapter {
         url: &str,
     ) -> Result<TeachingBuildingRoomsOverview, CampusExtrasError> {
         let body = self.transport.get_text(url).await?;
-        parse_teaching_building_rooms_overview(&body, url)
+        let overview = parse_teaching_building_rooms_overview(&body, url)?;
+        if overview.buildings.is_empty() && !overview.requires_sso && looks_like_spa_shell(&body) {
+            if let Ok(parsed_url) = reqwest::Url::parse(url) {
+                if let Ok(api_url) = parsed_url.join("/site/api/site/scene/list") {
+                    if let Ok(api_body) = self.transport.get_text(api_url.as_str()).await {
+                        if let Ok(api_overview) =
+                            parse_teaching_building_rooms_overview(&api_body, url)
+                        {
+                            if !api_overview.buildings.is_empty() {
+                                return Ok(api_overview);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Ok(overview)
     }
 
     /// Fetches the personnel archive forwarding destination query page overview.
@@ -795,6 +811,15 @@ pub fn parse_regulations_index(
         }
     }
 
+    if categories.is_empty() && notices.is_empty() && looks_like_spa_shell(trimmed) {
+        notices.push(RegulationNotice {
+            title: "SPA shell detected: regulations index requires client-side JS rendering or authenticated API".to_owned(),
+            publish_date: None,
+            category: Some("diagnostic".to_owned()),
+            url: None,
+        });
+    }
+
     Ok(RegulationsIndex {
         page_title,
         source_url: source_url.to_owned(),
@@ -843,7 +868,61 @@ pub fn parse_teaching_building_rooms_overview(
     }
 
     if trimmed.starts_with('{') {
-        let raw: RawTeachingRoomsJson = serde_json::from_str(trimmed)?;
+        let value: serde_json::Value = serde_json::from_str(trimmed)?;
+        // Support `/site/api/site/scene/list` envelope (`{"code": 200, "data": [...]}`).
+        if let Some(scene_arr) = value.get("data").and_then(|v| v.as_array()) {
+            let buildings: Vec<TeachingBuildingRoomSummary> = scene_arr
+                .iter()
+                .filter_map(|item| {
+                    let name = item
+                        .get("sceneName")
+                        .or_else(|| item.get("buildingName"))
+                        .or_else(|| item.get("name"))
+                        .and_then(|v| v.as_str())
+                        .map(normalize_whitespace)
+                        .filter(|s| !s.is_empty())?;
+                    let id = item
+                        .get("uuid")
+                        .or_else(|| item.get("sceneUuid"))
+                        .or_else(|| item.get("id"))
+                        .and_then(|v| v.as_str())
+                        .map(normalize_whitespace)
+                        .filter(|s| !s.is_empty());
+                    let open_hours = item
+                        .get("openTime")
+                        .or_else(|| item.get("openHours"))
+                        .and_then(|v| v.as_str())
+                        .map(normalize_whitespace)
+                        .filter(|s| !s.is_empty());
+                    Some(TeachingBuildingRoomSummary {
+                        building_id: id,
+                        building_name: name,
+                        room_count: item
+                            .get("roomCount")
+                            .or_else(|| item.get("siteCount"))
+                            .and_then(|v| v.as_u64())
+                            .map(|n| n as u32),
+                        available_count: item
+                            .get("availableCount")
+                            .and_then(|v| v.as_u64())
+                            .map(|n| n as u32),
+                        open_hours,
+                        booking_url: Some(source_url.to_owned()),
+                    })
+                })
+                .collect();
+            if !buildings.is_empty() {
+                return Ok(TeachingBuildingRoomsOverview {
+                    page_title: "教学楼研讨间预约".to_owned(),
+                    source_url: source_url.to_owned(),
+                    requires_sso: false,
+                    notices: Vec::new(),
+                    buildings,
+                });
+            }
+        }
+
+        let raw: RawTeachingRoomsJson = serde_json::from_value(value)?;
         let buildings = raw
             .buildings
             .into_iter()
@@ -955,6 +1034,13 @@ pub fn parse_teaching_building_rooms_overview(
         });
     }
 
+    if buildings.is_empty() && looks_like_spa_shell(trimmed) {
+        notices.push(
+            "SPA shell detected: jxlytj.tsinghua.edu.cn requires authenticated /site API session (use TeachingStudyRoomAdapter)"
+                .to_owned(),
+        );
+    }
+
     Ok(TeachingBuildingRoomsOverview {
         page_title,
         source_url: source_url.to_owned(),
@@ -962,6 +1048,17 @@ pub fn parse_teaching_building_rooms_overview(
         notices,
         buildings,
     })
+}
+
+fn looks_like_spa_shell(html: &str) -> bool {
+    let lower = html.to_ascii_lowercase();
+    (lower.contains("id=\"app\"")
+        || lower.contains("id='app'")
+        || lower.contains("id=\"root\"")
+        || lower.contains("id='root'")
+        || lower.contains("<noscript>")
+        || lower.contains("doesn't work properly without javascript"))
+        && lower.contains("<script")
 }
 
 /// Parses HTML returned by `http://dagdzkf.tsinghua.edu.cn/`.
@@ -1354,5 +1451,35 @@ mod tests {
         assert!(overview.query_fields[0].required);
         assert_eq!(overview.notices.len(), 1);
         assert_eq!(overview.query_api_hint.as_deref(), Some("/data/get/info"));
+    }
+
+    #[test]
+    fn parses_teaching_rooms_site_scene_list_json_and_diagnoses_spa_shells() {
+        let scene_json = r#"{
+            "code": 200,
+            "data": [
+                {"uuid": "sc-6", "sceneName": "六教研讨间", "openTime": "08:00-22:00"},
+                {"uuid": "sc-3", "sceneName": "三教研讨间", "openTime": "08:00-21:30"}
+            ]
+        }"#;
+        let overview =
+            parse_teaching_building_rooms_overview(scene_json, TEACHING_BUILDING_ROOMS_URL)
+                .expect("should parse /site/api/site/scene/list JSON");
+        assert_eq!(overview.buildings.len(), 2);
+        assert_eq!(overview.buildings[0].building_id.as_deref(), Some("sc-6"));
+        assert_eq!(overview.buildings[0].building_name, "六教研讨间");
+        assert_eq!(overview.buildings[0].open_hours.as_deref(), Some("08:00-22:00"));
+
+        let spa_html = r#"<!doctype html><html><head><title>预约系统</title></head><body><noscript>JavaScript required</noscript><div id="app"></div><script src="/assets/index.js"></script></body></html>"#;
+        let tsr_spa =
+            parse_teaching_building_rooms_overview(spa_html, TEACHING_BUILDING_ROOMS_URL)
+                .expect("should diagnose teaching rooms SPA shell");
+        assert!(tsr_spa.buildings.is_empty());
+        assert!(tsr_spa.notices.iter().any(|n| n.contains("SPA shell detected")));
+
+        let reg_spa = parse_regulations_index(spa_html, REGULATIONS_INDEX_URL)
+            .expect("should diagnose regulations SPA shell");
+        assert!(reg_spa.categories.is_empty());
+        assert!(reg_spa.notices.iter().any(|n| n.title.contains("SPA shell detected")));
     }
 }

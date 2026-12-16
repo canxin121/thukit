@@ -1070,6 +1070,24 @@ pub fn classify_library_write(body: &str) -> LibraryWriteOutcome {
 ///
 /// A JSON envelope with a falsy `status`/`result`/`success`, any explicit failure
 /// wording, HTML, or anything this reader cannot classify is *not* an acceptance.
+
+/// Classifies a known closed-vocabulary business refusal reason from a library
+/// write JSON body without exposing raw server free text.
+pub fn classify_library_write_refusal_code(body: &str) -> Option<&'static str> {
+    let trimmed = strip_utf8_bom(body).trim();
+    let value = serde_json::from_str::<serde_json::Value>(trimmed).ok()?;
+    let msg = value.get("msg").and_then(|v| v.as_str())?;
+    if msg.contains("开始预约时间")
+        || msg.contains("不在预约时间")
+        || msg.contains("非预约时间")
+        || msg.contains("未开放预约")
+        || msg.contains("暂未开放")
+    {
+        return Some("library_seat_booking_hours_closed");
+    }
+    None
+}
+
 pub fn classify_socket_write(body: &str) -> LibraryWriteOutcome {
     let trimmed = strip_utf8_bom(body).trim();
     if trimmed.len() > MAX_WRITE_RESPONSE_BYTES || looks_like_html(trimmed) {
@@ -1172,6 +1190,7 @@ pub struct LibraryWriteAdapter {
     base_url: Url,
     transport: CampusHttpTransport,
     profile: LibraryWriteProfile,
+    last_refusal_code: std::sync::Arc<std::sync::Mutex<Option<&'static str>>>,
 }
 
 impl LibraryWriteAdapter {
@@ -1186,11 +1205,16 @@ impl LibraryWriteAdapter {
             base_url,
             transport,
             profile: LibraryWriteProfile::new(),
+            last_refusal_code: std::sync::Arc::new(std::sync::Mutex::new(None)),
         })
     }
 
     pub fn transport(&self) -> &CampusHttpTransport {
         &self.transport
+    }
+
+    pub fn last_refusal_code(&self) -> Option<&'static str> {
+        self.last_refusal_code.lock().ok().and_then(|guard| *guard)
     }
 
     pub fn profile(&self) -> LibraryWriteProfile {
@@ -1415,7 +1439,15 @@ impl LibraryWriteAdapter {
             // effect is unknown rather than failed.  Never re-dispatched.
             return Ok(LibraryWriteOutcome::Unrecognized);
         }
-        Ok(classify_library_write(&response.body))
+        let outcome = classify_library_write(&response.body);
+        if let Ok(mut guard) = self.last_refusal_code.lock() {
+            *guard = if outcome == LibraryWriteOutcome::Refused {
+                classify_library_write_refusal_code(&response.body)
+            } else {
+                None
+            };
+        }
+        Ok(outcome)
     }
 
     /// Executes one library GET through the shared transport gate and returns its

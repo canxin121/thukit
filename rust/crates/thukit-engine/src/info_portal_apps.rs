@@ -880,7 +880,7 @@ pub fn parse_portal_apps_list(body: &str) -> Result<Vec<PortalAppEntry>, InfoPor
         }
         Err(err) => return Err(err),
     };
-    let arr = extract_array_from_value(&root, CONTEXT, &[
+    const LIST_KEYS: &[&str] = &[
         "dataList",
         "resultList",
         "resultsList",
@@ -890,10 +890,61 @@ pub fn parse_portal_apps_list(body: &str) -> Result<Vec<PortalAppEntry>, InfoPor
         "rows",
         "records",
         "data",
-    ])?;
+        "items",
+        "hits",
+        "apps",
+        "yyfw",
+    ];
+    // Personal search (`/b/search/personal/getYyfw`) wraps results in
+    // `{"yyfwlist": {"length": "0", "list": [{"item": [...]}]}}`.
+    let nested_owned: Option<Vec<Value>> = root.as_object().and_then(|map| {
+        let container = map
+            .get("yyfwlist")
+            .or_else(|| map.get("yyfwList"))
+            .and_then(Value::as_object)?;
+        let list = LIST_KEYS
+            .iter()
+            .find_map(|k| container.get(*k).and_then(Value::as_array));
+        match list {
+            Some(groups) => {
+                let mut flattened = Vec::new();
+                for entry in groups {
+                    if let Some(items) = entry.as_object().and_then(|g| g.get("item")).and_then(Value::as_array) {
+                        flattened.extend(items.iter().cloned());
+                    } else if entry.is_object() {
+                        flattened.push(entry.clone());
+                    }
+                }
+                Some(flattened)
+            }
+            None => Some(Vec::new()),
+        }
+    });
+    let arr_ref: &[Value] = if let Some(ref owned) = nested_owned {
+        owned.as_slice()
+    } else {
+        match extract_array_from_value(&root, CONTEXT, LIST_KEYS) {
+        Ok(arr) => arr.as_slice(),
+        Err(err) => {
+            if let Some(map) = root.as_object() {
+                let is_empty_page = map.is_empty()
+                    || LIST_KEYS
+                        .iter()
+                        .any(|k| map.get(*k).is_some_and(Value::is_null))
+                    || ["total", "totalCount", "count", "totalElements"]
+                        .iter()
+                        .any(|k| map.get(*k).and_then(Value::as_u64) == Some(0));
+                if is_empty_page {
+                    return Ok(Vec::new());
+                }
+            }
+            return Err(err);
+        }
+        }
+    };
 
-    let mut apps = Vec::with_capacity(arr.len());
-    for item in arr {
+    let mut apps = Vec::with_capacity(arr_ref.len());
+    for item in arr_ref {
         if let Some(obj) = item.as_object() {
             if let Some(inner) = obj.get("item") {
                 if let Some(children) = inner.as_array() {
@@ -3675,6 +3726,18 @@ mod tests {
             parse_portal_apps_list(business_err),
             Err(InfoPortalAppsError::LoginRequired)
         );
+    }
+
+    #[test]
+    fn parse_portal_apps_list_handles_personal_yyfwlist_nested_items() {
+        let empty = r#"{"result":"success","msg":"查询成功","object":{"yyfwlist":{"length":"0","list":[{"item":[]}]}}}"#;
+        assert!(parse_portal_apps_list(empty).expect("empty yyfwlist").is_empty());
+
+        let populated = r#"{"result":"success","msg":"查询成功","object":{"yyfwlist":{"length":"1","list":[{"item":[{"yyfwid":"9001","yyfwmc":"选课系统","fzbmmc":"教务处"}]}]}}}"#;
+        let apps = parse_portal_apps_list(populated).expect("populated yyfwlist");
+        assert_eq!(apps.len(), 1);
+        assert_eq!(apps[0].yyfw_id, "9001");
+        assert_eq!(apps[0].name, "选课系统");
     }
 
     #[test]

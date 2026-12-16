@@ -41,7 +41,7 @@ use crate::{
     },
     course_selection_read::{
         CourseCatalogEntry, CourseCatalogQuery, CourseSelectionAdapter,
-        CourseSelectionAdapterConfig, CourseSelectionError, CourseSelectionStage,
+        CourseSelectionError, CourseSelectionStage,
         SelectedCourseRecord,
     },
     discover_lib_read::{
@@ -703,6 +703,17 @@ impl CloudClient<'_> {
         .map_err(map_cloud_error)
     }
 
+    async fn read_adapter(&mut self, force_refresh: bool) -> Result<CloudAdapter, Error> {
+        if matches!(self.auth, CloudAuth::SessionCookie) {
+            self.runtime
+                .ensure_cloud_read_adapter(force_refresh)
+                .await
+                .map_err(|_| Error::new(Service::ServiceHall, ErrorCode::SessionExpired))
+        } else {
+            self.adapter()
+        }
+    }
+
     /// Fetches public Seafile server metadata (`GET /api2/server-info/`).
     pub async fn server_info(&mut self) -> Result<CloudServerInfo, Error> {
         self.adapter()?.server_info().await.map_err(map_cloud_error)
@@ -710,10 +721,15 @@ impl CloudClient<'_> {
 
     /// Lists accessible libraries (`GET /api2/repos/`).
     pub async fn repos(&mut self) -> Result<Vec<CloudLibrary>, Error> {
-        self.adapter()?
-            .list_libraries()
-            .await
-            .map_err(map_cloud_error)
+        let adapter = self.read_adapter(false).await?;
+        let mut res = adapter.list_libraries().await;
+        if matches!(self.auth, CloudAuth::SessionCookie)
+            && matches!(&res, Err(e) if e.is_unauthorized())
+        {
+            let refreshed = self.read_adapter(true).await?;
+            res = refreshed.list_libraries().await;
+        }
+        res.map_err(map_cloud_error)
     }
 
     /// Lists entries inside `path` of library `repo_id`.
@@ -722,10 +738,15 @@ impl CloudClient<'_> {
         repo_id: &str,
         path: &str,
     ) -> Result<Vec<CloudDirEntry>, Error> {
-        self.adapter()?
-            .list_directory(repo_id, path)
-            .await
-            .map_err(map_cloud_error)
+        let adapter = self.read_adapter(false).await?;
+        let mut res = adapter.list_directory(repo_id, path).await;
+        if matches!(self.auth, CloudAuth::SessionCookie)
+            && matches!(&res, Err(e) if e.is_unauthorized())
+        {
+            let refreshed = self.read_adapter(true).await?;
+            res = refreshed.list_directory(repo_id, path).await;
+        }
+        res.map_err(map_cloud_error)
     }
 
     /// Searches files across all libraries or within `repo_id`.
@@ -736,10 +757,15 @@ impl CloudClient<'_> {
         page: Option<u32>,
         per_page: Option<u32>,
     ) -> Result<CloudSearchPage, Error> {
-        self.adapter()?
-            .search_files(query, repo_id, page, per_page)
-            .await
-            .map_err(map_cloud_error)
+        let adapter = self.read_adapter(false).await?;
+        let mut res = adapter.search_files(query, repo_id, page, per_page).await;
+        if matches!(self.auth, CloudAuth::SessionCookie)
+            && matches!(&res, Err(e) if e.is_unauthorized())
+        {
+            let refreshed = self.read_adapter(true).await?;
+            res = refreshed.search_files(query, repo_id, page, per_page).await;
+        }
+        res.map_err(map_cloud_error)
     }
 
     /// Resolves a temporary direct download URL for a file.
@@ -749,10 +775,15 @@ impl CloudClient<'_> {
         path: &str,
         reuse: bool,
     ) -> Result<String, Error> {
-        self.adapter()?
-            .file_download_link(repo_id, path, reuse)
-            .await
-            .map_err(map_cloud_error)
+        let adapter = self.read_adapter(false).await?;
+        let mut res = adapter.file_download_link(repo_id, path, reuse).await;
+        if matches!(self.auth, CloudAuth::SessionCookie)
+            && matches!(&res, Err(e) if e.is_unauthorized())
+        {
+            let refreshed = self.read_adapter(true).await?;
+            res = refreshed.file_download_link(repo_id, path, reuse).await;
+        }
+        res.map_err(map_cloud_error)
     }
 
     /// Configures a CSRF token (`X-CSRFToken`) for session-cookie Seafile write calls.
@@ -766,13 +797,20 @@ impl CloudClient<'_> {
         self
     }
 
-    fn write_adapter(&self) -> Result<CloudWriteAdapter, Error> {
-        let adapter = CloudWriteAdapter::with_transport(
-            self.runtime.shared_transport(),
-            CLOUD_BASE_URL,
-            self.auth.clone(),
-        )
-        .map_err(map_cloud_write_error)?;
+    async fn write_adapter(&mut self, force_refresh: bool) -> Result<CloudWriteAdapter, Error> {
+        let adapter = if matches!(self.auth, CloudAuth::SessionCookie) {
+            self.runtime
+                .ensure_cloud_write_adapter(force_refresh)
+                .await
+                .map_err(|_| Error::new(Service::ServiceHall, ErrorCode::SessionExpired))?
+        } else {
+            CloudWriteAdapter::with_transport(
+                self.runtime.shared_transport(),
+                CLOUD_BASE_URL,
+                self.auth.clone(),
+            )
+            .map_err(map_cloud_write_error)?
+        };
         if let Some(csrf) = &self.csrf_token {
             adapter
                 .with_csrf_token(csrf.clone())
@@ -788,10 +826,15 @@ impl CloudClient<'_> {
         repo_id: Option<&str>,
         path: Option<&str>,
     ) -> Result<Vec<CloudShareLink>, Error> {
-        self.adapter()?
-            .list_share_links(repo_id, path)
-            .await
-            .map_err(map_cloud_error)
+        let adapter = self.read_adapter(false).await?;
+        let mut res = adapter.list_share_links(repo_id, path).await;
+        if matches!(self.auth, CloudAuth::SessionCookie)
+            && matches!(&res, Err(e) if e.is_unauthorized())
+        {
+            let refreshed = self.read_adapter(true).await?;
+            res = refreshed.list_share_links(repo_id, path).await;
+        }
+        res.map_err(map_cloud_error)
     }
 
     /// Creates a new directory at `path` inside library `repo_id`.
@@ -800,7 +843,8 @@ impl CloudClient<'_> {
         repo_id: &str,
         path: &str,
     ) -> Result<CloudWriteReceipt, Error> {
-        self.write_adapter()?
+        self.write_adapter(false)
+            .await?
             .create_dir(repo_id, path)
             .await
             .map_err(map_cloud_write_error)
@@ -812,7 +856,8 @@ impl CloudClient<'_> {
         repo_id: &str,
         path: &str,
     ) -> Result<CloudWriteReceipt, Error> {
-        self.write_adapter()?
+        self.write_adapter(false)
+            .await?
             .delete_dir(repo_id, path)
             .await
             .map_err(map_cloud_write_error)
@@ -824,7 +869,8 @@ impl CloudClient<'_> {
         repo_id: &str,
         path: &str,
     ) -> Result<CloudWriteReceipt, Error> {
-        self.write_adapter()?
+        self.write_adapter(false)
+            .await?
             .delete_file(repo_id, path)
             .await
             .map_err(map_cloud_write_error)
@@ -838,7 +884,8 @@ impl CloudClient<'_> {
         new_name: &str,
         is_dir: bool,
     ) -> Result<CloudWriteReceipt, Error> {
-        self.write_adapter()?
+        self.write_adapter(false)
+            .await?
             .rename_entry(repo_id, path, new_name, is_dir)
             .await
             .map_err(map_cloud_write_error)
@@ -850,7 +897,8 @@ impl CloudClient<'_> {
         repo_id: &str,
         parent_dir: &str,
     ) -> Result<String, Error> {
-        self.write_adapter()?
+        self.write_adapter(false)
+            .await?
             .get_upload_link(repo_id, parent_dir)
             .await
             .map_err(map_cloud_write_error)
@@ -865,7 +913,8 @@ impl CloudClient<'_> {
         bytes: &[u8],
         replace: bool,
     ) -> Result<CloudUploadResult, Error> {
-        self.write_adapter()?
+        self.write_adapter(false)
+            .await?
             .upload_file_bytes(upload_link, parent_dir, filename, bytes, replace)
             .await
             .map_err(map_cloud_write_error)
@@ -880,7 +929,8 @@ impl CloudClient<'_> {
         expire_days: Option<u32>,
         permissions: Option<&CloudSharePermissions>,
     ) -> Result<CloudShareLink, Error> {
-        self.write_adapter()?
+        self.write_adapter(false)
+            .await?
             .create_share_link(repo_id, path, password, expire_days, permissions)
             .await
             .map_err(map_cloud_write_error)
@@ -888,7 +938,8 @@ impl CloudClient<'_> {
 
     /// Deletes an existing share link by `token`.
     pub async fn delete_share_link(&mut self, token: &str) -> Result<CloudWriteReceipt, Error> {
-        self.write_adapter()?
+        self.write_adapter(false)
+            .await?
             .delete_share_link(token)
             .await
             .map_err(map_cloud_write_error)
@@ -900,7 +951,7 @@ impl CloudClient<'_> {
         local_sync_dir: impl AsRef<Path>,
         repo_id_override: Option<&str>,
     ) -> Result<CloudSyncDiffReport, Error> {
-        let read_adapter = self.adapter()?;
+        let read_adapter = self.read_adapter(false).await?;
         inspect_cloud_sync_diff(&read_adapter, local_sync_dir.as_ref(), repo_id_override)
             .await
             .map_err(|_| Error::new(Service::ServiceHall, ErrorCode::InvalidResponse))
@@ -913,8 +964,8 @@ impl CloudClient<'_> {
         repo_id_override: Option<&str>,
         relative_paths: &[String],
     ) -> Result<CloudSyncTransferReport, Error> {
-        let read_adapter = self.adapter()?;
-        let write_adapter = self.write_adapter()?;
+        let read_adapter = self.read_adapter(false).await?;
+        let write_adapter = self.write_adapter(false).await?;
         push_cloud_sync(
             &read_adapter,
             &write_adapter,
@@ -933,7 +984,7 @@ impl CloudClient<'_> {
         repo_id_override: Option<&str>,
         relative_paths: &[String],
     ) -> Result<CloudSyncTransferReport, Error> {
-        let read_adapter = self.adapter()?;
+        let read_adapter = self.read_adapter(false).await?;
         pull_cloud_sync(
             &read_adapter,
             local_sync_dir.as_ref(),
@@ -1731,20 +1782,11 @@ impl CourseSelectionClient<'_> {
         self
     }
 
-    fn adapter(&self) -> Result<CourseSelectionAdapter, Error> {
-        let config = match self.stage {
-            CourseSelectionStage::Undergraduate => {
-                CourseSelectionAdapterConfig::undergraduate_default()
-            }
-            CourseSelectionStage::Graduate => CourseSelectionAdapterConfig::graduate_default(),
-        }
-        .map_err(map_course_selection_error)?;
-        CourseSelectionAdapter::with_transport(
-            config.base_url().clone(),
-            config.stage(),
-            self.runtime.shared_transport(),
-        )
-        .map_err(map_course_selection_error)
+    async fn adapter(&mut self) -> Result<CourseSelectionAdapter, Error> {
+        self.runtime
+            .ensure_course_selection_adapter(self.stage)
+            .await
+            .map_err(|_| Error::new(Service::Registrar, ErrorCode::SessionExpired))
     }
 
     /// Reads the student's selected courses for `term` (e.g. `"2025-2026-2"`).
@@ -1752,7 +1794,8 @@ impl CourseSelectionClient<'_> {
         &mut self,
         term: &str,
     ) -> Result<Vec<SelectedCourseRecord>, Error> {
-        self.adapter()?
+        self.adapter()
+            .await?
             .read_selected_courses(term)
             .await
             .map_err(map_course_selection_error)
@@ -1760,7 +1803,8 @@ impl CourseSelectionClient<'_> {
 
     /// Reads the undergraduate course-selection wish list for `term`.
     pub async fn wish_list(&mut self, term: &str) -> Result<Vec<SelectedCourseRecord>, Error> {
-        self.adapter()?
+        self.adapter()
+            .await?
             .read_wish_list(term)
             .await
             .map_err(map_course_selection_error)
@@ -1771,7 +1815,8 @@ impl CourseSelectionClient<'_> {
         &mut self,
         query: &CourseCatalogQuery,
     ) -> Result<Vec<CourseCatalogEntry>, Error> {
-        self.adapter()?
+        self.adapter()
+            .await?
             .search_course_catalog(query)
             .await
             .map_err(map_course_selection_error)

@@ -584,6 +584,12 @@ pub const CHECKS: &[CheckSpec] = &[
         []
     ),
     check!(
+        "network_glance",
+        "tunet",
+        "校园网概况只读摘要（校外模式跳过）",
+        ["tunet_status"]
+    ),
+    check!(
         "overview_live_inputs",
         "overview",
         "概览输入证明（非全量概览请求）",
@@ -653,7 +659,8 @@ pub enum NetworkEnvironment {
 
 impl NetworkEnvironment {
     pub fn skip_reason(self, case: &str) -> Option<&'static str> {
-        (self == Self::OffCampus && matches!(case, "tunet_status" | "tunet_local_status"))
+        (self == Self::OffCampus
+            && matches!(case, "tunet_status" | "tunet_local_status" | "network_glance"))
             .then_some("off_campus_network_unverified")
     }
 }
@@ -858,8 +865,10 @@ impl ReportWriter {
         self.save()
     }
     fn allows_zero_live_requests(id: &str) -> bool {
-        id.ends_with("_session")
-            || matches!(id, "portal_bootstrap" | "overview_live_inputs")
+        // Only internal session cases proven reused by an upstream case (e.g.
+        // `info_session` reused after `registrar_session` / `portal_bootstrap`)
+        // may legitimately pass with zero live HTTP requests.
+        matches!(id, "info_session")
     }
 
     fn end(
@@ -1344,7 +1353,11 @@ async fn execute_case(
         "learn_session" => establish(runtime, prompt, "learn").await?,
         "learn_courses" => {
             let selection = runtime.capture_validation_learn_courses().await?;
-            evidence.courses = selection.ids();
+            let ids = selection.ids();
+            if ids.is_empty() || ids.iter().any(|id| id.trim().is_empty()) {
+                return Err("learn_courses_empty_or_invalid".into());
+            }
+            evidence.courses = ids;
             evidence.course_selection = Some(selection);
             return Ok(Outcome::Passed(Some(evidence.courses.len())));
         }
@@ -1372,10 +1385,32 @@ async fn execute_case(
             let Some(id) = evidence.courses.first().cloned() else {
                 return Ok(Outcome::Skipped("no_course_selector"));
             };
-            return runtime
-                .load_learn_announcements(id)
-                .await
-                .map(|r| Outcome::Passed(Some(r.len())));
+            let result = runtime
+                .load_learn_announcement_list_with_policy(id.clone(), RuntimeReadPolicy::Refresh)
+                .await?;
+            validation_scope::require_live_validation_result(&result.source, &result.status)?;
+            if result.course_id != id || result.error.is_some() {
+                return Err("validation_live_result_required".into());
+            }
+            if let Some(first) = result.announcements.first() {
+                let detail = runtime
+                    .load_learn_announcement_detail(
+                        id.clone(),
+                        first.announcement_id.clone(),
+                        first.content.clone(),
+                        first.attachment_name.clone(),
+                    )
+                    .await
+                    .map_err(|e| format!("learn_announcement_detail_failed: {e}"))?;
+                let has_body = detail.blocks.iter().any(|b| {
+                    b.spans.iter().any(|s| !s.text.trim().is_empty())
+                        || b.image_selector.as_deref().is_some_and(|s| !s.trim().is_empty())
+                });
+                if first.title.trim().is_empty() && !has_body {
+                    return Err("learn_announcement_detail_empty".into());
+                }
+            }
+            return Ok(Outcome::Passed(Some(result.announcements.len())));
         }
         "learn_todos" => {
             let selection = evidence
@@ -1397,6 +1432,12 @@ async fn execute_case(
             validation_scope::require_live_validation_result(&result.source, &result.status)?;
             if result.course_id != id || !result.complete || result.error.is_some() {
                 return Err("validation_live_result_required".into());
+            }
+            if let Some(first_file) = result.files.iter().find(|f| !f.id.trim().is_empty()) {
+                runtime
+                    .probe_learn_file_download(id.clone(), first_file.id.clone())
+                    .await
+                    .map_err(|e| format!("learn_file_download_probe_failed: {e}"))?;
             }
             return Ok(Outcome::Passed(Some(result.files.len())));
         }
@@ -1545,6 +1586,17 @@ async fn execute_case(
             if sched.semester.trim().is_empty() && sched.events.is_empty() {
                 return Err("registrar_schedule_empty".into());
             }
+            let workspace = runtime
+                .load_schedule_workspace_with_policy(RuntimeReadPolicy::Refresh)
+                .await
+                .map_err(|e| format!("schedule_workspace_failed: {e}"))?;
+            validation_scope::require_live_validation_result(
+                &workspace.schedule.source,
+                &workspace.schedule.status,
+            )?;
+            if workspace.schedule.semester.trim().is_empty() && workspace.schedule.events.is_empty() {
+                return Err("schedule_workspace_empty".into());
+            }
             evidence.schedule_input_verified = true;
             return Ok(Outcome::Passed(Some(
                 sched.events.len().max(usize::from(!sched.semester.trim().is_empty())),
@@ -1559,6 +1611,15 @@ async fn execute_case(
                         r.source.as_deref().unwrap_or(""),
                         r.status.as_deref().unwrap_or(""),
                     )?;
+                    if r.error.is_some() || r.courses.is_empty() {
+                        return Err("registrar_grades_empty".into());
+                    }
+                    if r.courses
+                        .iter()
+                        .any(|c| c.course_name.trim().is_empty() || c.grade.trim().is_empty())
+                    {
+                        return Err("registrar_grades_malformed_row".into());
+                    }
                     Ok(Outcome::Passed(Some(r.courses.len())))
                 });
         }
@@ -1580,6 +1641,13 @@ async fn execute_case(
             validation_scope::require_live_validation_result(&result.source, &result.status)?;
             if !result.complete || result.error.is_some() {
                 return Err("validation_live_result_required".into());
+            }
+            let typed = runtime
+                .read_thos_pending(true)
+                .await
+                .map_err(|e| format!("read_thos_pending_failed: {e}"))?;
+            if typed.data().items().len() != result.items.len() && !typed.data().items().is_empty() && result.items.is_empty() {
+                return Err("read_thos_pending_inconsistent".into());
             }
             return Ok(Outcome::Passed(Some(result.items.len())));
         }
@@ -1768,6 +1836,14 @@ async fn execute_case(
                 return Ok(Outcome::Skipped("no_area_selector"));
             };
             let rows = runtime.load_library_day_segments(id).await?;
+            if rows.segments.is_empty()
+                || rows
+                    .segments
+                    .iter()
+                    .any(|seg| seg.id == 0 || seg.day.trim().is_empty())
+            {
+                return Err("library_day_segments_empty_or_invalid".into());
+            }
             evidence.segment = select_open_library_segment(&rows.segments, Utc::now());
             return Ok(Outcome::Passed(Some(rows.segments.len())));
         }
@@ -1775,10 +1851,28 @@ async fn execute_case(
             let (Some(id), Some(s)) = (evidence.area, evidence.segment.clone()) else {
                 return Ok(Outcome::Skipped("no_open_segment"));
             };
-            return runtime
-                .load_library_seats(id, s.id, s.day, s.start_time, s.end_time)
+            let seats = runtime
+                .load_library_seats(
+                    id,
+                    s.id,
+                    s.day.clone(),
+                    s.start_time.clone(),
+                    s.end_time.clone(),
+                )
+                .await?;
+            if seats.seats.is_empty()
+                || seats.seats.iter().any(|seat| seat.name.trim().is_empty())
+            {
+                return Err("library_seats_empty_or_invalid".into());
+            }
+            let with_sockets = runtime
+                .load_library_seats_with_sockets(id, s.id, s.day, s.start_time, s.end_time)
                 .await
-                .map(|r| Outcome::Passed(Some(r.seats.len())));
+                .map_err(|e| format!("library_seats_with_sockets_failed: {e}"))?;
+            if with_sockets.seats.is_empty() {
+                return Err("library_seats_with_sockets_empty".into());
+            }
+            return Ok(Outcome::Passed(Some(seats.seats.len())));
         }
         "library_socket_status" => {
             let Some(id) = evidence.area else {
@@ -1810,10 +1904,16 @@ async fn execute_case(
             let Some((index, week)) = evidence.building else {
                 return Ok(Outcome::Skipped("no_building_selector"));
             };
-            return runtime
-                .load_classroom_state(index, week)
-                .await
-                .map(|r| Outcome::Passed(Some(r.classroom_states.len())));
+            let state = runtime.load_classroom_state(index, week).await?;
+            if state.classroom_states.is_empty()
+                || state
+                    .classroom_states
+                    .iter()
+                    .any(|room| room.name.trim().is_empty())
+            {
+                return Err("classroom_state_empty_or_invalid".into());
+            }
+            return Ok(Outcome::Passed(Some(state.classroom_states.len())));
         }
         "electricity_session" => establish(runtime, prompt, "electricity").await?,
         "electricity_remainder" => {
@@ -2007,6 +2107,23 @@ async fn execute_case(
             if document.error.is_some() || document.bytes.is_empty() {
                 return Err("validation_live_result_required".into());
             }
+            let tmp_path = std::env::temp_dir().join(format!(
+                "thukit_invoice_check_{}.pdf",
+                uuid::Uuid::new_v4()
+            ));
+            let download_res = runtime
+                .download_invoice_document(&reference, tmp_path.to_string_lossy().into_owned())
+                .await;
+            let _ = std::fs::remove_file(&tmp_path);
+            let downloaded = download_res
+                .map_err(|e| format!("invoice_document_download_failed: {e}"))?;
+            validation_scope::require_live_validation_result(
+                &downloaded.source,
+                &downloaded.status,
+            )?;
+            if downloaded.bytes_written == 0 {
+                return Err("invoice_document_download_empty".into());
+            }
             return Ok(Outcome::Passed(Some(document.bytes.len())));
         }
         "bank_payment_ledger" => {
@@ -2178,6 +2295,17 @@ async fn execute_case(
                 }
                 total_checked += page2.books.len();
             }
+            let items_res = runtime
+                .load_reserves_search_items_result(RESERVES_SEARCH_KEYWORD, 1)
+                .await
+                .map_err(|e| format!("reserves_search_items_failed: {e}"))?;
+            validation_scope::require_live_validation_result(&items_res.source, &items_res.status)?;
+            if items_res.error.is_some()
+                || items_res.books.is_empty()
+                || items_res.books.iter().any(|b| b.title.trim().is_empty())
+            {
+                return Err("reserves_search_items_empty_or_invalid".into());
+            }
             evidence.reserves = result.books.first().map(|book| book.reference.clone());
             return Ok(Outcome::Passed(Some(total_checked)));
         }
@@ -2190,7 +2318,14 @@ async fn execute_case(
             if result.error.is_some() {
                 return Err("validation_live_result_required".into());
             }
-            return Ok(Outcome::Passed(Some(result.book.chapters.len())));
+            if result.book.title.trim().is_empty()
+                || (result.book.chapters.is_empty()
+                    && result.book.isbn.trim().is_empty()
+                    && result.book.author.trim().is_empty())
+            {
+                return Err("reserves_detail_empty_or_invalid".into());
+            }
+            return Ok(Outcome::Passed(Some(result.book.chapters.len().max(1))));
         }
         "library_room_catalog" => {
             let result = runtime.load_library_room_catalog_result().await?;
@@ -2242,8 +2377,12 @@ async fn execute_case(
                 .read_scenes()
                 .await
                 .map_err(|e| format!("teaching_study_room_scenes: {e}"))?;
-            if scenes.is_empty() {
-                return Err("teaching_study_room_scenes_empty".into());
+            if scenes.is_empty()
+                || scenes
+                    .iter()
+                    .any(|s| s.uuid.trim().is_empty() || s.name.trim().is_empty())
+            {
+                return Err("teaching_study_room_scenes_empty_or_invalid".into());
             }
             let campus_today = today.format("%Y-%m-%d").to_string();
             let campus_year = today.format("%Y").to_string();
@@ -2256,6 +2395,13 @@ async fn execute_case(
                 .read_availability(&first_scene.uuid, &campus_today, 1, 20)
                 .await
                 .map_err(|e| format!("teaching_study_room_availability: {e}"))?;
+            if avail.is_empty()
+                || avail
+                    .iter()
+                    .any(|r| r.uuid.trim().is_empty() || r.name.trim().is_empty())
+            {
+                return Err("teaching_study_room_availability_empty_or_invalid".into());
+            }
             let my_res = adapter
                 .read_my_reservations(1, 20)
                 .await
@@ -2350,7 +2496,11 @@ async fn execute_case(
                 .read_user(&delivery_no)
                 .await
                 .map_err(|_| "water_user_read_failed".to_owned())?;
-            let count = usize::from(!user.name.trim().is_empty()) + usize::from(!user.address.trim().is_empty());
+            let count = usize::from(!user.name.trim().is_empty())
+                + usize::from(!user.address.trim().is_empty());
+            if count == 0 {
+                return Err("water_user_empty".into());
+            }
             return Ok(Outcome::Passed(Some(count)));
         }
         "usereg_session" => {
@@ -2422,12 +2572,23 @@ async fn execute_case(
             let client = network_status_client(runtime)?;
             return local_network_status(&client, &ip).await;
         }
+        "network_glance" => {
+            let glance = runtime
+                .load_network_glance("tunet".to_owned())
+                .await
+                .map_err(|e| format!("network_glance_failed: {e}"))?;
+            validation_scope::require_live_validation_result(&glance.source, &glance.status)?;
+            if glance.headline.trim().is_empty() || glance.detail.trim().is_empty() {
+                return Err("network_glance_empty".into());
+            }
+            return Ok(Outcome::Passed(Some(1)));
+        }
         "overview_live_inputs" => {
             validate_overview_inputs(runtime, evidence)?;
             let overview = runtime
-                .load_overview(today.to_string())
+                .refresh_overview(today.to_string())
                 .await
-                .map_err(|_| "overview_load_failed".to_owned())?;
+                .map_err(|_| "overview_refresh_failed".to_owned())?;
             validation_scope::require_live_validation_result(&overview.source, &overview.status)?;
             let Some(payload) = overview.overview.as_ref() else {
                 return Err("overview_missing_payload".into());
@@ -2847,8 +3008,18 @@ mod validation_catalog_tests {
             .expect("end");
         assert_eq!(
             writer.report.cases["overview_live_inputs"].status,
-            CheckStatus::Passed
+            CheckStatus::Failed
         );
+        assert_eq!(
+            writer.report.cases["overview_live_inputs"].reason,
+            "validation_zero_live_requests"
+        );
+
+        assert!(!ReportWriter::allows_zero_live_requests("identity_session"));
+        assert!(!ReportWriter::allows_zero_live_requests("portal_bootstrap"));
+        assert!(!ReportWriter::allows_zero_live_requests("overview_live_inputs"));
+        assert!(!ReportWriter::allows_zero_live_requests("mail_session"));
+        assert!(ReportWriter::allows_zero_live_requests("info_session"));
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -2869,7 +3040,15 @@ mod validation_catalog_tests {
             Some("off_campus_network_unverified")
         );
         assert_eq!(
+            NetworkEnvironment::OffCampus.skip_reason("network_glance"),
+            Some("off_campus_network_unverified")
+        );
+        assert_eq!(
             NetworkEnvironment::Unspecified.skip_reason("tunet_local_status"),
+            None
+        );
+        assert_eq!(
+            NetworkEnvironment::Unspecified.skip_reason("network_glance"),
             None
         );
     }

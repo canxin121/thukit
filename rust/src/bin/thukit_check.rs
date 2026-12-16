@@ -587,8 +587,63 @@ fn entry() -> Result<u8, String> {
     Ok(code)
 }
 
+fn find_sensitive_json_key(value: &serde_json::Value) -> Option<String> {
+    match value {
+        serde_json::Value::Object(map) => {
+            for (k, v) in map {
+                let lower = k.to_ascii_lowercase();
+                let is_sensitive = [
+                    "cookie",
+                    "password",
+                    "passwd",
+                    "secret",
+                    "authorization",
+                    "jsessionid",
+                    "session_id",
+                    "sessionid",
+                    "access_token",
+                    "refresh_token",
+                    "auth_token",
+                    "csrf_token",
+                ]
+                .iter()
+                .any(|needle| lower.contains(needle))
+                    || matches!(lower.as_str(), "token" | "session" | "sid");
+                if is_sensitive {
+                    return Some(k.clone());
+                }
+                if let Some(nested) = find_sensitive_json_key(v) {
+                    return Some(nested);
+                }
+            }
+            None
+        }
+        serde_json::Value::Array(items) => items.iter().find_map(find_sensitive_json_key),
+        _ => None,
+    }
+}
+
+fn parse_safe_json(raw: &str) -> Result<serde_json::Value, String> {
+    let v: serde_json::Value =
+        serde_json::from_str(raw).map_err(|e| format!("invalid_json: {e}"))?;
+    if let Some(key) = find_sensitive_json_key(&v) {
+        return Err(format!("sensitive_key_leaked({key})"));
+    }
+    Ok(v)
+}
+
+fn non_empty_str_field(obj: &serde_json::Map<String, serde_json::Value>, key: &str) -> bool {
+    obj.get(key)
+        .and_then(|x| x.as_str())
+        .is_some_and(|s| !s.trim().is_empty())
+}
+
 fn run_sdk_smoke() -> Result<u8, String> {
-    use thukit::sdk_api::{AccountStateDto, ClientHandle, LoginStageDto, ReadPolicyDto};
+    use chrono::Datelike;
+    use thukit::sdk_api::{
+        AcademicStageDto, AccountStateDto, BankLedgerDto, ClientHandle, LoginStageDto,
+        ReadPolicyDto,
+    };
 
     let session_dir = std::env::current_dir()
         .map_err(|_| "terminal_workdir_unavailable")?
@@ -674,10 +729,13 @@ fn run_sdk_smoke() -> Result<u8, String> {
         );
 
         let beijing = chrono::FixedOffset::east_opt(8 * 3600).expect("UTC+8");
-        let today = chrono::Utc::now()
-            .with_timezone(&beijing)
-            .format("%Y-%m-%d")
-            .to_string();
+        let now_bj = chrono::Utc::now().with_timezone(&beijing);
+        let today = now_bj.format("%Y-%m-%d").to_string();
+        let cur_year = now_bj.year() as u32;
+        let cur_month = now_bj.month();
+        let year_str = format!("{cur_year}");
+        let year_start = format!("{cur_year}-01-01");
+
         let ov_res = handle
             .overview_day(today.clone(), ReadPolicyDto::Refresh)
             .await
@@ -696,6 +754,7 @@ fn run_sdk_smoke() -> Result<u8, String> {
             });
         check("overview_day", ov_res);
 
+        // === 教务 / 学堂 / 选课 / 培养 ===
         let mut first_course_ref: Option<String> = None;
         let courses_res = handle
             .learn_courses()
@@ -711,35 +770,284 @@ fn run_sdk_smoke() -> Result<u8, String> {
             });
         check("learn_courses", courses_res);
 
-        if let Some(course_ref) = first_course_ref {
-            let hw_res = handle
-                .learn_homework_grades(course_ref)
+        if let Some(course_ref) = first_course_ref.clone() {
+            let hw_grades_res = handle
+                .learn_homework_grades(course_ref.clone())
                 .await
                 .map_err(|e| e.to_string())
-                .map(|res| {
-                    format!(
-                        "total={}, graded={}",
-                        res.data.total_count, res.data.graded_count
-                    )
+                .and_then(|res| {
+                    let d = &res.data;
+                    if d.graded_count > d.total_count {
+                        return Err("learn_homework_grades_graded_exceeds_total".into());
+                    }
+                    if d.numeric_graded_count > d.graded_count {
+                        return Err("learn_homework_grades_numeric_exceeds_graded".into());
+                    }
+                    if d.items.len() != d.total_count as usize {
+                        return Err(format!(
+                            "learn_homework_grades_items_len_mismatch({}!={})",
+                            d.items.len(),
+                            d.total_count
+                        ));
+                    }
+                    if d.items.iter().any(|item| item.title.trim().is_empty()) {
+                        return Err("learn_homework_grades_item_title_empty".into());
+                    }
+                    for opt_val in [d.average_grade, d.highest_grade, d.lowest_grade] {
+                        if let Some(val) = opt_val {
+                            if !val.is_finite() {
+                                return Err("learn_homework_grades_non_finite_stat".into());
+                            }
+                        }
+                    }
+                    Ok(format!(
+                        "total={}, graded={}, numeric={}",
+                        d.total_count, d.graded_count, d.numeric_graded_count
+                    ))
                 });
-            check("learn_homework_grades", hw_res);
+            check("learn_homework_grades", hw_grades_res);
+
+            let ann_res = handle
+                .learn_announcements(course_ref.clone())
+                .await
+                .map_err(|e| e.to_string())
+                .and_then(|res| {
+                    if res.data.items.iter().any(|it| it.title.trim().is_empty()) {
+                        return Err("learn_announcements_title_empty".into());
+                    }
+                    Ok(format!("items={}", res.data.items.len()))
+                });
+            check("learn_announcements", ann_res);
+
+            let hw_list_res = handle
+                .learn_homework(course_ref.clone())
+                .await
+                .map_err(|e| e.to_string())
+                .and_then(|res| {
+                    if res
+                        .data
+                        .items
+                        .iter()
+                        .any(|it| it.title.trim().is_empty() || it.reference_id.trim().is_empty())
+                    {
+                        return Err("learn_homework_item_fields_empty".into());
+                    }
+                    Ok(format!("items={}", res.data.items.len()))
+                });
+            check("learn_homework", hw_list_res);
+
+            let files_res = handle
+                .learn_files(course_ref)
+                .await
+                .map_err(|e| e.to_string())
+                .and_then(|res| {
+                    if res
+                        .data
+                        .items
+                        .iter()
+                        .any(|it| it.title.trim().is_empty() || it.reference_id.trim().is_empty())
+                    {
+                        return Err("learn_files_item_fields_empty".into());
+                    }
+                    Ok(format!("items={}", res.data.items.len()))
+                });
+            check("learn_files", files_res);
         } else {
             check("learn_homework_grades", Err("missing_course_ref".into()));
+            check("learn_announcements", Err("missing_course_ref".into()));
+            check("learn_homework", Err("missing_course_ref".into()));
+            check("learn_files", Err("missing_course_ref".into()));
         }
 
+        let grades_res = handle
+            .registrar_grades()
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|res| {
+                let d = &res.data;
+                if d.courses.is_empty() {
+                    return Err("registrar_grades_empty".into());
+                }
+                if d.courses.iter().any(|c| {
+                    c.course_name.trim().is_empty()
+                        || !c.credit.is_finite()
+                        || c.credit < 0.0
+                        || c.semester.trim().is_empty()
+                }) {
+                    return Err("registrar_grades_invalid_course_entry".into());
+                }
+                Ok(format!("stage={:?}, courses={}", d.stage, d.courses.len()))
+            });
+        check("registrar_grades", grades_res);
+
+        let mut detected_stage = AcademicStageDto::Unknown;
+        let mut detected_semester = String::new();
+        let sched_res = handle
+            .registrar_semester_schedule()
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|res| {
+                let d = &res.data;
+                if d.semester.trim().is_empty() {
+                    return Err("registrar_schedule_semester_empty".into());
+                }
+                if d.week_count == 0 {
+                    return Err("registrar_schedule_week_count_zero".into());
+                }
+                if d.first_day.trim().is_empty() || d.last_day.trim().is_empty() {
+                    return Err("registrar_schedule_bounds_empty".into());
+                }
+                detected_stage = d.stage;
+                detected_semester = d.semester.clone();
+                Ok(format!(
+                    "semester={}, weeks={}, events={}",
+                    d.semester,
+                    d.week_count,
+                    d.events.len()
+                ))
+            });
+        check("registrar_semester_schedule", sched_res);
+
+        let exams_res = handle
+            .registrar_exams()
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|res| {
+                let d = &res.data;
+                if d.exams.iter().any(|ex| {
+                    ex.course_name.trim().is_empty()
+                        || !(1..=12).contains(&ex.month)
+                        || !(1..=31).contains(&ex.day)
+                }) {
+                    return Err("registrar_exams_invalid_entry".into());
+                }
+                Ok(format!("stage={:?}, exams={}", d.stage, d.exams.len()))
+            });
+        check("registrar_exams", exams_res);
+
+        let prog_res = handle
+            .program_completion_result()
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|res| {
+                let d = &res.data;
+                if !d.completed_credit.is_finite()
+                    || d.completed_credit < 0.0
+                    || !d.compulsory_credit.is_finite()
+                    || !d.restricted_credit.is_finite()
+                    || !d.elective_credit.is_finite()
+                {
+                    return Err("program_completion_invalid_credits".into());
+                }
+                if d.course_sets.is_empty() && d.completed_credit == 0.0 {
+                    return Err("program_completion_empty".into());
+                }
+                Ok(format!(
+                    "completed_credit={:.1}, sets={}",
+                    d.completed_credit,
+                    d.course_sets.len()
+                ))
+            });
+        check("program_completion_result", prog_res);
+
+        let cs_stage = match detected_stage {
+            AcademicStageDto::Graduate => "graduate",
+            _ => "undergraduate",
+        };
+        let cs_selected_res = handle
+            .course_selection_selected_courses_json(cs_stage.to_owned(), detected_semester.clone())
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|raw| {
+                let v = parse_safe_json(&raw)?;
+                let arr = v.as_array().ok_or("expected_json_array")?;
+                if arr.iter().any(|item| {
+                    item.as_object().is_none_or(|o| {
+                        !non_empty_str_field(o, "course_code")
+                            || !non_empty_str_field(o, "course_name")
+                    })
+                }) {
+                    return Err("course_selection_selected_invalid_item".into());
+                }
+                Ok(format!("stage={cs_stage}, count={}", arr.len()))
+            });
+        check("course_selection_selected_courses_json", cs_selected_res);
+
+        let all_grades_res = handle
+            .info_all_completed_grades_json()
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|raw| {
+                let v = parse_safe_json(&raw)?;
+                let obj = v.as_object().ok_or("expected_json_object")?;
+                let courses = obj
+                    .get("courses")
+                    .and_then(|x| x.as_array())
+                    .ok_or("all_completed_grades_courses_missing")?;
+                let summary_fields = obj
+                    .get("summary_fields")
+                    .and_then(|x| x.as_array())
+                    .ok_or("all_completed_grades_summary_fields_missing")?;
+                if courses.is_empty() && summary_fields.is_empty() {
+                    return Err("all_completed_grades_empty".into());
+                }
+                Ok(format!(
+                    "courses={}, summary_fields={}",
+                    courses.len(),
+                    summary_fields.len()
+                ))
+            });
+        check("info_all_completed_grades_json", all_grades_res);
+
+        let status_info_res = handle
+            .info_student_status_info_json()
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|raw| {
+                let v = parse_safe_json(&raw)?;
+                let obj = v.as_object().ok_or("expected_json_object")?;
+                let fields = obj
+                    .get("fields")
+                    .and_then(|x| x.as_array())
+                    .ok_or("student_status_fields_missing")?;
+                let has_identity = ["student_id", "name", "department", "major", "status"]
+                    .iter()
+                    .any(|k| non_empty_str_field(obj, k));
+                if !has_identity && fields.is_empty() {
+                    return Err("student_status_info_empty".into());
+                }
+                Ok(format!(
+                    "has_identity={has_identity}, fields={}",
+                    fields.len()
+                ))
+            });
+        check("info_student_status_info_json", status_info_res);
+
+        // === 信息门户 / 服务大厅 / 部门 / 日历 / 搜索 ===
         let prof_res = handle
             .info_user_profile_json()
             .await
             .map_err(|e| e.to_string())
             .and_then(|raw| {
-                let v: serde_json::Value =
-                    serde_json::from_str(&raw).map_err(|e| format!("invalid_json: {e}"))?;
+                let v = parse_safe_json(&raw)?;
                 let obj = v.as_object().ok_or("expected_json_object")?;
-                if obj.is_empty() {
-                    Err("profile_json_empty".into())
-                } else {
-                    Ok(format!("fields={}", obj.len()))
+                let has_id = non_empty_str_field(obj, "user_id");
+                let has_name_or_role = [
+                    "name",
+                    "username",
+                    "identity_type",
+                    "unit_name",
+                    "en_name",
+                ]
+                .iter()
+                .any(|k| non_empty_str_field(obj, k));
+                if !has_id && !has_name_or_role {
+                    return Err("profile_identity_fields_empty".into());
                 }
+                Ok(format!(
+                    "fields={}, has_user_id={has_id}, has_name_or_role={has_name_or_role}",
+                    obj.len()
+                ))
             });
         check("info_user_profile_json", prof_res);
 
@@ -748,8 +1056,7 @@ fn run_sdk_smoke() -> Result<u8, String> {
             .await
             .map_err(|e| e.to_string())
             .and_then(|raw| {
-                let v: serde_json::Value =
-                    serde_json::from_str(&raw).map_err(|e| format!("invalid_json: {e}"))?;
+                let v = parse_safe_json(&raw)?;
                 let obj = v.as_object().ok_or("expected_json_object")?;
                 let todo_groups = obj
                     .get("todo_groups")
@@ -775,15 +1082,13 @@ fn run_sdk_smoke() -> Result<u8, String> {
                 if !calendar.is_null() && !calendar.is_object() {
                     return Err("workbench_calendar_invalid_type".into());
                 }
-                let summed_todos = todo_groups
-                    .iter()
-                    .try_fold(0u64, |acc, group| {
-                        let count = group
-                            .get("count")
-                            .and_then(|x| x.as_u64())
-                            .ok_or("workbench_todo_group_count_missing")?;
-                        Ok::<u64, String>(acc.saturating_add(count))
-                    })?;
+                let summed_todos = todo_groups.iter().try_fold(0u64, |acc, group| {
+                    let count = group
+                        .get("count")
+                        .and_then(|x| x.as_u64())
+                        .ok_or("workbench_todo_group_count_missing")?;
+                    Ok::<u64, String>(acc.saturating_add(count))
+                })?;
                 if summed_todos != total_todo_count {
                     return Err("workbench_total_todo_count_mismatch".into());
                 }
@@ -796,60 +1101,203 @@ fn run_sdk_smoke() -> Result<u8, String> {
             });
         check("info_workbench_summary_json", wb_res);
 
-        let cloud_res = handle
-            .cloud_server_info_json(None, None)
+        let wb_apps_res = handle
+            .info_workbench_apps_json()
             .await
             .map_err(|e| e.to_string())
             .and_then(|raw| {
-                let v: serde_json::Value =
-                    serde_json::from_str(&raw).map_err(|e| format!("invalid_json: {e}"))?;
-                let version = v
-                    .get("version")
-                    .and_then(|x| x.as_str())
-                    .unwrap_or("")
-                    .trim();
-                if version.is_empty() {
-                    Err("cloud_server_version_empty".into())
-                } else {
-                    Ok(format!("version={version}"))
-                }
-            });
-        check("cloud_server_info_json", cloud_res);
-
-        let bus_res = handle
-            .campus_bus_live_or_fallback_json()
-            .await
-            .map_err(|e| e.to_string())
-            .and_then(|raw| {
-                let v: serde_json::Value =
-                    serde_json::from_str(&raw).map_err(|e| format!("invalid_json: {e}"))?;
-                let routes = v
-                    .get("routes")
+                let v = parse_safe_json(&raw)?;
+                let obj = v.as_object().ok_or("expected_json_object")?;
+                let frequent = obj
+                    .get("frequent")
                     .and_then(|x| x.as_array())
-                    .ok_or("routes_array_missing")?;
-                let is_fallback = v.get("is_fallback").and_then(|x| x.as_bool()).unwrap_or(true);
-                if routes.is_empty() {
-                    Err("campus_bus_routes_empty".into())
-                } else {
-                    Ok(format!("routes={}, is_fallback={is_fallback}", routes.len()))
+                    .ok_or("workbench_apps_frequent_missing")?;
+                let favorite = obj
+                    .get("favorite")
+                    .and_then(|x| x.as_array())
+                    .ok_or("workbench_apps_favorite_missing")?;
+                if frequent.is_empty() && favorite.is_empty() {
+                    return Err("workbench_apps_both_empty".into());
                 }
+                Ok(format!(
+                    "frequent={}, favorite={}",
+                    frequent.len(),
+                    favorite.len()
+                ))
             });
-        check("campus_bus_live_or_fallback_json", bus_res);
+        check("info_workbench_apps_json", wb_apps_res);
 
-        let grades_res = handle
-            .registrar_grades()
+        let ev_cal_res = handle
+            .info_events_month_calendar_json(cur_year, cur_month)
             .await
             .map_err(|e| e.to_string())
-            .map(|res| format!("courses={}", res.data.courses.len()));
-        check("registrar_grades", grades_res);
+            .and_then(|raw| {
+                let v = parse_safe_json(&raw)?;
+                let arr = v.as_array().ok_or("expected_json_array")?;
+                if arr.is_empty() {
+                    return Err("events_month_calendar_empty".into());
+                }
+                if arr.iter().any(|day| {
+                    day.as_object().is_none_or(|o| {
+                        !non_empty_str_field(o, "date")
+                            || o.get("has_events").and_then(|x| x.as_bool()).is_none()
+                    })
+                }) {
+                    return Err("events_month_calendar_invalid_entry".into());
+                }
+                Ok(format!("year={cur_year}, month={cur_month}, days={}", arr.len()))
+            });
+        check("info_events_month_calendar_json", ev_cal_res);
 
-        let sched_res = handle
-            .registrar_semester_schedule()
+        let hall_cnt_res = handle
+            .info_service_hall_count_json()
             .await
             .map_err(|e| e.to_string())
-            .map(|res| format!("semester={}, weeks={}", res.data.semester, res.data.week_count));
-        check("registrar_semester_schedule", sched_res);
+            .and_then(|raw| {
+                let v = parse_safe_json(&raw)?;
+                if let Some(n) = v.as_u64() {
+                    return Ok(format!("count={n}"));
+                }
+                let obj = v.as_object().ok_or("expected_count_number_or_object")?;
+                let online_count = obj
+                    .get("online_count")
+                    .and_then(|x| x.as_u64())
+                    .ok_or("service_hall_online_count_missing")?;
+                let total_items = obj
+                    .get("total_items")
+                    .and_then(|x| x.as_u64())
+                    .ok_or("service_hall_total_items_missing")?;
+                let total_views = obj
+                    .get("total_views")
+                    .and_then(|x| x.as_u64())
+                    .ok_or("service_hall_total_views_missing")?;
+                if total_items == 0 {
+                    return Err("service_hall_total_items_zero".into());
+                }
+                Ok(format!(
+                    "online={online_count}, total={total_items}, views={total_views}"
+                ))
+            });
+        check("info_service_hall_count_json", hall_cnt_res);
 
+        let hall_list_res = handle
+            .info_service_hall_list_json(1, 10, None, None, None, None, None, None)
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|raw| {
+                let v = parse_safe_json(&raw)?;
+                let obj = v.as_object().ok_or("expected_json_object")?;
+                let total_rows = obj
+                    .get("total_rows")
+                    .and_then(|x| x.as_u64())
+                    .ok_or("service_hall_list_total_rows_missing")?;
+                let items = obj
+                    .get("items")
+                    .and_then(|x| x.as_array())
+                    .ok_or("service_hall_list_items_missing")?;
+                if items.is_empty() {
+                    return Err("service_hall_list_items_empty".into());
+                }
+                Ok(format!("total_rows={total_rows}, items={}", items.len()))
+            });
+        check("info_service_hall_list_json", hall_list_res);
+
+        let dept_dir_res = handle
+            .info_department_directory_json()
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|raw| {
+                let v = parse_safe_json(&raw)?;
+                let arr = v.as_array().ok_or("expected_json_array")?;
+                if arr.is_empty() {
+                    return Err("department_directory_empty".into());
+                }
+                if arr.iter().any(|item| {
+                    item.as_object().is_none_or(|o| {
+                        !non_empty_str_field(o, "code") || !non_empty_str_field(o, "name")
+                    })
+                }) {
+                    return Err("department_directory_invalid_entry".into());
+                }
+                Ok(format!("departments={}", arr.len()))
+            });
+        check("info_department_directory_json", dept_dir_res);
+
+        let headlines_res = handle
+            .campus_headlines_json()
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|raw| {
+                let v = parse_safe_json(&raw)?;
+                let arr = v.as_array().ok_or("expected_json_array")?;
+                if arr.is_empty() {
+                    return Err("campus_headlines_empty".into());
+                }
+                if arr.iter().any(|item| {
+                    item.as_object().is_none_or(|o| {
+                        !non_empty_str_field(o, "title")
+                            || o.get("url").and_then(|v| v.as_str()).is_none()
+                    })
+                }) {
+                    return Err("campus_headlines_invalid_entry".into());
+                }
+                Ok(format!("headlines={}", arr.len()))
+            });
+        check("campus_headlines_json", headlines_res);
+
+        let school_cal_res = handle
+            .info_official_school_calendar_json()
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|raw| {
+                let v = parse_safe_json(&raw)?;
+                let obj = v.as_object().ok_or("expected_json_object")?;
+                if !non_empty_str_field(obj, "title") || !non_empty_str_field(obj, "column_id") {
+                    return Err("official_school_calendar_core_fields_empty".into());
+                }
+                let imgs = obj
+                    .get("calendar_image_urls")
+                    .and_then(|x| x.as_array())
+                    .ok_or("official_school_calendar_images_missing")?;
+                Ok(format!("images={}", imgs.len()))
+            });
+        check("info_official_school_calendar_json", school_cal_res);
+
+        let search_cnt_res = handle
+            .info_unified_search_counts_json("清华".to_owned())
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|raw| {
+                let v = parse_safe_json(&raw)?;
+                let obj = v.as_object().ok_or("expected_json_object")?;
+                let all_total = obj
+                    .get("all_total")
+                    .and_then(|x| x.as_u64())
+                    .ok_or("unified_search_all_total_missing")?;
+                let news_total = obj
+                    .get("news_total")
+                    .and_then(|x| x.as_u64())
+                    .ok_or("unified_search_news_total_missing")?;
+                let apps_total = obj
+                    .get("apps_total")
+                    .and_then(|x| x.as_u64())
+                    .ok_or("unified_search_apps_total_missing")?;
+                let _events_total = obj
+                    .get("events_total")
+                    .and_then(|x| x.as_u64())
+                    .ok_or("unified_search_events_total_missing")?;
+                let _personal_total = obj
+                    .get("personal_total")
+                    .and_then(|x| x.as_u64())
+                    .ok_or("unified_search_personal_total_missing")?;
+                Ok(format!(
+                    "all={all_total}, news={news_total}, apps={apps_total}"
+                ))
+            });
+        check("info_unified_search_counts_json", search_cnt_res);
+
+        // === 图书馆 / 教室 / 研讨间 / 体育 ===
+        let mut first_library_ref: Option<String> = None;
         let lib_dir_res = handle
             .library_directory()
             .await
@@ -858,18 +1306,41 @@ fn run_sdk_smoke() -> Result<u8, String> {
                 if res.data.libraries.is_empty() {
                     Err("library_directory_empty".into())
                 } else {
+                    first_library_ref = res
+                        .data
+                        .libraries
+                        .iter()
+                        .find_map(|lib| lib.reference_id.clone());
                     Ok(format!("libraries={}", res.data.libraries.len()))
                 }
             });
         check("library_directory", lib_dir_res);
+
+        if let Some(lib_ref) = first_library_ref {
+            let lib_floors_res = handle
+                .library_floors(lib_ref)
+                .await
+                .map_err(|e| e.to_string())
+                .and_then(|res| {
+                    if res.data.items.is_empty() {
+                        return Err("library_floors_empty".into());
+                    }
+                    if res.data.items.iter().any(|f| f.name.trim().is_empty()) {
+                        return Err("library_floors_name_empty".into());
+                    }
+                    Ok(format!("floors={}", res.data.items.len()))
+                });
+            check("library_floors", lib_floors_res);
+        } else {
+            check("library_floors", Err("missing_library_ref".into()));
+        }
 
         let lib_traffic_res = handle
             .library_traffic_snapshot_json()
             .await
             .map_err(|e| e.to_string())
             .and_then(|raw| {
-                let v: serde_json::Value =
-                    serde_json::from_str(&raw).map_err(|e| format!("invalid_json: {e}"))?;
+                let v = parse_safe_json(&raw)?;
                 let buildings = v
                     .get("buildings")
                     .and_then(|x| x.as_array())
@@ -882,58 +1353,207 @@ fn run_sdk_smoke() -> Result<u8, String> {
             });
         check("library_traffic_snapshot_json", lib_traffic_res);
 
+        let classroom_res = handle
+            .classroom_buildings()
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|res| {
+                if res.data.items.is_empty() {
+                    return Err("classroom_buildings_empty".into());
+                }
+                if res.data.items.iter().any(|b| b.name.trim().is_empty()) {
+                    return Err("classroom_buildings_name_empty".into());
+                }
+                Ok(format!("buildings={}", res.data.items.len()))
+            });
+        check("classroom_buildings", classroom_res);
+
+        let lib_room_cat_res = handle
+            .library_room_catalog_result()
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|res| {
+                let d = &res.data;
+                if d.kinds.is_empty() || d.room_count == 0 {
+                    return Err("library_room_catalog_empty".into());
+                }
+                Ok(format!("kinds={}, rooms={}", d.kinds.len(), d.room_count))
+            });
+        check("library_room_catalog_result", lib_room_cat_res);
+
+        let study_scenes_res = handle
+            .teaching_study_room_scenes_json()
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|raw| {
+                let v = parse_safe_json(&raw)?;
+                let arr = v.as_array().ok_or("expected_json_array")?;
+                if arr.is_empty() {
+                    return Err("teaching_study_room_scenes_empty".into());
+                }
+                if arr.iter().any(|s| {
+                    s.as_object().is_none_or(|o| {
+                        !non_empty_str_field(o, "uuid") || !non_empty_str_field(o, "name")
+                    })
+                }) {
+                    return Err("teaching_study_room_scenes_invalid_entry".into());
+                }
+                Ok(format!("scenes={}", arr.len()))
+            });
+        check("teaching_study_room_scenes_json", study_scenes_res);
+
+        let sports_samples = [
+            ("3998000", "4045681"),
+            ("4797914", "4797898"),
+            ("4836273", "4836196"),
+            ("5843934", "5845263"),
+        ];
+        let mut sports_res: Result<String, String> = Err("sports_resources_no_sample".into());
+        for (gym_id, item_id) in sports_samples {
+            match handle
+                .sports_resources_result(gym_id.to_owned(), item_id.to_owned(), today.clone())
+                .await
+            {
+                Ok(res) => {
+                    let d = &res.data;
+                    if d.data
+                        .iter()
+                        .any(|r| r.res_id.trim().is_empty() || r.field_name.trim().is_empty())
+                    {
+                        sports_res = Err("sports_resources_invalid_slot".into());
+                    } else {
+                        sports_res = Ok(format!(
+                            "gym={gym_id}, count={}, slots={}",
+                            d.count,
+                            d.data.len()
+                        ));
+                    }
+                    break;
+                }
+                Err(e) => {
+                    sports_res = Err(e.to_string());
+                }
+            }
+        }
+        check("sports_resources_result", sports_res);
+
+        let sports_hist_res = handle
+            .sports_venue_history_records_json(year_str, year_start, today.clone(), 1, 10)
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|raw| {
+                let v = parse_safe_json(&raw)?;
+                let arr = v.as_array().ok_or("expected_json_array")?;
+                Ok(format!("records={}", arr.len()))
+            });
+        check("sports_venue_history_records_json", sports_hist_res);
+
+        // === 生活 / 财务 / 云盘 / 邮箱 / 公共服务 ===
         let card_res = handle
             .campus_card_account()
             .await
             .map_err(|e| e.to_string())
-            .map(|res| format!("balance_cents={}", res.data.balance_cents));
+            .and_then(|res| {
+                let d = &res.data;
+                if d.card_status.trim().is_empty() {
+                    return Err("campus_card_status_empty".into());
+                }
+                if d.display_name.trim().is_empty() && d.department_name.trim().is_empty() {
+                    return Err("campus_card_owner_empty".into());
+                }
+                if d.balance_cents < 0 || d.daily_limit_cents < 0 || d.one_time_limit_cents < 0 {
+                    return Err("campus_card_invalid_amounts".into());
+                }
+                Ok(format!(
+                    "balance_cents={}, status={}",
+                    d.balance_cents, d.card_status
+                ))
+            });
         check("campus_card_account", card_res);
 
         let elec_res = handle
             .electricity_remainder()
             .await
             .map_err(|e| e.to_string())
-            .map(|res| format!("value={}", res.data.value));
-        check("electricity_remainder", elec_res);
-
-        let hall_cnt_res = handle
-            .info_service_hall_count_json()
-            .await
-            .map_err(|e| e.to_string())
-            .and_then(|raw| {
-                let v: serde_json::Value =
-                    serde_json::from_str(&raw).map_err(|e| format!("invalid_json: {e}"))?;
-                if v.is_null() {
-                    Err("service_hall_count_null".into())
-                } else {
-                    Ok("json_ok".into())
+            .and_then(|res| {
+                let d = &res.data;
+                if !d.value.is_finite() || d.value < 0.0 {
+                    return Err("electricity_remainder_invalid_value".into());
                 }
+                Ok(format!(
+                    "value={:.2}, updated={}",
+                    d.value,
+                    !d.update_time.trim().is_empty()
+                ))
             });
-        check("info_service_hall_count_json", hall_cnt_res);
+        check("electricity_remainder", elec_res);
 
         let fin_res = handle
             .bank_finance_comprehensive_summary_json()
             .await
             .map_err(|e| e.to_string())
             .and_then(|raw| {
-                let v: serde_json::Value =
-                    serde_json::from_str(&raw).map_err(|e| format!("invalid_json: {e}"))?;
+                let v = parse_safe_json(&raw)?;
                 let obj = v.as_object().ok_or("expected_json_object")?;
-                if obj.is_empty() {
-                    Err("finance_summary_empty".into())
-                } else {
-                    Ok(format!("fields={}", obj.len()))
+                let authenticated = obj
+                    .get("authenticated")
+                    .and_then(|x| x.as_bool())
+                    .ok_or("finance_summary_authenticated_missing")?;
+                let summary_fields = obj
+                    .get("summary_fields")
+                    .and_then(|x| x.as_array())
+                    .ok_or("finance_summary_fields_missing")?;
+                let links = obj
+                    .get("links")
+                    .and_then(|x| x.as_array())
+                    .ok_or("finance_summary_links_missing")?;
+                let tables = obj
+                    .get("tables")
+                    .and_then(|x| x.as_array())
+                    .ok_or("finance_summary_tables_missing")?;
+                if !authenticated
+                    && summary_fields.is_empty()
+                    && links.is_empty()
+                    && tables.is_empty()
+                {
+                    return Err("finance_summary_unauthenticated_and_empty".into());
                 }
+                Ok(format!(
+                    "authenticated={authenticated}, summary_fields={}, links={}, tables={}",
+                    summary_fields.len(),
+                    links.len(),
+                    tables.len()
+                ))
             });
         check("bank_finance_comprehensive_summary_json", fin_res);
+
+        let ledger_res = handle
+            .bank_payment_ledger_result(BankLedgerDto::Main)
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|res| {
+                let d = &res.data;
+                let counted: usize = d.months.iter().map(|m| m.receipts.len()).sum();
+                if counted != d.receipt_count as usize {
+                    return Err(format!(
+                        "bank_payment_ledger_count_mismatch({counted}!={})",
+                        d.receipt_count
+                    ));
+                }
+                Ok(format!(
+                    "months={}, receipts={}",
+                    d.months.len(),
+                    d.receipt_count
+                ))
+            });
+        check("bank_payment_ledger_result", ledger_res);
 
         let inv_detailed_res = handle
             .invoice_list_detailed_json(1)
             .await
             .map_err(|e| e.to_string())
             .and_then(|raw| {
-                let v: serde_json::Value =
-                    serde_json::from_str(&raw).map_err(|e| format!("invalid_json: {e}"))?;
+                let v = parse_safe_json(&raw)?;
                 let obj = v.as_object().ok_or("expected_json_object")?;
                 let total = obj
                     .get("total")
@@ -972,39 +1592,197 @@ fn run_sdk_smoke() -> Result<u8, String> {
                     if !has_any_extended {
                         return Err("invoice_detailed_extended_fields_all_empty".into());
                     }
-                    let has_sensitive_key = records.iter().any(|rec| {
-                        rec.get("extra_fields")
-                            .and_then(|x| x.as_object())
-                            .is_some_and(|m| {
-                                m.keys().any(|k| {
-                                    let lower = k.to_ascii_lowercase();
-                                    [
-                                        "cookie",
-                                        "token",
-                                        "password",
-                                        "passwd",
-                                        "secret",
-                                        "session",
-                                        "authorization",
-                                        "jsessionid",
-                                    ]
-                                    .iter()
-                                    .any(|needle| lower.contains(needle))
-                                })
-                            })
-                    });
-                    if has_sensitive_key {
-                        return Err("invoice_detailed_sensitive_key".into());
-                    }
                 }
                 Ok(format!("total={total}, records={}", records.len()))
             });
-        check("invoice_list_detailed", inv_detailed_res);
+        check("invoice_list_detailed_json", inv_detailed_res);
+
+        let cloud_res = handle
+            .cloud_server_info_json(None, None)
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|raw| {
+                let v = parse_safe_json(&raw)?;
+                let version = v
+                    .get("version")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("")
+                    .trim();
+                if version.is_empty() {
+                    Err("cloud_server_version_empty".into())
+                } else {
+                    Ok(format!("version={version}"))
+                }
+            });
+        check("cloud_server_info_json", cloud_res);
+
+        let cloud_repos_res = handle
+            .cloud_repos_json(None, None)
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|raw| {
+                let v = parse_safe_json(&raw)?;
+                let arr = v.as_array().ok_or("expected_json_array")?;
+                if arr.iter().any(|item| {
+                    item.as_object().is_none_or(|o| {
+                        !non_empty_str_field(o, "id") || !non_empty_str_field(o, "name")
+                    })
+                }) {
+                    return Err("cloud_repos_invalid_entry".into());
+                }
+                Ok(format!("repos={}", arr.len()))
+            });
+        check("cloud_repos_json", cloud_repos_res);
+
+        let mail_folders_res = handle
+            .mail_folders_json(String::new())
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|raw| {
+                let v = parse_safe_json(&raw)?;
+                let arr = v.as_array().ok_or("expected_json_array")?;
+                if arr.is_empty() {
+                    return Err("mail_folders_empty".into());
+                }
+                if arr
+                    .iter()
+                    .any(|item| item.as_object().is_none_or(|o| !non_empty_str_field(o, "name")))
+                {
+                    return Err("mail_folders_invalid_entry".into());
+                }
+                Ok(format!("folders={}", arr.len()))
+            });
+        check("mail_folders_json", mail_folders_res);
+
+        let bus_res = handle
+            .campus_bus_live_or_fallback_json()
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|raw| {
+                let v = parse_safe_json(&raw)?;
+                let obj = v.as_object().ok_or("expected_json_object")?;
+                let is_fallback = obj
+                    .get("is_fallback")
+                    .and_then(|x| x.as_bool())
+                    .ok_or("campus_bus_is_fallback_bool_missing")?;
+                let routes = obj
+                    .get("routes")
+                    .and_then(|x| x.as_array())
+                    .ok_or("routes_array_missing")?;
+                if routes.is_empty() {
+                    Err("campus_bus_routes_empty".into())
+                } else {
+                    Ok(format!("routes={}, is_fallback={is_fallback}", routes.len()))
+                }
+            });
+        check("campus_bus_live_or_fallback_json", bus_res);
+
+        let phonebook_res = handle
+            .phonebook_top_units_json()
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|raw| {
+                let v = parse_safe_json(&raw)?;
+                let arr = v.as_array().ok_or("expected_json_array")?;
+                if arr.is_empty() {
+                    return Err("phonebook_top_units_empty".into());
+                }
+                if arr
+                    .iter()
+                    .any(|item| item.as_object().is_none_or(|o| !non_empty_str_field(o, "name")))
+                {
+                    return Err("phonebook_top_units_invalid_entry".into());
+                }
+                Ok(format!("units={}", arr.len()))
+            });
+        check("phonebook_top_units_json", phonebook_res);
+
+        let ecoll_res = handle
+            .ecollection_database_types_json()
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|raw| {
+                let v = parse_safe_json(&raw)?;
+                let arr = v.as_array().ok_or("expected_json_array")?;
+                if arr.is_empty() {
+                    return Err("ecollection_database_types_empty".into());
+                }
+                if arr.iter().any(|item| {
+                    item.as_object().is_none_or(|o| {
+                        !non_empty_str_field(o, "id") || !non_empty_str_field(o, "name")
+                    })
+                }) {
+                    return Err("ecollection_database_types_invalid_entry".into());
+                }
+                Ok(format!("types={}", arr.len()))
+            });
+        check("ecollection_database_types_json", ecoll_res);
+
+        let hall_ev_res = handle
+            .hall_recent_events_json("performance".to_owned(), 5)
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|raw| {
+                let v = parse_safe_json(&raw)?;
+                let arr = v.as_array().ok_or("expected_json_array")?;
+                if arr.is_empty() {
+                    return Err("hall_recent_events_empty".into());
+                }
+                if arr
+                    .iter()
+                    .any(|item| item.as_object().is_none_or(|o| !non_empty_str_field(o, "title")))
+                {
+                    return Err("hall_recent_events_invalid_entry".into());
+                }
+                Ok(format!("events={}", arr.len()))
+            });
+        check("hall_recent_events_json", hall_ev_res);
+
+        let career_res = handle
+            .career_job_posts_json(None, None, None, None, None, 1)
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|raw| {
+                let v = parse_safe_json(&raw)?;
+                let arr = v.as_array().ok_or("expected_json_array")?;
+                if arr.is_empty() {
+                    return Err("career_job_posts_empty".into());
+                }
+                if arr.iter().any(|item| {
+                    item.as_object().is_none_or(|o| {
+                        !non_empty_str_field(o, "id") || !non_empty_str_field(o, "title")
+                    })
+                }) {
+                    return Err("career_job_posts_invalid_entry".into());
+                }
+                Ok(format!("jobs={}", arr.len()))
+            });
+        check("career_job_posts_json", career_res);
+
+        let discover_res = handle
+            .discover_lib_scopes_json()
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|raw| {
+                let v = parse_safe_json(&raw)?;
+                let arr = v.as_array().ok_or("expected_json_array")?;
+                if arr.is_empty() {
+                    return Err("discover_lib_scopes_empty".into());
+                }
+                if arr.iter().any(|item| {
+                    item.as_object().is_none_or(|o| {
+                        !non_empty_str_field(o, "scope_id") || !non_empty_str_field(o, "tab")
+                    })
+                }) {
+                    return Err("discover_lib_scopes_invalid_entry".into());
+                }
+                Ok(format!("scopes={}", arr.len()))
+            });
+        check("discover_lib_scopes_json", discover_res);
     });
 
     println!(
-        "
-ClientHandle 冒烟结束：{passed} 通过，{} 失败。",
+        "\nClientHandle 冒烟结束：{passed} 通过，{} 失败。",
         failures.len()
     );
     Ok(if failures.is_empty() { 0 } else { 1 })
