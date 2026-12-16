@@ -527,7 +527,7 @@ pub const CHECKS: &[CheckSpec] = &[
         "teaching_study_room",
         "teaching_study_room",
         "教学楼研讨间场景、可约时段与本人预约（只读）",
-        ["identity_session"]
+        ["info_session"]
     ),
     check!(
         "laundry_buildings",
@@ -653,7 +653,7 @@ pub enum NetworkEnvironment {
 
 impl NetworkEnvironment {
     pub fn skip_reason(self, case: &str) -> Option<&'static str> {
-        (self == Self::OffCampus && case == "tunet_status")
+        (self == Self::OffCampus && matches!(case, "tunet_status" | "tunet_local_status"))
             .then_some("off_campus_network_unverified")
     }
 }
@@ -1874,6 +1874,17 @@ async fn execute_case(
             if result.error.is_some() {
                 return Err("validation_live_result_required".into());
             }
+            if result.report.course_sets.is_empty() {
+                return Err("program_completion_course_sets_empty".into());
+            }
+            if result
+                .report
+                .course_sets
+                .iter()
+                .any(|set| set.name.trim().is_empty())
+            {
+                return Err("program_completion_course_set_name_empty".into());
+            }
             return Ok(Outcome::Passed(Some(result.report.course_sets.len())));
         }
         "physical_exam_result" => {
@@ -1938,7 +1949,53 @@ async fn execute_case(
             if result.error.is_some() || result.page != 1 {
                 return Err("validation_live_result_required".into());
             }
-            evidence.invoice = result.records.first().map(|row| row.reference.clone());
+            let (detailed, extended) = runtime.load_invoice_list_detailed_result(1).await?;
+            validation_scope::require_live_validation_result(&detailed.source, &detailed.status)?;
+            if detailed.error.is_some() || detailed.page != 1 {
+                return Err("invoice_list_detailed_invalid".into());
+            }
+            if !detailed.records.is_empty() {
+                if extended.len() != detailed.records.len() {
+                    return Err("invoice_list_extended_length_mismatch".into());
+                }
+                let has_any_extended = extended.iter().any(|ext| {
+                    !ext.invoice_code.trim().is_empty()
+                        || !ext.payer_name.trim().is_empty()
+                        || !ext.payer_tax_no.trim().is_empty()
+                        || !ext.seller_name.trim().is_empty()
+                        || !ext.check_code.trim().is_empty()
+                        || !ext.status.trim().is_empty()
+                        || !ext.payment_date.trim().is_empty()
+                        || !ext.payment_channel.trim().is_empty()
+                        || !ext.tax_rate.trim().is_empty()
+                        || !ext.preview_url.trim().is_empty()
+                        || !ext.extra_fields.is_empty()
+                });
+                if !has_any_extended {
+                    return Err("invoice_list_extended_fields_all_empty".into());
+                }
+                let has_sensitive_key = extended.iter().any(|ext| {
+                    ext.extra_fields.keys().any(|k| {
+                        let lower = k.to_ascii_lowercase();
+                        [
+                            "cookie",
+                            "token",
+                            "password",
+                            "passwd",
+                            "secret",
+                            "session",
+                            "authorization",
+                            "jsessionid",
+                        ]
+                        .iter()
+                        .any(|needle| lower.contains(needle))
+                    })
+                });
+                if has_sensitive_key {
+                    return Err("invoice_list_extended_sensitive_key".into());
+                }
+            }
+            evidence.invoice = detailed.records.first().map(|row| row.reference.clone());
             return Ok(Outcome::Passed(Some(result.records.len())));
         }
         "invoice_document" => {
@@ -1960,8 +2017,26 @@ async fn execute_case(
             if result.error.is_some() {
                 return Err("validation_live_result_required".into());
             }
-            // A month section may legitimately hold nothing; the receipt rows
-            // the service reported are what this read proved.
+            let first_receipt = result
+                .months
+                .iter()
+                .flat_map(|month| month.receipts.iter())
+                .next();
+            if result.receipt_count == 0 || first_receipt.is_none() {
+                if !result.months.is_empty() {
+                    return Err("bank_payment_ledger_parsed_zero_rows".into());
+                }
+                return Ok(Outcome::Passed(Some(0)));
+            }
+            if let Some(first) = first_receipt {
+                let has_amount = first.total_cents.is_some()
+                    || first.actual_cents.is_some()
+                    || first.deposit_cents.is_some()
+                    || first.cash_cents.is_some();
+                if first.time.trim().is_empty() || !has_amount {
+                    return Err("bank_payment_ledger_receipt_fields_empty".into());
+                }
+            }
             return Ok(Outcome::Passed(Some(result.receipt_count as usize)));
         }
         "bank_foundation_ledger" => {
@@ -2009,10 +2084,11 @@ async fn execute_case(
         }
         "sports_resources" => {
             // Walk all preset venues across today and tomorrow; never treat an empty
-            // resource list as a pass.
+            // resource list or unsplit full-day slot as a pass.
             let tomorrow = today + chrono::Duration::days(1);
             let dates = [today.to_string(), tomorrow.to_string()];
             let mut last_error = None;
+            let mut last_quality_error = None;
             let mut saw_empty = false;
             for date in &dates {
                 for (gym_id, item_id) in SPORTS_VENUE_SAMPLES {
@@ -2021,6 +2097,26 @@ async fn execute_case(
                         .await
                     {
                         Ok(result) if !result.resources.data.is_empty() => {
+                            let distinct_sessions: BTreeSet<&str> = result
+                                .resources
+                                .data
+                                .iter()
+                                .map(|row| row.time_session.trim())
+                                .filter(|s| !s.is_empty())
+                                .collect();
+                            let has_unsplit_full_day = distinct_sessions
+                                .iter()
+                                .any(|s| matches!(*s, "00:00-24:00" | "00:00-23:59"));
+                            if has_unsplit_full_day {
+                                last_quality_error =
+                                    Some("sports_resources_unsplit_full_day_session".to_owned());
+                                continue;
+                            }
+                            if distinct_sessions.len() < 2 {
+                                last_quality_error =
+                                    Some("sports_resources_insufficient_time_sessions".to_owned());
+                                continue;
+                            }
                             evidence.sports_venue = Some((gym_id, item_id));
                             return Ok(Outcome::Passed(Some(result.resources.data.len())));
                         }
@@ -2030,6 +2126,9 @@ async fn execute_case(
                         Err(error) => last_error = Some(error),
                     }
                 }
+            }
+            if let Some(err) = last_quality_error {
+                return Err(err);
             }
             if saw_empty {
                 return Err("sports_resources_empty".into());
@@ -2132,9 +2231,9 @@ async fn execute_case(
         }
         "teaching_study_room" => {
             runtime
-                .ensure_teaching_study_room_ready()
+                .ensure_teaching_study_room_ready_detailed()
                 .await
-                .map_err(|e| format!("teaching_study_room_session: {e:?}"))?;
+                .map_err(|e| format!("teaching_study_room_session: {e}"))?;
             let adapter = runtime
                 .teaching_study_room_adapter()
                 .ok_or_else(|| "teaching_study_room_adapter_missing".to_owned())?
@@ -2143,20 +2242,30 @@ async fn execute_case(
                 .read_scenes()
                 .await
                 .map_err(|e| format!("teaching_study_room_scenes: {e}"))?;
-            let today = chrono::Local::now().format("%Y-%m-%d").to_string();
-            let mut total_items = scenes.len();
-            if let Some(first_scene) = scenes.first() {
-                let avail = adapter
-                    .read_availability(&first_scene.uuid, &today, 1, 20)
-                    .await
-                    .map_err(|e| format!("teaching_study_room_availability: {e}"))?;
-                total_items += avail.len();
+            if scenes.is_empty() {
+                return Err("teaching_study_room_scenes_empty".into());
             }
+            let campus_today = today.format("%Y-%m-%d").to_string();
+            let campus_year = today.format("%Y").to_string();
+            let first_scene = &scenes[0];
+            let choose_sites = adapter
+                .read_choose_sites(&first_scene.uuid)
+                .await
+                .map_err(|e| format!("teaching_study_room_choose_sites: {e}"))?;
+            let avail = adapter
+                .read_availability(&first_scene.uuid, &campus_today, 1, 20)
+                .await
+                .map_err(|e| format!("teaching_study_room_availability: {e}"))?;
             let my_res = adapter
                 .read_my_reservations(1, 20)
                 .await
                 .map_err(|e| format!("teaching_study_room_my_reservations: {e}"))?;
-            total_items += my_res.len();
+            let history_res = adapter
+                .read_history_reservations(&campus_year, "", "", 1, 20)
+                .await
+                .map_err(|e| format!("teaching_study_room_history_reservations: {e}"))?;
+            let total_items =
+                scenes.len() + choose_sites.len() + avail.len() + my_res.len() + history_res.len();
             return Ok(Outcome::Passed(Some(total_items)));
         }
         "laundry_buildings" => {
@@ -2248,10 +2357,31 @@ async fn execute_case(
             if !include_usereg {
                 return Ok(Outcome::Skipped("optional_login_not_selected"));
             }
-            let username = prompt.secret("网络自助账号（可与统一认证不同，不回显）：")?;
-            let password = prompt.secret("网络自助密码（不回显）：")?;
+            if runtime.service_session_is_proven(ServiceId::Usereg) {
+                return Ok(Outcome::Passed(None));
+            }
+            let username = match prompt.secret("网络自助账号（可与统一认证不同，不回显）：") {
+                Ok(value) => value,
+                Err(err) if err == "input_closed" => {
+                    return Ok(Outcome::Skipped("usereg_interactive_captcha_required"));
+                }
+                Err(err) => return Err(err),
+            };
+            let password = match prompt.secret("网络自助密码（不回显）：") {
+                Ok(value) => value,
+                Err(err) if err == "input_closed" => {
+                    return Ok(Outcome::Skipped("usereg_interactive_captcha_required"));
+                }
+                Err(err) => return Err(err),
+            };
             let image = runtime.start_usereg_login(username, password).await?;
-            finish_usereg_interaction(runtime, prompt, image).await?;
+            match finish_usereg_interaction(runtime, prompt, image).await {
+                Ok(()) => {}
+                Err(err) if err == "input_closed" => {
+                    return Ok(Outcome::Skipped("usereg_interactive_captcha_required"));
+                }
+                Err(err) => return Err(err),
+            }
             if !runtime.service_session_is_proven(ServiceId::Usereg) {
                 return Err("usereg_not_proven".into());
             }
@@ -2671,14 +2801,21 @@ mod validation_catalog_tests {
     #[test]
     fn report_writer_rejects_zero_live_requests_for_non_whitelisted_cases() {
         let dir = std::env::temp_dir().join(format!("thukit_zero_req_{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).expect("temp dir");
+        crate::session_persistence::ensure_private_directory(&dir).expect("temp dir");
         let path = dir.join("report.json");
-        let selected: BTreeSet<&'static str> = ["info_news", "info_session", "overview_live_inputs"]
-            .into_iter()
-            .collect();
+        let selected = select_cases_with_options(
+            &[
+                "info_news".to_owned(),
+                "info_session".to_owned(),
+                "overview_live_inputs".to_owned(),
+            ],
+            &[],
+            false,
+        )
+        .expect("select cases with dependencies");
         let mut writer = ReportWriter::new(path, "run-test".into(), &selected, true).expect("writer");
 
-        writer.begin("info_news").expect("begin");
+        writer.start("info_news").expect("start");
         writer
             .end("info_news", CheckStatus::Passed, "verified", Some(10), 12, 0)
             .expect("end");
@@ -2688,7 +2825,7 @@ mod validation_catalog_tests {
             "validation_zero_live_requests"
         );
 
-        writer.begin("info_session").expect("begin");
+        writer.start("info_session").expect("start");
         writer
             .end("info_session", CheckStatus::Passed, "verified", None, 1, 0)
             .expect("end");
@@ -2697,7 +2834,7 @@ mod validation_catalog_tests {
             CheckStatus::Passed
         );
 
-        writer.begin("overview_live_inputs").expect("begin");
+        writer.start("overview_live_inputs").expect("start");
         writer
             .end(
                 "overview_live_inputs",
@@ -2714,5 +2851,26 @@ mod validation_catalog_tests {
         );
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn teaching_study_room_depends_on_info_session_and_off_campus_skips_local_tunet() {
+        let tsr = all_checks()
+            .find(|spec| spec.id == "teaching_study_room")
+            .expect("teaching_study_room check");
+        assert_eq!(tsr.dependencies, &["info_session"]);
+
+        assert_eq!(
+            NetworkEnvironment::OffCampus.skip_reason("tunet_status"),
+            Some("off_campus_network_unverified")
+        );
+        assert_eq!(
+            NetworkEnvironment::OffCampus.skip_reason("tunet_local_status"),
+            Some("off_campus_network_unverified")
+        );
+        assert_eq!(
+            NetworkEnvironment::Unspecified.skip_reason("tunet_local_status"),
+            None
+        );
     }
 }

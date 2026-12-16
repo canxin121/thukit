@@ -149,6 +149,7 @@ pub struct TeachingStudyRoomAdapter {
     base_url: Url,
     transport: CampusHttpTransport,
     token: Option<String>,
+    cookie_session_established: bool,
 }
 
 impl fmt::Debug for TeachingStudyRoomAdapter {
@@ -156,6 +157,7 @@ impl fmt::Debug for TeachingStudyRoomAdapter {
         f.debug_struct("TeachingStudyRoomAdapter")
             .field("base_url", &self.base_url.as_str())
             .field("has_token", &self.token.is_some())
+            .field("cookie_session_established", &self.cookie_session_established)
             .finish()
     }
 }
@@ -172,6 +174,7 @@ impl TeachingStudyRoomAdapter {
             base_url,
             transport,
             token: None,
+            cookie_session_established: false,
         })
     }
 
@@ -193,15 +196,25 @@ impl TeachingStudyRoomAdapter {
             self.token = None;
         } else {
             self.token = Some(trimmed.to_owned());
+            self.cookie_session_established = false;
         }
+    }
+
+    pub fn mark_cookie_session_ready(&mut self) {
+        self.cookie_session_established = true;
     }
 
     pub fn clear_token(&mut self) {
         self.token = None;
+        self.cookie_session_established = false;
     }
 
     pub fn has_token(&self) -> bool {
         self.token.is_some()
+    }
+
+    pub fn is_session_ready(&self) -> bool {
+        self.token.is_some() || self.cookie_session_established
     }
 
     pub fn token(&self) -> Option<&str> {
@@ -228,10 +241,36 @@ impl TeachingStudyRoomAdapter {
             .map_err(|_| TeachingStudyRoomError::InvalidBaseUrl)
     }
 
-    /// Queries `/site/api/cas/list` for the CAS login URL, falling back to the
-    /// verified `/0` CAS application URL if the list endpoint does not return one.
+    /// Queries `/site/cas/address/list` (signed `/site` protocol, same family as
+    /// Tsinghua Sports Venues) for the CAS login URL, falling back to
+    /// `/site/api/cas/list` and then the verified `/0` CAS application URL.
     pub async fn fetch_cas_login_url(&self) -> Result<Url, TeachingStudyRoomError> {
-        if let Ok(url) = self.endpoint("/api/cas/list") {
+        if let Ok(mut url) = self.endpoint("/cas/address/list") {
+            crate::sports_read::append_venue_sign_query(&mut url);
+            url.query_pairs_mut()
+                .append_pair("redirectUrl", "https://jxlytj.tsinghua.edu.cn/login.html")
+                .append_pair("queryParam", "typeCode=1");
+            let req = self
+                .transport
+                .client()
+                .get(url)
+                .header(ACCEPT, "application/json, text/plain, */*");
+            if let Ok(resp) = self.transport.send(req).await {
+                if resp.status().is_success() {
+                    if let Ok(body) = crate::telemetry::timing::read_text(resp).await {
+                        if let Ok(json) = serde_json::from_str::<serde_json::Value>(&body) {
+                            if let Some(found) = extract_cas_login_url(&json) {
+                                if let Ok(parsed) = Url::parse(&found) {
+                                    return Ok(parsed);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if let Ok(mut url) = self.endpoint("/api/cas/list") {
+            crate::sports_read::append_venue_sign_query(&mut url);
             let req = self
                 .transport
                 .client()
@@ -255,25 +294,28 @@ impl TeachingStudyRoomAdapter {
             .map_err(|_| TeachingStudyRoomError::InvalidBaseUrl)
     }
 
-    /// Exchanges CAS `uniToken` (+ optional `extInfo`) for a bearer/session token.
+    /// Exchanges CAS `uniToken` (+ optional `extInfo`) for a bearer/session token
+    /// via signed `POST /site/cas/token`.
     pub async fn exchange_cas_token(
         &self,
         uni_token: &str,
         ext_info: &str,
     ) -> Result<String, TeachingStudyRoomError> {
-        let mut url = self.endpoint("/api/cas/token")?;
-        {
-            let mut pairs = url.query_pairs_mut();
-            pairs.append_pair("uniToken", uni_token);
-            if !ext_info.is_empty() {
-                pairs.append_pair("extInfo", ext_info);
-            }
-        }
+        let mut url = self.endpoint("/cas/token")?;
+        crate::sports_read::append_venue_sign_query(&mut url);
+        let payload = serde_json::json!({
+            "platForm": "CAS",
+            "client": "PC",
+            "token": uni_token,
+            "extInfo": ext_info,
+        });
         let req = self
             .transport
             .client()
-            .get(url)
-            .header(ACCEPT, "application/json, text/plain, */*");
+            .post(url)
+            .header(ACCEPT, "application/json, text/plain, */*")
+            .header(CONTENT_TYPE, "application/json")
+            .json(&payload);
         let resp = self
             .transport
             .send(req)
@@ -288,6 +330,7 @@ impl TeachingStudyRoomAdapter {
         }
         let json: serde_json::Value = serde_json::from_str(&body)
             .map_err(|_| TeachingStudyRoomError::InvalidResponse("cas token not json"))?;
+        check_api_envelope(&json)?;
         extract_token_from_json(&json)
             .ok_or(TeachingStudyRoomError::InvalidResponse("cas token missing"))
     }
@@ -298,6 +341,7 @@ impl TeachingStudyRoomAdapter {
         query: &[(&str, &str)],
     ) -> Result<serde_json::Value, TeachingStudyRoomError> {
         let mut url = self.endpoint(api_path)?;
+        crate::sports_read::append_venue_sign_query(&mut url);
         if !query.is_empty() {
             let mut pairs = url.query_pairs_mut();
             for (k, v) in query {
@@ -329,7 +373,8 @@ impl TeachingStudyRoomAdapter {
         api_path: &str,
         payload: &serde_json::Value,
     ) -> Result<serde_json::Value, TeachingStudyRoomError> {
-        let url = self.endpoint(api_path)?;
+        let mut url = self.endpoint(api_path)?;
+        crate::sports_read::append_venue_sign_query(&mut url);
         let mut req = self
             .transport
             .client()
@@ -389,22 +434,40 @@ impl TeachingStudyRoomAdapter {
         Ok(parse_scenes_json(&json))
     }
 
-    /// Reads selectable rooms/sites for a scene (`GET /site/api/site/choose`).
+    /// Reads selectable rooms/sites for a scene (`/site/api/site/choose`),
+    /// falling back to `POST /site/api/reserve/current/page` if `/api/site/choose`
+    /// is unsupported or rejects the request on the deployed `/site` backend.
     pub async fn read_choose_sites(
         &self,
         scene_uuid: &str,
     ) -> Result<Vec<TeachingStudyRoomItem>, TeachingStudyRoomError> {
         let scene_uuid = scene_uuid.trim();
+        let payload = if scene_uuid.is_empty() {
+            serde_json::json!({})
+        } else {
+            serde_json::json!({ "sceneUuid": scene_uuid })
+        };
+        match self.post_json("/api/site/choose", &payload).await {
+            Ok(json) => return Ok(parse_choose_sites_json(&json, scene_uuid)),
+            Err(e) if e.is_session_expired() => return Err(e),
+            Err(_) => {}
+        }
         let query: Vec<(&str, &str)> = if scene_uuid.is_empty() {
             Vec::new()
         } else {
             vec![("sceneUuid", scene_uuid)]
         };
-        let json = self.get_json("/api/site/choose", &query).await?;
-        Ok(parse_choose_sites_json(&json, scene_uuid))
+        match self.get_json("/api/site/choose", &query).await {
+            Ok(json) => Ok(parse_choose_sites_json(&json, scene_uuid)),
+            Err(e) if e.is_session_expired() => Err(e),
+            Err(_) => {
+                let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+                self.read_availability(scene_uuid, &today, 1, 100).await
+            }
+        }
     }
 
-    /// Reads daily room availability and time slots (`GET /site/api/reserve/current/page`).
+    /// Reads daily room availability and time slots (`POST /site/api/reserve/current/page`).
     pub async fn read_availability(
         &self,
         scene_uuid: &str,
@@ -417,42 +480,39 @@ impl TeachingStudyRoomAdapter {
         if date.is_empty() || date.chars().any(char::is_control) {
             return Err(TeachingStudyRoomError::InvalidInput("date must not be empty"));
         }
-        let page_num_s = page_num.max(1).to_string();
-        let page_size_s = page_size.clamp(1, 100).to_string();
-        let mut query = vec![
-            ("startDate", date),
-            ("endDate", date),
-            ("pageNum", page_num_s.as_str()),
-            ("pageSize", page_size_s.as_str()),
-        ];
+        let mut payload = serde_json::json!({
+            "reserveDate": date,
+            "pageNum": page_num.max(1),
+            "pageSize": page_size.clamp(1, 100),
+            "resvKind": "CURRENT_RESERVE",
+        });
         if !scene_uuid.is_empty() {
-            query.push(("sceneUuid", scene_uuid));
+            payload["sceneUuid"] = serde_json::Value::String(scene_uuid.to_owned());
         }
-        let json = self.get_json("/api/reserve/current/page", &query).await?;
+        let json = self
+            .post_json("/api/reserve/current/page", &payload)
+            .await?;
         Ok(parse_availability_page_json(&json, scene_uuid))
     }
 
-    /// Reads current / active personal reservations (`GET /site/api/reserve/reserveRecord`).
+    /// Reads current / active personal reservations (`POST /site/api/reserve/reserveRecord`).
     pub async fn read_my_reservations(
         &self,
         page_num: u32,
         page_size: u32,
     ) -> Result<Vec<TeachingStudyRoomReservation>, TeachingStudyRoomError> {
-        let page_num_s = page_num.max(1).to_string();
-        let page_size_s = page_size.clamp(1, 100).to_string();
+        let payload = serde_json::json!({
+            "pageNum": page_num.max(1),
+            "pageSize": page_size.clamp(1, 100),
+            "containsActivity": false,
+        });
         let json = self
-            .get_json(
-                "/api/reserve/reserveRecord",
-                &[
-                    ("pageNum", page_num_s.as_str()),
-                    ("pageSize", page_size_s.as_str()),
-                ],
-            )
+            .post_json("/api/reserve/reserveRecord", &payload)
             .await?;
         Ok(parse_reservations_json(&json, true))
     }
 
-    /// Reads historical personal reservations (`GET /site/api/reserve/historyRecord`).
+    /// Reads historical personal reservations (`POST /site/api/reserve/historyRecord`).
     pub async fn read_history_reservations(
         &self,
         year: &str,
@@ -461,19 +521,17 @@ impl TeachingStudyRoomAdapter {
         page_num: u32,
         page_size: u32,
     ) -> Result<Vec<TeachingStudyRoomReservation>, TeachingStudyRoomError> {
-        let page_num_s = page_num.max(1).to_string();
-        let page_size_s = page_size.clamp(1, 100).to_string();
+        let payload = serde_json::json!({
+            "pageNum": page_num.max(1),
+            "pageSize": page_size.clamp(1, 100),
+            "year": year.trim(),
+            "range": {
+                "startTime": start_date.trim(),
+                "endTime": end_date.trim(),
+            }
+        });
         let json = self
-            .get_json(
-                "/api/reserve/historyRecord",
-                &[
-                    ("year", year.trim()),
-                    ("startDate", start_date.trim()),
-                    ("endDate", end_date.trim()),
-                    ("pageNum", page_num_s.as_str()),
-                    ("pageSize", page_size_s.as_str()),
-                ],
-            )
+            .post_json("/api/reserve/historyRecord", &payload)
             .await?;
         Ok(parse_reservations_json(&json, false))
     }
@@ -544,8 +602,10 @@ fn check_api_envelope(json: &serde_json::Value) -> Result<(), TeachingStudyRoomE
         .unwrap_or_default();
 
     if matches!(code, Some(401) | Some(403) | Some(10001) | Some(10002))
+        || crate::sports_read::venue_json_is_auth_expired(json)
         || msg.contains("未登录")
         || msg.contains("登录失效")
+        || msg.contains("登录过期")
         || msg.contains("token")
             && (msg.contains("失效") || msg.contains("过期") || msg.contains("无效"))
     {
@@ -580,6 +640,9 @@ fn extract_cas_login_url(json: &serde_json::Value) -> Option<String> {
         }
         if let Some(arr) = data.as_array() {
             for item in arr {
+                if let Some(u) = item.as_str().filter(|s| s.starts_with("http")) {
+                    return Some(u.to_owned());
+                }
                 for key in ["loginUrl", "casUrl", "url", "href"] {
                     if let Some(u) = item
                         .get(key)
@@ -1057,5 +1120,43 @@ mod tests {
         assert_eq!(list.len(), 2);
         assert!(list[0].can_cancel);
         assert!(!list[1].can_cancel);
+    }
+
+    #[test]
+    fn adapter_tracks_token_and_cookie_session_readiness() {
+        let transport = CampusHttpTransport::new("thukit-test/1.0").expect("transport");
+        let mut adapter = TeachingStudyRoomAdapter::default_with_transport(transport)
+            .expect("adapter");
+        assert!(!adapter.has_token());
+        assert!(!adapter.is_session_ready());
+
+        adapter.mark_cookie_session_ready();
+        assert!(!adapter.has_token());
+        assert!(adapter.is_session_ready());
+
+        adapter.clear_token();
+        assert!(!adapter.is_session_ready());
+
+        adapter.set_token("sample-session-value".to_owned());
+        assert!(adapter.has_token());
+        assert!(adapter.is_session_ready());
+
+        adapter.clear_token();
+        assert!(!adapter.has_token());
+        assert!(!adapter.is_session_ready());
+    }
+
+    #[test]
+    fn extracts_cas_login_url_from_string_array() {
+        let json = serde_json::json!({
+            "code": 0,
+            "data": [
+                "https://id.tsinghua.edu.cn/do/off/ui/auth/login/form/bb12822e26db8e02277789b4df8fb30f/0"
+            ]
+        });
+        assert_eq!(
+            extract_cas_login_url(&json).as_deref(),
+            Some("https://id.tsinghua.edu.cn/do/off/ui/auth/login/form/bb12822e26db8e02277789b4df8fb30f/0")
+        );
     }
 }

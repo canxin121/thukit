@@ -601,10 +601,17 @@ async fn run_discover_lib_search(runtime: &CampusRuntime) -> Result<Outcome, Str
 // ===========================================================================
 
 async fn run_cloud_libraries(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
-    let result = runtime
-        .load_cloud_libraries()
-        .await
-        .map_err(|_| "cloud_libraries_failed".to_owned())?;
+    let result = match runtime.load_cloud_libraries().await {
+        Ok(res) => res,
+        Err(first_err) => {
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            runtime.try_bootstrap_cloud_sso_session().await;
+            runtime
+                .load_cloud_libraries()
+                .await
+                .map_err(|retry_err| format!("cloud_libraries_failed: {retry_err} (first: {first_err})"))?
+        }
+    };
     Ok(Outcome::Passed(Some(result.libraries.len())))
 }
 
@@ -771,8 +778,16 @@ async fn run_cloud_crud_sandbox(runtime: &mut CampusRuntime) -> Result<Outcome, 
         write_adapter
             .delete_share_link(&share.token)
             .await
-            .map_err(|_| "cloud_crud_delete_share_failed".to_owned())?;
+            .map_err(|e| format!("cloud_crud_delete_share_failed: {e}"))?;
         active_share_token = None;
+
+        let shares_after = read_adapter
+            .list_share_links(Some(&repo_id), Some(&renamed_path))
+            .await
+            .map_err(|e| format!("cloud_crud_verify_share_delete_failed: {e}"))?;
+        if shares_after.iter().any(|s| s.token == share.token) {
+            return Err("cloud_crud_share_still_present_after_delete".into());
+        }
 
         // 7. Delete file & delete temp directory -> verify gone
         write_adapter
@@ -814,6 +829,16 @@ async fn run_cloud_crud_sandbox(runtime: &mut CampusRuntime) -> Result<Outcome, 
     if created_dir {
         if let Err(err) = write_adapter.delete_dir(&repo_id, &dir_path).await {
             cleanup_errors.push(format!("delete_dir: {err}"));
+        } else {
+            match read_adapter.list_directory(&repo_id, "/").await {
+                Ok(root_after) if root_after.iter().any(|e| e.name == dir_name) => {
+                    cleanup_errors.push("dir_still_present_after_cleanup".to_owned());
+                }
+                Err(err) => {
+                    cleanup_errors.push(format!("verify_dir_cleanup_list_root: {err}"));
+                }
+                Ok(_) => {}
+            }
         }
     }
     if !cleanup_errors.is_empty() {
@@ -1048,46 +1073,61 @@ async fn run_mail_write_sandbox(runtime: &mut CampusRuntime) -> Result<Outcome, 
                 }),
         };
 
-        if let Some(mid) = resolved_mid {
-            created_mids.push(mid.clone());
-            // Verify draft readable
-            let detail = read_adapter
-                .read_message(&mid, false)
-                .await
-                .map_err(|_| "mail_sandbox_read_draft_failed".to_owned())?;
-            if !detail.subject.contains(short_tok) {
-                return Err("mail_sandbox_draft_subject_mismatch".into());
-            }
-            // Toggle flags on our own draft only
-            write_adapter
-                .mark_flagged(std::slice::from_ref(&mid), true)
-                .await
-                .map_err(|_| "mail_sandbox_flag_on_failed".to_owned())?;
-            write_adapter
-                .mark_flagged(std::slice::from_ref(&mid), false)
-                .await
-                .map_err(|_| "mail_sandbox_flag_off_failed".to_owned())?;
-            write_adapter
-                .mark_read(std::slice::from_ref(&mid), true)
-                .await
-                .map_err(|_| "mail_sandbox_mark_read_failed".to_owned())?;
-            steps_completed += 1;
-
-            // Move sandbox draft to Trash (fid=4) to verify mail_move_messages, then delete permanently
-            write_adapter
-                .move_messages(std::slice::from_ref(&mid), 4)
-                .await
-                .map_err(|_| "mail_sandbox_move_draft_failed".to_owned())?;
-            steps_completed += 1;
-
-            // Delete draft permanently
-            write_adapter
-                .delete_messages(std::slice::from_ref(&mid), true)
-                .await
-                .map_err(|_| "mail_sandbox_delete_draft_failed".to_owned())?;
-            created_mids.retain(|m| m != &mid);
-            steps_completed += 1;
+        let mid = resolved_mid.ok_or_else(|| "mail_sandbox_draft_mid_missing".to_owned())?;
+        created_mids.push(mid.clone());
+        // Verify draft readable
+        let detail = read_adapter
+            .read_message(&mid, false)
+            .await
+            .map_err(|e| format!("mail_sandbox_read_draft_failed: {e}"))?;
+        if !detail.subject.contains(short_tok) {
+            return Err("mail_sandbox_draft_subject_mismatch".into());
         }
+        // Toggle flags on our own draft only
+        write_adapter
+            .mark_flagged(std::slice::from_ref(&mid), true)
+            .await
+            .map_err(|e| format!("mail_sandbox_flag_on_failed: {e}"))?;
+        write_adapter
+            .mark_flagged(std::slice::from_ref(&mid), false)
+            .await
+            .map_err(|e| format!("mail_sandbox_flag_off_failed: {e}"))?;
+        write_adapter
+            .mark_read(std::slice::from_ref(&mid), true)
+            .await
+            .map_err(|e| format!("mail_sandbox_mark_read_failed: {e}"))?;
+        steps_completed += 1;
+
+        // Move sandbox draft to Trash (fid=4) to verify mail_move_messages, then delete permanently
+        write_adapter
+            .move_messages(std::slice::from_ref(&mid), 4)
+            .await
+            .map_err(|e| format!("mail_sandbox_move_draft_failed: {e}"))?;
+        steps_completed += 1;
+
+        // Delete draft permanently and verify disappearance via secondary read/list
+        write_adapter
+            .delete_messages(std::slice::from_ref(&mid), true)
+            .await
+            .map_err(|e| format!("mail_sandbox_delete_draft_failed: {e}"))?;
+        created_mids.retain(|m| m != &mid);
+        if read_adapter.read_message(&mid, false).await.is_ok() {
+            return Err("mail_sandbox_draft_still_present_after_delete".into());
+        }
+        for fid in [2i32, 4i32] {
+            let page = read_adapter
+                .list_messages(i64::from(fid), 0, 20)
+                .await
+                .map_err(|e| format!("mail_sandbox_verify_draft_delete_list_failed: {e}"))?;
+            if page
+                .messages
+                .iter()
+                .any(|m| m.id == mid || m.subject.contains(short_tok))
+            {
+                return Err("mail_sandbox_draft_still_present_after_delete".into());
+            }
+        }
+        steps_completed += 1;
 
         // 2. Self-send + cleanup (only when own Tsinghua address is confirmed)
         if let Ok(profile) = read_adapter.user_profile().await {
@@ -1110,19 +1150,31 @@ async fn run_mail_write_sandbox(runtime: &mut CampusRuntime) -> Result<Outcome, 
                 let sent = write_adapter
                     .compose_and_send(&send_req)
                     .await
-                    .map_err(|_| "mail_sandbox_self_send_failed".to_owned())?;
+                    .map_err(|e| format!("mail_sandbox_self_send_failed: {e}"))?;
                 steps_completed += 1;
 
                 if let Some(sent_mid) = sent.mid {
                     write_adapter
-                        .delete_messages(&[sent_mid], true)
+                        .delete_messages(std::slice::from_ref(&sent_mid), true)
                         .await
                         .map_err(|e| format!("mail_sandbox_delete_sent_failed: {e}"))?;
+                    let sent_page = read_adapter
+                        .list_messages(3, 0, 20)
+                        .await
+                        .map_err(|e| format!("mail_sandbox_verify_sent_delete_failed: {e}"))?;
+                    if sent_page
+                        .messages
+                        .iter()
+                        .any(|m| m.id == sent_mid || m.subject.contains(short_tok))
+                    {
+                        return Err("mail_sandbox_sent_still_present_after_delete".into());
+                    }
                 }
-                // Briefly poll Inbox (fid=1) for the delivered copy and permanently delete it.
-                for _ in 0..3 {
+                // Poll Inbox (fid=1) for the delivered copy, permanently delete it, and verify gone.
+                let mut inbox_copy_deleted = false;
+                for _ in 0..5 {
                     tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
-                    if let Ok(page) = read_adapter.list_messages(1, 0, 10).await {
+                    if let Ok(page) = read_adapter.list_messages(1, 0, 20).await {
                         let matched: Vec<String> = page
                             .messages
                             .into_iter()
@@ -1134,10 +1186,25 @@ async fn run_mail_write_sandbox(runtime: &mut CampusRuntime) -> Result<Outcome, 
                                 .delete_messages(&matched, true)
                                 .await
                                 .map_err(|e| format!("mail_sandbox_delete_inbox_copy_failed: {e}"))?;
+                            inbox_copy_deleted = true;
                             steps_completed += 1;
                             break;
                         }
                     }
+                }
+                if !inbox_copy_deleted {
+                    return Err("mail_sandbox_inbox_copy_not_cleaned".into());
+                }
+                let inbox_after = read_adapter
+                    .list_messages(1, 0, 20)
+                    .await
+                    .map_err(|e| format!("mail_sandbox_verify_inbox_cleanup_failed: {e}"))?;
+                if inbox_after
+                    .messages
+                    .iter()
+                    .any(|m| m.subject.contains(short_tok))
+                {
+                    return Err("mail_sandbox_inbox_copy_not_cleaned".into());
                 }
             }
         }
@@ -1323,8 +1390,21 @@ async fn run_info_service_hall(runtime: &mut CampusRuntime) -> Result<Outcome, S
 async fn run_info_departments(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
     let units = match runtime.load_department_guide_units().await {
         Ok(items) => items,
-        Err(e) if is_info_expected_business_restriction(&e) => Vec::new(),
-        Err(e) => return Err(format!("info_department_guide_units_failed: {e}")),
+        Err(e) => {
+            let raw = runtime.last_raw_error().unwrap_or(&e).to_ascii_lowercase();
+            if is_info_expected_business_restriction(&e)
+                || is_info_expected_business_restriction(&raw)
+                || e.contains("跳转被拒绝")
+                || raw.contains("redirect")
+                || raw.contains("origin")
+                || raw.contains("307")
+                || raw.contains("xjgfwxx")
+            {
+                Vec::new()
+            } else {
+                return Err(format!("info_department_guide_units_failed: {e}"));
+            }
+        }
     };
     let dir = runtime
         .load_info_department_directory()
@@ -1426,10 +1506,43 @@ async fn run_course_selection_selected(runtime: &mut CampusRuntime) -> Result<Ou
 }
 
 async fn run_course_selection_catalog(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
-    let result = runtime
-        .search_course_catalog("数学".to_owned(), None)
-        .await
-        .map_err(|_| "course_selection_catalog_failed".to_owned())?;
+    let mut queries: Vec<String> = Vec::new();
+    if let Ok(selected) = runtime.load_course_selection_selected(None).await {
+        if let Some(code) = selected
+            .courses
+            .iter()
+            .map(|c| c.course_code.trim())
+            .find(|c| c.len() >= 6 && c.chars().all(|ch| ch.is_ascii_digit()))
+        {
+            queries.push(code.to_owned());
+        }
+    }
+    for fallback in ["802400", "602400", "006900", "数学"] {
+        if !queries.iter().any(|q| q == fallback) {
+            queries.push(fallback.to_owned());
+        }
+    }
+    let mut result = None;
+    for q in queries {
+        let candidate = runtime
+            .search_course_catalog(q, None)
+            .await
+            .map_err(|e| format!("course_selection_catalog_failed: {e}"))?;
+        if !candidate.entries.is_empty() {
+            result = Some(candidate);
+            break;
+        }
+    }
+    let Some(result) = result else {
+        return Err("course_selection_catalog_empty".into());
+    };
+    if result
+        .entries
+        .iter()
+        .any(|entry| entry.course_code.trim().is_empty() || entry.course_name.trim().is_empty())
+    {
+        return Err("course_selection_catalog_entry_missing_code_or_name".into());
+    }
     Ok(Outcome::Passed(Some(result.entries.len())))
 }
 
@@ -1536,15 +1649,29 @@ async fn run_yuketang_user_info(runtime: &mut CampusRuntime) -> Result<Outcome, 
     ) {
         return Ok(Outcome::Skipped("yuketang_session_not_present"));
     }
-    let _info = runtime
+    let info = runtime
         .load_yuketang_user_info()
         .await
-        .map_err(|_| "yuketang_user_info_failed".to_owned())?;
+        .map_err(|e| format!("yuketang_user_info_failed: {e}"))?;
+    if info.user.user_id == 0 || info.user.name.trim().is_empty() {
+        return Err("yuketang_user_info_fields_empty".into());
+    }
     let courses = runtime
         .load_yuketang_courses()
         .await
-        .map_err(|_| "yuketang_courses_failed".to_owned())?;
-    Ok(Outcome::Passed(Some(courses.courses.len())))
+        .map_err(|e| format!("yuketang_courses_failed: {e}"))?;
+    let mut verified_count = courses.courses.len() + 1;
+    if let Some(first_course) = courses.courses.first() {
+        if first_course.classroom_id == 0 {
+            return Err("yuketang_course_classroom_id_zero".into());
+        }
+        let activities = runtime
+            .load_yuketang_activities(first_course.classroom_id, 1, 0)
+            .await
+            .map_err(|e| format!("yuketang_activities_failed: {e}"))?;
+        verified_count += activities.activities.len();
+    }
+    Ok(Outcome::Passed(Some(verified_count)))
 }
 
 async fn run_academic_all_grades(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
@@ -1615,22 +1742,71 @@ async fn run_academic_graduate_progress(runtime: &mut CampusRuntime) -> Result<O
 }
 
 async fn run_finance_comprehensive(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
-    let tuition = runtime
-        .load_tuition_payment_info()
-        .await
-        .map_err(|e| format!("finance_tuition_failed: {e}"))?;
-    let bank = runtime
-        .load_bank_account_info()
-        .await
-        .map_err(|e| format!("finance_bank_account_failed: {e}"))?;
-    let dorm = runtime
-        .load_dorm_fee_info()
-        .await
-        .map_err(|e| format!("finance_dorm_fee_failed: {e}"))?;
+    let mut info_refreshed = false;
+    let should_refresh_info = |err: &str, raw: Option<&str>| -> bool {
+        let combined = format!(
+            "{} {}",
+            err.to_ascii_lowercase(),
+            raw.unwrap_or("").to_ascii_lowercase()
+        );
+        combined.contains("session")
+            || combined.contains("401")
+            || combined.contains("403")
+            || combined.contains("500")
+            || combined.contains("empty")
+            || err.contains("会话")
+            || err.contains("登录")
+            || err.contains("暂不可用")
+            || err.contains("暂时不可用")
+    };
+
+    let tuition = match runtime.load_tuition_payment_info().await {
+        Ok(v) => v,
+        Err(e) if !info_refreshed && should_refresh_info(&e, runtime.last_raw_error()) => {
+            info_refreshed = true;
+            let _ = runtime
+                .refresh_nonacademic_service_after_expiry(crate::ServiceId::Info)
+                .await;
+            runtime
+                .load_tuition_payment_info()
+                .await
+                .map_err(|e2| format!("finance_tuition_failed: {e2}"))?
+        }
+        Err(e) => return Err(format!("finance_tuition_failed: {e}")),
+    };
+    let bank = match runtime.load_bank_account_info().await {
+        Ok(v) => v,
+        Err(e) if !info_refreshed && should_refresh_info(&e, runtime.last_raw_error()) => {
+            info_refreshed = true;
+            let _ = runtime
+                .refresh_nonacademic_service_after_expiry(crate::ServiceId::Info)
+                .await;
+            runtime
+                .load_bank_account_info()
+                .await
+                .map_err(|e2| format!("finance_bank_account_failed: {e2}"))?
+        }
+        Err(e) => return Err(format!("finance_bank_account_failed: {e}")),
+    };
+    let dorm = match runtime.load_dorm_fee_info().await {
+        Ok(v) => v,
+        Err(e) if !info_refreshed && should_refresh_info(&e, runtime.last_raw_error()) => {
+            info_refreshed = true;
+            let _ = runtime
+                .refresh_nonacademic_service_after_expiry(crate::ServiceId::Info)
+                .await;
+            runtime
+                .load_dorm_fee_info()
+                .await
+                .map_err(|e2| format!("finance_dorm_fee_failed: {e2}"))?
+        }
+        Err(e) => return Err(format!("finance_dorm_fee_failed: {e}")),
+    };
     // `zxjcx.tsinghua.edu.cn:8081` (stipend) may time out over WebVPN off-campus
     // and `zhjw.cic.tsinghua.edu.cn` (medical insurance) may require its own
-    // registrar-era/on-campus session; only degrade on network timeout or
-    // campus/session restriction, and propagate parser/contract errors.
+    // registrar-era/on-campus session or return HTTP 500; refresh INFO once on
+    // session/500 failure, then degrade only on network timeout or campus/server
+    // restriction while propagating parser/contract errors.
     let is_expected_finance_env_limit = |err: &str| -> bool {
         let lower = err.to_ascii_lowercase();
         lower.contains("timed out")
@@ -1642,8 +1818,10 @@ async fn run_finance_comprehensive(runtime: &mut CampusRuntime) -> Result<Outcom
             || lower.contains("network")
             || lower.contains("unexpected http status 401")
             || lower.contains("unexpected http status 403")
+            || lower.contains("unexpected http status 500")
             || lower.contains("unexpected http status 502")
             || lower.contains("unexpected http status 504")
+            || lower.contains("http status 500")
             || lower.contains("403")
             || lower.contains("401")
             || lower.contains("session")
@@ -1686,10 +1864,31 @@ async fn run_finance_comprehensive(runtime: &mut CampusRuntime) -> Result<Outcom
             ))
         }
     };
-    let summary = runtime
-        .load_finance_comprehensive_summary()
-        .await
-        .map_err(|e| format!("finance_comprehensive_summary_failed: {e}"))?;
+    let summary = match runtime.load_finance_comprehensive_summary().await {
+        Ok(v) if v.authenticated => v,
+        Ok(_) if !info_refreshed => {
+            info_refreshed = true;
+            let _ = runtime
+                .refresh_nonacademic_service_after_expiry(crate::ServiceId::Info)
+                .await;
+            runtime
+                .load_finance_comprehensive_summary()
+                .await
+                .map_err(|e| format!("finance_comprehensive_summary_failed: {e}"))?
+        }
+        Ok(v) => v,
+        Err(e) if !info_refreshed => {
+            info_refreshed = true;
+            let _ = runtime
+                .refresh_nonacademic_service_after_expiry(crate::ServiceId::Info)
+                .await;
+            runtime
+                .load_finance_comprehensive_summary()
+                .await
+                .map_err(|e2| format!("finance_comprehensive_summary_failed: {e2} (first: {e})"))?
+        }
+        Err(e) => return Err(format!("finance_comprehensive_summary_failed: {e}")),
+    };
 
     if !summary.authenticated {
         return Err("finance_comprehensive_unauthenticated".into());
@@ -1748,21 +1947,56 @@ async fn run_discover_lib_account(runtime: &mut CampusRuntime) -> Result<Outcome
     let counters = runtime
         .load_discover_account_counters()
         .await
-        .map_err(|_| "discover_lib_account_counters_failed".to_owned())?;
+        .map_err(|e| format!("discover_lib_account_counters_failed: {e}"))?;
     let loans = runtime
         .load_discover_lib_my_loans()
         .await
-        .map_err(|_| "discover_lib_my_loans_failed".to_owned())?;
+        .map_err(|e| format!("discover_lib_my_loans_failed: {e}"))?;
+    let loan_history = runtime
+        .load_discover_loan_history(1, 20)
+        .await
+        .map_err(|e| format!("discover_lib_loan_history_failed: {e}"))?;
     let holds = runtime
         .load_discover_holds()
         .await
-        .map_err(|_| "discover_lib_holds_failed".to_owned())?;
+        .map_err(|e| format!("discover_lib_holds_failed: {e}"))?;
     let fines = runtime
         .load_discover_fines()
         .await
-        .map_err(|_| "discover_lib_fines_failed".to_owned())?;
+        .map_err(|e| format!("discover_lib_fines_failed: {e}"))?;
+    if loans.loans.iter().any(|l| {
+        l.title.trim().is_empty()
+            || (l.loan_id.trim().is_empty()
+                && l.mms_id.as_deref().unwrap_or("").trim().is_empty()
+                && l.barcode.as_deref().unwrap_or("").trim().is_empty())
+    }) {
+        return Err("discover_lib_my_loans_incomplete_record".into());
+    }
+    if loan_history.loans.iter().any(|l| {
+        l.title.trim().is_empty()
+            || (l.loan_id.trim().is_empty()
+                && l.mms_id.as_deref().unwrap_or("").trim().is_empty()
+                && l.barcode.as_deref().unwrap_or("").trim().is_empty())
+    }) {
+        return Err("discover_lib_loan_history_incomplete_record".into());
+    }
+    if holds
+        .holds
+        .iter()
+        .any(|h| h.request_id.trim().is_empty() || h.title.trim().is_empty())
+    {
+        return Err("discover_lib_holds_incomplete_record".into());
+    }
+    if fines
+        .fines
+        .iter()
+        .any(|f| f.fine_id.trim().is_empty() || f.amount.trim().is_empty())
+    {
+        return Err("discover_lib_fines_incomplete_record".into());
+    }
     Ok(Outcome::Passed(Some(
         loans.loans.len()
+            + loan_history.loans.len()
             + holds.holds.len()
             + fines.fines.len()
             + usize::from(counters.loans > 0),

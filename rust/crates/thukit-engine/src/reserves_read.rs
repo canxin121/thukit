@@ -38,7 +38,7 @@
 //! does not copy source, fixtures, or assets.
 
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeSet, VecDeque},
     fmt,
     sync::{
         Mutex, MutexGuard,
@@ -588,11 +588,36 @@ pub struct ReservesDetailRead {
     pub proof: ReservesBusinessProof,
 }
 
-/// The book identifiers named by the most recent accepted search.
+/// Bounded number of recent search generations retained so references from
+/// earlier pages remain resolvable after paginating (e.g. page 1 -> page 2).
+const MAX_RETAINED_CATALOGUE_GENERATIONS: usize = 16;
+
+/// The book identifiers named by recent accepted searches.
 #[derive(Default)]
 struct ReservesCatalogue {
     generation: u64,
-    book_ids: Vec<String>,
+    generations: VecDeque<(u64, Vec<String>)>,
+}
+
+impl ReservesCatalogue {
+    fn record_generation(&mut self, book_ids: Vec<String>) -> u64 {
+        self.generation = self.generation.wrapping_add(1);
+        let entry_gen = self.generation;
+        self.generations.push_back((entry_gen, book_ids));
+        while self.generations.len() > MAX_RETAINED_CATALOGUE_GENERATIONS {
+            self.generations.pop_front();
+        }
+        entry_gen
+    }
+
+    fn resolve(&self, generation: u64, index: usize) -> Option<String> {
+        self.generations
+            .iter()
+            .rev()
+            .find(|(entry_gen, _)| *entry_gen == generation)
+            .and_then(|(_, ids)| ids.get(index))
+            .cloned()
+    }
 }
 
 /// Read-only course-reserve client.
@@ -674,9 +699,7 @@ impl ReservesAdapter {
         // them at nothing.
         let generation = {
             let mut catalogue = self.catalogue();
-            catalogue.generation = catalogue.generation.wrapping_add(1);
-            catalogue.book_ids = book_ids;
-            catalogue.generation
+            catalogue.record_generation(book_ids)
         };
         let books = parsed
             .rows
@@ -864,9 +887,7 @@ impl ReservesAdapter {
         }
         let generation = {
             let mut catalogue = self.catalogue();
-            catalogue.generation = catalogue.generation.wrapping_add(1);
-            catalogue.book_ids = book_ids;
-            catalogue.generation
+            catalogue.record_generation(book_ids)
         };
         let books = rows
             .into_iter()
@@ -1022,14 +1043,8 @@ impl ReservesAdapter {
         if reference.adapter_binding != self.binding {
             return None;
         }
-        let catalogue = self.catalogue();
-        if catalogue.generation != reference.generation {
-            return None;
-        }
-        catalogue
-            .book_ids
-            .get(usize::try_from(reference.index).ok()?)
-            .cloned()
+        let index = usize::try_from(reference.index).ok()?;
+        self.catalogue().resolve(reference.generation, index)
     }
 
     /// The current catalogue generation.  It advances once per accepted search.
@@ -1834,6 +1849,22 @@ mod upstream_classification_tests {
         assert!(!ReservesAdapterError::SessionExpired.is_upstream_unavailable());
         assert!(!ReservesAdapterError::InvalidBaseUrl.is_upstream_unavailable());
         assert!(!ReservesAdapterError::Parse(ReservesParseError::EmptyBody).is_upstream_unavailable());
+    }
+
+    #[test]
+    fn catalogue_retains_recent_paginated_generations_and_evicts_old() {
+        let mut catalogue = ReservesCatalogue::default();
+        let g1 = catalogue.record_generation(vec!["book-p1-0".to_owned(), "book-p1-1".to_owned()]);
+        let g2 = catalogue.record_generation(vec!["book-p2-0".to_owned()]);
+        assert_eq!(catalogue.resolve(g1, 0).as_deref(), Some("book-p1-0"));
+        assert_eq!(catalogue.resolve(g1, 1).as_deref(), Some("book-p1-1"));
+        assert_eq!(catalogue.resolve(g1, 2), None);
+        assert_eq!(catalogue.resolve(g2, 0).as_deref(), Some("book-p2-0"));
+
+        for i in 0..MAX_RETAINED_CATALOGUE_GENERATIONS {
+            catalogue.record_generation(vec![format!("book-later-{i}")]);
+        }
+        assert_eq!(catalogue.resolve(g1, 0), None);
     }
 
     #[test]

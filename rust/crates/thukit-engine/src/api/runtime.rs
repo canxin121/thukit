@@ -12599,7 +12599,23 @@ impl CampusRuntime {
                 user = self.ensure_identity_user_for_live_read().await?;
             }
 
-            if let Err(error) = self.ensure_classroom_reader_session(&user).await {
+            if policy == RuntimeReadPolicy::Refresh && self.classroom_service_is_proven() {
+                let refreshed = match self.classroom_adapter.as_ref() {
+                    Some(adapter) => adapter.read_buildings().await,
+                    None => Err(crate::classroom_read::ClassroomAdapterError::SessionProofMismatch),
+                };
+                match refreshed {
+                    Ok(buildings) => {
+                        self.classroom_buildings = Some(buildings);
+                    }
+                    Err(_) => {
+                        self.invalidate_classroom_session();
+                        if let Err(error) = self.ensure_classroom_reader_session(&user).await {
+                            return Err(error);
+                        }
+                    }
+                }
+            } else if let Err(error) = self.ensure_classroom_reader_session(&user).await {
                 if let Some(payload) = stale_cache.take() {
                     self.classroom_cached_directory = Some(payload.buildings.clone());
                     self.last_error = None;
@@ -19955,7 +19971,20 @@ impl CampusRuntime {
                 let Some(adapter) = self.reserves_adapter.as_ref() else {
                     return self.fail("教参服务会话未建立");
                 };
-                adapter.detail_ereserves_with_proof(&token, reference).await
+                let eres = adapter.detail_ereserves_with_proof(&token, reference).await;
+                if matches!(&eres, Err(error) if error.is_session_expired()) {
+                    self.ereserves_token = None;
+                    if let Some(fresh) = self.ensure_ereserves_token().await {
+                        let Some(adapter) = self.reserves_adapter.as_ref() else {
+                            return self.fail("教参服务会话未建立");
+                        };
+                        adapter.detail_ereserves_with_proof(&fresh, reference).await
+                    } else {
+                        eres
+                    }
+                } else {
+                    eres
+                }
             } else {
                 let Some(adapter) = self.reserves_adapter.as_ref() else {
                     return self.fail("教参服务会话未建立");
@@ -25224,6 +25253,21 @@ fn account_cache_path(base: &Path, username: &str) -> PathBuf {
     parent.join(file_name)
 }
 
+fn sanitize_public_diagnostic_error(error: &str) -> String {
+    let mut cleaned = String::with_capacity(error.len());
+    for token in error.split_whitespace() {
+        if !cleaned.is_empty() {
+            cleaned.push(' ');
+        }
+        if token.starts_with("http://") || token.starts_with("https://") {
+            cleaned.push_str("<url>");
+        } else {
+            cleaned.push_str(token);
+        }
+    }
+    cleaned
+}
+
 fn public_error(error: String) -> String {
     // Preserve the failed authentication stage at the presentation boundary.
     // Recovery bookkeeping continues to use the original closed reason code.
@@ -25637,6 +25681,18 @@ fn public_error(error: String) -> String {
     if normalized.contains("info news response could not be parsed") {
         return String::from("INFO 新闻响应格式异常，请稍后重试");
     }
+    if normalized.starts_with("student photo bytes:")
+        || normalized.starts_with("graduation clearance status:")
+        || normalized.starts_with("tuition payment info:")
+        || normalized.starts_with("bank account info:")
+        || normalized.starts_with("dorm fee info:")
+        || normalized.starts_with("stipend aid query:")
+        || normalized.starts_with("graduate income summary:")
+        || normalized.starts_with("medical insurance info:")
+        || normalized.starts_with("finance comprehensive summary:")
+    {
+        return sanitize_public_diagnostic_error(&error);
+    }
     if normalized.contains("info") {
         if normalized.contains("session expired") || normalized.contains("会话已过期") {
             return String::from("INFO 服务会话已过期，请重新建立");
@@ -25902,14 +25958,19 @@ impl CampusRuntime {
         if self
             .teaching_study_room_adapter
             .as_ref()
-            .is_some_and(|a| a.has_token())
+            .is_some_and(|a| a.is_session_ready())
         {
             return Ok(());
         }
         let user = self
             .ensure_identity_user_for_live_read()
             .await
-            .map_err(|_| {
+            .map_err(|err| {
+                tracing::warn!(
+                    target: "thukit::teaching_study_room",
+                    event = "teaching_study_room_identity_failed",
+                    error = %err
+                );
                 crate::error::Error::new(
                     crate::error::Service::LibraryRoom,
                     crate::error::ErrorCode::SessionRequired,
@@ -25917,12 +25978,30 @@ impl CampusRuntime {
             })?;
         self.refresh_teaching_study_room_token_for(&user)
             .await
-            .map_err(|_| {
+            .map_err(|err| {
+                tracing::warn!(
+                    target: "thukit::teaching_study_room",
+                    event = "teaching_study_room_session_failed",
+                    error = %err
+                );
                 crate::error::Error::new(
                     crate::error::Service::LibraryRoom,
                     crate::error::ErrorCode::ServiceUnavailable,
                 )
             })
+    }
+
+    #[cfg_attr(feature = "ffi-bridge", frb(ignore))]
+    pub(crate) async fn ensure_teaching_study_room_ready_detailed(&mut self) -> Result<(), String> {
+        if self
+            .teaching_study_room_adapter
+            .as_ref()
+            .is_some_and(|a| a.is_session_ready())
+        {
+            return Ok(());
+        }
+        let user = self.ensure_identity_user_for_live_read().await?;
+        self.refresh_teaching_study_room_token_for(&user).await
     }
 
     #[cfg_attr(feature = "ffi-bridge", frb(ignore))]
@@ -25932,7 +26011,12 @@ impl CampusRuntime {
         let user = self
             .ensure_identity_user_for_live_read()
             .await
-            .map_err(|_| {
+            .map_err(|err| {
+                tracing::warn!(
+                    target: "thukit::teaching_study_room",
+                    event = "teaching_study_room_identity_failed",
+                    error = %err
+                );
                 crate::error::Error::new(
                     crate::error::Service::LibraryRoom,
                     crate::error::ErrorCode::SessionRequired,
@@ -25940,7 +26024,12 @@ impl CampusRuntime {
             })?;
         self.refresh_teaching_study_room_token_for(&user)
             .await
-            .map_err(|_| {
+            .map_err(|err| {
+                tracing::warn!(
+                    target: "thukit::teaching_study_room",
+                    event = "teaching_study_room_refresh_failed",
+                    error = %err
+                );
                 crate::error::Error::new(
                     crate::error::Service::LibraryRoom,
                     crate::error::ErrorCode::ServiceUnavailable,
@@ -25948,27 +26037,25 @@ impl CampusRuntime {
             })
     }
 
-    async fn refresh_teaching_study_room_token_for(
+    fn build_teaching_study_room_base_url(&mut self, use_webvpn: bool) -> Result<reqwest::Url, String> {
+        let direct = reqwest::Url::parse(
+            crate::teaching_study_room::DEFAULT_TEACHING_STUDY_ROOM_BASE_URL,
+        )
+        .map_err(|e| self.record_error(format!("教学楼研讨间地址无效: {e}")))?;
+        if use_webvpn {
+            let webvpn_origin = reqwest::Url::parse("https://webvpn.tsinghua.edu.cn/")
+                .expect("static webvpn origin");
+            crate::webview_session::map_tsinghua_url_to_webvpn(&direct, &webvpn_origin)
+                .map_err(|e| self.record_error(format!("教学楼研讨间 WebVPN 地址映射失败: {e}")))
+        } else {
+            Ok(direct)
+        }
+    }
+
+    fn ensure_teaching_study_room_adapter_for_base(
         &mut self,
-        user: &UserIdentity,
+        desired_base: reqwest::Url,
     ) -> Result<(), String> {
-        let has_webvpn = crate::webview_session::jar_has_webvpn_session(
-            self.identity.transport().cookie_jar(),
-        );
-        let desired_base = {
-            let direct = reqwest::Url::parse(
-                crate::teaching_study_room::DEFAULT_TEACHING_STUDY_ROOM_BASE_URL,
-            )
-            .map_err(|e| self.record_error(format!("教学楼研讨间地址无效: {e}")))?;
-            if has_webvpn {
-                let webvpn_origin = reqwest::Url::parse("https://webvpn.tsinghua.edu.cn/")
-                    .expect("static webvpn origin");
-                crate::webview_session::map_tsinghua_url_to_webvpn(&direct, &webvpn_origin)
-                    .unwrap_or(direct)
-            } else {
-                direct
-            }
-        };
         let needs_rebuild = self
             .teaching_study_room_adapter
             .as_ref()
@@ -25982,15 +26069,67 @@ impl CampusRuntime {
                 .map_err(|e| self.record_error(format!("教学楼研讨间适配器初始化失败: {e}")))?;
             self.teaching_study_room_adapter = Some(adapter);
         }
-        let token = {
+        Ok(())
+    }
+
+    async fn refresh_teaching_study_room_token_for(
+        &mut self,
+        user: &UserIdentity,
+    ) -> Result<(), String> {
+        let mut has_webvpn = crate::webview_session::jar_has_webvpn_session(
+            self.identity.transport().cookie_jar(),
+        );
+        let desired_base = self.build_teaching_study_room_base_url(has_webvpn)?;
+        self.ensure_teaching_study_room_adapter_for_base(desired_base)?;
+
+        let first_attempt = {
             let Some(adapter) = self.teaching_study_room_adapter.as_ref() else {
                 return self.fail("教学楼研讨间服务会话未建立");
             };
             self.establish_teaching_study_room_token(adapter).await
-        }
-        .map_err(|err| self.record_error(format!("教学楼研讨间令牌交换失败: {err}")))?;
+        };
+
+        let token_opt = match first_attempt {
+            Ok(token_opt) => token_opt,
+            Err(direct_err) if !has_webvpn => {
+                // Off-campus direct access to `jxlytj.tsinghua.edu.cn` fails without WebVPN.
+                // Proactively establish the INFO/WebVPN session and retry over WebVPN.
+                if let Err(webvpn_err) = self.ensure_info_session(user).await {
+                    return Err(self.record_error(format!(
+                        "教学楼研讨间直连失败({direct_err})且建立 WebVPN 会话失败({webvpn_err})"
+                    )));
+                }
+                has_webvpn = crate::webview_session::jar_has_webvpn_session(
+                    self.identity.transport().cookie_jar(),
+                );
+                if !has_webvpn {
+                    return Err(self.record_error(format!(
+                        "教学楼研讨间直连失败({direct_err})且未检测到 WebVPN 会话"
+                    )));
+                }
+                let webvpn_base = self.build_teaching_study_room_base_url(true)?;
+                self.ensure_teaching_study_room_adapter_for_base(webvpn_base)?;
+                let Some(adapter) = self.teaching_study_room_adapter.as_ref() else {
+                    return self.fail("教学楼研讨间服务会话未建立");
+                };
+                self.establish_teaching_study_room_token(adapter)
+                    .await
+                    .map_err(|webvpn_token_err| {
+                        self.record_error(format!(
+                            "教学楼研讨间令牌交换失败(直连: {direct_err}; WebVPN: {webvpn_token_err})"
+                        ))
+                    })?
+            }
+            Err(err) => {
+                return Err(self.record_error(format!("教学楼研讨间令牌交换失败: {err}")));
+            }
+        };
+
         if let Some(adapter) = self.teaching_study_room_adapter.as_mut() {
-            adapter.set_token(token);
+            match token_opt {
+                Some(token) => adapter.set_token(token),
+                None => adapter.mark_cookie_session_ready(),
+            }
         }
         self.persist_resume_state_after_live_read(user, "teaching_study_room");
         Ok(())
@@ -25999,7 +26138,7 @@ impl CampusRuntime {
     async fn establish_teaching_study_room_token(
         &self,
         adapter: &crate::teaching_study_room::TeachingStudyRoomAdapter,
-    ) -> Result<String, String> {
+    ) -> Result<Option<String>, String> {
         let extract_tokens = |url: &reqwest::Url| -> (Option<String>, Option<String>, String) {
             let mut uni_token = None;
             let mut direct_token = None;
@@ -26015,18 +26154,17 @@ impl CampusRuntime {
             }
             if uni_token.is_none() && direct_token.is_none() {
                 if let Some(frag) = url.fragment() {
-                    if let Some((_, query_part)) = frag.split_once('?') {
-                        if let Ok(parsed) = reqwest::Url::parse(&format!(
-                            "https://jxlytj.tsinghua.edu.cn/?{query_part}"
-                        )) {
-                            for (k, v) in parsed.query_pairs() {
-                                if k == "uniToken" && !v.is_empty() {
-                                    uni_token = Some(v.into_owned());
-                                } else if k == "token" && !v.is_empty() {
-                                    direct_token = Some(v.into_owned());
-                                } else if k == "extInfo" {
-                                    ext_info = v.into_owned();
-                                }
+                    let query_part = frag.split_once('?').map(|(_, q)| q).unwrap_or(frag);
+                    if let Ok(parsed) = reqwest::Url::parse(&format!(
+                        "https://jxlytj.tsinghua.edu.cn/?{query_part}"
+                    )) {
+                        for (k, v) in parsed.query_pairs() {
+                            if k == "uniToken" && !v.is_empty() {
+                                uni_token = Some(v.into_owned());
+                            } else if k == "token" && !v.is_empty() {
+                                direct_token = Some(v.into_owned());
+                            } else if k == "extInfo" {
+                                ext_info = v.into_owned();
                             }
                         }
                     }
@@ -26035,9 +26173,47 @@ impl CampusRuntime {
             (uni_token, direct_token, ext_info)
         };
 
+        let extract_cookie_token = |base_url: &reqwest::Url| -> Option<String> {
+            let direct_origin = reqwest::Url::parse(
+                crate::teaching_study_room::DEFAULT_TEACHING_STUDY_ROOM_BASE_URL,
+            )
+            .ok();
+            self.identity
+                .transport()
+                .cookie_jar()
+                .with_cookie_store(|store| {
+                    let urls = std::iter::once(base_url).chain(direct_origin.as_ref());
+                    for url in urls {
+                        for cookie in store.matches(url) {
+                            let name = cookie.name().to_ascii_lowercase();
+                            if matches!(
+                                name.as_str(),
+                                "token" | "unitoken" | "access_token" | "satoken" | "admin-token" | "x-token"
+                            ) {
+                                let value = cookie.value().trim();
+                                if !value.is_empty() {
+                                    return Some(value.to_owned());
+                                }
+                            }
+                        }
+                    }
+                    None
+                })
+                .ok()
+                .flatten()
+        };
+
         let use_webvpn = adapter.base_url().host_str() == Some("webvpn.tsinghua.edu.cn");
         let webvpn_origin =
             reqwest::Url::parse("https://webvpn.tsinghua.edu.cn/").expect("static webvpn origin");
+        let map_jxlytj_if_webvpn = |url: reqwest::Url| -> reqwest::Url {
+            if use_webvpn && url.host_str() == Some("jxlytj.tsinghua.edu.cn") {
+                crate::webview_session::map_tsinghua_url_to_webvpn(&url, &webvpn_origin)
+                    .unwrap_or(url)
+            } else {
+                url
+            }
+        };
         let is_target_host = |url: &reqwest::Url| -> bool {
             matches!(
                 url.host_str(),
@@ -26050,46 +26226,75 @@ impl CampusRuntime {
             .await
             .map_err(|e| format!("jxlytj_cas_list: {e}"))?;
         let transport = self.identity.transport();
+        let mut last_status = reqwest::StatusCode::OK;
+        let mut last_host = current_url.host_str().unwrap_or("unknown").to_owned();
 
-        for _ in 0..12 {
+        for _ in 0..16 {
             if is_target_host(&current_url) {
                 let (uni_token, direct_token, ext_info) = extract_tokens(&current_url);
                 if let Some(uni_token) = uni_token {
                     return adapter
                         .exchange_cas_token(&uni_token, &ext_info)
                         .await
+                        .map(Some)
                         .map_err(|e| format!("jxlytj_cas_token: {e}"));
                 }
                 if let Some(tok) = direct_token {
-                    return Ok(tok);
+                    return Ok(Some(tok));
                 }
             }
-            if use_webvpn && current_url.host_str() == Some("jxlytj.tsinghua.edu.cn") {
-                if let Ok(mapped) = crate::webview_session::map_tsinghua_url_to_webvpn(
-                    &current_url,
-                    &webvpn_origin,
-                ) {
-                    current_url = mapped;
-                }
-            }
+            current_url = map_jxlytj_if_webvpn(current_url);
 
+            let request = transport
+                .client()
+                .get(current_url.clone())
+                .build()
+                .map_err(|e| format!("jxlytj_sso_build: {e}"))?;
             let response = transport
-                .send(transport.client().get(current_url.clone()))
+                .execute_once(transport.client(), request)
                 .await
                 .map_err(|e| format!("jxlytj_sso_http: {e}"))?;
             let status = response.status();
             let final_url = response.url().clone();
+            last_status = status;
+            last_host = final_url.host_str().unwrap_or("unknown").to_owned();
             let location = response
                 .headers()
                 .get(reqwest::header::LOCATION)
                 .and_then(|v| v.to_str().ok())
-                .and_then(|v| final_url.join(v).ok());
+                .and_then(|v| final_url.join(v.trim()).ok());
+
+            if status.is_redirection() {
+                if let Some(next_url) = location {
+                    if is_target_host(&next_url) {
+                        let (uni_token, direct_token, ext_info) = extract_tokens(&next_url);
+                        if let Some(uni_token) = uni_token {
+                            return adapter
+                                .exchange_cas_token(&uni_token, &ext_info)
+                                .await
+                                .map(Some)
+                                .map_err(|e| format!("jxlytj_cas_token: {e}"));
+                        }
+                        if let Some(tok) = direct_token {
+                            return Ok(Some(tok));
+                        }
+                    }
+                    current_url = map_jxlytj_if_webvpn(next_url);
+                    continue;
+                }
+                return Err(format!(
+                    "jxlytj_sso_redirect_missing_location(status={}, host={})",
+                    status.as_u16(),
+                    last_host
+                ));
+            }
+
             let body = crate::telemetry::timing::read_text(response)
                 .await
                 .map_err(|e| format!("jxlytj_sso_body: {e}"))?;
 
             if let Some(next_url) = location {
-                current_url = next_url;
+                current_url = map_jxlytj_if_webvpn(next_url);
                 continue;
             }
             if is_target_host(&final_url) {
@@ -26098,10 +26303,31 @@ impl CampusRuntime {
                     return adapter
                         .exchange_cas_token(&uni_token, &ext_info)
                         .await
+                        .map(Some)
                         .map_err(|e| format!("jxlytj_cas_token: {e}"));
                 }
                 if let Some(tok) = direct_token {
-                    return Ok(tok);
+                    return Ok(Some(tok));
+                }
+                if let Some(cookie_tok) = extract_cookie_token(adapter.base_url()) {
+                    return Ok(Some(cookie_tok));
+                }
+                if let Some(pos) = body.find("uniToken=") {
+                    let rest = &body[pos + "uniToken=".len()..];
+                    let tok: String = rest
+                        .chars()
+                        .take_while(|c| !matches!(c, '&' | '"' | '\'' | '<' | '>' | ' ' | '\r' | '\n' | '#' | ';'))
+                        .collect();
+                    if !tok.is_empty() {
+                        return adapter
+                            .exchange_cas_token(&tok, "")
+                            .await
+                            .map(Some)
+                            .map_err(|e| format!("jxlytj_cas_token_body: {e}"));
+                    }
+                }
+                if status.is_success() && adapter.read_scenes().await.is_ok() {
+                    return Ok(None);
                 }
             }
             if final_url.host_str() == Some("id.tsinghua.edu.cn") {
@@ -26119,7 +26345,7 @@ impl CampusRuntime {
                     .map_err(|e| format!("jxlytj_check_single: {e}"))?
                 {
                     if let Some(next_url) = checked.redirect_location {
-                        current_url = next_url;
+                        current_url = map_jxlytj_if_webvpn(next_url);
                         continue;
                     }
                     if let Some(href) = crate::campus_html::scan(checked.body(), "a")
@@ -26128,18 +26354,25 @@ impl CampusRuntime {
                             links.into_iter().find_map(|link| {
                                 link.attr("href")
                                     .and_then(|h| final_url.join(h).ok())
-                                    .filter(|u| u.host_str() == Some("jxlytj.tsinghua.edu.cn"))
+                                    .filter(|u| is_target_host(u))
                             })
                         })
                     {
-                        current_url = href;
+                        current_url = map_jxlytj_if_webvpn(href);
                         continue;
                     }
                 }
             }
             break;
         }
-        Err("jxlytj_cas_no_token".to_owned())
+        if let Some(cookie_tok) = extract_cookie_token(adapter.base_url()) {
+            return Ok(Some(cookie_tok));
+        }
+        Err(format!(
+            "jxlytj_cas_no_token(status={}, host={})",
+            last_status.as_u16(),
+            last_host
+        ))
     }
 
     #[cfg_attr(feature = "ffi-bridge", frb(ignore))]
@@ -31323,6 +31556,38 @@ mod cloud_transfer_tests {
         assert_eq!(
             super::public_error("未能获取当前账号学号，请重新登录".to_owned()),
             "未能获取当前账号学号，请先完成信息门户认证后重试"
+        );
+    }
+
+    #[test]
+    fn public_error_preserves_student_photo_graduation_and_finance_diagnostics() {
+        assert_eq!(
+            super::public_error("student photo bytes: HTTP 404 not found".to_owned()),
+            "student photo bytes: HTTP 404 not found"
+        );
+        assert_eq!(
+            super::public_error("graduation clearance status: HTTP 500 server error".to_owned()),
+            "graduation clearance status: HTTP 500 server error"
+        );
+        assert_eq!(
+            super::public_error(
+                "tuition payment info: finance endpoint returned unexpected HTTP status 500"
+                    .to_owned()
+            ),
+            "tuition payment info: finance endpoint returned unexpected HTTP status 500"
+        );
+        assert_eq!(
+            super::public_error(
+                "bank account info: finance session expired or redirected to login".to_owned()
+            ),
+            "bank account info: finance session expired or redirected to login"
+        );
+        assert_eq!(
+            super::public_error(
+                "finance comprehensive summary: HTTP 500 at https://cwcx.tsinghua.edu.cn/secret"
+                    .to_owned()
+            ),
+            "finance comprehensive summary: HTTP 500 at <url>"
         );
     }
 

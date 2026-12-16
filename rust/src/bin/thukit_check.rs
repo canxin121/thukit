@@ -751,11 +751,48 @@ fn run_sdk_smoke() -> Result<u8, String> {
                 let v: serde_json::Value =
                     serde_json::from_str(&raw).map_err(|e| format!("invalid_json: {e}"))?;
                 let obj = v.as_object().ok_or("expected_json_object")?;
-                if obj.is_empty() {
-                    Err("workbench_summary_empty".into())
-                } else {
-                    Ok(format!("fields={}", obj.len()))
+                let todo_groups = obj
+                    .get("todo_groups")
+                    .and_then(|x| x.as_array())
+                    .ok_or("workbench_todo_groups_missing")?;
+                let total_todo_count = obj
+                    .get("total_todo_count")
+                    .and_then(|x| x.as_u64())
+                    .ok_or("workbench_total_todo_count_missing")?;
+                let deadlines = obj
+                    .get("deadlines")
+                    .and_then(|x| x.as_array())
+                    .ok_or("workbench_deadlines_missing")?;
+                let unread_message_count = obj
+                    .get("unread_message_count")
+                    .and_then(|x| x.as_u64())
+                    .ok_or("workbench_unread_message_count_missing")?;
+                let recent_unread_messages = obj
+                    .get("recent_unread_messages")
+                    .and_then(|x| x.as_array())
+                    .ok_or("workbench_recent_unread_messages_missing")?;
+                let calendar = obj.get("calendar").ok_or("workbench_calendar_key_missing")?;
+                if !calendar.is_null() && !calendar.is_object() {
+                    return Err("workbench_calendar_invalid_type".into());
                 }
+                let summed_todos = todo_groups
+                    .iter()
+                    .try_fold(0u64, |acc, group| {
+                        let count = group
+                            .get("count")
+                            .and_then(|x| x.as_u64())
+                            .ok_or("workbench_todo_group_count_missing")?;
+                        Ok::<u64, String>(acc.saturating_add(count))
+                    })?;
+                if summed_todos != total_todo_count {
+                    return Err("workbench_total_todo_count_mismatch".into());
+                }
+                Ok(format!(
+                    "todos={total_todo_count}, unread={unread_message_count}, recent_unread={}, deadlines={}, calendar={}",
+                    recent_unread_messages.len(),
+                    deadlines.len(),
+                    calendar.is_object()
+                ))
             });
         check("info_workbench_summary_json", wb_res);
 
@@ -889,6 +926,80 @@ fn run_sdk_smoke() -> Result<u8, String> {
                 }
             });
         check("bank_finance_comprehensive_summary_json", fin_res);
+
+        let inv_detailed_res = handle
+            .invoice_list_detailed_json(1)
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|raw| {
+                let v: serde_json::Value =
+                    serde_json::from_str(&raw).map_err(|e| format!("invalid_json: {e}"))?;
+                let obj = v.as_object().ok_or("expected_json_object")?;
+                let total = obj
+                    .get("total")
+                    .and_then(|x| x.as_u64())
+                    .ok_or("invoice_detailed_total_missing")?;
+                let records = obj
+                    .get("records")
+                    .and_then(|x| x.as_array())
+                    .ok_or("invoice_detailed_records_missing")?;
+                if !records.is_empty() {
+                    let has_any_extended = records.iter().any(|rec| {
+                        let has_named = [
+                            "invoice_code",
+                            "payer_name",
+                            "payer_tax_no",
+                            "seller_name",
+                            "check_code",
+                            "status",
+                            "payment_date",
+                            "payment_channel",
+                            "tax_rate",
+                            "preview_url",
+                        ]
+                        .iter()
+                        .any(|key| {
+                            rec.get(*key)
+                                .and_then(|x| x.as_str())
+                                .is_some_and(|s| !s.trim().is_empty())
+                        });
+                        let has_extra = rec
+                            .get("extra_fields")
+                            .and_then(|x| x.as_object())
+                            .is_some_and(|m| !m.is_empty());
+                        has_named || has_extra
+                    });
+                    if !has_any_extended {
+                        return Err("invoice_detailed_extended_fields_all_empty".into());
+                    }
+                    let has_sensitive_key = records.iter().any(|rec| {
+                        rec.get("extra_fields")
+                            .and_then(|x| x.as_object())
+                            .is_some_and(|m| {
+                                m.keys().any(|k| {
+                                    let lower = k.to_ascii_lowercase();
+                                    [
+                                        "cookie",
+                                        "token",
+                                        "password",
+                                        "passwd",
+                                        "secret",
+                                        "session",
+                                        "authorization",
+                                        "jsessionid",
+                                    ]
+                                    .iter()
+                                    .any(|needle| lower.contains(needle))
+                                })
+                            })
+                    });
+                    if has_sensitive_key {
+                        return Err("invoice_detailed_sensitive_key".into());
+                    }
+                }
+                Ok(format!("total={total}, records={}", records.len()))
+            });
+        check("invoice_list_detailed", inv_detailed_res);
     });
 
     println!(

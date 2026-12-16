@@ -337,7 +337,7 @@ impl CampusHttpTransport {
 
     pub fn with_timeout(user_agent: &str, timeout: Duration) -> Result<Self, TransportError> {
         let cookie_jar = Arc::new(CampusCookieStore::default());
-        let client = Client::builder()
+        let builder = Client::builder()
             .tls_backend_preconfigured(build_ring_webpki_tls_config())
             .cookie_provider(Arc::clone(&cookie_jar))
             // Redirect hops are dispatched explicitly below so they obey the
@@ -358,7 +358,10 @@ impl CampusHttpTransport {
             // connection makes reqwest fail before receiving an HTTP response.
             // Cookies remain shared in the jar; only idle socket reuse is
             // disabled for legacy campus endpoints.
-            .pool_max_idle_per_host(0)
+            .pool_max_idle_per_host(0);
+        #[cfg(test)]
+        let builder = builder.no_proxy();
+        let client = builder
             .build()
             .map_err(TransportError::Request)?;
 

@@ -657,13 +657,31 @@ pub fn parse_booking_records_json(
             (true, true) => "图书馆座位".to_owned(),
         };
 
-        let begin = json_scalar_string(item.get("beginTime").or_else(|| item.get("startTime")));
-        let end = json_scalar_string(item.get("endTime"));
+        let begin = json_time_string(
+            item.get("beginTime")
+                .or_else(|| item.get("startTime"))
+                .or_else(|| item.get("begintime"))
+                .or_else(|| item.get("begin_time"))
+                .or_else(|| item.get("start_time"))
+                .or_else(|| item.get("start")),
+        );
+        let end = json_time_string(
+            item.get("endTime")
+                .or_else(|| item.get("endtime"))
+                .or_else(|| item.get("end_time"))
+                .or_else(|| item.get("end")),
+        );
         let time = match (begin.is_empty(), end.is_empty()) {
             (false, false) => format!("{begin} - {end}"),
             (false, true) => begin,
             (true, false) => end,
-            (true, true) => json_scalar_string(item.get("time")),
+            (true, true) => json_time_string(
+                item.get("time")
+                    .or_else(|| item.get("bookTime"))
+                    .or_else(|| item.get("timeDesc"))
+                    .or_else(|| item.get("date"))
+                    .or_else(|| item.get("createTime")),
+            ),
         };
 
         let status_name = item
@@ -713,6 +731,40 @@ fn json_scalar_string(value: Option<&serde_json::Value>) -> String {
     match value {
         Some(serde_json::Value::String(s)) => s.trim().to_owned(),
         Some(serde_json::Value::Number(n)) => n.to_string(),
+        _ => String::new(),
+    }
+}
+
+fn json_time_string(value: Option<&serde_json::Value>) -> String {
+    match value {
+        Some(serde_json::Value::String(s)) => {
+            let trimmed = s.trim();
+            trimmed.strip_suffix(".000000").unwrap_or(trimmed).to_owned()
+        }
+        Some(serde_json::Value::Number(n)) => {
+            if let Some(secs) = n.as_i64()
+                && secs >= 1_000_000_000
+            {
+                let ts = if secs >= 1_000_000_000_000 {
+                    secs / 1000
+                } else {
+                    secs
+                };
+                if let Some(dt) = chrono::DateTime::<chrono::Utc>::from_timestamp(ts, 0) {
+                    let cst = dt + chrono::Duration::hours(8);
+                    return cst.format("%Y-%m-%d %H:%M").to_string();
+                }
+            }
+            n.to_string()
+        }
+        Some(serde_json::Value::Object(map)) => map
+            .get("date")
+            .or_else(|| map.get("value"))
+            .or_else(|| map.get("text"))
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .map(|s| s.strip_suffix(".000000").unwrap_or(s).to_owned())
+            .unwrap_or_default(),
         _ => String::new(),
     }
 }

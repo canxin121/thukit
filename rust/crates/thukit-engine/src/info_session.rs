@@ -1122,27 +1122,45 @@ impl InfoSessionAdapter {
             })
     }
 
+    fn is_retryable_cookie_transport_error(err: &reqwest::Error) -> bool {
+        err.is_connect() || err.is_timeout() || err.is_request()
+    }
+
     async fn bootstrap_cookie(&self) -> Result<CsrfToken, InfoSessionError> {
         let endpoint = self
             .config
             .webvpn_base_url
             .join(&self.config.cookie_path)
             .map_err(|error| InfoSessionError::InvalidConfig(error.to_string()))?;
-        let response = self
-            .transport
-            .send(
-                self.transport
-                    .client()
-                    .request(Method::GET, endpoint.clone())
-                    .query(&[
-                        ("method", "get"),
-                        ("host", self.config.cookie_host.as_str()),
-                        ("scheme", self.config.cookie_scheme.as_str()),
-                        ("path", self.config.cookie_target_path.as_str()),
-                    ]),
-            )
-            .await
-            .map_err(TransportError::Request)?;
+        const BACKOFF_MS: [u64; 2] = [150, 400];
+        let mut attempt = 0usize;
+        let response = loop {
+            let result = self
+                .transport
+                .send(
+                    self.transport
+                        .client()
+                        .request(Method::GET, endpoint.clone())
+                        .query(&[
+                            ("method", "get"),
+                            ("host", self.config.cookie_host.as_str()),
+                            ("scheme", self.config.cookie_scheme.as_str()),
+                            ("path", self.config.cookie_target_path.as_str()),
+                        ]),
+                )
+                .await;
+            match result {
+                Ok(resp) => break resp,
+                Err(err)
+                    if attempt < BACKOFF_MS.len()
+                        && Self::is_retryable_cookie_transport_error(&err) =>
+                {
+                    tokio::time::sleep(std::time::Duration::from_millis(BACKOFF_MS[attempt])).await;
+                    attempt += 1;
+                }
+                Err(err) => return Err(TransportError::Request(err).into()),
+            }
+        };
         let status = response.status();
         let final_url = response.url().clone();
         let redirect_location = response
@@ -4166,5 +4184,53 @@ mod info_session_extra_tests {
             validate_portal_account_with_binding(body, "2026219999", None),
             Err(InfoSessionError::PortalAccountMismatch)
         ));
+    }
+
+    #[tokio::test]
+    async fn bootstrap_cookie_retries_once_after_transient_connection_drop() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tokio::io::AsyncWriteExt;
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("local_addr");
+        let hits = Arc::new(AtomicUsize::new(0));
+        let hits_srv = Arc::clone(&hits);
+
+        let server = tokio::spawn(async move {
+            for _ in 0..2 {
+                let (mut stream, _) = listener.accept().await.expect("accept");
+                let n = hits_srv.fetch_add(1, Ordering::SeqCst);
+                if n == 0 {
+                    // Drop the first connection immediately to simulate transient WebVPN reset
+                    drop(stream);
+                } else {
+                    let body = "XSRF-TOKEN=retry-csrf-token-value; Path=/";
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    let _ = stream.write_all(resp.as_bytes()).await;
+                    let _ = stream.shutdown().await;
+                }
+            }
+        });
+
+        let base = Url::parse(&format!("http://{addr}/")).expect("base url");
+        let mut config = InfoWebVpnConfig::default();
+        config.webvpn_base_url = base;
+        config.cookie_path = "/wengine-vpn/cookie".to_owned();
+        let transport = CampusHttpTransport::new("thukit-test").expect("transport");
+        let adapter = InfoSessionAdapter::new(config, transport).expect("adapter");
+
+        let csrf = adapter
+            .bootstrap_cookie()
+            .await
+            .expect("bootstrap_cookie should succeed after retry");
+        assert_eq!(csrf.as_str(), "retry-csrf-token-value");
+        assert_eq!(hits.load(Ordering::SeqCst), 2);
+        let _ = server.await;
     }
 }

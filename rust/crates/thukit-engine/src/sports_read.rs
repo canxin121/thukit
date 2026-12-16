@@ -2051,11 +2051,26 @@ impl SportsAdapter {
                     .and_then(|r| r.get("openTime"))
                     .and_then(|v| v.as_array())
                 {
+                    let step_minutes = extract_slot_step_minutes(g);
+                    let later_line_cap = extract_reserve_rule_later_line_minutes(g);
                     for t in times {
                         let s = t.get("startTime").and_then(|v| v.as_str()).unwrap_or_default();
                         let e = t.get("endTime").and_then(|v| v.as_str()).unwrap_or_default();
                         if !s.is_empty() && !e.is_empty() {
-                            open_ranges.push((s.to_owned(), e.to_owned()));
+                            for (label, bounds) in
+                                slice_time_range_with_cap(s, e, step_minutes, later_line_cap)
+                            {
+                                if let Some((sm, em)) = bounds {
+                                    open_ranges.push((
+                                        format_clock_minutes(sm),
+                                        format_clock_minutes(em),
+                                    ));
+                                } else if let Some((a, b)) = label.split_once('-') {
+                                    open_ranges.push((a.to_owned(), b.to_owned()));
+                                } else {
+                                    open_ranges.push((s.to_owned(), e.to_owned()));
+                                }
+                            }
                         }
                     }
                 }
@@ -2238,6 +2253,126 @@ pub(crate) fn parse_venue_records_json(json: &serde_json::Value) -> Vec<SportsRe
     records
 }
 
+fn extract_json_time_str(v: &serde_json::Value) -> Option<String> {
+    if let Some(s) = v.as_str() {
+        let trimmed = s.trim();
+        if !trimmed.is_empty() {
+            return Some(trimmed.to_owned());
+        }
+    } else if let Some(n) = v.as_i64() {
+        if n > 0 {
+            return Some(n.to_string());
+        }
+    }
+    None
+}
+
+fn format_venue_time_parts(
+    date: Option<&str>,
+    start: Option<&str>,
+    end: Option<&str>,
+) -> Option<String> {
+    match (date, start, end) {
+        (Some(d), Some(st), Some(en)) if !st.contains(d) => Some(format!("{d} {st}-{en}")),
+        (_, Some(st), Some(en)) => {
+            // If both start and end share the same "YYYY-MM-DD " prefix, compact to "YYYY-MM-DD HH:MM:SS-HH:MM:SS".
+            if let (Some((d1, t1)), Some((d2, t2))) = (st.split_once(' '), en.split_once(' '))
+                && d1 == d2
+            {
+                Some(format!("{d1} {t1}-{t2}"))
+            } else {
+                Some(format!("{st}-{en}"))
+            }
+        }
+        (Some(d), Some(st), None) if !st.contains(d) => Some(format!("{d} {st}")),
+        (_, Some(st), None) => Some(st.to_owned()),
+        (Some(d), None, Some(en)) if !en.contains(d) => Some(format!("{d} {en}")),
+        (_, None, Some(en)) => Some(en.to_owned()),
+        (Some(d), None, None) => Some(d.to_owned()),
+        (None, None, None) => None,
+    }
+}
+
+fn extract_time_from_object(obj: &serde_json::Map<String, serde_json::Value>) -> Option<String> {
+    let date = ["resvDate", "reserveDate", "useDate", "startDate", "date", "occurDate"]
+        .into_iter()
+        .find_map(|k| obj.get(k).and_then(extract_json_time_str));
+    let start = ["startTime", "beginTime", "resvStartTime", "reserveStartTime", "start"]
+        .into_iter()
+        .find_map(|k| obj.get(k).and_then(extract_json_time_str));
+    let end = [
+        "endTime",
+        "stopTime",
+        "resvEndTime",
+        "reserveEndTime",
+        "resvRealEndTime",
+        "end",
+    ]
+    .into_iter()
+    .find_map(|k| obj.get(k).and_then(extract_json_time_str));
+    if let Some(formatted) = format_venue_time_parts(date.as_deref(), start.as_deref(), end.as_deref()) {
+        return Some(formatted);
+    }
+    ["rangeName", "timeRange", "name", "label"]
+        .into_iter()
+        .find_map(|k| obj.get(k).and_then(extract_json_time_str))
+}
+
+fn extract_venue_history_time(item: &serde_json::Value) -> String {
+    if let Some(resv_time) = item.get("resvTime") {
+        if let Some(s) = extract_json_time_str(resv_time) {
+            return s;
+        }
+        if let Some(obj) = resv_time.as_object()
+            && let Some(formatted) = extract_time_from_object(obj)
+        {
+            return formatted;
+        }
+    }
+    for key in [
+        "timeRange",
+        "resvTimeStr",
+        "reserveTime",
+        "useTime",
+        "timeInterval",
+        "timeSlot",
+        "timePeriod",
+        "period",
+    ] {
+        if let Some(val) = item.get(key) {
+            if let Some(s) = extract_json_time_str(val) {
+                return s;
+            }
+            if let Some(obj) = val.as_object()
+                && let Some(formatted) = extract_time_from_object(obj)
+            {
+                return formatted;
+            }
+        }
+    }
+    if let Some(periods) = item.get("periodTimes").and_then(|v| v.as_array()) {
+        let parts: Vec<String> = periods
+            .iter()
+            .filter_map(|p| {
+                extract_json_time_str(p)
+                    .or_else(|| p.as_object().and_then(extract_time_from_object))
+            })
+            .collect();
+        if !parts.is_empty() {
+            return parts.join(", ");
+        }
+    }
+    if let Some(obj) = item.as_object()
+        && let Some(formatted) = extract_time_from_object(obj)
+    {
+        return formatted;
+    }
+    ["createTime", "addTime", "updateTime", "orderTime", "gmtCreate"]
+        .into_iter()
+        .find_map(|k| item.get(k).and_then(extract_json_time_str))
+        .unwrap_or_default()
+}
+
 pub(crate) fn parse_venue_history_json(json: &serde_json::Value) -> Vec<VenueHistoryRecord> {
     let mut out = Vec::new();
     let Some(items) = extract_venue_data_items(json) else {
@@ -2277,12 +2412,7 @@ pub(crate) fn parse_venue_history_json(json: &serde_json::Value) -> Vec<VenueHis
                 .and_then(|v| v.as_str())
                 .unwrap_or_default()
                 .to_owned(),
-            resv_time: item
-                .get("resvTime")
-                .or_else(|| item.get("timeRange"))
-                .and_then(|v| v.as_str())
-                .unwrap_or_default()
-                .to_owned(),
+            resv_time: extract_venue_history_time(item),
             status,
         });
     }
@@ -3005,5 +3135,32 @@ mod venue_page_parser_tests {
             venue_scene_priority_score(&qimo, "3998000", "4045681")
                 > venue_scene_priority_score(&other, "3998000", "4045681")
         );
+    }
+
+    #[test]
+    fn parses_venue_history_nested_resv_time_object() {
+        let hist_json = serde_json::json!({
+            "code": 0,
+            "data": {
+                "records": [
+                    {
+                        "resvUuid": "h-nested-1",
+                        "sceneName": "气膜馆羽毛球场",
+                        "siteVoList": [{"siteName": "3号场"}],
+                        "resvTime": {
+                            "startTime": "2026-01-01 07:00:00",
+                            "endTime": "2026-01-01 07:50:00",
+                            "rangeName": ""
+                        },
+                        "resvStatus": "FINISHED"
+                    }
+                ]
+            }
+        });
+        let hist = parse_venue_history_json(&hist_json);
+        assert_eq!(hist.len(), 1);
+        assert_eq!(hist[0].resv_uuid, "h-nested-1");
+        assert_eq!(hist[0].resv_time, "2026-01-01 07:00:00-07:50:00");
+        assert_eq!(hist[0].status, "FINISHED");
     }
 }

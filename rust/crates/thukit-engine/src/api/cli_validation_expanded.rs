@@ -1006,7 +1006,14 @@ async fn run_info_service_hall_extended(runtime: &mut CampusRuntime) -> Result<O
     // /b/xjgfwcx/index/query_sx returns 404 on current INFO portal deployment; only tolerate explicit 404.
     let search_dept_items = match runtime.search_department_service_items("成绩").await {
         Ok(items) => items,
-        Err(e) if e.contains("404") => Vec::new(),
+        Err(e)
+            if e.contains("404")
+                || runtime
+                    .last_raw_error()
+                    .is_some_and(|raw| raw.contains("404")) =>
+        {
+            Vec::new()
+        }
         Err(e) => return Err(format!("department_service_items_search_failed: {e}")),
     };
 
@@ -1038,16 +1045,19 @@ async fn run_info_service_hall_extended(runtime: &mut CampusRuntime) -> Result<O
         .load_info_department_directory()
         .await
         .map_err(|e| format!("info_department_directory_failed: {e}"))?;
-    let unit_code = units
+    let xjg_unit_code = units
         .iter()
         .find(|u| !u.code.trim().is_empty())
         .map(|u| u.code.clone())
         .or_else(|| {
             dir.iter()
-                .find(|d| !d.code.trim().is_empty())
+                .find(|d| {
+                    let c = d.code.trim();
+                    !c.is_empty() && !c.starts_with("route")
+                })
                 .map(|d| d.code.clone())
         });
-    if let Some(code) = unit_code {
+    if let Some(code) = xjg_unit_code {
         let _pb = runtime
             .load_department_phonebook(&code)
             .await
@@ -1056,6 +1066,27 @@ async fn run_info_service_hall_extended(runtime: &mut CampusRuntime) -> Result<O
             .load_department_service_items(&code)
             .await
             .map_err(|e| format!("info_department_service_items_failed: {e}"))?;
+        detail_checks += 2;
+    }
+    let info_dept_code = service_depts
+        .iter()
+        .find(|d| !d.code.trim().is_empty())
+        .map(|d| d.code.clone())
+        .or_else(|| {
+            dir.iter()
+                .find(|d| {
+                    let c = d.code.trim();
+                    !c.is_empty() && !c.starts_with("route")
+                })
+                .map(|d| d.code.clone())
+        })
+        .or_else(|| {
+            units
+                .iter()
+                .find(|u| !u.code.trim().is_empty())
+                .map(|u| u.code.clone())
+        });
+    if let Some(code) = info_dept_code {
         let _info = runtime
             .load_info_department_info(&code)
             .await
@@ -1072,7 +1103,7 @@ async fn run_info_service_hall_extended(runtime: &mut CampusRuntime) -> Result<O
             .load_info_department_is_favorite(&code)
             .await
             .map_err(|e| format!("info_department_is_favorite_failed: {e}"))?;
-        detail_checks += 6;
+        detail_checks += 4;
     }
 
     if init_codes.roles.is_empty() {
@@ -1339,7 +1370,10 @@ async fn run_sports_venue_period_availability(
             )
             .await
         {
-            Ok(res) => return Ok(Outcome::Passed(Some(res.slots.len()))),
+            Ok(res) => match validate_sports_venue_period_availability(&res) {
+                Ok(discrete_count) => return Ok(Outcome::Passed(Some(discrete_count))),
+                Err(e) => last_err = Some(e),
+            },
             Err(e) => last_err = Some(e),
         }
     }
@@ -1417,9 +1451,14 @@ async fn run_info_workbench_previews(runtime: &mut CampusRuntime) -> Result<Outc
         .load_info_workbench_subscribed_events_preview()
         .await
         .map_err(|e| format!("info_workbench_subscribed_events_preview_failed: {e}"))?;
-    Ok(Outcome::Passed(Some(
-        fav_news.len() + sub_news.len() + fav_ev_future + fav_ev_past + sub_events.len() + 5,
-    )))
+    let valid_count = validate_info_workbench_previews(
+        &fav_news,
+        &sub_news,
+        fav_ev_future,
+        fav_ev_past,
+        &sub_events,
+    )?;
+    Ok(Outcome::Passed(Some(valid_count)))
 }
 
 async fn run_info_search_facets(runtime: &mut CampusRuntime) -> Result<Outcome, String> {
@@ -1776,7 +1815,10 @@ async fn run_info_department_wave2(runtime: &mut CampusRuntime) -> Result<Outcom
         .map_err(|e| format!("info_department_directory_failed: {e}"))?;
     let mut code = directory
         .iter()
-        .find(|d| !d.code.trim().is_empty())
+        .find(|d| {
+            let c = d.code.trim();
+            !c.is_empty() && !c.starts_with("route")
+        })
         .map(|d| d.code.clone());
     if code.is_none() {
         let depts = runtime
@@ -1960,4 +2002,270 @@ async fn run_info_portal_wave3(runtime: &mut CampusRuntime) -> Result<Outcome, S
         .map_err(|e| format!("info_unified_search_counts_filtered_failed: {e}"))?;
     checked += counts.all_total.max(1) as usize;
     Ok(Outcome::Passed(Some(checked)))
+}
+
+
+fn parse_hhmm_minutes(raw: &str) -> Option<u32> {
+    let trimmed = raw.trim();
+    let mut parts = trimmed.split(':');
+    let hour: u32 = parts.next()?.parse().ok()?;
+    let min: u32 = parts.next()?.parse().ok()?;
+    if min >= 60 || hour > 24 || (hour == 24 && min > 0) {
+        return None;
+    }
+    Some(hour * 60 + min)
+}
+
+fn is_full_day_range(start_time: &str, end_time: &str) -> bool {
+    match (parse_hhmm_minutes(start_time), parse_hhmm_minutes(end_time)) {
+        (Some(start), Some(end)) => end > start && (end - start) >= 23 * 60,
+        _ => false,
+    }
+}
+
+fn validate_sports_venue_period_availability(
+    res: &super::SportsVenuePeriodAvailabilityResultDto,
+) -> Result<usize, String> {
+    if res.slots.is_empty() {
+        return Err("sports_venue_period_availability_empty_slots".to_owned());
+    }
+    let mut discrete_ranges = 0usize;
+    let mut saw_full_day_only = true;
+    for (idx, slot) in res.slots.iter().enumerate() {
+        if slot.current_date.trim().is_empty() {
+            return Err(format!(
+                "sports_venue_period_availability_slot_{idx}_missing_date"
+            ));
+        }
+        for range in &slot.open_ranges {
+            let start = range.start_time.trim();
+            let end = range.end_time.trim();
+            if start.is_empty() || end.is_empty() {
+                return Err(format!(
+                    "sports_venue_period_availability_slot_{idx}_empty_time_range"
+                ));
+            }
+            if let (Some(s_min), Some(e_min)) =
+                (parse_hhmm_minutes(start), parse_hhmm_minutes(end))
+            {
+                if e_min <= s_min {
+                    return Err(format!(
+                        "sports_venue_period_availability_slot_{idx}_invalid_time_order"
+                    ));
+                }
+            }
+            if !is_full_day_range(start, end) {
+                saw_full_day_only = false;
+            }
+            discrete_ranges += 1;
+        }
+    }
+    if discrete_ranges == 0 {
+        return Err("sports_venue_period_availability_no_open_ranges".to_owned());
+    }
+    if discrete_ranges == 1 && saw_full_day_only {
+        return Err("sports_venue_period_availability_single_24h_slot".to_owned());
+    }
+    if discrete_ranges < 2 {
+        return Err("sports_venue_period_availability_not_split_into_discrete_slots".to_owned());
+    }
+    Ok(discrete_ranges)
+}
+
+fn validate_json_array_of_objects_with_title(
+    label: &str,
+    value: &serde_json::Value,
+    expected_len: usize,
+) -> Result<(), String> {
+    let arr = value
+        .as_array()
+        .ok_or_else(|| format!("{label}_json_not_array"))?;
+    if arr.len() != expected_len {
+        return Err(format!("{label}_json_len_mismatch"));
+    }
+    for (idx, item) in arr.iter().enumerate() {
+        let obj = item
+            .as_object()
+            .ok_or_else(|| format!("{label}_item_{idx}_json_not_object"))?;
+        let title = obj
+            .get("title")
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .unwrap_or("");
+        if title.is_empty() {
+            return Err(format!("{label}_item_{idx}_missing_title"));
+        }
+    }
+    Ok(())
+}
+
+fn validate_info_workbench_previews(
+    fav_news: &[crate::info_workbench::InfoWorkbenchNewsPreviewItem],
+    sub_news: &[crate::info_workbench::InfoWorkbenchNewsPreviewItem],
+    fav_ev_future: usize,
+    fav_ev_past: usize,
+    sub_events: &[crate::info_workbench::InfoWorkbenchEventPreviewItem],
+) -> Result<usize, String> {
+    let fav_news_json = serde_json::to_value(fav_news)
+        .map_err(|e| format!("info_workbench_fav_news_json_invalid: {e}"))?;
+    validate_json_array_of_objects_with_title(
+        "info_workbench_fav_news",
+        &fav_news_json,
+        fav_news.len(),
+    )?;
+    for (idx, item) in fav_news.iter().enumerate() {
+        if item.id.trim().is_empty()
+            && item.favorite_id.trim().is_empty()
+            && item.url.trim().is_empty()
+        {
+            return Err(format!("info_workbench_fav_news_item_{idx}_missing_ref"));
+        }
+    }
+
+    let sub_news_json = serde_json::to_value(sub_news)
+        .map_err(|e| format!("info_workbench_sub_news_json_invalid: {e}"))?;
+    validate_json_array_of_objects_with_title(
+        "info_workbench_sub_news",
+        &sub_news_json,
+        sub_news.len(),
+    )?;
+    for (idx, item) in sub_news.iter().enumerate() {
+        if item.id.trim().is_empty() && item.url.trim().is_empty() {
+            return Err(format!("info_workbench_sub_news_item_{idx}_missing_ref"));
+        }
+    }
+
+    let sub_events_json = serde_json::to_value(sub_events)
+        .map_err(|e| format!("info_workbench_sub_events_json_invalid: {e}"))?;
+    validate_json_array_of_objects_with_title(
+        "info_workbench_sub_events",
+        &sub_events_json,
+        sub_events.len(),
+    )?;
+    for (idx, item) in sub_events.iter().enumerate() {
+        if item.id.trim().is_empty()
+            && item.url.trim().is_empty()
+            && item.start_time.trim().is_empty()
+        {
+            return Err(format!("info_workbench_sub_events_item_{idx}_missing_ref"));
+        }
+    }
+
+    Ok(fav_news.len() + sub_news.len() + fav_ev_future + fav_ev_past + sub_events.len())
+}
+
+#[cfg(test)]
+mod cli_validation_expanded_tests {
+    use super::*;
+    use crate::api::runtime::{
+        SportsVenuePeriodAvailabilityResultDto, SportsVenuePeriodSlotDto, SportsVenueTimeRangeDto,
+    };
+    use crate::info_workbench::{InfoWorkbenchEventPreviewItem, InfoWorkbenchNewsPreviewItem};
+
+    #[test]
+    fn info_workbench_previews_counts_real_items_without_padding_and_validates_fields() {
+        // Empty user state reports exact 0, not padded 5
+        assert_eq!(
+            validate_info_workbench_previews(&[], &[], 0, 0, &[]).expect("empty valid"),
+            0
+        );
+
+        let fav_news = vec![InfoWorkbenchNewsPreviewItem {
+            id: "xx01".to_owned(),
+            favorite_id: String::new(),
+            title: "重要通知".to_owned(),
+            channel: "LM_ZYGG".to_owned(),
+            source: "教务处".to_owned(),
+            published_at: "2026-12-16".to_owned(),
+            url: String::new(),
+            is_top: false,
+        }];
+        let sub_events = vec![InfoWorkbenchEventPreviewItem {
+            id: "ev01".to_owned(),
+            title: "学术讲座".to_owned(),
+            category: "讲座".to_owned(),
+            department: "计算机系".to_owned(),
+            location: "主楼".to_owned(),
+            start_time: "2026-12-17 14:00".to_owned(),
+            end_time: "2026-12-17 16:00".to_owned(),
+            url: String::new(),
+        }];
+        assert_eq!(
+            validate_info_workbench_previews(&fav_news, &[], 2, 1, &sub_events)
+                .expect("non-empty valid"),
+            5
+        );
+
+        // Missing title must fail
+        let bad_news = vec![InfoWorkbenchNewsPreviewItem {
+            id: "xx02".to_owned(),
+            favorite_id: String::new(),
+            title: "   ".to_owned(),
+            channel: String::new(),
+            source: String::new(),
+            published_at: String::new(),
+            url: String::new(),
+            is_top: false,
+        }];
+        assert!(validate_info_workbench_previews(&bad_news, &[], 0, 0, &[]).is_err());
+    }
+
+    fn make_period_dto(
+        slots: Vec<SportsVenuePeriodSlotDto>,
+    ) -> SportsVenuePeriodAvailabilityResultDto {
+        SportsVenuePeriodAvailabilityResultDto {
+            scene_uuid: "sc1".to_owned(),
+            site_uuid: "st1".to_owned(),
+            slots,
+            generated_at: "2026-12-16T00:00:00Z".to_owned(),
+            source: "live".to_owned(),
+            status: "ok".to_owned(),
+            error: None,
+        }
+    }
+
+    #[test]
+    fn sports_venue_period_availability_rejects_empty_and_single_24h_slot() {
+        assert!(validate_sports_venue_period_availability(&make_period_dto(vec![])).is_err());
+
+        let all_day = make_period_dto(vec![SportsVenuePeriodSlotDto {
+            current_date: "2026-12-17".to_owned(),
+            available: true,
+            open_ranges: vec![SportsVenueTimeRangeDto {
+                start_time: "00:00".to_owned(),
+                end_time: "24:00".to_owned(),
+            }],
+        }]);
+        let err = validate_sports_venue_period_availability(&all_day).unwrap_err();
+        assert!(err.contains("24h"));
+
+        let single_slot = make_period_dto(vec![SportsVenuePeriodSlotDto {
+            current_date: "2026-12-17".to_owned(),
+            available: true,
+            open_ranges: vec![SportsVenueTimeRangeDto {
+                start_time: "08:00".to_owned(),
+                end_time: "10:00".to_owned(),
+            }],
+        }]);
+        assert!(validate_sports_venue_period_availability(&single_slot).is_err());
+
+        let discrete = make_period_dto(vec![SportsVenuePeriodSlotDto {
+            current_date: "2026-12-17".to_owned(),
+            available: true,
+            open_ranges: vec![
+                SportsVenueTimeRangeDto {
+                    start_time: "08:00".to_owned(),
+                    end_time: "10:00".to_owned(),
+                },
+                SportsVenueTimeRangeDto {
+                    start_time: "10:00".to_owned(),
+                    end_time: "12:00".to_owned(),
+                },
+            ],
+        }]);
+        assert_eq!(
+            validate_sports_venue_period_availability(&discrete).expect("discrete slots valid"),
+            2
+        );
+    }
 }

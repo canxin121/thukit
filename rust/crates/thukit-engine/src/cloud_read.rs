@@ -20,7 +20,7 @@ use std::{fmt, time::Duration};
 
 use reqwest::{
     StatusCode, Url,
-    header::{ACCEPT, AUTHORIZATION, HeaderValue},
+    header::{ACCEPT, AUTHORIZATION, HeaderValue, LOCATION},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -419,20 +419,87 @@ impl CloudAdapter {
         &self,
         builder: reqwest::RequestBuilder,
     ) -> Result<String, CloudAdapterError> {
-        let response = self
-            .transport
-            .send(builder)
-            .await
-            .map_err(|err| CloudAdapterError::Transport(TransportError::Request(err)))?;
-        let status = response.status();
-        let body = crate::telemetry::timing::read_text(response)
-            .await
-            .map_err(|err| CloudAdapterError::Transport(TransportError::Decode(err)))?;
-        if body.len() > MAX_BODY_BYTES {
-            return Err(CloudAdapterError::ResponseTooLarge);
+        const MAX_TRANSIENT_RETRIES: usize = 2;
+        const MAX_REDIRECT_HOPS: usize = 3;
+        const BACKOFF_MS: [u64; 2] = [250, 600];
+
+        let mut current = builder;
+        let mut redirect_hops = 0usize;
+        let mut retry_attempt = 0usize;
+
+        loop {
+            let retry_clone = current.try_clone();
+            let response = match self.transport.send(current).await {
+                Ok(resp) => resp,
+                Err(err) => {
+                    if retry_attempt < MAX_TRANSIENT_RETRIES
+                        && is_transient_cloud_transport_error(&err)
+                        && let Some(cloned) = retry_clone
+                    {
+                        let delay = BACKOFF_MS[retry_attempt.min(BACKOFF_MS.len() - 1)];
+                        retry_attempt += 1;
+                        tokio::time::sleep(Duration::from_millis(delay)).await;
+                        current = cloned;
+                        continue;
+                    }
+                    return Err(CloudAdapterError::Transport(TransportError::Request(err)));
+                }
+            };
+
+            let status = response.status();
+            let resp_url = response.url().clone();
+
+            if status.is_redirection() {
+                if let Some(loc) = response
+                    .headers()
+                    .get(LOCATION)
+                    .and_then(|v| v.to_str().ok())
+                {
+                    if let Ok(target) = resp_url.join(loc) {
+                        if looks_like_cloud_login_url(&target) {
+                            return Err(CloudAdapterError::Unauthorized);
+                        }
+                        let same_origin = target.scheme() == self.base_url.scheme()
+                            && target.host_str() == self.base_url.host_str()
+                            && target.port_or_known_default()
+                                == self.base_url.port_or_known_default();
+                        if same_origin && redirect_hops < MAX_REDIRECT_HOPS {
+                            redirect_hops += 1;
+                            current = self
+                                .apply_auth(self.transport.client().get(target))?
+                                .header(ACCEPT, "application/json");
+                            continue;
+                        }
+                    } else if loc.to_ascii_lowercase().contains("login") {
+                        return Err(CloudAdapterError::Unauthorized);
+                    }
+                }
+            }
+
+            if is_transient_cloud_http_status(status)
+                && retry_attempt < MAX_TRANSIENT_RETRIES
+                && let Some(cloned) = retry_clone
+            {
+                let delay = BACKOFF_MS[retry_attempt.min(BACKOFF_MS.len() - 1)];
+                retry_attempt += 1;
+                tokio::time::sleep(Duration::from_millis(delay)).await;
+                current = cloned;
+                continue;
+            }
+
+            if looks_like_cloud_login_url(&resp_url) {
+                return Err(CloudAdapterError::Unauthorized);
+            }
+
+            let body = crate::telemetry::timing::read_text(response)
+                .await
+                .map_err(|err| CloudAdapterError::Transport(TransportError::Decode(err)))?;
+            if body.len() > MAX_BODY_BYTES {
+                return Err(CloudAdapterError::ResponseTooLarge);
+            }
+            classify_status(status, &body)?;
+            return Ok(body);
         }
-        classify_status(status, &body)?;
-        Ok(body)
     }
 }
 
@@ -462,7 +529,46 @@ fn normalize_seafile_path(path: &str) -> String {
     }
 }
 
+fn is_transient_cloud_transport_error(err: &reqwest::Error) -> bool {
+    err.is_connect() || err.is_timeout() || err.is_request()
+}
+
+fn is_transient_cloud_http_status(status: StatusCode) -> bool {
+    matches!(
+        status,
+        StatusCode::BAD_GATEWAY | StatusCode::SERVICE_UNAVAILABLE | StatusCode::GATEWAY_TIMEOUT
+    )
+}
+
+fn looks_like_cloud_login_url(url: &Url) -> bool {
+    let host = url.host_str().unwrap_or_default().to_ascii_lowercase();
+    let path = url.path().to_ascii_lowercase();
+    host == "id.tsinghua.edu.cn"
+        || host == "oauth.tsinghua.edu.cn"
+        || path.contains("/accounts/login")
+        || path.contains("/sso/")
+        || path.contains("/oauth/login")
+        || path.contains("shiblogin")
+}
+
+fn looks_like_cloud_login_html(body: &str) -> bool {
+    let trimmed = body.trim_start();
+    if !trimmed.starts_with('<') {
+        return false;
+    }
+    let lower = trimmed[..trimmed.len().min(4096)].to_ascii_lowercase();
+    lower.contains("accounts/login")
+        || lower.contains("id.tsinghua.edu.cn")
+        || lower.contains("oauth.tsinghua.edu.cn")
+        || lower.contains("shiblogin")
+        || lower.contains("请登录")
+        || lower.contains("用户登录")
+}
+
 fn classify_status(status: StatusCode, body: &str) -> Result<(), CloudAdapterError> {
+    if looks_like_cloud_login_html(body) {
+        return Err(CloudAdapterError::Unauthorized);
+    }
     if status.is_success() {
         return Ok(());
     }
@@ -905,5 +1011,33 @@ mod tests {
         let rendered = format!("{auth:?}");
         assert!(!rendered.contains("super-secret-token"));
         assert!(rendered.contains("redacted"));
+    }
+
+    #[test]
+    fn cloud_login_redirect_and_html_login_classify_as_unauthorized() {
+        assert!(looks_like_cloud_login_url(
+            &Url::parse("https://cloud.tsinghua.edu.cn/accounts/login/?next=/api2/repos/").unwrap()
+        ));
+        assert!(looks_like_cloud_login_url(
+            &Url::parse("https://id.tsinghua.edu.cn/do/off/ui/auth/login/form").unwrap()
+        ));
+        assert!(looks_like_cloud_login_url(
+            &Url::parse("https://oauth.tsinghua.edu.cn/thu-oauth/auth").unwrap()
+        ));
+        assert!(!looks_like_cloud_login_url(
+            &Url::parse("https://cloud.tsinghua.edu.cn/api2/repos/").unwrap()
+        ));
+
+        assert!(matches!(
+            classify_status(
+                StatusCode::OK,
+                "<!doctype html><html><body><a href='/accounts/login/'>请登录</a></body></html>"
+            ),
+            Err(CloudAdapterError::Unauthorized)
+        ));
+        assert!(is_transient_cloud_http_status(StatusCode::BAD_GATEWAY));
+        assert!(is_transient_cloud_http_status(StatusCode::SERVICE_UNAVAILABLE));
+        assert!(is_transient_cloud_http_status(StatusCode::GATEWAY_TIMEOUT));
+        assert!(!is_transient_cloud_http_status(StatusCode::FORBIDDEN));
     }
 }

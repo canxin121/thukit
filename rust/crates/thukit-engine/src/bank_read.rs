@@ -2249,12 +2249,20 @@ async fn fetch_finance_endpoint_body(
     // Follow up to 8 non-login GET redirects (e.g., INFO roam -> one-time token SSO).
     let mut current_url = parsed_url;
     let mut hops = 0usize;
+    let mut transient_retries = 0usize;
     let (response, final_url, content_type) = loop {
         let request = transport.client().get(current_url.clone());
-        let response = transport
-            .send(request)
-            .await
-            .map_err(|error| FinanceQueryError::Transport(TransportError::Request(error)))?;
+        let response = match transport.send(request).await {
+            Ok(resp) => resp,
+            Err(error) => {
+                if transient_retries < 1 && is_transient_finance_transport_error(&error) {
+                    transient_retries += 1;
+                    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+                    continue;
+                }
+                return Err(FinanceQueryError::Transport(TransportError::Request(error)));
+            }
+        };
 
         let status = response.status();
         let resp_url = response.url().clone();
@@ -2284,6 +2292,18 @@ async fn fetch_finance_endpoint_body(
                 }
             }
             return Err(FinanceQueryError::HttpStatus { status });
+        }
+
+        if matches!(
+            status,
+            StatusCode::BAD_GATEWAY
+                | StatusCode::SERVICE_UNAVAILABLE
+                | StatusCode::GATEWAY_TIMEOUT
+        ) && transient_retries < 1
+        {
+            transient_retries += 1;
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            continue;
         }
 
         if !status.is_success() {
@@ -2325,6 +2345,10 @@ async fn fetch_finance_endpoint_body(
         body,
         final_url: final_url.to_string(),
     })
+}
+
+fn is_transient_finance_transport_error(err: &reqwest::Error) -> bool {
+    !err.is_timeout() && (err.is_connect() || err.is_request())
 }
 
 fn default_finance_charset(content_type: Option<&str>, prefer_gbk_fallback: bool) -> &'static str {

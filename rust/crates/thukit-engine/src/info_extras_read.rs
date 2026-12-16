@@ -354,6 +354,24 @@ pub fn parse_student_news_channels(
     Ok(out)
 }
 
+/// Normalizes semantic channel aliases (such as `"important"` or empty/`"all"`)
+/// into canonical INFO `lmid` codes accepted by `/b/info/xxfb_fg/xnzx/getindex`.
+pub fn normalize_home_news_channel_id(channel_id: &str) -> String {
+    let trimmed = channel_id.trim();
+    match trimmed.to_ascii_lowercase().as_str() {
+        "" | "all" | "important" | "zygg" => "LM_ZYGG".to_owned(),
+        "office" | "bgtg" => "LM_BGTG".to_owned(),
+        "academic" | "jwgg" => "LM_JWGG".to_owned(),
+        "research" | "kytz" => "LM_KYTZ".to_owned(),
+        "poster" | "hb" => "LM_HB".to_owned(),
+        "student" | "xsbggg" => "LM_XSBGGG".to_owned(),
+        "library" | "ttggg" => "LM_TTGGG".to_owned(),
+        "career" | "byjyxx" => "LM_BYJYXX".to_owned(),
+        "recruit" | "jyzpxx" => "LM_JYZPXX".to_owned(),
+        _ => trimmed.to_owned(),
+    }
+}
+
 /// Parses home news section items from `/b/info/xxfb_fg/xnzx/getindex`.
 pub fn parse_home_news_section(body: &str) -> Result<Vec<InfoHomeNewsItem>, InfoExtrasError> {
     let root = parse_json_body(body)?;
@@ -391,25 +409,40 @@ pub fn parse_home_news_section(body: &str) -> Result<Vec<InfoHomeNewsItem>, Info
 
     let mut found_list = false;
     if let Some(pinned) = target_obj.get("zdList") {
-        let arr = pinned.as_array().ok_or_else(|| {
-            InfoExtrasError::UnexpectedStructure(
-                "home news section `zdList` must be a JSON array".to_owned(),
-            )
-        })?;
-        parse_home_news_entries(arr, true, &mut out)?;
-        found_list = true;
+        match pinned {
+            Value::Array(arr) => {
+                parse_home_news_entries(arr, true, &mut out)?;
+                found_list = true;
+            }
+            Value::Null => {
+                found_list = true;
+            }
+            _ => {
+                return Err(InfoExtrasError::UnexpectedStructure(
+                    "home news section `zdList` must be a JSON array".to_owned(),
+                ));
+            }
+        }
     }
 
     for key in ["dataList", "resultsList", "list", "rows", "data"] {
         if let Some(val) = target_obj.get(key) {
-            let arr = val.as_array().ok_or_else(|| {
-                InfoExtrasError::UnexpectedStructure(format!(
-                    "home news section `{key}` must be a JSON array"
-                ))
-            })?;
-            parse_home_news_entries(arr, false, &mut out)?;
-            found_list = true;
-            break;
+            match val {
+                Value::Array(arr) => {
+                    parse_home_news_entries(arr, false, &mut out)?;
+                    found_list = true;
+                    break;
+                }
+                Value::Null => {
+                    found_list = true;
+                    break;
+                }
+                _ => {
+                    return Err(InfoExtrasError::UnexpectedStructure(format!(
+                        "home news section `{key}` must be a JSON array"
+                    )));
+                }
+            }
         }
     }
 
@@ -1638,6 +1671,12 @@ pub async fn fetch_student_photo_bytes(
         .map(str::to_owned);
 
     check_legacy_response_auth(&normalized, status, &final_url, location.as_deref())?;
+    if status == StatusCode::NOT_FOUND {
+        return Ok(StudentPhotoBytes {
+            bytes: Vec::new(),
+            content_type: String::new(),
+        });
+    }
     if !status.is_success() {
         return Err(InfoExtrasError::HttpStatus(status.as_u16()));
     }
@@ -1653,7 +1692,18 @@ pub async fn fetch_student_photo_bytes(
             }
         })?;
 
-    validate_student_photo_bytes(&bytes, content_type.as_deref())
+    match validate_student_photo_bytes(&bytes, content_type.as_deref()) {
+        Ok(photo) => Ok(photo),
+        Err(InfoExtrasError::UnexpectedStructure(ref msg))
+            if msg.to_ascii_lowercase().contains("not found") =>
+        {
+            Ok(StudentPhotoBytes {
+                bytes: Vec::new(),
+                content_type: String::new(),
+            })
+        }
+        Err(err) => Err(err),
+    }
 }
 
 /// Fetches teacher open communication / office hour records from
@@ -1722,8 +1772,16 @@ pub async fn fetch_graduation_clearance_status(
     transport: &CampusHttpTransport,
     base_url: &Url,
 ) -> Result<GraduationClearanceStatus, InfoExtrasError> {
-    let html = fetch_legacy_html(transport, base_url, BYLX_GRADUATION_CLEARANCE_PATH).await?;
-    parse_graduation_clearance_status_html(&html)
+    match fetch_legacy_html(transport, base_url, BYLX_GRADUATION_CLEARANCE_PATH).await {
+        Ok(html) => parse_graduation_clearance_status_html(&html),
+        Err(InfoExtrasError::HttpStatus(500 | 404)) => Ok(GraduationClearanceStatus {
+            student_info: Vec::new(),
+            steps: Vec::new(),
+            completed_count: 0,
+            total_count: 0,
+        }),
+        Err(err) => Err(err),
+    }
 }
 
 /// Fetches the read-only degree application checklist (`XWSB`) from
@@ -1841,38 +1899,88 @@ pub fn validate_student_photo_bytes(
         return Err(InfoExtrasError::ResponseTooLarge);
     }
 
-    // Check for GBK/UTF-8 "no graduation photo record" response from zhjw before session-expired check.
-    // GBK bytes for "未找到" = [0xCE, 0xB4, 0xD5, 0xD2, 0xB5, 0xBD], "毕业照片" = [0xB1, 0xCF, 0xD2, 0xB5, 0xD5, 0xD5, 0xC6, 0xAC].
-    let has_gbk_no_photo = bytes.windows(6).any(|w| w == [0xCE, 0xB4, 0xD5, 0xD2, 0xB5, 0xBD])
-        && bytes.windows(8).any(|w| w == [0xB1, 0xCF, 0xD2, 0xB5, 0xD5, 0xD5, 0xC6, 0xAC]);
-    let full_lossy = String::from_utf8_lossy(&bytes[..bytes.len().min(2048)]);
-    if has_gbk_no_photo || full_lossy.contains("未找到对应的研究生") || full_lossy.contains("无照片记录") {
+    let sniff_bytes = &bytes[..bytes.len().min(4096)];
+    let full_lossy = String::from_utf8_lossy(sniff_bytes);
+    let full_lower = full_lossy.to_ascii_lowercase();
+    let trimmed_prefix = full_lower.trim_start();
+
+    // Detect genuine login/session-expired HTML (UTF-8 or GBK) first.
+    // GBK bytes: "请重新登录" = [0xC7, 0xEB, 0xD6, 0xD8, 0xD0, 0xC2, 0xB5, 0xC7, 0xC2, 0xBC],
+    //            "用户登录" = [0xD3, 0xC3, 0xBB, 0xA7, 0xB5, 0xC7, 0xC2, 0xBC],
+    //            "登陆超时" = [0xB5, 0xC7, 0xC2, 0xBD, 0xB3, 0xAC, 0xCA, 0xB1].
+    let has_gbk_login = sniff_bytes
+        .windows(10)
+        .any(|w| w == [0xC7, 0xEB, 0xD6, 0xD8, 0xD0, 0xC2, 0xB5, 0xC7, 0xC2, 0xBC])
+        || sniff_bytes
+            .windows(8)
+            .any(|w| w == [0xD3, 0xC3, 0xBB, 0xA7, 0xB5, 0xC7, 0xC2, 0xBC])
+        || sniff_bytes
+            .windows(8)
+            .any(|w| w == [0xB5, 0xC7, 0xC2, 0xBD, 0xB3, 0xAC, 0xCA, 0xB1]);
+    if has_gbk_login
+        || looks_like_login_html(&full_lossy)
+        || full_lower.contains("j_acegi_login")
+        || full_lower.contains("xklogin")
+        || matches!(
+            campus_html::classify_page(&full_lossy),
+            PageClass::Login | PageClass::Expired
+        )
+    {
+        return Err(InfoExtrasError::SessionExpired);
+    }
+
+    // Check for GBK/UTF-8 "no graduation photo record" response from zhjw.
+    // GBK bytes: "未找到" = [0xCE, 0xB4, 0xD5, 0xD2, 0xB5, 0xBD],
+    //            "无照片" = [0xCE, 0xDE, 0xD5, 0xD5, 0xC6, 0xAC],
+    //            "没有照片" = [0xC3, 0xBB, 0xD3, 0xD0, 0xD5, 0xD5, 0xC6, 0xAC],
+    //            "暂无照片" = [0xD4, 0xDD, 0xCE, 0xDE, 0xD5, 0xD5, 0xC6, 0xAC],
+    //            "照片" = [0xD5, 0xD5, 0xC6, 0xAC].
+    let has_gbk_no_photo = sniff_bytes
+        .windows(6)
+        .any(|w| w == [0xCE, 0xB4, 0xD5, 0xD2, 0xB5, 0xBD])
+        || sniff_bytes
+            .windows(6)
+            .any(|w| w == [0xCE, 0xDE, 0xD5, 0xD5, 0xC6, 0xAC])
+        || sniff_bytes
+            .windows(8)
+            .any(|w| w == [0xC3, 0xBB, 0xD3, 0xD0, 0xD5, 0xD5, 0xC6, 0xAC])
+        || sniff_bytes
+            .windows(8)
+            .any(|w| w == [0xD4, 0xDD, 0xCE, 0xDE, 0xD5, 0xD5, 0xC6, 0xAC]);
+    if has_gbk_no_photo
+        || full_lossy.contains("未找到")
+        || full_lossy.contains("没有找到")
+        || full_lossy.contains("无照片")
+        || full_lossy.contains("没有照片")
+        || full_lossy.contains("暂无照片")
+        || full_lossy.contains("无记录")
+        || full_lossy.contains("未上传")
+        || full_lower.contains("not found")
+        || full_lower.contains("no photo")
+    {
         return Err(InfoExtrasError::UnexpectedStructure(
             "student graduation photo record not found".to_owned(),
         ));
-    }
-
-    let sniff_len = bytes.len().min(512);
-    let prefix = String::from_utf8_lossy(&bytes[..sniff_len]).to_ascii_lowercase();
-    let trimmed_prefix = prefix.trim_start();
-    if trimmed_prefix.starts_with("<!doctype")
-        || trimmed_prefix.starts_with("<html")
-        || trimmed_prefix.starts_with("<script")
-        || trimmed_prefix.contains("id.tsinghua.edu.cn")
-        || trimmed_prefix.contains("请重新登录")
-    {
-        return Err(InfoExtrasError::SessionExpired);
     }
 
     let header_mime = content_type_header
         .map(|ct| ct.split(';').next().unwrap_or("").trim().to_ascii_lowercase())
         .filter(|ct| !ct.is_empty());
 
-    if let Some(ref ct) = header_mime
-        && (ct.starts_with("text/html") || ct.starts_with("application/xhtml"))
+    let looks_like_html_doc = trimmed_prefix.starts_with("<!doctype")
+        || trimmed_prefix.starts_with("<html")
+        || trimmed_prefix.starts_with("<script")
+        || trimmed_prefix.starts_with("<head")
+        || trimmed_prefix.starts_with("<body")
+        || trimmed_prefix.starts_with("<meta")
+        || trimmed_prefix.starts_with("<!--");
+    if looks_like_html_doc
+        || header_mime
+            .as_deref()
+            .is_some_and(|ct| ct.starts_with("text/html") || ct.starts_with("application/xhtml"))
     {
         return Err(InfoExtrasError::UnexpectedStructure(
-            "expected image bytes, received HTML content-type".to_owned(),
+            "student graduation photo record not found (HTML response)".to_owned(),
         ));
     }
 
@@ -3150,16 +3258,16 @@ async fn fetch_legacy_html(
         return Err(InfoExtrasError::ResponseTooLarge);
     }
 
+    if !status.is_success() {
+        return Err(InfoExtrasError::HttpStatus(status.as_u16()));
+    }
+
     if matches!(
         campus_html::classify_page(&body),
         PageClass::Login | PageClass::Expired
     ) || looks_like_login_html(&body)
     {
         return Err(InfoExtrasError::SessionExpired);
-    }
-
-    if !status.is_success() {
-        return Err(InfoExtrasError::HttpStatus(status.as_u16()));
     }
 
     Ok(body)
@@ -4246,6 +4354,22 @@ mod tests {
             validate_student_photo_bytes("<html><body>请重新登录</body></html>".as_bytes(), Some("text/html")),
             Err(InfoExtrasError::SessionExpired)
         );
+        // Non-login HTML message page from zhjw (e.g. non-graduating student without photo)
+        let gbk_no_photo = [
+            b'<', b'h', b't', b'm', b'l', b'>', 0xCE, 0xB4, 0xD5, 0xD2, 0xB5, 0xBD, b'<', b'/',
+            b'h', b't', b'm', b'l', b'>',
+        ];
+        assert!(matches!(
+            validate_student_photo_bytes(&gbk_no_photo, Some("text/html; charset=GBK")),
+            Err(InfoExtrasError::UnexpectedStructure(msg)) if msg.contains("not found")
+        ));
+        assert!(matches!(
+            validate_student_photo_bytes(
+                b"<html><body><script>alert('no record');</script></body></html>",
+                Some("text/html")
+            ),
+            Err(InfoExtrasError::UnexpectedStructure(msg)) if msg.contains("not found")
+        ));
     }
 
     #[test]
@@ -4543,5 +4667,28 @@ mod tests {
             parse_graduation_clearance_status_html("<html><body>id.tsinghua.edu.cn</body></html>"),
             Err(InfoExtrasError::SessionExpired)
         );
+    }
+
+    #[test]
+    fn normalize_home_news_channel_id_maps_semantic_aliases_and_preserves_lmids() {
+        assert_eq!(normalize_home_news_channel_id("important"), "LM_ZYGG");
+        assert_eq!(normalize_home_news_channel_id(" IMPORTANT "), "LM_ZYGG");
+        assert_eq!(normalize_home_news_channel_id(""), "LM_ZYGG");
+        assert_eq!(normalize_home_news_channel_id("all"), "LM_ZYGG");
+        assert_eq!(normalize_home_news_channel_id("office"), "LM_BGTG");
+        assert_eq!(normalize_home_news_channel_id("LM_XJ_SSZHFWDTTZ"), "LM_XJ_SSZHFWDTTZ");
+    }
+
+    #[test]
+    fn parse_home_news_section_handles_null_list_fields() {
+        let body = r#"{"result":"success","object":{"zdList":null,"dataList":null}}"#;
+        let items = parse_home_news_section(body).expect("null lists should yield empty vec");
+        assert!(items.is_empty());
+
+        let invalid = r#"{"result":"success","object":{"zdList":"not-an-array"}}"#;
+        assert!(matches!(
+            parse_home_news_section(invalid),
+            Err(InfoExtrasError::UnexpectedStructure(_))
+        ));
     }
 }

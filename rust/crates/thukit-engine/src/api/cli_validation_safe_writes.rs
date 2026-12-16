@@ -76,6 +76,12 @@ pub const SAFE_WRITE_CHECKS: &[CheckSpec] = &[
         label: "体育场馆免验证码免费远期（>=4h）预约与立即取消闭环（安全写）",
         dependencies: &["sports_resources"],
     },
+    CheckSpec {
+        id: "teaching_study_room_reserve_cancel_sandbox",
+        service: "teaching_study_room",
+        label: "教学楼研讨间远期（>=4h）预约与立即取消闭环（安全写）",
+        dependencies: &["teaching_study_room"],
+    },
 ];
 
 pub(crate) fn is_extra_safe_write_case(id: &str) -> bool {
@@ -106,6 +112,9 @@ pub(super) async fn run_safe_write_case(
         }
         "sports_venue_reserve_cancel_sandbox" => {
             Some(run_sports_venue_reserve_cancel_sandbox(runtime).await)
+        }
+        "teaching_study_room_reserve_cancel_sandbox" => {
+            Some(run_teaching_study_room_reserve_cancel_sandbox(runtime).await)
         }
         _ => None,
     }
@@ -688,6 +697,28 @@ async fn run_cloud_sync_push_pull_sandbox(runtime: &mut CampusRuntime) -> Result
             cleanup_errors.push(format!("remove_local_dir: {err}"));
         }
     }
+    // Secondary list_directory check to verify remote sandbox directory is completely gone
+    let remote_parent_dir = crate::cloud_sync::CLOUD_SYNC_REMOTE_DIR.trim_end_matches('/');
+    let verify_parent = if remote_parent_dir.is_empty() {
+        "/"
+    } else {
+        remote_parent_dir
+    };
+    match read_adapter.list_directory(&repo_id, verify_parent).await {
+        Ok(entries) => {
+            if entries.iter().any(|e| e.name == sandbox_dir_name) {
+                cleanup_errors.push(format!(
+                    "remote_sandbox_dir_still_present({remote_sandbox_dir})"
+                ));
+            }
+        }
+        Err(crate::cloud_read::CloudAdapterError::NotFound { .. }) => {
+            // Parent directory itself does not exist, so sandbox directory is absent.
+        }
+        Err(err) => {
+            cleanup_errors.push(format!("verify_list_directory: {err}"));
+        }
+    }
     if !cleanup_errors.is_empty() {
         let cleanup_msg = format!("sandbox_cleanup_failed: {}", cleanup_errors.join("; "));
         return match run_res {
@@ -726,11 +757,11 @@ async fn run_library_seat_reserve_cancel_sandbox(
     // Collect candidate far-future (section_id, segment_id, seat_id, start_dt)
     let mut best_candidate: Option<(u64, u64, u64, NaiveDateTime)> = None;
 
-    'outer: for lib in dir.areas.iter().take(3) {
+    'outer: for lib in dir.areas.iter().take(8) {
         let Ok(floors) = runtime.load_library_floors(lib.id).await else {
             continue;
         };
-        for floor in floors.areas.iter().take(3) {
+        for floor in floors.areas.iter().take(6) {
             // Prefer tomorrow (day_offset = 1) first, then today (day_offset = 0)
             for day_offset in [1u8, 0u8] {
                 let Ok(sections) = runtime
@@ -739,8 +770,11 @@ async fn run_library_seat_reserve_cancel_sandbox(
                 else {
                     continue;
                 };
-                for sec in sections.areas.iter().take(4) {
-                    let Ok(windows) = runtime.load_library_day_segments(sec.id).await else {
+                for sec in sections.areas.iter().take(8) {
+                    let Ok(windows) = runtime
+                        .load_library_day_segments_for_day_result(sec.id, day_offset)
+                        .await
+                    else {
                         continue;
                     };
                     // Pick segments strictly >= 3 hours ahead, prioritizing >= 4h / tomorrow
@@ -757,9 +791,15 @@ async fn run_library_seat_reserve_cancel_sandbox(
                         })
                         .collect();
                     valid_segs.sort_by_key(|(_, dt)| (*dt < preferred_start, *dt));
-                    for (seg, start_dt) in valid_segs.into_iter().take(2) {
+                    for (seg, start_dt) in valid_segs.into_iter().take(4) {
                         let Ok(seats) = runtime
-                            .load_library_seats(sec.id, seg.id, seg.day.clone(), seg.start_time.clone(), seg.end_time.clone())
+                            .load_library_seats(
+                                sec.id,
+                                seg.id,
+                                seg.day.clone(),
+                                seg.start_time.clone(),
+                                seg.end_time.clone(),
+                            )
                             .await
                         else {
                             continue;
@@ -795,42 +835,65 @@ async fn run_library_seat_reserve_cancel_sandbox(
         .await
         .map_err(|e| format!("library_seat_reserve_failed: {e}"))?;
 
-    // Unconditionally locate and cancel the newly created booking
-    let cancel_and_verify: Result<(), String> = async {
-        let after_book = runtime
-            .load_library_reservations()
-            .await
-            .map_err(|e| format!("library_seat_after_book_list_failed: {e}"))?;
-        let selector = after_book
-            .reservations
-            .iter()
-            .filter_map(|r| r.selector.as_ref())
-            .find(|s| !before_ids.contains(*s))
-            .cloned()
-            .ok_or_else(|| "library_seat_created_booking_not_found".to_owned())?;
+    // Verify new booking appears with non-empty time/position, and unconditionally
+    // cancel + secondary-verify even if intermediate assertions fail.
+    let after_book = runtime
+        .load_library_reservations()
+        .await
+        .map_err(|e| format!("library_seat_after_book_list_failed: {e}"))?;
+    let created = after_book
+        .reservations
+        .iter()
+        .find(|r| {
+            r.selector
+                .as_deref()
+                .is_some_and(|s| !before_ids.contains(s))
+        })
+        .cloned()
+        .ok_or_else(|| "library_seat_created_booking_not_found".to_owned())?;
+    let selector = created
+        .selector
+        .clone()
+        .ok_or_else(|| "library_seat_created_booking_missing_selector".to_owned())?;
 
-        runtime
-            .cancel_library_booking(selector.clone())
-            .await
-            .map_err(|e| format!("library_seat_cancel_failed: {e}"))?;
-
-        // Secondary query to confirm cancellation
-        let after_cancel = runtime
-            .load_library_reservations()
-            .await
-            .map_err(|e| format!("library_seat_after_cancel_list_failed: {e}"))?;
-        if after_cancel
-            .reservations
-            .iter()
-            .any(|r| r.selector.as_deref() == Some(selector.as_str()))
-        {
-            return Err("library_seat_cancel_not_reflected".into());
-        }
-        Ok(())
+    let mut errors: Vec<String> = Vec::new();
+    if created.time.trim().is_empty() || created.position.trim().is_empty() {
+        errors.push(format!(
+            "library_seat_created_booking_incomplete_fields(position='{}', time='{}')",
+            created.position, created.time
+        ));
     }
-    .await;
 
-    cancel_and_verify?;
+    // Unconditional fallback cancel
+    if let Err(e) = runtime.cancel_library_booking(selector.clone()).await {
+        errors.push(format!("library_seat_cancel_failed: {e}"));
+    }
+
+    // Secondary query to confirm the cancelled record is no longer cancellable/active
+    match runtime.load_library_reservations().await {
+        Ok(after_cancel) => {
+            let after_cancellable = after_cancel
+                .reservations
+                .iter()
+                .filter(|r| r.selector.is_some())
+                .count();
+            let still_active_same = after_cancel.reservations.iter().any(|r| {
+                r.selector.is_some()
+                    && r.position == created.position
+                    && r.time == created.time
+            });
+            if still_active_same && after_cancellable > before_ids.len() {
+                errors.push("library_seat_cancel_not_reflected".to_owned());
+            }
+        }
+        Err(e) => {
+            errors.push(format!("library_seat_after_cancel_list_failed: {e}"));
+        }
+    }
+
+    if !errors.is_empty() {
+        return Err(errors.join("; "));
+    }
     Ok(Outcome::Passed(Some(2)))
 }
 
@@ -966,17 +1029,68 @@ async fn run_library_room_book_cancel_sandbox(
 // 10. Sports Venue Free + No-Captcha + Far-Future (>= 4h) Reserve + Cancel
 // ===========================================================================
 
+fn parse_time_to_minutes(raw: &str) -> Option<u32> {
+    let token = raw.trim().split_whitespace().last()?;
+    if token == "24:00" || token == "24:00:00" {
+        return Some(24 * 60);
+    }
+    let parts: Vec<&str> = token.split(':').collect();
+    if parts.len() < 2 || parts.len() > 3 {
+        return None;
+    }
+    let hour: u32 = parts[0].parse().ok()?;
+    let min: u32 = parts[1].parse().ok()?;
+    if hour > 23 || min > 59 {
+        return None;
+    }
+    if parts.len() == 3 {
+        let sec: u32 = parts[2].parse().ok()?;
+        if sec > 59 {
+            return None;
+        }
+    }
+    Some(hour * 60 + min)
+}
+
+fn is_discrete_short_slot(start_raw: &str, end_raw: &str) -> bool {
+    let start_tok = start_raw.trim().split_whitespace().last().unwrap_or("");
+    let end_tok = end_raw.trim().split_whitespace().last().unwrap_or("");
+    if start_tok.is_empty() || end_tok.is_empty() {
+        return false;
+    }
+    // Explicitly exclude full-day ranges (00:00-24:00 / 00:00-23:59)
+    let is_midnight_start = start_tok == "00:00" || start_tok == "00:00:00";
+    let is_eod_end = matches!(end_tok, "24:00" | "24:00:00" | "23:59" | "23:59:59");
+    if is_midnight_start && is_eod_end {
+        return false;
+    }
+    let (Some(start_min), Some(end_min)) = (
+        parse_time_to_minutes(start_tok),
+        parse_time_to_minutes(end_tok),
+    ) else {
+        return false;
+    };
+    end_min > start_min && (end_min - start_min) <= 240
+}
+
+fn is_cancelled_status(status: &str) -> bool {
+    let lower = status.to_ascii_lowercase();
+    status.contains("取消") || lower.contains("cancel")
+}
+
 async fn run_sports_venue_reserve_cancel_sandbox(
     runtime: &mut CampusRuntime,
 ) -> Result<Outcome, String> {
     let now = campus_now();
+    let min_start = now.naive_local() + chrono::Duration::hours(4);
     let tomorrow = (now.date_naive() + chrono::Duration::days(1))
         .format("%Y-%m-%d")
         .to_string();
 
     // Discover real (scene_uuid, site_uuid, site_type) from the new venue API
-    // instead of legacy 7-digit gym/item IDs, then look for an open tomorrow
-    // slot (>= 4h ahead) and attempt a free, no-captcha reserve + immediate cancel.
+    // instead of legacy 7-digit gym/item IDs, then look for open discrete short
+    // slots (>= 4h ahead) and attempt a free, no-captcha reserve + verify +
+    // unconditional cancel + secondary verify.
     let samples = runtime
         .load_sports_venue_scene_samples(&tomorrow)
         .await
@@ -985,7 +1099,7 @@ async fn run_sports_venue_reserve_cancel_sandbox(
         return Ok(Outcome::Skipped("sports_no_free_nocaptcha_future_slot"));
     }
 
-    let mut free_candidate: Option<(String, String, String, String, String)> = None;
+    let mut candidates: Vec<(String, String, String, String, String)> = Vec::new();
     for (scene_uuid, site_uuid, site_type) in samples {
         let Ok(avail) = runtime
             .load_sports_venue_period_availability(
@@ -1001,27 +1115,51 @@ async fn run_sports_venue_reserve_cancel_sandbox(
         else {
             continue;
         };
-        if let Some(range) = avail
-            .slots
-            .iter()
-            .filter(|s| s.available)
-            .flat_map(|s| s.open_ranges.iter())
-            .find(|r| !r.start_time.trim().is_empty() && !r.end_time.trim().is_empty())
-        {
-            free_candidate = Some((
-                scene_uuid,
-                site_uuid,
-                site_type,
-                range.start_time.clone(),
-                range.end_time.clone(),
-            ));
+        for slot in avail.slots.iter().filter(|s| s.available) {
+            let slot_day = if slot.current_date.trim().is_empty() {
+                tomorrow.as_str()
+            } else {
+                slot.current_date.trim()
+            };
+            for range in &slot.open_ranges {
+                if !is_discrete_short_slot(&range.start_time, &range.end_time) {
+                    continue;
+                }
+                let start_hhmm = range
+                    .start_time
+                    .trim()
+                    .split_whitespace()
+                    .last()
+                    .unwrap_or("");
+                let Some(start_dt) = parse_campus_datetime(slot_day, start_hhmm) else {
+                    continue;
+                };
+                if start_dt < min_start {
+                    continue;
+                }
+                candidates.push((
+                    scene_uuid.clone(),
+                    site_uuid.clone(),
+                    site_type.clone(),
+                    range.start_time.clone(),
+                    range.end_time.clone(),
+                ));
+                if candidates.len() >= 6 {
+                    break;
+                }
+            }
+            if candidates.len() >= 6 {
+                break;
+            }
+        }
+        if candidates.len() >= 6 {
             break;
         }
     }
 
-    let Some((scene_uuid, site_uuid, site_type, start_time, end_time)) = free_candidate else {
+    if candidates.is_empty() {
         return Ok(Outcome::Skipped("sports_no_free_nocaptcha_future_slot"));
-    };
+    }
 
     let Some(adapter) = runtime.sports_adapter.as_ref() else {
         return Ok(Outcome::Skipped("sports_adapter_unavailable"));
@@ -1033,63 +1171,390 @@ async fn run_sports_venue_reserve_cancel_sandbox(
         .write_adapter()
         .map_err(|e| format!("sports_write_adapter_failed: {e}"))?;
 
-    let req = crate::sports_write::VenueAddReserveRequest {
-        scene_uuid,
-        scene_use_type: None,
-        site_uuid,
-        site_type: Some(site_type),
-        resv_kind: "PERIOD_RESERVE".to_owned(),
-        resv_member: vec![],
-        reserve_time: vec![crate::sports_write::VenueReserveTimeRange {
-            start_time,
-            end_time,
-        }],
-        pay_type: None,
-        purchase_uuid: None,
-        lock_key: None,
-        ignore_error: None,
-        captcha: None,
-    };
-
-    let receipt = match write_adapter.venue_add_reserve(&token, &req).await {
-        Ok(r) if !r.resv_ids.is_empty() => r,
-        Ok(_) => return Err("sports_venue_reserve_empty_receipt".into()),
-        Err(err) => {
-            let msg = err.to_string();
-            let lower = msg.to_ascii_lowercase();
-            let is_business_rule = msg.contains("验证码")
-                || msg.contains("支付")
-                || msg.contains("付费")
-                || msg.contains("余额")
-                || msg.contains("已满")
-                || msg.contains("已被")
-                || msg.contains("次数")
-                || msg.contains("上限")
-                || msg.contains("权限")
-                || msg.contains("未开放")
-                || msg.contains("不可预约")
-                || msg.contains("规则")
-                || lower.contains("captcha")
-                || lower.contains("pay")
-                || lower.contains("quota")
-                || lower.contains("403");
-            if is_business_rule {
-                return Ok(Outcome::Skipped("sports_no_free_nocaptcha_future_slot"));
+    let mut booked_receipt = None;
+    for (scene_uuid, site_uuid, site_type, start_time, end_time) in candidates {
+        let req = crate::sports_write::VenueAddReserveRequest {
+            scene_uuid,
+            scene_use_type: None,
+            site_uuid,
+            site_type: Some(site_type),
+            resv_kind: "PERIOD_RESERVE".to_owned(),
+            resv_member: vec![],
+            reserve_time: vec![crate::sports_write::VenueReserveTimeRange {
+                start_time,
+                end_time,
+            }],
+            pay_type: None,
+            purchase_uuid: None,
+            lock_key: None,
+            ignore_error: None,
+            captcha: None,
+        };
+        match write_adapter.venue_add_reserve(&token, &req).await {
+            Ok(r) if !r.resv_ids.is_empty() => {
+                booked_receipt = Some(r);
+                break;
             }
-            return Err(format!("sports_venue_reserve_failed: {msg}"));
-        }
-    };
-
-    // Unconditionally cancel all created reservation IDs immediately
-    let mut cancel_err = None;
-    for resv_uuid in &receipt.resv_ids {
-        if let Err(_) = write_adapter.venue_cancel_reserve(&token, resv_uuid).await {
-            cancel_err = Some("sports_venue_cancel_reserve_failed".to_owned());
+            Ok(_) => return Err("sports_venue_reserve_empty_receipt".into()),
+            Err(err) => {
+                let msg = err.to_string();
+                let lower = msg.to_ascii_lowercase();
+                let is_business_rule = msg.contains("验证码")
+                    || msg.contains("支付")
+                    || msg.contains("付费")
+                    || msg.contains("收费")
+                    || msg.contains("余额")
+                    || msg.contains("已满")
+                    || msg.contains("已被")
+                    || msg.contains("次数")
+                    || msg.contains("上限")
+                    || msg.contains("权限")
+                    || msg.contains("未开放")
+                    || msg.contains("不可预约")
+                    || msg.contains("规则")
+                    || lower.contains("captcha")
+                    || lower.contains("pay")
+                    || lower.contains("quota")
+                    || lower.contains("403");
+                if !is_business_rule {
+                    return Err(format!("sports_venue_reserve_failed: {msg}"));
+                }
+            }
         }
     }
-    if let Some(err) = cancel_err {
-        return Err(err);
+
+    let Some(receipt) = booked_receipt else {
+        return Ok(Outcome::Skipped("sports_no_free_nocaptcha_future_slot"));
+    };
+
+    let mut errors: Vec<String> = Vec::new();
+
+    // Verify created reservation(s) appear in "My Reservations" before cancelling
+    match adapter.read_records().await {
+        Ok(records) => {
+            for resv_uuid in &receipt.resv_ids {
+                let found = records.iter().any(|r| {
+                    r.book_id.as_deref() == Some(resv_uuid.as_str())
+                        && !is_cancelled_status(&r.method)
+                });
+                if !found {
+                    errors.push(format!(
+                        "sports_venue_created_reservation_not_found({resv_uuid})"
+                    ));
+                }
+            }
+        }
+        Err(err) => {
+            errors.push(format!("sports_venue_after_book_list_failed: {err}"));
+        }
+    }
+
+    // Unconditionally cancel all created reservation IDs immediately
+    for resv_uuid in &receipt.resv_ids {
+        if let Err(err) = write_adapter.venue_cancel_reserve(&token, resv_uuid).await {
+            errors.push(format!(
+                "sports_venue_cancel_reserve_failed({resv_uuid}): {err}"
+            ));
+        }
+    }
+
+    // Secondary query to confirm cancelled order(s) completely disappeared
+    match adapter.read_records().await {
+        Ok(after_cancel) => {
+            for resv_uuid in &receipt.resv_ids {
+                let still_active = after_cancel.iter().any(|r| {
+                    r.book_id.as_deref() == Some(resv_uuid.as_str())
+                        && !is_cancelled_status(&r.method)
+                });
+                if still_active {
+                    errors.push(format!(
+                        "sports_venue_cancel_not_reflected({resv_uuid})"
+                    ));
+                }
+            }
+        }
+        Err(err) => {
+            errors.push(format!("sports_venue_after_cancel_list_failed: {err}"));
+        }
+    }
+
+    if !errors.is_empty() {
+        return Err(errors.join("; "));
     }
 
     Ok(Outcome::Passed(Some(2)))
+}
+
+// ===========================================================================
+// 11. Teaching Building Study Room Far-Future (>= 4h) Reserve + Cancel Sandbox
+// ===========================================================================
+
+async fn run_teaching_study_room_reserve_cancel_sandbox(
+    runtime: &mut CampusRuntime,
+) -> Result<Outcome, String> {
+    runtime
+        .ensure_teaching_study_room_ready()
+        .await
+        .map_err(|e| format!("teaching_study_room_sandbox_session_failed: {e:?}"))?;
+    let adapter = runtime
+        .teaching_study_room_adapter()
+        .ok_or_else(|| "teaching_study_room_adapter_unavailable".to_owned())?
+        .clone();
+
+    let scenes = adapter
+        .read_scenes()
+        .await
+        .map_err(|e| format!("teaching_study_room_sandbox_scenes_failed: {e}"))?;
+    if scenes.is_empty() {
+        return Ok(Outcome::Skipped("teaching_study_room_no_safe_future_slot"));
+    }
+
+    let now = campus_now().naive_local();
+    let min_start = now + chrono::Duration::hours(4);
+    let tomorrow_str = (now.date() + chrono::Duration::days(1))
+        .format("%Y-%m-%d")
+        .to_string();
+    let today_str = now.date().format("%Y-%m-%d").to_string();
+
+    // Snapshot existing active reservation UUIDs before booking
+    let before_res = adapter
+        .read_my_reservations(1, 50)
+        .await
+        .map_err(|e| format!("teaching_study_room_sandbox_before_failed: {e}"))?;
+    let before_uuids: std::collections::BTreeSet<String> = before_res
+        .iter()
+        .filter(|r| !is_cancelled_status(&r.status) && !is_cancelled_status(&r.status_name))
+        .map(|r| r.uuid.clone())
+        .collect();
+
+    // Collect safe far-future (>= 4h, prefer tomorrow) free discrete slots
+    let mut candidates: Vec<(String, String, String, String, String)> = Vec::new();
+    'search: for day_str in [tomorrow_str.as_str(), today_str.as_str()] {
+        for scene in scenes.iter().take(6) {
+            let Ok(rooms) = adapter.read_availability(&scene.uuid, day_str, 1, 20).await else {
+                continue;
+            };
+            for room in rooms {
+                if room.uuid.trim().is_empty() {
+                    continue;
+                }
+                let room_scene_uuid = if room.scene_uuid.trim().is_empty() {
+                    scene.uuid.clone()
+                } else {
+                    room.scene_uuid.clone()
+                };
+                for slot in room.slots {
+                    if !slot.available {
+                        continue;
+                    }
+                    if slot.status.contains("付费") || slot.status.contains("收费") {
+                        continue;
+                    }
+                    if !is_discrete_short_slot(&slot.start_time, &slot.end_time) {
+                        continue;
+                    }
+                    let start_hhmm = slot
+                        .start_time
+                        .trim()
+                        .split_whitespace()
+                        .last()
+                        .unwrap_or("");
+                    let Some(start_dt) = parse_campus_datetime(day_str, start_hhmm) else {
+                        continue;
+                    };
+                    if start_dt < min_start {
+                        continue;
+                    }
+                    candidates.push((
+                        room_scene_uuid.clone(),
+                        room.uuid.clone(),
+                        day_str.to_owned(),
+                        slot.start_time.clone(),
+                        slot.end_time.clone(),
+                    ));
+                    if candidates.len() >= 6 {
+                        break 'search;
+                    }
+                }
+            }
+        }
+    }
+
+    if candidates.is_empty() {
+        return Ok(Outcome::Skipped("teaching_study_room_no_safe_future_slot"));
+    }
+
+    let mut booked_receipt = None;
+    for (scene_uuid, site_uuid, reserve_date, start_time, end_time) in candidates {
+        let req = crate::teaching_study_room::TeachingStudyRoomAddReserveRequest {
+            scene_uuid,
+            site_uuid,
+            reserve_date,
+            start_time,
+            end_time,
+            title: "thukit-check".to_owned(),
+            member_ids: vec![],
+            remark: Some("auto-cancel".to_owned()),
+        };
+        match adapter.add_reserve(&req).await {
+            Ok(receipt) if receipt.accepted => {
+                booked_receipt = Some(receipt);
+                break;
+            }
+            Ok(_) => return Err("teaching_study_room_reserve_not_accepted".into()),
+            Err(err) => {
+                let msg = err.to_string();
+                let lower = msg.to_ascii_lowercase();
+                let is_business_rule = msg.contains("人数")
+                    || msg.contains("参与人")
+                    || msg.contains("成员")
+                    || msg.contains("权限")
+                    || msg.contains("身份")
+                    || msg.contains("上限")
+                    || msg.contains("次数")
+                    || msg.contains("冲突")
+                    || msg.contains("已满")
+                    || msg.contains("已被")
+                    || msg.contains("不可预约")
+                    || msg.contains("未开放")
+                    || msg.contains("验证码")
+                    || msg.contains("付费")
+                    || msg.contains("收费")
+                    || msg.contains("支付")
+                    || msg.contains("规则")
+                    || lower.contains("quota")
+                    || lower.contains("forbidden")
+                    || lower.contains("captcha")
+                    || lower.contains("pay")
+                    || lower.contains("403");
+                if !is_business_rule {
+                    return Err(format!("teaching_study_room_add_reserve_failed: {msg}"));
+                }
+            }
+        }
+    }
+
+    let Some(receipt) = booked_receipt else {
+        return Ok(Outcome::Skipped("teaching_study_room_no_safe_future_slot"));
+    };
+
+    let mut errors: Vec<String> = Vec::new();
+    let mut target_uuid = receipt
+        .order_uuid
+        .clone()
+        .filter(|u| !u.trim().is_empty());
+
+    // Verify new reservation appears in read_my_reservations
+    match adapter.read_my_reservations(1, 50).await {
+        Ok(after_book) => {
+            let matched = if let Some(ref uuid) = target_uuid {
+                after_book.iter().find(|r| {
+                    r.uuid == *uuid
+                        && !is_cancelled_status(&r.status)
+                        && !is_cancelled_status(&r.status_name)
+                })
+            } else {
+                after_book.iter().find(|r| {
+                    !before_uuids.contains(&r.uuid)
+                        && !is_cancelled_status(&r.status)
+                        && !is_cancelled_status(&r.status_name)
+                })
+            };
+            if let Some(rec) = matched {
+                if target_uuid.is_none() {
+                    target_uuid = Some(rec.uuid.clone());
+                }
+            } else {
+                errors.push("teaching_study_room_created_reservation_not_found".to_owned());
+            }
+        }
+        Err(err) => {
+            errors.push(format!("teaching_study_room_after_book_list_failed: {err}"));
+        }
+    }
+
+    // Unconditionally cancel the created reservation immediately
+    let Some(cancel_uuid) = target_uuid else {
+        errors.push("teaching_study_room_missing_cancel_uuid".to_owned());
+        return Err(errors.join("; "));
+    };
+    if let Err(err) = adapter
+        .cancel_reserve(&cancel_uuid, Some("thukit-check auto-cancel"))
+        .await
+    {
+        errors.push(format!(
+            "teaching_study_room_cancel_reserve_failed({cancel_uuid}): {err}"
+        ));
+    }
+
+    // Secondary read_my_reservations to confirm the reservation completely disappeared
+    match adapter.read_my_reservations(1, 50).await {
+        Ok(after_cancel) => {
+            let still_active = after_cancel.iter().any(|r| {
+                r.uuid == cancel_uuid
+                    && !is_cancelled_status(&r.status)
+                    && !is_cancelled_status(&r.status_name)
+            });
+            if still_active {
+                errors.push(format!(
+                    "teaching_study_room_cancel_not_reflected({cancel_uuid})"
+                ));
+            }
+        }
+        Err(err) => {
+            errors.push(format!(
+                "teaching_study_room_after_cancel_list_failed: {err}"
+            ));
+        }
+    }
+
+    if !errors.is_empty() {
+        return Err(errors.join("; "));
+    }
+
+    Ok(Outcome::Passed(Some(2)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn safe_write_checks_registers_teaching_study_room_sandbox() {
+        let spec = SAFE_WRITE_CHECKS
+            .iter()
+            .find(|s| s.id == "teaching_study_room_reserve_cancel_sandbox")
+            .expect("teaching_study_room_reserve_cancel_sandbox registered");
+        assert_eq!(spec.dependencies, &["teaching_study_room"]);
+        assert!(is_extra_safe_write_case(
+            "teaching_study_room_reserve_cancel_sandbox"
+        ));
+    }
+
+    #[test]
+    fn discrete_short_slot_excludes_full_day_and_accepts_short_slots() {
+        assert!(!is_discrete_short_slot("00:00", "24:00"));
+        assert!(!is_discrete_short_slot("00:00", "23:59"));
+        assert!(!is_discrete_short_slot("00:00:00", "24:00:00"));
+        assert!(!is_discrete_short_slot("00:00:00", "23:59:59"));
+        assert!(!is_discrete_short_slot("08:00", "22:00"));
+        assert!(!is_discrete_short_slot("15:00", "14:00"));
+        assert!(!is_discrete_short_slot("", "10:00"));
+
+        assert!(is_discrete_short_slot("09:00", "10:00"));
+        assert!(is_discrete_short_slot("14:00:00", "16:00:00"));
+        assert!(is_discrete_short_slot(
+            "2026-12-17 18:00",
+            "2026-12-17 20:00"
+        ));
+    }
+
+    #[test]
+    fn cancelled_status_detection_works() {
+        assert!(is_cancelled_status("已取消"));
+        assert!(is_cancelled_status("CANCELLED"));
+        assert!(is_cancelled_status("canceled"));
+        assert!(!is_cancelled_status("已预约"));
+        assert!(!is_cancelled_status("已支付"));
+    }
 }

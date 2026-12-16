@@ -26,14 +26,14 @@ use crate::{
         NEWS_STUDENT_CHANNELS_PATH, SelfPrintApplication, ZHJW_ENGLISH_TRANSCRIPT_PATH,
         ZHJW_GRAD_PROGRESS_PATH, ZHJW_SELF_PRINT_ENROLLMENT_JSON_PATH,
         ZHJW_SELF_PRINT_TRANSCRIPT_JSON_PATH, news_add_like_path, news_attachment_download_path,
-        news_del_like_path, news_is_like_path, parse_campus_headlines,
+        news_del_like_path, news_is_like_path, normalize_home_news_channel_id,
+        parse_campus_headlines,
         parse_graduate_english_transcript_html, parse_graduate_progress_html,
         parse_home_news_section, parse_news_is_like, parse_self_print_applications,
         parse_student_news_channels, self_print_pdf_download_path, validate_pdf_bytes,
     },
     info_portal_apps::{
-        DEPT_GUIDE_LEFT_PATH, DEPT_GUIDE_PHONEBOOK_PATH, DEPT_GUIDE_RIGHT_PATH,
-        DEPT_GUIDE_SEARCH_PATH, DepartmentGuideUnit, DepartmentPhoneEntry, DepartmentServiceItem,
+        DepartmentGuideUnit, DepartmentPhoneEntry, DepartmentServiceItem,
         PORTAL_APP_ALL_STUDENT_PATH, PORTAL_APP_FILTERS_PATH, PORTAL_APP_LIST_PATH,
         PORTAL_APP_SEARCH_PATH, PORTAL_APP_SELF_FAVORITES_PATH, PORTAL_APP_SUGGEST_PATH,
         PORTAL_SEARCH_SUGGEST_HISTORY_PATH, PORTAL_SEARCH_TAG_SUGGEST_PATH,
@@ -41,8 +41,7 @@ use crate::{
         PortalAppEntry, PortalAppFilters, PortalSearchSuggestions, PortalUnifiedSearchCounts,
         PortalUnifiedSearchPage, build_add_favorite_path, build_add_like_path,
         build_app_list_query_json, build_app_search_payload, build_del_favorite_path,
-        build_del_like_path, parse_department_guide_units,
-        parse_department_phonebook, parse_department_service_items, parse_portal_app_filters,
+        build_del_like_path, parse_portal_app_filters,
         parse_portal_apps_grouped, parse_portal_apps_list, parse_portal_write_result,
         parse_search_suggestions, parse_self_favorite_app_ids, parse_tag_suggestions,
         parse_unified_search_counts, parse_unified_search_page,
@@ -197,11 +196,20 @@ impl CampusRuntime {
         Ok(())
     }
 
+    fn format_info_portal_error_message(base_msg: String, error: &InfoSessionError) -> String {
+        if let InfoSessionError::NewsHttpStatus { status } = error {
+            format!("{base_msg} [HTTP {status}]")
+        } else {
+            base_msg
+        }
+    }
+
     fn map_info_portal_error(&mut self, operation: &'static str, error: InfoSessionError) -> String {
         if Self::is_recoverable_info_portal_error(&error) {
             self.invalidate_service_session(ServiceId::Info);
         }
-        self.record_business_failure("info", operation, info_failure_code(&error))
+        let base = self.record_business_failure("info", operation, info_failure_code(&error));
+        Self::format_info_portal_error_message(base, &error)
     }
 
     async fn info_post_form(
@@ -342,10 +350,26 @@ impl CampusRuntime {
         let Some(adapter) = self.info_adapter.as_ref() else {
             return Err(self.record_error("INFO 服务会话尚未建立"));
         };
-        adapter
+        let mut res = adapter
             .post_portal_write(&self.coordinator, path, form, query)
-            .await
-            .map_err(|err| self.map_info_portal_error(operation, err))
+            .await;
+        if matches!(&res, Err(err) if Self::is_recoverable_info_portal_error(err)) {
+            self.refresh_info_portal_session_for_retry(operation).await?;
+            let Some(adapter) = self.info_adapter.as_ref() else {
+                return Err(self.record_error("INFO 服务会话续接后尚未建立"));
+            };
+            res = adapter
+                .post_portal_write(&self.coordinator, path, form, query)
+                .await;
+        }
+        match res {
+            Ok(body) => {
+                self.finish_business_recovery("info");
+                self.clear_info_failure_code();
+                Ok(body)
+            }
+            Err(err) => Err(self.map_info_portal_error(operation, err)),
+        }
     }
 
     async fn info_get_bytes(
@@ -1167,31 +1191,32 @@ impl CampusRuntime {
         Ok(suggestions)
     }
 
-    /// Loads the department service guide (`xjgfwcx`) left navigation units.
+    /// Loads the department service guide (`xjgfwcx`) left navigation units from
+    /// `https://xjgfwxx.tsinghua.edu.cn/b/xjgfwcx/index/left`.
     pub async fn load_department_guide_units(&mut self) -> Result<Vec<DepartmentGuideUnit>, String> {
-        let body = self
-            .info_post_form("info_dept_guide_units", DEPT_GUIDE_LEFT_PATH, &[], &[])
-            .await?;
-        parse_department_guide_units(&body)
-            .map_err(|err| self.record_error(format!("department guide units: {err}")))
+        self.allow_live_operation()?;
+        let adapter = self.xjgfwxx_adapter();
+        let summaries = adapter
+            .list_departments()
+            .await
+            .map_err(|err| self.record_error(format!("department guide units: {err}")))?;
+        Ok(xjg_departments_to_guide_units(summaries))
     }
 
-    /// Loads the department phonebook entries for a given unit code (`dwh`).
+    /// Loads the department phonebook entries for a given unit code (`dwbh`) from
+    /// `https://xjgfwxx.tsinghua.edu.cn/b/xjgfwcx/index/right_txl`.
     pub async fn load_department_phonebook(
         &mut self,
         unit_code: &str,
     ) -> Result<Vec<DepartmentPhoneEntry>, String> {
+        self.allow_live_operation()?;
         let code = validate_safe_path_segment("unit_code", unit_code)?;
-        let body = self
-            .info_post_form(
-                "info_dept_phonebook",
-                DEPT_GUIDE_PHONEBOOK_PATH,
-                &[("dwh", &code)],
-                &[],
-            )
-            .await?;
-        parse_department_phonebook(&body)
-            .map_err(|err| self.record_error(format!("department phonebook: {err}")))
+        let adapter = self.xjgfwxx_adapter();
+        let dir = adapter
+            .fetch_department_directory(&code)
+            .await
+            .map_err(|err| self.record_error(format!("department phonebook: {err}")))?;
+        Ok(xjg_directory_to_phonebook(dir))
     }
 
     /// Loads filtered and paginated portal apps (`/b/yyfw/vyyfwxx/info/portal_fg/common/getAppList`).
@@ -1347,40 +1372,36 @@ impl CampusRuntime {
             .map_err(|err| self.record_error(format!("unified search parse: {err}")))
     }
 
-    /// Loads department service guide items for a unit code (`xjgfwcx/index/right`).
+    /// Loads department service guide items for a unit code (`xjgfwcx/index/right`)
+    /// from `https://xjgfwxx.tsinghua.edu.cn`.
     pub async fn load_department_service_items(
         &mut self,
         unit_code: &str,
     ) -> Result<Vec<DepartmentServiceItem>, String> {
+        self.allow_live_operation()?;
         let code = validate_safe_path_segment("unit_code", unit_code)?;
-        let body = self
-            .info_post_form(
-                "info_dept_service_items",
-                DEPT_GUIDE_RIGHT_PATH,
-                &[("dwbh", &code), ("dwh", &code)],
-                &[],
-            )
-            .await?;
-        parse_department_service_items(&body)
-            .map_err(|err| self.record_error(format!("department service items: {err}")))
+        let adapter = self.xjgfwxx_adapter();
+        let detail = adapter
+            .fetch_department_detail(&code)
+            .await
+            .map_err(|err| self.record_error(format!("department service items: {err}")))?;
+        Ok(xjg_detail_to_service_items(detail))
     }
 
-    /// Searches department service guide items by keyword (`xjgfwcx/index/query_sx`).
+    /// Searches department service guide items by keyword (`xjgfwcx/index/query_sx`)
+    /// from `https://xjgfwxx.tsinghua.edu.cn`.
     pub async fn search_department_service_items(
         &mut self,
         keyword: &str,
     ) -> Result<Vec<DepartmentServiceItem>, String> {
+        self.allow_live_operation()?;
         let kw = validate_non_empty_keyword("keyword", keyword)?;
-        let body = self
-            .info_post_form(
-                "info_dept_service_search",
-                DEPT_GUIDE_SEARCH_PATH,
-                &[("sxmc", kw.as_str()), ("keyword", kw.as_str())],
-                &[],
-            )
-            .await?;
-        parse_department_service_items(&body)
-            .map_err(|err| self.record_error(format!("department service search: {err}")))
+        let adapter = self.xjgfwxx_adapter();
+        let result = adapter
+            .search_services(&kw)
+            .await
+            .map_err(|err| self.record_error(format!("department service search: {err}")))?;
+        Ok(xjg_search_to_service_items(result))
     }
 
     // -----------------------------------------------------------------------
@@ -1473,17 +1494,13 @@ impl CampusRuntime {
         &mut self,
         channel_id: &str,
     ) -> Result<Vec<InfoHomeNewsItem>, String> {
-        let lmid = if channel_id.trim().is_empty() {
-            "all".to_owned()
-        } else {
-            validate_safe_path_segment("channel_id", channel_id)?
-        };
+        let normalized = normalize_home_news_channel_id(channel_id);
+        let lmid = validate_safe_path_segment("channel_id", &normalized)?;
         let body = self
-            .info_post_form(
+            .info_get_page(
                 "info_home_news",
                 NEWS_HOME_SECTION_PATH,
                 &[("lmid", lmid.as_str()), ("preview", "N")],
-                &[],
             )
             .await?;
         parse_home_news_section(&body)
@@ -2638,46 +2655,99 @@ impl CampusRuntime {
         out.to_string()
     }
 
+    fn is_finance_info_retryable_error(err: &str, raw: Option<&str>) -> bool {
+        let lower = err.to_ascii_lowercase();
+        let raw_lower = raw.map(|r| r.to_ascii_lowercase()).unwrap_or_default();
+        lower.contains("session")
+            || lower.contains("expired")
+            || lower.contains("500")
+            || lower.contains("401")
+            || lower.contains("403")
+            || err.contains("会话")
+            || err.contains("登录")
+            || raw_lower.contains("session")
+            || raw_lower.contains("expired")
+            || raw_lower.contains("500")
+            || raw_lower.contains("401")
+            || raw_lower.contains("403")
+            || raw_lower.contains("login")
+    }
+
+    fn is_finance_query_retryable(err: &crate::bank_read::FinanceQueryError) -> bool {
+        err.is_session_expired()
+            || matches!(
+                err,
+                crate::bank_read::FinanceQueryError::HttpStatus { status }
+                    if status.as_u16() == 500 || status.as_u16() == 401 || status.as_u16() == 403
+            )
+    }
+
+    async fn ensure_info_session_for_finance(&mut self, user: &UserIdentity) -> Result<(), String> {
+        if let Err(err) = self.ensure_info_reader_session(user).await {
+            if Self::is_finance_info_retryable_error(&err, self.last_raw_error()) {
+                self.refresh_nonacademic_service_after_expiry(ServiceId::Info)
+                    .await?;
+                self.ensure_info_reader_session(user).await?;
+            } else {
+                return Err(err);
+            }
+        }
+        Ok(())
+    }
+
     async fn ensure_finance_query_transport(
         &mut self,
     ) -> Result<(crate::CampusHttpTransport, Option<Url>), String> {
         self.allow_live_operation()?;
         let user = self.ensure_identity_user_for_live_read().await?;
-        let _ = self.ensure_info_reader_session(&user).await;
+        self.ensure_info_session_for_finance(&user).await?;
         // Roam to jxxxfw.cic.tsinghua.edu.cn via INFO portal's 交费信息 app so
         // the WebVPN jxxxfw session cookie is established with a valid ticket.
-        let roam_entry = self
-            .info_adapter
-            .as_ref()
-            .and_then(|adapter| {
-                adapter
-                    .config()
-                    .target_url("/f/info/portal_fg/teacher/roamingToApp")
-                    .ok()
-                    .map(|mut u| {
-                        u.set_query(Some("yyfwid=FEB9E1CD3E0E364BC1566E6E179F5748"));
-                        u
-                    })
-            })
-            .map(|u| u.to_string())
-            .unwrap_or_else(|| crate::bank_read::TUITION_PAYMENT_INFO_URL.to_owned());
-        let settled = self
-            .bootstrap_tsinghua_sso_url(&roam_entry)
-            .await
-            .map(|mut u| {
-                u.set_query(None);
-                u.set_fragment(None);
-                if let Some(idx) = u.path().find("/search.do2") {
-                    let prefix = u.path()[..idx].to_owned();
-                    u.set_path(&prefix);
-                } else if let Some(idx) = u.path().find("/admin/") {
-                    let prefix = u.path()[..idx].to_owned();
-                    u.set_path(&prefix);
-                } else {
-                    u.set_path("");
-                }
-                u
-            });
+        let mut settled = None;
+        for attempt in 0..2 {
+            let roam_entry = self
+                .info_adapter
+                .as_ref()
+                .and_then(|adapter| {
+                    adapter
+                        .config()
+                        .target_url("/f/info/portal_fg/teacher/roamingToApp")
+                        .ok()
+                        .map(|mut u| {
+                            u.set_query(Some("yyfwid=FEB9E1CD3E0E364BC1566E6E179F5748"));
+                            u
+                        })
+                })
+                .map(|u| u.to_string())
+                .unwrap_or_else(|| crate::bank_read::TUITION_PAYMENT_INFO_URL.to_owned());
+            settled = self
+                .bootstrap_tsinghua_sso_url(&roam_entry)
+                .await
+                .map(|mut u| {
+                    u.set_query(None);
+                    u.set_fragment(None);
+                    if let Some(idx) = u.path().find("/search.do2") {
+                        let prefix = u.path()[..idx].to_owned();
+                        u.set_path(&prefix);
+                    } else if let Some(idx) = u.path().find("/admin/") {
+                        let prefix = u.path()[..idx].to_owned();
+                        u.set_path(&prefix);
+                    } else {
+                        u.set_path("");
+                    }
+                    u
+                });
+            if settled.is_some() || attempt == 1 {
+                break;
+            }
+            if !self.service_session_is_proven(ServiceId::Info) {
+                let _ = self
+                    .refresh_nonacademic_service_after_expiry(ServiceId::Info)
+                    .await;
+            } else {
+                break;
+            }
+        }
         Ok((self.identity.transport().clone(), settled))
     }
 
@@ -2750,70 +2820,88 @@ impl CampusRuntime {
     ) -> Result<crate::bank_read::FinanceComprehensiveSummary, String> {
         self.allow_live_operation()?;
         let user = self.ensure_identity_user_for_live_read().await?;
-        let _ = self.ensure_info_reader_session(&user).await;
-        let roam_entry = self
-            .info_adapter
-            .as_ref()
-            .and_then(|adapter| {
-                adapter
-                    .config()
-                    .target_url("/f/info/portal_fg/teacher/roamingToApp")
-                    .ok()
-                    .map(|mut u| {
-                        u.set_query(Some("yyfwid=4E316FC5EDBC7161F39108B20D98588D"));
-                        u
-                    })
-            })
-            .map(|u| u.to_string())
-            .unwrap_or_else(|| crate::bank_read::FINANCE_COMPREHENSIVE_SUMMARY_URL.to_owned());
-        let mut fallback_summary: Option<crate::bank_read::FinanceComprehensiveSummary> = None;
-        if let Some((settled_url, settled_body)) =
-            self.bootstrap_tsinghua_sso_url_with_body(&roam_entry).await
-        {
-            if !settled_body.trim().is_empty() {
-                if let Ok(summary) = crate::bank_read::parse_finance_comprehensive_summary_body(
-                    &settled_body,
-                    Some(settled_url.as_str()),
-                ) {
-                    if summary.has_meaningful_data() {
-                        return Ok(summary);
-                    }
-                    fallback_summary = Some(summary);
-                }
-            }
-            let transport = self.identity.transport().clone();
-            if let Ok(summary) = crate::bank_read::fetch_finance_comprehensive_summary_from_url(
-                &transport,
-                settled_url.as_str(),
-            )
-            .await
-            {
-                if summary.has_meaningful_data() {
-                    return Ok(summary);
-                }
-                if fallback_summary.is_none() {
-                    fallback_summary = Some(summary);
-                }
-            }
-        }
-        let transport = self.identity.transport().clone();
-        let direct_urls = [
-            crate::bank_read::FINANCE_COMPREHENSIVE_SUMMARY_URL,
-            "https://cwcx.tsinghua.edu.cn/api/user/tsinghuaLogin",
-        ];
+        self.ensure_info_session_for_finance(&user).await?;
         let mut last_err: Option<crate::bank_read::FinanceQueryError> = None;
-        for url in direct_urls {
-            match crate::bank_read::fetch_finance_comprehensive_summary_from_url(&transport, url)
-                .await
+        let mut fallback_summary: Option<crate::bank_read::FinanceComprehensiveSummary> = None;
+        for attempt in 0..2 {
+            let roam_entry = self
+                .info_adapter
+                .as_ref()
+                .and_then(|adapter| {
+                    adapter
+                        .config()
+                        .target_url("/f/info/portal_fg/teacher/roamingToApp")
+                        .ok()
+                        .map(|mut u| {
+                            u.set_query(Some("yyfwid=4E316FC5EDBC7161F39108B20D98588D"));
+                            u
+                        })
+                })
+                .map(|u| u.to_string())
+                .unwrap_or_else(|| crate::bank_read::FINANCE_COMPREHENSIVE_SUMMARY_URL.to_owned());
+            if let Some((settled_url, settled_body)) =
+                self.bootstrap_tsinghua_sso_url_with_body(&roam_entry).await
             {
-                Ok(summary) if summary.has_meaningful_data() => return Ok(summary),
-                Ok(summary) => {
-                    if fallback_summary.is_none() {
+                if !settled_body.trim().is_empty() {
+                    if let Ok(summary) = crate::bank_read::parse_finance_comprehensive_summary_body(
+                        &settled_body,
+                        Some(settled_url.as_str()),
+                    ) {
+                        if summary.has_meaningful_data() {
+                            return Ok(summary);
+                        }
                         fallback_summary = Some(summary);
                     }
                 }
-                Err(err) => last_err = Some(err),
+                let transport = self.identity.transport().clone();
+                match crate::bank_read::fetch_finance_comprehensive_summary_from_url(
+                    &transport,
+                    settled_url.as_str(),
+                )
+                .await
+                {
+                    Ok(summary) if summary.has_meaningful_data() => return Ok(summary),
+                    Ok(summary) => {
+                        if fallback_summary.is_none() {
+                            fallback_summary = Some(summary);
+                        }
+                    }
+                    Err(err) => last_err = Some(err),
+                }
             }
+            let transport = self.identity.transport().clone();
+            let direct_urls = [
+                crate::bank_read::FINANCE_COMPREHENSIVE_SUMMARY_URL,
+                "https://cwcx.tsinghua.edu.cn/api/user/tsinghuaLogin",
+            ];
+            for url in direct_urls {
+                match crate::bank_read::fetch_finance_comprehensive_summary_from_url(
+                    &transport, url,
+                )
+                .await
+                {
+                    Ok(summary) if summary.has_meaningful_data() => return Ok(summary),
+                    Ok(summary) => {
+                        if fallback_summary.is_none() {
+                            fallback_summary = Some(summary);
+                        }
+                    }
+                    Err(err) => last_err = Some(err),
+                }
+            }
+            if fallback_summary.is_some() {
+                break;
+            }
+            let should_retry = attempt == 0
+                && last_err
+                    .as_ref()
+                    .is_none_or(Self::is_finance_query_retryable);
+            if !should_retry {
+                break;
+            }
+            let _ = self
+                .refresh_nonacademic_service_after_expiry(ServiceId::Info)
+                .await;
         }
         if let Some(summary) = fallback_summary {
             return Ok(summary);
@@ -2831,13 +2919,32 @@ impl CampusRuntime {
     //    Portal Apps, Service Hall, Events, News, Workbench/Facets, Department)
     // -----------------------------------------------------------------------
 
+    fn xjgfwxx_adapter(&self) -> crate::xjgfwxx_read::XjgfwxxAdapter {
+        let base_url = if crate::webview_session::jar_has_webvpn_session(
+            self.identity.transport().cookie_jar(),
+        ) {
+            let direct = Url::parse(XJGFWXX_HTTPS_BASE_URL).expect("static xjgfwxx base url");
+            let webvpn_origin =
+                Url::parse("https://webvpn.tsinghua.edu.cn/").expect("static webvpn origin");
+            crate::webview_session::map_tsinghua_url_to_webvpn(&direct, &webvpn_origin)
+                .map(|u| u.to_string())
+                .unwrap_or_else(|_| XJGFWXX_HTTPS_BASE_URL.to_owned())
+        } else {
+            XJGFWXX_HTTPS_BASE_URL.to_owned()
+        };
+        crate::xjgfwxx_read::XjgfwxxAdapter::with_base_url(
+            self.identity.transport().clone(),
+            base_url,
+        )
+    }
+
     // --- xjgfwxx_read (校机关服务导引与通讯录) ---
 
     pub async fn load_xjg_departments(
         &mut self,
     ) -> Result<Vec<crate::xjgfwxx_read::XjgDepartmentSummary>, String> {
         self.allow_live_operation()?;
-        let adapter = crate::xjgfwxx_read::XjgfwxxAdapter::new(self.identity.transport().clone());
+        let adapter = self.xjgfwxx_adapter();
         adapter
             .list_departments()
             .await
@@ -2849,7 +2956,7 @@ impl CampusRuntime {
         dwbh: &str,
     ) -> Result<crate::xjgfwxx_read::XjgDepartmentDetail, String> {
         self.allow_live_operation()?;
-        let adapter = crate::xjgfwxx_read::XjgfwxxAdapter::new(self.identity.transport().clone());
+        let adapter = self.xjgfwxx_adapter();
         adapter
             .fetch_department_detail(dwbh)
             .await
@@ -2861,7 +2968,7 @@ impl CampusRuntime {
         dwbh: &str,
     ) -> Result<crate::xjgfwxx_read::XjgDepartmentDirectory, String> {
         self.allow_live_operation()?;
-        let adapter = crate::xjgfwxx_read::XjgfwxxAdapter::new(self.identity.transport().clone());
+        let adapter = self.xjgfwxx_adapter();
         adapter
             .fetch_department_directory(dwbh)
             .await
@@ -2873,7 +2980,7 @@ impl CampusRuntime {
         condition: &str,
     ) -> Result<crate::xjgfwxx_read::XjgServiceSearchResult, String> {
         self.allow_live_operation()?;
-        let adapter = crate::xjgfwxx_read::XjgfwxxAdapter::new(self.identity.transport().clone());
+        let adapter = self.xjgfwxx_adapter();
         adapter
             .search_services(condition)
             .await
@@ -3584,5 +3691,232 @@ impl CampusRuntime {
         )
         .await
         .map_err(|err| self.record_error(format!("info department apps page: {err}")))
+    }
+}
+
+
+const XJGFWXX_HTTPS_BASE_URL: &str = "https://xjgfwxx.tsinghua.edu.cn";
+
+fn xjg_departments_to_guide_units(
+    summaries: Vec<crate::xjgfwxx_read::XjgDepartmentSummary>,
+) -> Vec<DepartmentGuideUnit> {
+    summaries
+        .into_iter()
+        .filter(|s| !s.dwbh.trim().is_empty() && !s.dwmc.trim().is_empty())
+        .map(|s| DepartmentGuideUnit {
+            code: s.dwbh,
+            name: s.dwmc,
+        })
+        .collect()
+}
+
+fn xjg_directory_to_phonebook(
+    dir: crate::xjgfwxx_read::XjgDepartmentDirectory,
+) -> Vec<DepartmentPhoneEntry> {
+    let dept_name = dir
+        .department
+        .as_ref()
+        .map(|d| d.dwmc.trim())
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    let dept_location = dir.department.as_ref().and_then(|d| d.bgdd.clone());
+    dir.contacts
+        .into_iter()
+        .map(|c| {
+            let office_name = match c.zw.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                Some(zw) if !c.xm.trim().is_empty() => format!("{} ({zw})", c.xm.trim()),
+                Some(zw) => zw.to_owned(),
+                None => c.xm.trim().to_owned(),
+            };
+            DepartmentPhoneEntry {
+                department_name: dept_name.clone(),
+                office_name,
+                phone: c.bgdh.unwrap_or_default(),
+                location: dept_location.clone(),
+                duty: c.fgnr,
+            }
+        })
+        .collect()
+}
+
+fn xjg_service_item_to_portal_item(
+    item: crate::xjgfwxx_read::XjgServiceItem,
+    fallback_dept_name: Option<&str>,
+) -> DepartmentServiceItem {
+    let first_contact = item.contacts.first();
+    let location = item
+        .bldd
+        .clone()
+        .or_else(|| first_contact.and_then(|c| c.bgdd.clone()));
+    let phone = first_contact.and_then(|c| c.bgdh.clone().or_else(|| c.lxfs.clone()));
+    let department_name = item
+        .dwmc
+        .or_else(|| item.ksmc.clone())
+        .or_else(|| fallback_dept_name.map(str::to_owned));
+    DepartmentServiceItem {
+        id: item.sxbh,
+        title: item.sxmc,
+        department_name,
+        location,
+        phone,
+        online_url: item.fwlj,
+        description: item.sxnr,
+    }
+}
+
+fn xjg_detail_to_service_items(
+    detail: crate::xjgfwxx_read::XjgDepartmentDetail,
+) -> Vec<DepartmentServiceItem> {
+    let dept_name = detail
+        .department
+        .as_ref()
+        .map(|d| d.dwmc.trim())
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    detail
+        .service_items
+        .into_iter()
+        .map(|item| xjg_service_item_to_portal_item(item, dept_name.as_deref()))
+        .collect()
+}
+
+fn xjg_search_to_service_items(
+    result: crate::xjgfwxx_read::XjgServiceSearchResult,
+) -> Vec<DepartmentServiceItem> {
+    result
+        .items
+        .into_iter()
+        .map(|item| xjg_service_item_to_portal_item(item, None))
+        .collect()
+}
+
+#[cfg(test)]
+mod runtime_info_portal_tests {
+    use super::*;
+    use crate::xjgfwxx_read::{
+        XjgDepartmentDetail, XjgDepartmentDirectory, XjgDepartmentSummary, XjgServiceContact,
+        XjgServiceItem, XjgServiceSearchResult, XjgStaffContact,
+    };
+
+    #[test]
+    fn format_info_portal_error_preserves_http_status_code() {
+        let msg = CampusRuntime::format_info_portal_error_message(
+            "INFO 服务返回异常状态（info_news_http）".to_owned(),
+            &InfoSessionError::NewsHttpStatus { status: reqwest::StatusCode::NOT_FOUND },
+        );
+        assert!(msg.contains("404"));
+        assert!(msg.contains("info_news_http"));
+
+        let other = CampusRuntime::format_info_portal_error_message(
+            "INFO 会话已失效".to_owned(),
+            &InfoSessionError::LoginRequired,
+        );
+        assert_eq!(other, "INFO 会话已失效");
+    }
+
+    #[test]
+    fn xjg_adapters_convert_departments_phonebook_and_services_cleanly() {
+        let units = xjg_departments_to_guide_units(vec![
+            XjgDepartmentSummary {
+                dwbh: "010".to_owned(),
+                dwmc: "研究生院".to_owned(),
+                px: Some(1),
+                bgdd: Some("李兆基科技大楼".to_owned()),
+                bgdh: None,
+                bgyx: None,
+                bgcz: None,
+                zxfs: None,
+                wz: None,
+            },
+            XjgDepartmentSummary {
+                dwbh: " ".to_owned(),
+                dwmc: "无效单位".to_owned(),
+                px: None,
+                bgdd: None,
+                bgdh: None,
+                bgyx: None,
+                bgcz: None,
+                zxfs: None,
+                wz: None,
+            },
+        ]);
+        assert_eq!(units.len(), 1);
+        assert_eq!(units[0].code, "010");
+        assert_eq!(units[0].name, "研究生院");
+
+        let phonebook = xjg_directory_to_phonebook(XjgDepartmentDirectory {
+            department: Some(XjgDepartmentSummary {
+                dwbh: "010".to_owned(),
+                dwmc: "研究生院".to_owned(),
+                px: None,
+                bgdd: Some("二教".to_owned()),
+                bgdh: None,
+                bgyx: None,
+                bgcz: None,
+                zxfs: None,
+                wz: None,
+            }),
+            contacts: vec![XjgStaffContact {
+                id: Some("1".to_owned()),
+                dwbh: Some("010".to_owned()),
+                xm: "张老师".to_owned(),
+                zw: Some("科长".to_owned()),
+                fgnr: Some("培养方案".to_owned()),
+                bgdh: Some("62780000".to_owned()),
+                yx: None,
+                px: None,
+            }],
+        });
+        assert_eq!(phonebook.len(), 1);
+        assert_eq!(phonebook[0].department_name.as_deref(), Some("研究生院"));
+        assert_eq!(phonebook[0].office_name, "张老师 (科长)");
+        assert_eq!(phonebook[0].phone, "62780000");
+
+        let item = XjgServiceItem {
+            sxbh: Some("SX01".to_owned()),
+            dwbh: Some("010".to_owned()),
+            dwmc: None,
+            ksbh: None,
+            ksmc: Some("培养办".to_owned()),
+            sxmc: "成绩单办理".to_owned(),
+            sxnr: Some("自助打印".to_owned()),
+            blsj: None,
+            bldd: None,
+            bllx: None,
+            fwlj: Some("https://info.tsinghua.edu.cn/svc".to_owned()),
+            px: None,
+            contacts: vec![XjgServiceContact {
+                id: None,
+                sxbh: None,
+                ksbh: None,
+                ksmc: None,
+                lxfs: None,
+                bgdd: Some("服务大厅".to_owned()),
+                bgdh: Some("62781111".to_owned()),
+                bgyx: None,
+                wz: None,
+                map_url: None,
+            }],
+        };
+        let detail_items = xjg_detail_to_service_items(XjgDepartmentDetail {
+            department: None,
+            leaders: Vec::new(),
+            offices: Vec::new(),
+            service_items: vec![item.clone()],
+            has_directory: true,
+        });
+        assert_eq!(detail_items.len(), 1);
+        assert_eq!(detail_items[0].title, "成绩单办理");
+        assert_eq!(detail_items[0].location.as_deref(), Some("服务大厅"));
+        assert_eq!(detail_items[0].phone.as_deref(), Some("62781111"));
+
+        let search_items = xjg_search_to_service_items(XjgServiceSearchResult {
+            condition: "成绩".to_owned(),
+            items: vec![item],
+            departments: Vec::new(),
+            offices: Vec::new(),
+        });
+        assert_eq!(search_items.len(), 1);
+        assert_eq!(search_items[0].id.as_deref(), Some("SX01"));
     }
 }

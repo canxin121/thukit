@@ -285,6 +285,7 @@ async fn run_sports_venue_history(runtime: &CampusRuntime) -> Result<Outcome, St
         .read_venue_history_records(&year, &start, &end, 1, 10)
         .await
         .map_err(|err| err.diagnostic_code().to_owned())?;
+    validate_sports_venue_history(&records)?;
     Ok(Outcome::Passed(Some(records.len())))
 }
 
@@ -296,7 +297,8 @@ async fn run_program_full_plan(runtime: &CampusRuntime) -> Result<Outcome, Strin
         .read_graduate_full_plan_with_proof()
         .await
         .map_err(|err| err.diagnostic_code().to_owned())?;
-    Ok(Outcome::Passed(Some(read.value.course_sets.len())))
+    let set_count = validate_program_full_plan(&read.value.course_sets)?;
+    Ok(Outcome::Passed(Some(set_count)))
 }
 
 async fn run_hall_top_events(runtime: &CampusRuntime) -> Result<Outcome, String> {
@@ -344,5 +346,137 @@ async fn run_sports_captcha_image(runtime: &mut CampusRuntime) -> Result<Outcome
             Ok(Outcome::Skipped("sports_legacy_captcha_redirected"))
         }
         Err(e) => Err(format!("sports_captcha_failed: {e}")),
+    }
+}
+
+
+fn validate_sports_venue_history(
+    records: &[crate::sports_read::VenueHistoryRecord],
+) -> Result<(), String> {
+    for (idx, record) in records.iter().enumerate() {
+        if record.resv_time.trim().is_empty() {
+            return Err(format!("sports_venue_history_record_{idx}_missing_time"));
+        }
+        let has_venue_name = !record.scene_name.trim().is_empty()
+            || record.site_names.iter().any(|name| !name.trim().is_empty());
+        if !has_venue_name {
+            return Err(format!("sports_venue_history_record_{idx}_missing_venue"));
+        }
+        if record.status.trim().is_empty() {
+            return Err(format!("sports_venue_history_record_{idx}_missing_status"));
+        }
+    }
+    Ok(())
+}
+
+fn validate_program_full_plan(
+    course_sets: &[crate::program_read::CourseSetFull],
+) -> Result<usize, String> {
+    if course_sets.is_empty() {
+        return Err("program_full_plan_course_sets_empty".to_owned());
+    }
+    let mut total_courses = 0usize;
+    for (set_idx, set) in course_sets.iter().enumerate() {
+        if set.name.trim().is_empty() {
+            return Err(format!("program_full_plan_set_{set_idx}_missing_name"));
+        }
+        for (course_idx, course) in set.courses.iter().enumerate() {
+            if course.course_id.trim().is_empty() {
+                return Err(format!(
+                    "program_full_plan_set_{set_idx}_course_{course_idx}_missing_id"
+                ));
+            }
+            if course.name.trim().is_empty() {
+                return Err(format!(
+                    "program_full_plan_set_{set_idx}_course_{course_idx}_missing_name"
+                ));
+            }
+            if !course.credit.is_finite() || course.credit < 0.0 {
+                return Err(format!(
+                    "program_full_plan_set_{set_idx}_course_{course_idx}_invalid_credit"
+                ));
+            }
+            total_courses += 1;
+        }
+    }
+    if total_courses == 0 {
+        return Err("program_full_plan_no_courses".to_owned());
+    }
+    Ok(course_sets.len())
+}
+
+#[cfg(test)]
+mod cli_validation_extra_tests {
+    use super::*;
+    use crate::program_read::{CourseFull, CourseSetFull, CourseSetKind};
+    use crate::sports_read::VenueHistoryRecord;
+
+    #[test]
+    fn program_full_plan_requires_non_empty_course_sets_and_valid_core_fields() {
+        assert!(validate_program_full_plan(&[]).is_err());
+
+        let empty_courses = vec![CourseSetFull {
+            name: "公共必修课".to_owned(),
+            kind: CourseSetKind::Compulsory,
+            courses: Vec::new(),
+        }];
+        assert!(validate_program_full_plan(&empty_courses).is_err());
+
+        let missing_course_id = vec![CourseSetFull {
+            name: "专业核心课".to_owned(),
+            kind: CourseSetKind::Compulsory,
+            courses: vec![CourseFull {
+                course_id: " ".to_owned(),
+                name: "算法设计".to_owned(),
+                credit: 3.0,
+            }],
+        }];
+        assert!(validate_program_full_plan(&missing_course_id).is_err());
+
+        let valid = vec![CourseSetFull {
+            name: "专业核心课".to_owned(),
+            kind: CourseSetKind::Compulsory,
+            courses: vec![CourseFull {
+                course_id: "80240013".to_owned(),
+                name: "算法设计".to_owned(),
+                credit: 3.0,
+            }],
+        }];
+        assert_eq!(validate_program_full_plan(&valid).expect("valid plan"), 1);
+    }
+
+    #[test]
+    fn sports_venue_history_validates_non_empty_records_fields() {
+        // Empty history is allowed for users with no bookings
+        assert!(validate_sports_venue_history(&[]).is_ok());
+
+        let valid = vec![VenueHistoryRecord {
+            resv_uuid: "uuid-1".to_owned(),
+            scene_name: "综合体育馆羽毛球场".to_owned(),
+            site_names: vec!["1号场".to_owned()],
+            title: "羽毛球".to_owned(),
+            resv_time: "2026-12-10 18:00-19:00".to_owned(),
+            status: "已完成".to_owned(),
+        }];
+        assert!(validate_sports_venue_history(&valid).is_ok());
+
+        let missing_time = vec![VenueHistoryRecord {
+            resv_time: "   ".to_owned(),
+            ..valid[0].clone()
+        }];
+        assert!(validate_sports_venue_history(&missing_time).is_err());
+
+        let missing_venue = vec![VenueHistoryRecord {
+            scene_name: String::new(),
+            site_names: Vec::new(),
+            ..valid[0].clone()
+        }];
+        assert!(validate_sports_venue_history(&missing_venue).is_err());
+
+        let missing_status = vec![VenueHistoryRecord {
+            status: String::new(),
+            ..valid[0].clone()
+        }];
+        assert!(validate_sports_venue_history(&missing_status).is_err());
     }
 }

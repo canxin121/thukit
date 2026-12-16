@@ -1326,7 +1326,13 @@ pub fn parse_department_directory_html(
     let html_content = if trimmed.starts_with('{') {
         let payload = parse_info_json_payload(trimmed, "department directory")?;
         if let Some(obj) = payload.as_object() {
-            first_string_field(obj, &["nr", "content", "html", "xxnr"]).unwrap_or_default()
+            first_string_field(obj, &["nr", "content", "html", "xxnr"])
+                .or_else(|| {
+                    obj.get("xxDto")
+                        .and_then(Value::as_object)
+                        .and_then(|dto| first_string_field(dto, &["nr", "content", "html", "xxnr"]))
+                })
+                .unwrap_or_default()
         } else if let Some(s) = payload.as_str() {
             s.to_owned()
         } else {
@@ -2775,5 +2781,26 @@ mod tests {
         assert_eq!(day_events.len(), 1);
         assert_eq!(day_events[0].id, "ev_2");
         assert_eq!(day_events[0].title, "培养方案宣讲会");
+    }
+
+    #[test]
+    fn parses_department_directory_from_nested_xx_dto_nr() {
+        let body = r#"{
+            "result": "success",
+            "object": {
+                "pxfs": "1",
+                "xxDto": {
+                    "nr": "<h3>院系机构</h3><a href=\"/f/info/route?id=route0123456789abcdef0123456789abcdef\">计算机科学与技术系</a>"
+                }
+            }
+        }"#;
+        let entries = parse_department_directory_html(body).expect("parse nested xxDto directory");
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].name, "计算机科学与技术系");
+        assert_eq!(entries[0].category.as_deref(), Some("院系机构"));
+        assert_eq!(
+            entries[0].route_id.as_deref(),
+            Some("route0123456789abcdef0123456789abcdef")
+        );
     }
 }
