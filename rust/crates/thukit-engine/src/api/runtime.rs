@@ -11659,6 +11659,9 @@ impl CampusRuntime {
             if policy == RuntimeReadPolicy::CacheOnly {
                 return Err("暂无本地缓存".to_owned());
             }
+            if policy == RuntimeReadPolicy::Refresh {
+                self.library_area_tree_prefetch = None;
+            }
 
             if !self.service_session_is_proven(ServiceId::Identity) {
                 let recovered = self.try_restore_identity_for_cache_refresh().await;
@@ -15331,7 +15334,7 @@ impl CampusRuntime {
                 username,
                 "list",
                 1,
-                30,
+                20,
                 None,
                 None,
                 "",
@@ -15348,7 +15351,7 @@ impl CampusRuntime {
                     username,
                     "list",
                     1,
-                    30,
+                    20,
                     None,
                     None,
                     "",
@@ -16244,12 +16247,67 @@ impl CampusRuntime {
         let revoked = revoked.and(configured_identity_credential_cleanup);
         // The current runtime has already logged out. The durable tombstone
         // suppresses surviving files; physical cleanup errors remain visible.
+        self.clear_disposable_disk_caches();
         self.recovery_lease = None;
         self.last_error = revoked
             .err()
             .map(|_| "当前会话已退出，但本地凭证清理未完整完成，请检查应用数据目录权限".to_owned());
         self.sync_fast_cache_context();
         Ok(self.status())
+    }
+
+    /// Removes disposable `JsonFileCache` snapshots (`cache-*.json`,
+    /// `thudo-overview-*.json`, `*-semester-schedule.json`, and their sibling
+    /// `.lock` files) in the runtime cache directory on logout, while strictly
+    /// preserving user-authored state (`experience-v1`, `personal-schedule`,
+    /// `schedule_edits_*`), credentials, cookies, and `.thudo-device-fingerprint`.
+    fn clear_disposable_disk_caches(&self) {
+        #[derive(Deserialize)]
+        struct EnvelopeServiceProbe {
+            service: Option<String>,
+        }
+
+        let Some(cache_dir) = self.cache_path.parent() else {
+            return;
+        };
+        let Ok(entries) = fs::read_dir(cache_dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            if !entry.file_type().is_ok_and(|ft| ft.is_file()) {
+                continue;
+            }
+            let file_name = entry.file_name();
+            let Some(name) = file_name.to_str() else {
+                continue;
+            };
+            if name == ".thudo-device-fingerprint" || name.starts_with("schedule_edits_") {
+                continue;
+            }
+            let matches_disposable_pattern = (name.starts_with("cache-")
+                && name.ends_with(".json"))
+                || (name.starts_with("thudo-overview-") && name.ends_with(".json"))
+                || name.ends_with("-semester-schedule.json");
+            if !matches_disposable_pattern {
+                continue;
+            }
+            let path = entry.path();
+            let Ok(bytes) = fs::read(&path) else {
+                continue;
+            };
+            let Ok(probe) = serde_json::from_slice::<EnvelopeServiceProbe>(&bytes) else {
+                continue;
+            };
+            let Some(service) = probe.service.as_deref() else {
+                continue;
+            };
+            if matches!(service, "experience-v1" | "personal-schedule") {
+                continue;
+            }
+            let _ = fs::remove_file(&path);
+            let _ = fs::remove_file(cache_dir.join(format!(".{name}.lock")));
+            let _ = fs::remove_file(cache_dir.join(format!("{name}.lock")));
+        }
     }
 
     async fn finish_authenticated(&mut self, result: IdentitySessionResult) -> Result<(), String> {
@@ -30500,6 +30558,146 @@ mod semester_schedule_cache_sync_tests {
                 .as_ref()
                 .map(|s| s.payload.generated_at),
             Some(fresher_payload.generated_at)
+        );
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn schedule_editor_workspace_loads_from_disk_and_adopts_fresher_disk_schedule() {
+        let base = std::env::temp_dir().join(format!("thukit-raw-report-sync-{}", Uuid::new_v4()));
+        let username = "2023010003";
+        let semester = "2025-2026-2";
+        let stage = AcademicStage::Undergraduate;
+        let mut runtime = make_test_runtime(&base, username, semester, stage);
+
+        let now = Utc::now();
+        let tz = FixedOffset::east_opt(8 * 3600).unwrap();
+        let today = now.with_timezone(&tz).date_naive();
+        let monday =
+            today - chrono::Duration::days(i64::from(today.weekday().num_days_from_monday()));
+        let first_day = monday - chrono::Duration::days(14);
+        let last_day = monday + chrono::Duration::days(112);
+
+        let disk_v1 = make_schedule_payload(
+            username,
+            semester,
+            stage,
+            first_day,
+            last_day,
+            now - chrono::Duration::seconds(60),
+            "Disk Loaded Class",
+            now + chrono::Duration::days(1),
+        );
+        let disk_path =
+            academic_schedule_cache_path(&runtime.cache_path, username, semester, stage);
+        let disk_cache = JsonFileCache::<SemesterScheduleCachePayload>::new(
+            &disk_path,
+            SEMESTER_SCHEDULE_CACHE_SCHEMA_VERSION,
+            SEMESTER_SCHEDULE_CACHE_SERVICE,
+        );
+        disk_cache.write(&disk_v1).expect("write v1 disk schedule");
+
+        // 1. Memory is None -> raw_report loads from disk.
+        assert!(runtime.semester_schedule_snapshot.is_none());
+        let ws_from_disk = schedule_editor::workspace(&runtime, None)
+            .expect("workspace should load schedule from disk when memory is None");
+        assert_eq!(ws_from_disk.schedule.events.len(), 1);
+        assert_eq!(ws_from_disk.schedule.events[0].title, "Disk Loaded Class");
+
+        // 2. Stale memory snapshot vs strictly newer disk payload -> raw_report adopts disk.
+        runtime.semester_schedule_snapshot = Some(CampusRuntime::cache_snapshot(disk_v1));
+        let disk_v2 = make_schedule_payload(
+            username,
+            semester,
+            stage,
+            first_day,
+            last_day,
+            now - chrono::Duration::seconds(5),
+            "Fresher Disk Class",
+            now + chrono::Duration::days(1) + chrono::Duration::minutes(30),
+        );
+        disk_cache.write(&disk_v2).expect("write v2 disk schedule");
+
+        let ws_fresher = schedule_editor::workspace(&runtime, None)
+            .expect("workspace should adopt fresher disk payload over stale RAM");
+        assert_eq!(ws_fresher.schedule.events.len(), 1);
+        assert_eq!(ws_fresher.schedule.events[0].title, "Fresher Disk Class");
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn logout_clears_disposable_disk_caches_while_preserving_protected_files() {
+        let base = std::env::temp_dir().join(format!("thukit-logout-cleanup-{}", Uuid::new_v4()));
+        let username = "2023010004";
+        let semester = "2025-2026-2";
+        let stage = AcademicStage::Undergraduate;
+        let mut runtime = make_test_runtime(&base, username, semester, stage);
+
+        let cache_dir = runtime.cache_path.parent().expect("cache dir").to_path_buf();
+        fs::create_dir_all(&cache_dir).expect("create cache dir");
+
+        // Disposable JsonFileCache files that MUST be removed on logout.
+        let disposable_cache = cache_dir.join("cache-disposable.json");
+        let disposable_overview = cache_dir.join("thudo-overview-disposable.json");
+        let disposable_schedule = cache_dir.join("thudo-overview-abc-semester-schedule.json");
+        for (path, svc) in [
+            (&disposable_cache, "learn_courses"),
+            (&disposable_overview, "campus_overview"),
+            (&disposable_schedule, SEMESTER_SCHEDULE_CACHE_SERVICE),
+        ] {
+            let file_cache = JsonFileCache::<serde_json::Value>::new(path, 1, svc);
+            file_cache
+                .write(&serde_json::json!({ "ok": true }))
+                .expect("write disposable cache");
+        }
+
+        // Protected files that MUST NEVER be deleted on logout.
+        let experience_path = cache_dir.join("thudo-overview-experience.json");
+        JsonFileCache::<serde_json::Value>::new(&experience_path, 1, "experience-v1")
+            .write(&serde_json::json!({ "theme": "dark" }))
+            .expect("write experience-v1");
+        let personal_schedule_path = cache_dir.join("cache-personal-schedule.json");
+        JsonFileCache::<serde_json::Value>::new(&personal_schedule_path, 1, "personal-schedule")
+            .write(&serde_json::json!({ "owner": "scope" }))
+            .expect("write personal-schedule");
+        let schedule_edits_path = cache_dir.join("schedule_edits_2025_ug.json");
+        fs::write(&schedule_edits_path, b"{\"service\":\"other\"}").expect("write schedule_edits");
+        let fingerprint_path = cache_dir.join(".thudo-device-fingerprint");
+        fs::write(&fingerprint_path, b"fp-123").expect("write fingerprint");
+
+        runtime.logout().expect("logout should succeed");
+
+        assert!(!disposable_cache.exists(), "cache-*.json should be removed");
+        assert!(
+            !disposable_overview.exists(),
+            "thudo-overview-*.json should be removed"
+        );
+        assert!(
+            !disposable_schedule.exists(),
+            "*-semester-schedule.json should be removed"
+        );
+        assert!(
+            !cache_dir.join(".cache-disposable.json.lock").exists(),
+            "sibling .lock for disposable cache should be removed"
+        );
+
+        assert!(
+            experience_path.exists(),
+            "experience-v1 must be preserved on logout"
+        );
+        assert!(
+            personal_schedule_path.exists(),
+            "personal-schedule must be preserved on logout"
+        );
+        assert!(
+            schedule_edits_path.exists(),
+            "schedule_edits_* must be preserved on logout"
+        );
+        assert!(
+            fingerprint_path.exists(),
+            ".thudo-device-fingerprint must be preserved on logout"
         );
 
         let _ = fs::remove_dir_all(&base);

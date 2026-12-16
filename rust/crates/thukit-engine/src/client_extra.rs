@@ -208,6 +208,7 @@ impl Client {
     pub fn campus_bus(&mut self) -> CampusBusClient<'_> {
         CampusBusClient {
             runtime: &mut self.runtime,
+            service_cache: &self.service_cache,
         }
     }
 
@@ -1433,6 +1434,7 @@ impl SportsVenueClient<'_> {
 /// Client for campus shuttle timetables and surrounding public transit.
 pub struct CampusBusClient<'client> {
     runtime: &'client mut CampusRuntime,
+    service_cache: &'client crate::service_cache::ServiceCache,
 }
 
 impl CampusBusClient<'_> {
@@ -1445,19 +1447,38 @@ impl CampusBusClient<'_> {
         .map_err(map_campus_bus_error)
     }
 
-    /// Fetches live campus shuttle and surrounding transit info from official pages.
+    /// Fetches live campus shuttle and surrounding transit info from official pages
+    /// (cached via [`crate::service_cache::ServiceCache`] with the 12-hour `LongPersistent` tier).
     pub async fn live_info(&mut self) -> Result<CampusBusSnapshot, Error> {
-        self.adapter()?
-            .fetch_live_info()
+        let adapter = self.adapter()?;
+        self.service_cache
+            .read_with_policy(
+                &crate::service_cache::CacheScope::Public,
+                "campus_bus:info",
+                crate::client_cached::cache_tiers::CAMPUS_BUS,
+                crate::read::ReadPolicy::PreferFreshCache,
+                || async move {
+                    adapter
+                        .fetch_live_info()
+                        .await
+                        .map_err(map_campus_bus_error)
+                },
+            )
             .await
-            .map_err(map_campus_bus_error)
+            .map(|result| result.into_parts().0)
+            .map_err(|err| match err {
+                crate::service_cache::CacheReadError::Live(e) => e,
+                crate::service_cache::CacheReadError::CacheMiss => {
+                    Error::new(Service::ServiceHall, ErrorCode::Internal)
+                }
+            })
     }
 
     /// Fetches live campus shuttle info, falling back to the built-in snapshot if
     /// the network request fails.
     pub async fn live_or_fallback(&mut self) -> CampusBusSnapshot {
-        match self.adapter() {
-            Ok(adapter) => adapter.fetch_live_or_fallback().await,
+        match self.live_info().await {
+            Ok(snapshot) => snapshot,
             Err(_) => builtin_campus_bus_snapshot(),
         }
     }

@@ -12,7 +12,7 @@ use std::{
     fmt, fs,
     path::{Path, PathBuf},
     sync::{Arc, RwLock},
-    time::Duration,
+    time::{Duration, SystemTime},
 };
 
 use chrono::{DateTime, Utc};
@@ -104,10 +104,37 @@ impl<E: std::error::Error + 'static> std::error::Error for CacheReadError<E> {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct DiskFileStamp {
+    modified: Option<SystemTime>,
+    len: u64,
+    #[cfg(unix)]
+    ino: u64,
+}
+
+impl DiskFileStamp {
+    fn from_metadata(meta: &fs::Metadata) -> Self {
+        #[cfg(unix)]
+        use std::os::unix::fs::MetadataExt as _;
+
+        Self {
+            modified: meta.modified().ok(),
+            len: meta.len(),
+            #[cfg(unix)]
+            ino: meta.ino(),
+        }
+    }
+
+    fn of_path(path: &Path) -> Option<Self> {
+        fs::metadata(path).ok().as_ref().map(Self::from_metadata)
+    }
+}
+
 #[derive(Debug, Clone)]
 struct MemoryCacheRecord {
     payload_bytes: Vec<u8>,
     saved_at: DateTime<Utc>,
+    disk_stamp: Option<DiskFileStamp>,
 }
 
 /// Wrapper persisted inside [`JsonFileCache`] so that even empty collections,
@@ -160,7 +187,9 @@ impl ServiceCache {
     }
 
     /// Reads a cached value from L1 memory, falling back to L2 disk for
-    /// persistent tiers (promoting L2 hits into L1).
+    /// persistent tiers (promoting L2 hits into L1). When an L1 hit exists for
+    /// a persistent tier and the L2 file on disk has changed, compares `saved_at`
+    /// and adopts the L2 entry if it is strictly newer.
     pub fn read_cached<T: DeserializeOwned + Serialize + Clone>(
         &self,
         scope: &CacheScope,
@@ -179,77 +208,122 @@ impl ServiceCache {
             guard.get(&(scope.clone(), key.to_owned())).cloned()
         };
 
-        if let Some(record) = memory_hit
-            && let Ok(value) = serde_json::from_slice::<T>(&record.payload_bytes)
-        {
-            let freshness = compute_freshness(record.saved_at, ttl);
-            let metadata = ReadMetadata::new(
-                ReadSource::MemoryCache,
-                freshness,
-                record.saved_at,
-                ReadCoverage::Complete,
-                None,
-            );
-            return Some(ReadResult::new(value, metadata));
+        let memory_candidate = memory_hit.and_then(|record| {
+            serde_json::from_slice::<T>(&record.payload_bytes)
+                .ok()
+                .map(|value| (record, value))
+        });
+
+        let disk_path_and_stamp = if tier.is_persistent() {
+            self.inner.directory.as_ref().and_then(|root| {
+                let path = entry_file_path(root, scope, key);
+                DiskFileStamp::of_path(&path).map(|stamp| (path, stamp))
+            })
+        } else {
+            None
+        };
+
+        if let Some((record, value)) = &memory_candidate {
+            let disk_changed = disk_path_and_stamp
+                .as_ref()
+                .is_some_and(|(_, stamp)| record.disk_stamp != Some(*stamp));
+            if !disk_changed {
+                let freshness = compute_freshness(record.saved_at, ttl);
+                let metadata = ReadMetadata::new(
+                    ReadSource::MemoryCache,
+                    freshness,
+                    record.saved_at,
+                    ReadCoverage::Complete,
+                    None,
+                );
+                return Some(ReadResult::new(value.clone(), metadata));
+            }
         }
 
         // 2. Check L2 persistent disk cache if eligible and configured.
-        if !tier.is_persistent() {
-            return None;
-        }
-        let root = self.inner.directory.as_ref()?;
-        let path = entry_file_path(root, scope, key);
-        if !path.exists() {
-            return None;
-        }
+        let disk_candidate = disk_path_and_stamp.and_then(|(path, disk_stamp)| {
+            let file_cache = JsonFileCache::<DiskCacheRecord>::new(
+                &path,
+                DISK_CACHE_SCHEMA_VERSION,
+                DISK_CACHE_SERVICE,
+            );
+            let envelope = match file_cache.read() {
+                Ok(Some(envelope)) => envelope,
+                Ok(None) => return None,
+                Err(err) => {
+                    tracing::warn!(
+                        target: "thukit::storage",
+                        event = "service_cache_disk_read_failed",
+                        error = %err,
+                    );
+                    return None;
+                }
+            };
 
-        let file_cache =
-            JsonFileCache::<DiskCacheRecord>::new(&path, DISK_CACHE_SCHEMA_VERSION, DISK_CACHE_SERVICE);
-        let envelope = match file_cache.read() {
-            Ok(Some(envelope)) => envelope,
-            Ok(None) => return None,
-            Err(err) => {
-                tracing::warn!(
-                    target: "thukit::storage",
-                    event = "service_cache_disk_read_failed",
-                    error = %err,
-                );
+            let record = envelope.payload;
+            if record.scope_id != scope.hashed_id() || record.key != key {
                 return None;
             }
-        };
 
-        let record = envelope.payload;
-        if record.scope_id != scope.hashed_id() || record.key != key {
-            return None;
+            let value: T = serde_json::from_value(record.payload).ok()?;
+            Some((record.saved_at, value, disk_stamp))
+        });
+
+        match (memory_candidate, disk_candidate) {
+            (Some((mem_record, mem_value)), Some((disk_saved_at, _disk_value, _disk_stamp)))
+                if disk_saved_at <= mem_record.saved_at =>
+            {
+                let freshness = compute_freshness(mem_record.saved_at, ttl);
+                let metadata = ReadMetadata::new(
+                    ReadSource::MemoryCache,
+                    freshness,
+                    mem_record.saved_at,
+                    ReadCoverage::Complete,
+                    None,
+                );
+                Some(ReadResult::new(mem_value, metadata))
+            }
+            (_, Some((disk_saved_at, disk_value, disk_stamp))) => {
+                // Promote fresher L2 hit into L1 memory cache.
+                if let Ok(payload_bytes) = serde_json::to_vec(&disk_value) {
+                    let mut guard = self
+                        .inner
+                        .memory
+                        .write()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    guard.insert(
+                        (scope.clone(), key.to_owned()),
+                        MemoryCacheRecord {
+                            payload_bytes,
+                            saved_at: disk_saved_at,
+                            disk_stamp: Some(disk_stamp),
+                        },
+                    );
+                }
+
+                let freshness = compute_freshness(disk_saved_at, ttl);
+                let metadata = ReadMetadata::new(
+                    ReadSource::PersistentCache,
+                    freshness,
+                    disk_saved_at,
+                    ReadCoverage::Complete,
+                    None,
+                );
+                Some(ReadResult::new(disk_value, metadata))
+            }
+            (Some((mem_record, mem_value)), None) => {
+                let freshness = compute_freshness(mem_record.saved_at, ttl);
+                let metadata = ReadMetadata::new(
+                    ReadSource::MemoryCache,
+                    freshness,
+                    mem_record.saved_at,
+                    ReadCoverage::Complete,
+                    None,
+                );
+                Some(ReadResult::new(mem_value, metadata))
+            }
+            (None, None) => None,
         }
-
-        let value: T = serde_json::from_value(record.payload).ok()?;
-
-        // Promote L2 hit into L1 memory cache.
-        if let Ok(payload_bytes) = serde_json::to_vec(&value) {
-            let mut guard = self
-                .inner
-                .memory
-                .write()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            guard.insert(
-                (scope.clone(), key.to_owned()),
-                MemoryCacheRecord {
-                    payload_bytes,
-                    saved_at: record.saved_at,
-                },
-            );
-        }
-
-        let freshness = compute_freshness(record.saved_at, ttl);
-        let metadata = ReadMetadata::new(
-            ReadSource::PersistentCache,
-            freshness,
-            record.saved_at,
-            ReadCoverage::Complete,
-            None,
-        );
-        Some(ReadResult::new(value, metadata))
     }
 
     /// Writes a live value into L1 memory and, for persistent tiers when a
@@ -274,21 +348,7 @@ impl ServiceCache {
             return metadata;
         }
 
-        if let Ok(payload_bytes) = serde_json::to_vec(value) {
-            let mut guard = self
-                .inner
-                .memory
-                .write()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            guard.insert(
-                (scope.clone(), key.to_owned()),
-                MemoryCacheRecord {
-                    payload_bytes,
-                    saved_at: now,
-                },
-            );
-        }
-
+        let mut disk_stamp = None;
         if tier.is_persistent()
             && let Some(root) = self.inner.directory.as_ref()
             && let Ok(payload) = serde_json::to_value(value)
@@ -305,13 +365,34 @@ impl ServiceCache {
                 saved_at: now,
                 payload,
             };
-            if let Err(err) = file_cache.write(record) {
-                tracing::warn!(
-                    target: "thukit::storage",
-                    event = "service_cache_disk_write_failed",
-                    error = %err,
-                );
+            match file_cache.write(record) {
+                Ok(()) => {
+                    disk_stamp = DiskFileStamp::of_path(&path);
+                }
+                Err(err) => {
+                    tracing::warn!(
+                        target: "thukit::storage",
+                        event = "service_cache_disk_write_failed",
+                        error = %err,
+                    );
+                }
             }
+        }
+
+        if let Ok(payload_bytes) = serde_json::to_vec(value) {
+            let mut guard = self
+                .inner
+                .memory
+                .write()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            guard.insert(
+                (scope.clone(), key.to_owned()),
+                MemoryCacheRecord {
+                    payload_bytes,
+                    saved_at: now,
+                    disk_stamp,
+                },
+            );
         }
 
         metadata
@@ -1119,6 +1200,50 @@ mod tests {
             cold.read_cached::<SamplePayload>(&CacheScope::Account("alice".into()), "card", tier)
                 .is_none()
         );
+    }
+
+    #[test]
+    fn read_cached_adopts_fresher_l2_write_from_another_handle_over_l1() {
+        let dir = TempCacheDir::new("cross_handle_l2_sync");
+        let handle_a = ServiceCache::with_directory(dir.path());
+        let handle_b = ServiceCache::with_directory(dir.path());
+        let scope = CacheScope::Account("alice".into());
+        let tier = CacheTier::MediumPersistent(Duration::from_secs(300));
+
+        let v1 = SamplePayload {
+            title: "v1".into(),
+            count: 1,
+        };
+        let v2 = SamplePayload {
+            title: "v2".into(),
+            count: 2,
+        };
+
+        // Handle A writes v1 into both L1 and L2.
+        handle_a.write_cached(&scope, "courses", tier, &v1);
+        let first_read = handle_a
+            .read_cached::<SamplePayload>(&scope, "courses", tier)
+            .expect("handle A should hit L1 for v1");
+        assert_eq!(first_read.data(), &v1);
+        assert_eq!(first_read.metadata().source(), ReadSource::MemoryCache);
+
+        // Ensure strictly newer timestamp on L2 write from Handle B.
+        std::thread::sleep(Duration::from_millis(5));
+        handle_b.write_cached(&scope, "courses", tier, &v2);
+
+        // Handle A must notice the newer L2 file and adopt v2 (updating its L1).
+        let synced_read = handle_a
+            .read_cached::<SamplePayload>(&scope, "courses", tier)
+            .expect("handle A should adopt fresher v2 from L2");
+        assert_eq!(synced_read.data(), &v2);
+        assert_eq!(synced_read.metadata().source(), ReadSource::PersistentCache);
+
+        // Subsequent read on Handle A hits L1 with v2 without re-reading L2.
+        let cached_read = handle_a
+            .read_cached::<SamplePayload>(&scope, "courses", tier)
+            .expect("handle A should now serve v2 from L1");
+        assert_eq!(cached_read.data(), &v2);
+        assert_eq!(cached_read.metadata().source(), ReadSource::MemoryCache);
     }
 
     #[test]

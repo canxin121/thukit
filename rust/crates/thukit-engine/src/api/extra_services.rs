@@ -205,6 +205,8 @@ pub struct LearnIcsEventInputDto {
     pub reminder_minutes_before: Option<u32>,
 }
 
+const EXTRA_DTO_KEY_PREFIX: &str = "extra_dto:";
+
 async fn read_cached_or_live<T, F, Fut>(
     key: &str,
     tier: CacheTier,
@@ -216,8 +218,19 @@ where
     F: FnOnce() -> Fut,
     Fut: std::future::Future<Output = Result<T, String>>,
 {
+    let namespaced_key = if key.starts_with(EXTRA_DTO_KEY_PREFIX) {
+        key.to_owned()
+    } else {
+        format!("{EXTRA_DTO_KEY_PREFIX}{key}")
+    };
     match extra_cache()
-        .read_with_policy(&CacheScope::Public, key, tier, policy.into(), fetch)
+        .read_with_policy(
+            &CacheScope::Public,
+            &namespaced_key,
+            tier,
+            policy.into(),
+            fetch,
+        )
         .await
     {
         Ok(res) => {
@@ -320,7 +333,7 @@ pub async fn fetch_library_traffic_with_policy(
     policy: ExtraReadPolicy,
 ) -> Result<Option<LibraryTrafficResponseDto>, String> {
     let out = read_cached_or_live(
-        "library_traffic:snapshot",
+        "extra_dto:library_traffic:snapshot",
         cache_tiers::LIBRARY_TRAFFIC,
         policy,
         || async move {
@@ -352,7 +365,7 @@ pub async fn fetch_library_traffic() -> Result<LibraryTrafficDto, String> {
 /// Loads available search scopes from Shuimu Discover (long persistent cache).
 pub async fn fetch_discover_lib_scopes() -> Result<Vec<DiscoverScopeDto>, String> {
     let out = read_cached_or_live(
-        "discover_lib:scopes",
+        "extra_dto:discover_lib:scopes",
         cache_tiers::DISCOVER_LIB_SCOPES,
         ExtraReadPolicy::PreferFreshCache,
         || async move {
@@ -393,7 +406,7 @@ pub async fn search_discover_lib_with_policy(
         scope.trim().to_owned()
     };
     let key = format!(
-        "discover_lib:search:{}:{}:{}:{}",
+        "extra_dto:discover_lib:search:{}:{}:{}:{}",
         eff_scope,
         page.max(1),
         size,
@@ -463,7 +476,7 @@ pub async fn fetch_cloud_server_info_with_policy(
     policy: ExtraReadPolicy,
 ) -> Result<Option<CloudServerInfoResponseDto>, String> {
     let out = read_cached_or_live(
-        "cloud:server_info",
+        "extra_dto:cloud:server_info",
         cache_tiers::CLOUD,
         policy,
         || async move {
@@ -500,7 +513,7 @@ pub async fn fetch_campus_bus_info_with_policy(
     policy: ExtraReadPolicy,
 ) -> Result<Option<CampusBusResponseDto>, String> {
     let out = read_cached_or_live(
-        "campus_bus:info",
+        "extra_dto:campus_bus:info",
         cache_tiers::CAMPUS_BUS,
         policy,
         || async move {
@@ -583,4 +596,111 @@ pub fn build_learn_ics_calendar(
         cal.add_event(built);
     }
     Ok(cal.to_ics_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cloud_read::CloudServerInfo;
+    use crate::discover_lib_read::DiscoverScope;
+    use uuid::Uuid;
+
+    #[tokio::test]
+    async fn extra_dto_keys_do_not_collide_with_client_service_cache_keys() {
+        let dir = std::env::temp_dir().join(format!("thukit_extra_cache_ns_{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("create temp dir");
+
+        let client_cache = ServiceCache::with_directory(dir.clone());
+        let client_scopes = vec![DiscoverScope {
+            scope_id: "default_scope".to_owned(),
+            tab: "All".to_owned(),
+            types: String::new(),
+            locations: String::new(),
+        }];
+        let client_cloud = CloudServerInfo {
+            version: "11.0.0".to_owned(),
+            features: vec!["seafile-basic".to_owned()],
+            encrypted_library_version: None,
+        };
+        client_cache.write_cached(
+            &CacheScope::Public,
+            "discover_lib:scopes",
+            cache_tiers::DISCOVER_LIB_SCOPES,
+            &client_scopes,
+        );
+        client_cache.write_cached(
+            &CacheScope::Public,
+            "cloud:server_info",
+            cache_tiers::CLOUD,
+            &client_cloud,
+        );
+
+        // Write DTO values into the same directory via extra_services' namespaced keys.
+        let extra = ServiceCache::with_directory(dir.clone());
+        let dto_scopes = vec![DiscoverScopeDto {
+            code: "books".to_owned(),
+            name: "Books".to_owned(),
+        }];
+        let dto_cloud = CloudServerInfoDto {
+            version: "12.0.0".to_owned(),
+            features: vec!["dto-feature".to_owned()],
+        };
+        extra.write_cached(
+            &CacheScope::Public,
+            "extra_dto:discover_lib:scopes",
+            cache_tiers::DISCOVER_LIB_SCOPES,
+            &dto_scopes,
+        );
+        extra.write_cached(
+            &CacheScope::Public,
+            "extra_dto:cloud:server_info",
+            cache_tiers::CLOUD,
+            &dto_cloud,
+        );
+
+        // Cold reads of both schemas from the shared directory must succeed cleanly.
+        let cold = ServiceCache::with_directory(dir.clone());
+        assert_eq!(
+            cold.read_cached::<Vec<DiscoverScope>>(
+                &CacheScope::Public,
+                "discover_lib:scopes",
+                cache_tiers::DISCOVER_LIB_SCOPES,
+            )
+            .expect("client discover scopes intact")
+            .data(),
+            &client_scopes
+        );
+        assert_eq!(
+            cold.read_cached::<Vec<DiscoverScopeDto>>(
+                &CacheScope::Public,
+                "extra_dto:discover_lib:scopes",
+                cache_tiers::DISCOVER_LIB_SCOPES,
+            )
+            .expect("extra dto discover scopes intact")
+            .data(),
+            &dto_scopes
+        );
+        assert_eq!(
+            cold.read_cached::<CloudServerInfo>(
+                &CacheScope::Public,
+                "cloud:server_info",
+                cache_tiers::CLOUD,
+            )
+            .expect("client cloud server info intact")
+            .data(),
+            &client_cloud
+        );
+        assert_eq!(
+            cold.read_cached::<CloudServerInfoDto>(
+                &CacheScope::Public,
+                "extra_dto:cloud:server_info",
+                cache_tiers::CLOUD,
+            )
+            .expect("extra dto cloud server info intact")
+            .data(),
+            &dto_cloud
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

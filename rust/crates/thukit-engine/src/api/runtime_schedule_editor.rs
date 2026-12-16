@@ -235,18 +235,79 @@ pub(super) fn apply(
 }
 
 fn raw_report(runtime: &CampusRuntime) -> Result<CampusSemesterScheduleDto, String> {
-    let snapshot = runtime
+    let Some(user) = runtime.cache_user_for_read()? else {
+        if runtime.semester_schedule_snapshot.is_none() {
+            return Err("请先加载当前学期课表".into());
+        }
+        return Err("登录后编辑个人课表".into());
+    };
+    let account_scope = cache_account_scope(&user.username);
+    let configured_semester = runtime.semester.trim();
+    let semester_filter =
+        if configured_semester.is_empty() || configured_semester == AUTO_SEMESTER {
+            None
+        } else {
+            Some(configured_semester)
+        };
+    let memory_snapshot = runtime
         .semester_schedule_snapshot
         .as_ref()
-        .ok_or("请先加载当前学期课表")?;
-    let user = runtime.cache_user_for_read()?.ok_or("登录后编辑个人课表")?;
-    if snapshot.payload.account_scope != cache_account_scope(&user.username)
-        || snapshot.payload.semester != runtime.semester
-        || snapshot.payload.stage != runtime.stage
-    {
-        return Err("课表账号或学期已变化，请重新加载".into());
-    }
-    runtime.map_semester_schedule_snapshot_raw(snapshot)
+        .filter(|snapshot| {
+            snapshot.payload.account_scope == account_scope
+                && semester_filter.is_none_or(|semester| snapshot.payload.semester == semester)
+                && snapshot.payload.stage == runtime.stage
+        })
+        .cloned();
+    let disk_snapshot = semester_filter
+        .and_then(|semester| {
+            let cache = JsonFileCache::<SemesterScheduleCachePayload>::new(
+                academic_schedule_cache_path(
+                    &runtime.cache_path,
+                    &user.username,
+                    semester,
+                    runtime.stage,
+                ),
+                SEMESTER_SCHEDULE_CACHE_SCHEMA_VERSION,
+                SEMESTER_SCHEDULE_CACHE_SERVICE,
+            );
+            cache
+                .read()
+                .ok()
+                .flatten()
+                .filter(|envelope| {
+                    envelope.payload.account_scope == account_scope
+                        && envelope.payload.semester == semester
+                        && envelope.payload.stage == runtime.stage
+                })
+                .map(|envelope| CampusRuntime::cache_snapshot(envelope.payload))
+        })
+        .or_else(|| {
+            find_semester_schedule_cache(
+                &runtime.cache_path,
+                &user.username,
+                runtime.stage,
+                semester_filter,
+            )
+            .map(|candidate| CampusRuntime::cache_snapshot(candidate.payload))
+        });
+    let snapshot = match (memory_snapshot, disk_snapshot) {
+        (Some(mem), Some(disk)) => {
+            if disk.payload.generated_at > mem.payload.generated_at {
+                disk
+            } else {
+                mem
+            }
+        }
+        (Some(mem), None) => mem,
+        (None, Some(disk)) => disk,
+        (None, None) => {
+            if runtime.semester_schedule_snapshot.is_some() {
+                return Err("课表账号或学期已变化，请重新加载".into());
+            }
+            return Err("请先加载当前学期课表".into());
+        }
+    };
+    runtime.map_semester_schedule_snapshot_raw(&snapshot)
 }
 
 fn courses(runtime: &CampusRuntime, report: &CampusSemesterScheduleDto) -> Vec<LearnCourseDto> {
