@@ -1744,16 +1744,6 @@ class InfoPortalClient {
         ),
       );
 
-  /// Loads portal search suggestions.
-  Future<PortalSearchSuggestions> searchSuggestions({String? query}) async {
-    final raw = await _sdkCall(
-      () => _handle.infoSearchSuggestionsJson(query: query),
-    );
-    return PortalSearchSuggestions.fromJson(
-      jsonDecode(raw) as Map<String, dynamic>,
-    );
-  }
-
   /// Loads department service guide units (`xjgfwcx`).
   Future<List<DepartmentGuideUnit>> departmentGuideUnits() async {
     final raw = await _sdkCall(() => _handle.departmentGuideUnitsJson());
@@ -1929,11 +1919,6 @@ class InfoPortalClient {
   Future<List<String>> portalSelfFavoriteAppIds() =>
       _sdkCall(() => _handle.infoPortalSelfFavoriteAppIds());
 
-  /// Likes or unlikes a portal app.
-  Future<void> setPortalAppLike(String yyfwId, {required bool liked}) =>
-      _sdkCall(
-        () => _handle.setInfoPortalAppLike(yyfwId: yyfwId, liked: liked),
-      );
 
   /// Loads unified portal search result counts across categories.
   Future<PortalUnifiedSearchCounts> unifiedSearchCounts(String keyword) async {
@@ -1961,16 +1946,6 @@ class InfoPortalClient {
     return PortalUnifiedSearchPage.fromJson(
       jsonDecode(raw) as Map<String, dynamic>,
     );
-  }
-
-  /// Loads department service guide items for one unit code.
-  Future<List<DepartmentServiceItem>> departmentServiceItems(
-    String unitCode,
-  ) async {
-    final raw = await _sdkCall(
-      () => _handle.infoDepartmentServiceItemsJson(unitCode: unitCode),
-    );
-    return _decodeList(jsonDecode(raw), DepartmentServiceItem.fromJson);
   }
 
   /// Searches department service guide items by keyword.
@@ -2093,14 +2068,6 @@ class InfoPortalClient {
     return _decodeList(jsonDecode(raw), InfoServiceHallItem.fromJson);
   }
 
-  /// Loads the user's recent portal search history (`getSearchData`).
-  Future<InfoPortalSearchHistory> portalSearchHistory() async {
-    final raw = await _sdkCall(() => _handle.infoPortalSearchHistoryJson());
-    return InfoPortalSearchHistory.fromJson(
-      jsonDecode(raw) as Map<String, dynamic>,
-    );
-  }
-
   /// Loads the portal app category & responsible department filter tree (`getYwlbAndFzbm?sbsp=p`).
   Future<InfoPortalFilterTree> portalFilterTree() async {
     final raw = await _sdkCall(() => _handle.infoPortalFilterTreeJson());
@@ -2195,12 +2162,6 @@ class InfoPortalClient {
     return _decodeList(jsonDecode(raw), InfoEventItem.fromJson);
   }
 
-  /// Loads recommended INFO portal apps.
-  Future<List<PortalAppEntry>> recommendedApps() async {
-    final raw = await _sdkCall(() => _handle.infoRecommendedAppsJson());
-    return _decodeList(jsonDecode(raw), PortalAppEntry.fromJson);
-  }
-
   /// Loads hot/popular INFO portal apps.
   Future<List<PortalAppEntry>> hotApps() async {
     final raw = await _sdkCall(() => _handle.infoHotAppsJson());
@@ -2258,30 +2219,6 @@ class InfoPortalClient {
   Future<List<InfoWorkbenchApp>> commonServicesList() async {
     final raw = await _sdkCall(() => _handle.infoCommonServicesListJson());
     return _decodeList(jsonDecode(raw), InfoWorkbenchApp.fromJson);
-  }
-
-  /// Loads INFO department sub-site overview info (`code`).
-  Future<Map<String, dynamic>> departmentInfo(String code) async {
-    final raw = await _sdkCall(
-      () => _handle.infoDepartmentInfoJson(code: code),
-    );
-    return _decodeJsonMap(jsonDecode(raw));
-  }
-
-  /// Loads INFO department sub-site banner rotations (`code`).
-  Future<List<Map<String, dynamic>>> departmentRotations(String code) async {
-    final raw = await _sdkCall(
-      () => _handle.infoDepartmentRotationsJson(code: code),
-    );
-    return _decodeJsonMapList(jsonDecode(raw));
-  }
-
-  /// Loads INFO department sub-site news/service columns (`dwh`).
-  Future<List<Map<String, dynamic>>> departmentColumns(String dwh) async {
-    final raw = await _sdkCall(
-      () => _handle.infoDepartmentColumnsJson(dwh: dwh),
-    );
-    return _decodeJsonMapList(jsonDecode(raw));
   }
 
   /// Checks whether a department (`code`) is favorited on INFO.
@@ -2428,11 +2365,6 @@ class InfoPortalClient {
       contentType: dto.contentType,
       bytes: dto.bytes,
     );
-  }
-
-  /// Resolves a service hall department short/full name (`queryDwmc/{dwh}`).
-  Future<String> serviceDepartmentName(String dwh) async {
-    return _sdkCall(() => _handle.infoServiceDepartmentName(dwh: dwh));
   }
 
   /// Edits an existing INFO subscription condition (`editSubscribeCondition`).
@@ -2689,19 +2621,6 @@ class InfoPortalClient {
     return _decodeList(jsonDecode(raw), PortalAppCategoryGroup.fromJson);
   }
 
-  /// Records a service hall detail view log entry.
-  Future<void> recordServiceHallDetailLog(
-    String sxid, {
-    String? url,
-    String? reqtype,
-  }) =>
-      _sdkCall(
-        () => _handle.infoServiceHallRecordDetailLog(
-          sxid: sxid,
-          url: url,
-          reqtype: reqtype,
-        ),
-      );
 
   /// Resolves online launch / roaming details for a service hall app (`yyfwId`).
   Future<InfoServiceHallOnlineLaunch> resolveServiceHallOnlineLaunch(
@@ -2776,16 +2695,6 @@ class InfoPortalClient {
     return InfoEventWriteResult.fromJson(_decodeJsonMap(jsonDecode(raw)));
   }
 
-  /// Loads student news main columns (`lmids`).
-  Future<List<InfoNewsColumnItem>> studentMainColumns(
-    List<String> lmids,
-  ) async {
-    final raw = await _sdkCall(
-      () => _handle.infoStudentMainColumnsJson(lmids: lmids),
-    );
-    return _decodeList(jsonDecode(raw), InfoNewsColumnItem.fromJson);
-  }
-
   /// Loads student news right-rail sections for a column (`lmid`).
   Future<List<InfoNewsStudentRightItem>> studentRightSections(
     String lmid,
@@ -2804,16 +2713,6 @@ class InfoPortalClient {
       () => _handle.infoSubscribeDepartmentsByColumnJson(lmid: lmid),
     );
     return _decodeList(jsonDecode(raw), InfoNewsDepartmentOption.fromJson);
-  }
-
-  /// Loads subscribable news columns for a given department (`dwh`).
-  Future<List<InfoNewsColumnItem>> subscribeColumnsByDepartment(
-    String dwh,
-  ) async {
-    final raw = await _sdkCall(
-      () => _handle.infoSubscribeColumnsByDepartmentJson(dwh: dwh),
-    );
-    return _decodeList(jsonDecode(raw), InfoNewsColumnItem.fromJson);
   }
 
   /// Submits feedback on an INFO AI translation.
@@ -2875,58 +2774,6 @@ class InfoPortalClient {
     );
   }
 
-  /// Loads unified search aggregate hit counts across all scopes.
-  Future<InfoSearchAllSumSize> searchAllSumSize(InfoSearchQuery query) async {
-    final raw = await _sdkCall(
-      () => _handle.infoSearchAllSumSizeJson(
-        keyword: query.keyword,
-        matchExact: query.matchExact,
-        searchType: query.searchType,
-        sortByTime: query.sortByTime,
-        departmentName: query.departmentName,
-        departmentCode: query.departmentCode,
-        currentPage: query.currentPage,
-      ),
-    );
-    return InfoSearchAllSumSize.fromJson(_decodeJsonMap(jsonDecode(raw)));
-  }
-
-  /// Loads unified search facet buckets for personal scope types.
-  Future<List<InfoSearchFacetBucket>> searchFacetsPersonalTypes(
-    InfoSearchQuery query,
-  ) async {
-    final raw = await _sdkCall(
-      () => _handle.infoSearchFacetsPersonalTypesJson(
-        keyword: query.keyword,
-        matchExact: query.matchExact,
-        searchType: query.searchType,
-        sortByTime: query.sortByTime,
-        departmentName: query.departmentName,
-        departmentCode: query.departmentCode,
-        currentPage: query.currentPage,
-      ),
-    );
-    return _decodeList(jsonDecode(raw), InfoSearchFacetBucket.fromJson);
-  }
-
-  /// Loads unified search facet buckets for personal scope departments.
-  Future<List<InfoSearchFacetBucket>> searchFacetsPersonalDepartments(
-    InfoSearchQuery query,
-  ) async {
-    final raw = await _sdkCall(
-      () => _handle.infoSearchFacetsPersonalDepartmentsJson(
-        keyword: query.keyword,
-        matchExact: query.matchExact,
-        searchType: query.searchType,
-        sortByTime: query.sortByTime,
-        departmentName: query.departmentName,
-        departmentCode: query.departmentCode,
-        currentPage: query.currentPage,
-      ),
-    );
-    return _decodeList(jsonDecode(raw), InfoSearchFacetBucket.fromJson);
-  }
-
   /// Sets the INFO portal homepage preference (`'my_workbench'`/`'wdgzt'`, `'student_services'`/`'xsyyfw'`, `'default'`/`'1'`, or custom).
   Future<void> setHomepagePreference(String homepage) =>
       _sdkCall(() => _handle.infoSetHomepagePreference(homepage: homepage));
@@ -2941,14 +2788,6 @@ class InfoPortalClient {
       ),
     );
     return DepartmentRouteResolution.fromJson(_decodeJsonMap(jsonDecode(raw)));
-  }
-
-  /// Loads a department sub-site template (`code`).
-  Future<DepartmentTemplate> departmentTemplate(String code) async {
-    final raw = await _sdkCall(
-      () => _handle.infoDepartmentTemplateJson(code: code),
-    );
-    return DepartmentTemplate.fromJson(_decodeJsonMap(jsonDecode(raw)));
   }
 
   /// Loads department sub-site sidebar links for article IDs (`xxids`).
@@ -2977,26 +2816,6 @@ class InfoPortalClient {
       ),
     );
     return _decodeList(jsonDecode(raw), DepartmentColumnArticle.fromJson);
-  }
-
-  /// Loads a paginated department sub-site news list.
-  Future<DepartmentNewsPage> departmentNewsPage(
-    String code, {
-    String? lmid,
-    int currentPage = 1,
-    int length = 20,
-    String? xxflid,
-  }) async {
-    final raw = await _sdkCall(
-      () => _handle.infoDepartmentNewsPageJson(
-        code: code,
-        lmid: lmid,
-        currentPage: currentPage,
-        length: length,
-        xxflid: xxflid,
-      ),
-    );
-    return DepartmentNewsPage.fromJson(_decodeJsonMap(jsonDecode(raw)));
   }
 
   /// Loads a paginated department sub-site apps list.

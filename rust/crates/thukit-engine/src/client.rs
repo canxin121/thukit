@@ -2364,30 +2364,12 @@ impl BankClient<'_> {
             .map_err(|_| bank_payment_failure(self.runtime))
     }
 
-    /// Reads stipend and financial aid disbursement records (`奖助学金/酬金查询`).
-    pub async fn stipend_aid_query(&mut self) -> Result<crate::bank_read::StipendAidInfo, Error> {
-        self.runtime
-            .load_stipend_aid_query()
-            .await
-            .map_err(|_| bank_payment_failure(self.runtime))
-    }
-
     /// Reads graduate income summary (`研究生收入汇总`).
     pub async fn graduate_income_summary(
         &mut self,
     ) -> Result<crate::bank_read::GraduateIncomeSummary, Error> {
         self.runtime
             .load_graduate_income_summary()
-            .await
-            .map_err(|_| bank_payment_failure(self.runtime))
-    }
-
-    /// Reads medical insurance enrollment and reimbursement info (`医保信息查询`).
-    pub async fn medical_insurance_info(
-        &mut self,
-    ) -> Result<crate::bank_read::MedicalInsuranceInfo, Error> {
-        self.runtime
-            .load_medical_insurance_info()
             .await
             .map_err(|_| bank_payment_failure(self.runtime))
     }

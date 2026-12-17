@@ -1341,7 +1341,7 @@ pub const CANONICAL_WEBVIEW_ENTRIES: &[CampusWebViewEntry] = &[
         display_name: "奖助学金申请",
         display_name_key: "webview.academic.scholarship_aid_apply",
         category: ServiceCategory::Academic,
-        url: "https://sa.tsinghua.edu.cn/",
+        url: "https://sa.tsinghua.edu.cn/f/main",
     },
     CampusWebViewEntry {
         flow: CampusWebViewFlow::FinanceReimbursement,

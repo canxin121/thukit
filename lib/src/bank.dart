@@ -230,21 +230,9 @@ class BankClient {
     return _decodeJsonMap(jsonDecode(raw));
   }
 
-  /// Reads stipend and financial aid disbursement records (`奖助学金/酬金查询`).
-  Future<Map<String, dynamic>> stipendAidQuery() async {
-    final raw = await _sdkCall(() => _handle.bankStipendAidQueryJson());
-    return _decodeJsonMap(jsonDecode(raw));
-  }
-
   /// Reads graduate income summary (`研究生收入汇总`).
   Future<Map<String, dynamic>> graduateIncomeSummary() async {
     final raw = await _sdkCall(() => _handle.bankGraduateIncomeSummaryJson());
-    return _decodeJsonMap(jsonDecode(raw));
-  }
-
-  /// Reads medical insurance enrollment and reimbursement info (`医保信息查询`).
-  Future<Map<String, dynamic>> medicalInsuranceInfo() async {
-    final raw = await _sdkCall(() => _handle.bankMedicalInsuranceInfoJson());
     return _decodeJsonMap(jsonDecode(raw));
   }
 

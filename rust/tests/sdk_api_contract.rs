@@ -476,12 +476,6 @@ async fn unauthenticated_domain_methods_return_structured_sdk_errors() {
             .unwrap_err(),
     ));
     checks.push((
-        "info_department_template_json",
-        Box::pin(handle.info_department_template_json("100".to_owned()))
-            .await
-            .unwrap_err(),
-    ));
-    checks.push((
         "classroom_my_applications_json",
         Box::pin(handle.classroom_my_applications_json())
             .await
@@ -1160,20 +1154,8 @@ async fn offline_contract_finance_card_electricity_invoice_cloud_mail() {
         Box::pin(handle.bank_dorm_fee_info_json()).await.unwrap_err(),
     ));
     checks.push((
-        "bank_stipend_aid_query_json",
-        Box::pin(handle.bank_stipend_aid_query_json())
-            .await
-            .unwrap_err(),
-    ));
-    checks.push((
         "bank_graduate_income_summary_json",
         Box::pin(handle.bank_graduate_income_summary_json())
-            .await
-            .unwrap_err(),
-    ));
-    checks.push((
-        "bank_medical_insurance_info_json",
-        Box::pin(handle.bank_medical_insurance_info_json())
             .await
             .unwrap_err(),
     ));
@@ -1723,12 +1705,6 @@ async fn offline_contract_info_portal_part1() {
             .await
             .unwrap_err(),
     ));
-    checks.push((
-        "info_search_suggestions_json",
-        Box::pin(handle.info_search_suggestions_json(Some("清华".to_owned())))
-            .await
-            .unwrap_err(),
-    ));
     for (name, err) in &checks {
         assert_sdk_error_well_formed(name, err);
     }
@@ -1810,12 +1786,6 @@ async fn offline_contract_info_portal_part2() {
             .await
             .unwrap_err(),
     ));
-    checks.push((
-        "set_info_portal_app_like",
-        Box::pin(handle.set_info_portal_app_like("app-1".to_owned(), true))
-            .await
-            .unwrap_err(),
-    ));
     for (name, err) in &checks {
         assert_sdk_error_well_formed(name, err);
     }
@@ -1852,12 +1822,6 @@ async fn offline_contract_info_portal_part3a() {
     checks.push((
         "info_unified_search_json",
         Box::pin(handle.info_unified_search_json("清华".to_owned(), 1, 10))
-            .await
-            .unwrap_err(),
-    ));
-    checks.push((
-        "info_department_service_items_json",
-        Box::pin(handle.info_department_service_items_json("100".to_owned()))
             .await
             .unwrap_err(),
     ));
@@ -2226,12 +2190,6 @@ async fn offline_contract_info_portal_part5_dept_and_news() {
             .unwrap_err(),
     ));
     checks.push((
-        "info_portal_search_history_json",
-        Box::pin(handle.info_portal_search_history_json())
-            .await
-            .unwrap_err(),
-    ));
-    checks.push((
         "info_portal_filter_tree_json",
         Box::pin(handle.info_portal_filter_tree_json())
             .await
@@ -2304,12 +2262,6 @@ async fn offline_contract_info_portal_part6_events_and_apps() {
             .unwrap_err(),
     ));
     checks.push((
-        "info_recommended_apps_json",
-        Box::pin(handle.info_recommended_apps_json())
-            .await
-            .unwrap_err(),
-    ));
-    checks.push((
         "info_hot_apps_json",
         Box::pin(handle.info_hot_apps_json()).await.unwrap_err(),
     ));
@@ -2349,18 +2301,6 @@ async fn offline_contract_info_portal_part6_events_and_apps() {
             .await
             .unwrap_err(),
     ));
-    checks.push((
-        "info_department_info_json",
-        Box::pin(handle.info_department_info_json("001".to_owned()))
-            .await
-            .unwrap_err(),
-    ));
-    checks.push((
-        "info_department_rotations_json",
-        Box::pin(handle.info_department_rotations_json("001".to_owned()))
-            .await
-            .unwrap_err(),
-    ));
 
     for (name, err) in &checks {
         assert_sdk_error_sanitized(name, err);
@@ -2373,12 +2313,6 @@ async fn offline_contract_info_portal_part7_dept_and_service_hall() {
     let handle = &mut env.handle;
     let mut checks: Vec<(&str, thukit::sdk_api::SdkErrorDto)> = Vec::new();
 
-    checks.push((
-        "info_department_columns_json",
-        Box::pin(handle.info_department_columns_json("001".to_owned()))
-            .await
-            .unwrap_err(),
-    ));
     checks.push((
         "info_department_is_favorite",
         Box::pin(handle.info_department_is_favorite("001".to_owned()))
@@ -2424,12 +2358,6 @@ async fn offline_contract_info_portal_part7_dept_and_service_hall() {
     checks.push((
         "info_service_hall_download_file",
         Box::pin(handle.info_service_hall_download_file("wj-1".to_owned()))
-            .await
-            .unwrap_err(),
-    ));
-    checks.push((
-        "info_service_department_name",
-        Box::pin(handle.info_service_department_name("001".to_owned()))
             .await
             .unwrap_err(),
     ));
@@ -2623,12 +2551,6 @@ async fn offline_contract_info_portal_part9_xjg_and_portal_apps() {
             .unwrap_err(),
     ));
     checks.push((
-        "info_service_hall_record_detail_log",
-        Box::pin(handle.info_service_hall_record_detail_log("sx-1".to_owned(), None, None))
-            .await
-            .unwrap_err(),
-    ));
-    checks.push((
         "info_events_month_flat_json",
         Box::pin(handle.info_events_month_flat_json("2026-01".to_owned(), None, None, None))
             .await
@@ -2676,12 +2598,6 @@ async fn offline_contract_info_portal_part10_events_and_workbench() {
         .unwrap_err(),
     ));
     checks.push((
-        "info_student_main_columns_json",
-        Box::pin(handle.info_student_main_columns_json(vec!["lm-1".to_owned()]))
-            .await
-            .unwrap_err(),
-    ));
-    checks.push((
         "info_student_right_sections_json",
         Box::pin(handle.info_student_right_sections_json("lm-1".to_owned()))
             .await
@@ -2690,12 +2606,6 @@ async fn offline_contract_info_portal_part10_events_and_workbench() {
     checks.push((
         "info_subscribe_departments_by_column_json",
         Box::pin(handle.info_subscribe_departments_by_column_json("lm-1".to_owned()))
-            .await
-            .unwrap_err(),
-    ));
-    checks.push((
-        "info_subscribe_columns_by_department_json",
-        Box::pin(handle.info_subscribe_columns_by_department_json("001".to_owned()))
             .await
             .unwrap_err(),
     ));
@@ -2727,20 +2637,6 @@ async fn offline_contract_info_portal_part10_events_and_workbench() {
             .await
             .unwrap_err(),
     ));
-    checks.push((
-        "info_search_all_sum_size_json",
-        Box::pin(handle.info_search_all_sum_size_json(
-            "test".to_owned(),
-            false,
-            None,
-            false,
-            None,
-            None,
-            1,
-        ))
-        .await
-        .unwrap_err(),
-    ));
 
     for (name, err) in &checks {
         assert_sdk_error_sanitized(name, err);
@@ -2753,34 +2649,6 @@ async fn offline_contract_info_portal_part11_facets_and_dept_pages() {
     let handle = &mut env.handle;
     let mut checks: Vec<(&str, thukit::sdk_api::SdkErrorDto)> = Vec::new();
 
-    checks.push((
-        "info_search_facets_personal_types_json",
-        Box::pin(handle.info_search_facets_personal_types_json(
-            "test".to_owned(),
-            false,
-            None,
-            false,
-            None,
-            None,
-            1,
-        ))
-        .await
-        .unwrap_err(),
-    ));
-    checks.push((
-        "info_search_facets_personal_departments_json",
-        Box::pin(handle.info_search_facets_personal_departments_json(
-            "test".to_owned(),
-            false,
-            None,
-            false,
-            None,
-            None,
-            1,
-        ))
-        .await
-        .unwrap_err(),
-    ));
     checks.push((
         "info_set_homepage_preference",
         Box::pin(handle.info_set_homepage_preference("".to_owned()))
@@ -2809,12 +2677,6 @@ async fn offline_contract_info_portal_part11_facets_and_dept_pages() {
         ))
         .await
         .unwrap_err(),
-    ));
-    checks.push((
-        "info_department_news_page_json",
-        Box::pin(handle.info_department_news_page_json("001".to_owned(), None, 1, 10, None))
-            .await
-            .unwrap_err(),
     ));
     checks.push((
         "info_department_apps_page_json",

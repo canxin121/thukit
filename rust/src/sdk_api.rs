@@ -7214,19 +7214,6 @@ impl ClientHandle {
             .map_err(Into::into)
     }
 
-    /// Loads portal search suggestions as JSON.
-    pub async fn info_search_suggestions_json(
-        &mut self,
-        query: Option<String>,
-    ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
-            .info_portal()
-            .search_suggestions(query.as_deref())
-            .await?;
-        serialize_portal_json(&value)
-    }
-
     /// Loads department service guide units as JSON.
     pub async fn department_guide_units_json(&mut self) -> Result<String, SdkErrorDto> {
         let value = self.inner.info_portal().department_guide_units().await?;
@@ -7465,19 +7452,6 @@ impl ClientHandle {
             .map_err(Into::into)
     }
 
-    /// Likes or unlikes a portal app.
-    pub async fn set_info_portal_app_like(
-        &mut self,
-        yyfw_id: String,
-        liked: bool,
-    ) -> Result<(), SdkErrorDto> {
-        self.inner
-            .info_portal()
-            .set_portal_app_like(&yyfw_id, liked)
-            .await
-            .map_err(Into::into)
-    }
-
     /// Loads unified portal search result counts across categories as JSON.
     pub async fn info_unified_search_counts_json(
         &mut self,
@@ -7502,19 +7476,6 @@ impl ClientHandle {
             .inner
             .info_portal()
             .unified_search(&keyword, page, page_size)
-            .await?;
-        serialize_portal_json(&value)
-    }
-
-    /// Loads department service guide items for one unit code as JSON.
-    pub async fn info_department_service_items_json(
-        &mut self,
-        unit_code: String,
-    ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
-            .info_portal()
-            .department_service_items(&unit_code)
             .await?;
         serialize_portal_json(&value)
     }
@@ -7662,12 +7623,6 @@ impl ClientHandle {
         serialize_portal_json(&value)
     }
 
-    /// Loads the user's recent portal search history (`getSearchData`) as JSON.
-    pub async fn info_portal_search_history_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.info_portal().portal_search_history().await?;
-        serialize_portal_json(&value)
-    }
-
     /// Loads the portal app category & responsible department filter tree (`getYwlbAndFzbm?sbsp=p`) as JSON.
     pub async fn info_portal_filter_tree_json(&mut self) -> Result<String, SdkErrorDto> {
         let value = self.inner.info_portal().portal_filter_tree().await?;
@@ -7791,12 +7746,6 @@ impl ClientHandle {
         serialize_portal_json(&value)
     }
 
-    /// Loads recommended INFO portal apps as JSON.
-    pub async fn info_recommended_apps_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.info_portal().recommended_apps().await?;
-        serialize_portal_json(&value)
-    }
-
     /// Loads hot/popular INFO portal apps as JSON.
     pub async fn info_hot_apps_json(&mut self) -> Result<String, SdkErrorDto> {
         let value = self.inner.info_portal().hot_apps().await?;
@@ -7875,33 +7824,6 @@ impl ClientHandle {
     /// Loads the INFO workbench common services list as JSON.
     pub async fn info_common_services_list_json(&mut self) -> Result<String, SdkErrorDto> {
         let value = self.inner.info_portal().common_services_list().await?;
-        serialize_portal_json(&value)
-    }
-
-    /// Loads INFO department sub-site overview info (`code`) as JSON.
-    pub async fn info_department_info_json(
-        &mut self,
-        code: String,
-    ) -> Result<String, SdkErrorDto> {
-        let value = self.inner.info_portal().department_info(&code).await?;
-        serialize_portal_json(&value)
-    }
-
-    /// Loads INFO department sub-site banner rotations (`code`) as JSON.
-    pub async fn info_department_rotations_json(
-        &mut self,
-        code: String,
-    ) -> Result<String, SdkErrorDto> {
-        let value = self.inner.info_portal().department_rotations(&code).await?;
-        serialize_portal_json(&value)
-    }
-
-    /// Loads INFO department sub-site news/service columns (`dwh`) as JSON.
-    pub async fn info_department_columns_json(
-        &mut self,
-        dwh: String,
-    ) -> Result<String, SdkErrorDto> {
-        let value = self.inner.info_portal().department_columns(&dwh).await?;
         serialize_portal_json(&value)
     }
 
@@ -8082,18 +8004,6 @@ impl ClientHandle {
             content_type: None,
             bytes,
         })
-    }
-
-    /// Resolves a service hall department short/full name (`queryDwmc/{dwh}`).
-    pub async fn info_service_department_name(
-        &mut self,
-        dwh: String,
-    ) -> Result<String, SdkErrorDto> {
-        self.inner
-            .info_portal()
-            .service_department_name(&dwh)
-            .await
-            .map_err(Into::into)
     }
 
     /// Edits an existing INFO subscription condition (`editSubscribeCondition`).
@@ -8447,20 +8357,6 @@ impl ClientHandle {
         serialize_portal_json(&value)
     }
 
-    /// Records a service hall detail view log entry.
-    pub async fn info_service_hall_record_detail_log(
-        &mut self,
-        sxid: String,
-        url: Option<String>,
-        reqtype: Option<String>,
-    ) -> Result<(), SdkErrorDto> {
-        self.inner
-            .info_portal()
-            .record_service_hall_detail_log(&sxid, url.as_deref(), reqtype.as_deref())
-            .await
-            .map_err(Into::into)
-    }
-
     /// Resolves online launch / roaming details for a service hall app (`yyfw_id`) as JSON.
     pub async fn info_service_hall_resolve_online_launch_json(
         &mut self,
@@ -8554,20 +8450,6 @@ impl ClientHandle {
         serialize_portal_json(&value)
     }
 
-    /// Loads student news main columns (`lmids`) as JSON.
-    pub async fn info_student_main_columns_json(
-        &mut self,
-        lmids: Vec<String>,
-    ) -> Result<String, SdkErrorDto> {
-        let refs: Vec<&str> = lmids.iter().map(String::as_str).collect();
-        let value = self
-            .inner
-            .info_portal()
-            .student_main_columns(&refs)
-            .await?;
-        serialize_portal_json(&value)
-    }
-
     /// Loads student news right-rail sections for a column (`lmid`) as JSON.
     pub async fn info_student_right_sections_json(
         &mut self,
@@ -8590,19 +8472,6 @@ impl ClientHandle {
             .inner
             .info_portal()
             .subscribe_departments_by_column(&lmid)
-            .await?;
-        serialize_portal_json(&value)
-    }
-
-    /// Loads subscribable news columns for a given department (`dwh`) as JSON.
-    pub async fn info_subscribe_columns_by_department_json(
-        &mut self,
-        dwh: String,
-    ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
-            .info_portal()
-            .subscribe_columns_by_department(&dwh)
             .await?;
         serialize_portal_json(&value)
     }
@@ -8689,90 +8558,6 @@ impl ClientHandle {
         serialize_portal_json(&value)
     }
 
-    /// Loads unified search aggregate hit counts across all scopes as JSON.
-    pub async fn info_search_all_sum_size_json(
-        &mut self,
-        keyword: String,
-        match_exact: bool,
-        search_type: Option<String>,
-        sort_by_time: bool,
-        department_name: Option<String>,
-        department_code: Option<String>,
-        current_page: u32,
-    ) -> Result<String, SdkErrorDto> {
-        let query = build_info_search_query(
-            keyword,
-            match_exact,
-            search_type,
-            sort_by_time,
-            department_name,
-            department_code,
-            current_page,
-        );
-        let value = self
-            .inner
-            .info_portal()
-            .search_all_sum_size(&query)
-            .await?;
-        serialize_portal_json(&value)
-    }
-
-    /// Loads unified search facet buckets for personal scope types as JSON.
-    pub async fn info_search_facets_personal_types_json(
-        &mut self,
-        keyword: String,
-        match_exact: bool,
-        search_type: Option<String>,
-        sort_by_time: bool,
-        department_name: Option<String>,
-        department_code: Option<String>,
-        current_page: u32,
-    ) -> Result<String, SdkErrorDto> {
-        let query = build_info_search_query(
-            keyword,
-            match_exact,
-            search_type,
-            sort_by_time,
-            department_name,
-            department_code,
-            current_page,
-        );
-        let value = self
-            .inner
-            .info_portal()
-            .search_facets_personal_types(&query)
-            .await?;
-        serialize_portal_json(&value)
-    }
-
-    /// Loads unified search facet buckets for personal scope departments as JSON.
-    pub async fn info_search_facets_personal_departments_json(
-        &mut self,
-        keyword: String,
-        match_exact: bool,
-        search_type: Option<String>,
-        sort_by_time: bool,
-        department_name: Option<String>,
-        department_code: Option<String>,
-        current_page: u32,
-    ) -> Result<String, SdkErrorDto> {
-        let query = build_info_search_query(
-            keyword,
-            match_exact,
-            search_type,
-            sort_by_time,
-            department_name,
-            department_code,
-            current_page,
-        );
-        let value = self
-            .inner
-            .info_portal()
-            .search_facets_personal_departments(&query)
-            .await?;
-        serialize_portal_json(&value)
-    }
-
     /// Sets the INFO portal homepage preference (`my_workbench`/`wdgzt`, `student_services`/`xsyyfw`, `default`/`1`, or custom).
     pub async fn info_set_homepage_preference(
         &mut self,
@@ -8809,19 +8594,6 @@ impl ClientHandle {
         serialize_portal_json(&value)
     }
 
-    /// Loads a department sub-site template (`code`) as JSON.
-    pub async fn info_department_template_json(
-        &mut self,
-        code: String,
-    ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
-            .info_portal()
-            .department_template(&code)
-            .await?;
-        serialize_portal_json(&value)
-    }
-
     /// Loads department sub-site sidebar links for article IDs (`xxids`) as JSON.
     pub async fn info_department_sidebar_links_json(
         &mut self,
@@ -8847,29 +8619,6 @@ impl ClientHandle {
             .inner
             .info_portal()
             .department_column_articles(&code, &lmid, &lmmc, &dwh)
-            .await?;
-        serialize_portal_json(&value)
-    }
-
-    /// Loads a paginated department sub-site news list as JSON.
-    pub async fn info_department_news_page_json(
-        &mut self,
-        code: String,
-        lmid: Option<String>,
-        current_page: u32,
-        length: u32,
-        xxflid: Option<String>,
-    ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
-            .info_portal()
-            .department_news_page(
-                &code,
-                lmid.as_deref(),
-                current_page,
-                length,
-                xxflid.as_deref(),
-            )
             .await?;
         serialize_portal_json(&value)
     }
@@ -8922,12 +8671,6 @@ impl ClientHandle {
         serialize_sdk_json("bank", &value)
     }
 
-    /// Loads stipend and financial aid disbursement records (`奖助学金/酬金查询`) as JSON.
-    pub async fn bank_stipend_aid_query_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.bank().stipend_aid_query().await?;
-        serialize_sdk_json("bank", &value)
-    }
-
     /// Loads graduate income summary (`研究生收入汇总`) as JSON.
     /// Returns the current student's identity classification snapshot as JSON
     /// without issuing any network requests.
@@ -8959,12 +8702,6 @@ impl ClientHandle {
 
     pub async fn bank_graduate_income_summary_json(&mut self) -> Result<String, SdkErrorDto> {
         let value = self.inner.bank().graduate_income_summary().await?;
-        serialize_sdk_json("bank", &value)
-    }
-
-    /// Loads medical insurance info (`医保信息查询`) as JSON.
-    pub async fn bank_medical_insurance_info_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.bank().medical_insurance_info().await?;
         serialize_sdk_json("bank", &value)
     }
 

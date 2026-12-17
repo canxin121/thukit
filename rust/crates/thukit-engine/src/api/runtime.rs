@@ -25869,9 +25869,7 @@ fn public_error(error: String) -> String {
         || normalized.starts_with("tuition payment info:")
         || normalized.starts_with("bank account info:")
         || normalized.starts_with("dorm fee info:")
-        || normalized.starts_with("stipend aid query:")
         || normalized.starts_with("graduate income summary:")
-        || normalized.starts_with("medical insurance info:")
         || normalized.starts_with("finance comprehensive summary:")
     {
         return sanitize_public_diagnostic_error(&error);

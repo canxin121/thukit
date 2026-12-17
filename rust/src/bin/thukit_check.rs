@@ -2901,16 +2901,6 @@ async fn sdk_smoke_sports_finance_life_public(
         check_safe_json_result(handle.bank_dorm_fee_info_json().await, &[], false, false, ""),
     );
     runner.record(
-        "bank_stipend_aid_query_json",
-        check_safe_json_result(
-            handle.bank_stipend_aid_query_json().await,
-            &[],
-            true,
-            false,
-            "off_campus_finance_upstream_unavailable",
-        ),
-    );
-    runner.record(
         "bank_graduate_income_summary_json",
         check_safe_json_result(
             handle.bank_graduate_income_summary_json().await,
@@ -2918,16 +2908,6 @@ async fn sdk_smoke_sports_finance_life_public(
             true,
             false,
             "graduate_only",
-        ),
-    );
-    runner.record(
-        "bank_medical_insurance_info_json",
-        check_safe_json_result(
-            handle.bank_medical_insurance_info_json().await,
-            &[],
-            true,
-            false,
-            "off_campus_finance_upstream_unavailable",
         ),
     );
 
@@ -3729,18 +3709,6 @@ async fn sdk_smoke_info_portal_part1_workbench_news(
         ),
     );
     runner.record(
-        "info_student_main_columns_json",
-        check_safe_json_result(
-            handle
-                .info_student_main_columns_json(vec![lmid_for_query.clone()])
-                .await,
-            &[],
-            true,
-            true,
-            "info_student_columns_restricted",
-        ),
-    );
-    runner.record(
         "info_student_right_sections_json",
         check_safe_json_result(
             handle
@@ -4169,16 +4137,6 @@ async fn sdk_smoke_info_portal_part2_events_apps(
             .map(|ids| format!("ids={}", ids.len())),
     );
     runner.record(
-        "info_recommended_apps_json",
-        check_safe_json_result(
-            handle.info_recommended_apps_json().await,
-            &[],
-            true,
-            true,
-            "info_recommended_apps_restricted",
-        ),
-    );
-    runner.record(
         "info_hot_apps_json",
         check_safe_json_result(
             handle.info_hot_apps_json().await,
@@ -4216,16 +4174,6 @@ async fn sdk_smoke_info_portal_part2_events_apps(
             true,
             true,
             "info_personal_apps_search_restricted",
-        ),
-    );
-    runner.record(
-        "info_portal_search_history_json",
-        check_safe_json_result(
-            handle.info_portal_search_history_json().await,
-            &[],
-            true,
-            true,
-            "info_search_history_restricted",
         ),
     );
     runner.record(
@@ -4493,64 +4441,11 @@ async fn sdk_smoke_info_portal_part3_hall_depts(
                 "info_dept_hot_apps_restricted",
             ),
         );
-        runner.record(
-            "info_department_columns_json",
-            check_safe_json_result(
-                handle.info_department_columns_json(dwh.clone()).await,
-                &[],
-                true,
-                false,
-                "info_dept_columns_restricted",
-            ),
-        );
-        runner.record(
-            "info_subscribe_columns_by_department_json",
-            check_safe_json_result(
-                handle.info_subscribe_columns_by_department_json(dwh.clone()).await,
-                &[],
-                true,
-                false,
-                "info_sub_cols_restricted",
-            ),
-        );
-        match handle.info_service_department_name(dwh.clone()).await {
-            Ok(name) => runner.record(
-                "info_service_department_name",
-                SmokeOutcome::Pass(format!("len={}", name.len())),
-            ),
-            Err(e) if is_expected_info_restricted_sdk_error(&e, true) => {
-                runner.skip("info_service_department_name", format!("restricted({e})"));
-            }
-            Err(e) => runner.record("info_service_department_name", SmokeOutcome::Fail(e.to_string())),
-        }
     } else {
         runner.skip("info_dept_hot_apps_json", "no_dwh_sample");
-        runner.skip("info_department_columns_json", "no_dwh_sample");
-        runner.skip("info_subscribe_columns_by_department_json", "no_dwh_sample");
-        runner.skip("info_service_department_name", "no_dwh_sample");
     }
 
     if let Some(code) = dept_code.clone() {
-        runner.record(
-            "info_department_info_json",
-            check_safe_json_result(
-                handle.info_department_info_json(code.clone()).await,
-                &[],
-                true,
-                false,
-                "info_dept_info_restricted",
-            ),
-        );
-        runner.record(
-            "info_department_rotations_json",
-            check_safe_json_result(
-                handle.info_department_rotations_json(code.clone()).await,
-                &[],
-                true,
-                false,
-                "info_dept_rotations_restricted",
-            ),
-        );
         runner.check(
             "info_department_is_favorite",
             handle
@@ -4560,16 +4455,6 @@ async fn sdk_smoke_info_portal_part3_hall_depts(
                 .map(|fav| format!("favorited={fav}")),
         );
         runner.record(
-            "info_department_service_items_json",
-            check_safe_json_result(
-                handle.info_department_service_items_json(code.clone()).await,
-                &[],
-                true,
-                false,
-                "info_dept_service_items_restricted",
-            ),
-        );
-        runner.record(
             "info_resolve_department_route_json",
             check_safe_json_result(
                 handle.info_resolve_department_route_json(code.clone()).await,
@@ -4577,16 +4462,6 @@ async fn sdk_smoke_info_portal_part3_hall_depts(
                 true,
                 true,
                 "info_dept_route_restricted",
-            ),
-        );
-        runner.record(
-            "info_department_template_json",
-            check_safe_json_result(
-                handle.info_department_template_json(code.clone()).await,
-                &[],
-                true,
-                true,
-                "info_dept_template_restricted",
             ),
         );
         runner.record(
@@ -4607,18 +4482,6 @@ async fn sdk_smoke_info_portal_part3_hall_depts(
             ),
         );
         runner.record(
-            "info_department_news_page_json",
-            check_safe_json_result(
-                handle
-                    .info_department_news_page_json(code.clone(), None, 1, 5, None)
-                    .await,
-                &[],
-                true,
-                true,
-                "info_dept_news_page_restricted",
-            ),
-        );
-        runner.record(
             "info_department_apps_page_json",
             check_safe_json_result(
                 handle.info_department_apps_page_json(code, 1).await,
@@ -4629,14 +4492,9 @@ async fn sdk_smoke_info_portal_part3_hall_depts(
             ),
         );
     } else {
-        runner.skip("info_department_info_json", "no_dept_code");
-        runner.skip("info_department_rotations_json", "no_dept_code");
         runner.skip("info_department_is_favorite", "no_dept_code");
-        runner.skip("info_department_service_items_json", "no_dept_code");
         runner.skip("info_resolve_department_route_json", "no_dept_code");
-        runner.skip("info_department_template_json", "no_dept_code");
         runner.skip("info_department_column_articles_json", "no_dept_code");
-        runner.skip("info_department_news_page_json", "no_dept_code");
         runner.skip("info_department_apps_page_json", "no_dept_code");
     }
 
@@ -4726,18 +4584,6 @@ async fn sdk_smoke_info_portal_part4_search_student(
 ) {
     // 7. Unified search & Search facets (all 9 facets)
     runner.record(
-        "info_search_suggestions_json",
-        check_safe_json_result(
-            handle
-                .info_search_suggestions_json(Some("清华".to_owned()))
-                .await,
-            &[],
-            true,
-            true,
-            "info_search_suggestions_restricted",
-        ),
-    );
-    runner.record(
         "info_unified_search_json",
         check_safe_json_result(
             handle.info_unified_search_json("清华".to_owned(), 1, 5).await,
@@ -4764,42 +4610,6 @@ async fn sdk_smoke_info_portal_part4_search_student(
             true,
             true,
             "info_unified_search_filtered_restricted",
-        ),
-    );
-    runner.record(
-        "info_search_all_sum_size_json",
-        check_safe_json_result(
-            handle
-                .info_search_all_sum_size_json("清华".to_owned(), false, None, false, None, None, 1)
-                .await,
-            &[],
-            true,
-            true,
-            "info_search_facets_teacher_restricted",
-        ),
-    );
-    runner.record(
-        "info_search_facets_personal_types_json",
-        check_safe_json_result(
-            handle
-                .info_search_facets_personal_types_json("清华".to_owned(), false, None, false, None, None, 1)
-                .await,
-            &[],
-            true,
-            true,
-            "info_search_facets_teacher_restricted",
-        ),
-    );
-    runner.record(
-        "info_search_facets_personal_departments_json",
-        check_safe_json_result(
-            handle
-                .info_search_facets_personal_departments_json("清华".to_owned(), false, None, false, None, None, 1)
-                .await,
-            &[],
-            true,
-            true,
-            "info_search_facets_teacher_restricted",
         ),
     );
 
@@ -5354,10 +5164,8 @@ async fn sdk_smoke_safe_writes_portal_and_learn(
             Err(e) => runner.record("set_info_portal_app_favorite", SmokeOutcome::Fail(e.to_string())),
         }
 
-        runner.skip("set_info_portal_app_like", "self_liked_apps_removed");
     } else {
         runner.skip("set_info_portal_app_favorite", "no_yyfw_id_sample");
-        runner.skip("set_info_portal_app_like", "no_yyfw_id_sample");
     }
 
     // 7. INFO department favorite: add/remove -> readback -> restore -> secondary readback
@@ -5614,25 +5422,7 @@ async fn sdk_smoke_safe_writes_portal_and_learn(
 
     // 11c. INFO service hall detail view log (benign telemetry on existing sxid)
     if let Some(sxid) = samples.service_hall_sxid.clone() {
-        match handle
-            .info_service_hall_record_detail_log(sxid.clone(), None, None)
-            .await
-        {
-            Ok(()) => runner.record(
-                "info_service_hall_record_detail_log",
-                SmokeOutcome::Pass(format!("sxid={sxid}")),
-            ),
-            Err(e) if is_expected_info_restricted_sdk_error(&e, true) => runner.skip(
-                "info_service_hall_record_detail_log",
-                format!("info_detail_log_restricted({e})"),
-            ),
-            Err(e) => runner.record(
-                "info_service_hall_record_detail_log",
-                SmokeOutcome::Fail(e.to_string()),
-            ),
-        }
     } else {
-        runner.skip("info_service_hall_record_detail_log", "no_service_hall_sxid");
     }
 
     // 11d. INFO profile preference (`p_yyhdpage_tab`): read -> toggle -> readback -> unconditional restore -> secondary readback
