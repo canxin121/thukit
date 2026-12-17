@@ -1962,8 +1962,16 @@ pub(crate) fn map_library_room_write_error(error: LibraryRoomWriteError) -> Erro
         LibraryRoomWriteError::UnexpectedOrigin | LibraryRoomWriteError::UnexpectedPath => {
             ErrorCode::RedirectRefused
         }
-        LibraryRoomWriteError::UnexpectedContentType
-        | LibraryRoomWriteError::ServiceRejected { .. } => ErrorCode::InvalidResponse,
+        LibraryRoomWriteError::UnexpectedContentType => ErrorCode::InvalidResponse,
+        LibraryRoomWriteError::ServiceRejected { code: svc_code, ref message } => {
+            tracing::warn!(
+                service = "library_room",
+                svc_code,
+                svc_message = message.as_deref().unwrap_or(""),
+                "library_room write rejected by CAB service"
+            );
+            ErrorCode::InvalidResponse
+        }
         LibraryRoomWriteError::SessionExpired => ErrorCode::SessionExpired,
         LibraryRoomWriteError::Unconfirmed => ErrorCode::OutcomeUnconfirmed,
     };

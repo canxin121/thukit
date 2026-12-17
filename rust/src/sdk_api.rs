@@ -3194,6 +3194,52 @@ pub struct LibraryRoomRecordDto {
     pub begin_time: String,
     pub end_time: String,
     pub members: Vec<LibraryRoomMemberDto>,
+    pub uuid: Option<String>,
+    pub resv_id: Option<u64>,
+    pub status: Option<i64>,
+}
+
+/// CAB study-room account profile returned by `GET /ic-web/auth/userInfo`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LibraryRoomAccountInfoDto {
+    pub acc_no: u64,
+    pub email: Option<String>,
+    pub phone: Option<String>,
+    pub has_email: bool,
+    pub has_phone: bool,
+}
+
+/// One occupied reservation slot returned by `GET /ic-web/reserve`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LibraryRoomSlotDto {
+    pub begin_time: String,
+    pub end_time: String,
+    pub status: Option<i64>,
+    pub title: Option<String>,
+}
+
+/// Real-time room availability and rules returned by `GET /ic-web/reserve`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LibraryRoomAvailabilityDto {
+    pub device_id: u64,
+    pub device_name: String,
+    pub kind_id: Option<u64>,
+    pub kind_name: Option<String>,
+    pub min_users: Option<u32>,
+    pub max_users: Option<u32>,
+    pub open_start: Option<String>,
+    pub open_end: Option<String>,
+    pub min_reserve_minutes: Option<u64>,
+    pub max_reserve_minutes: Option<u64>,
+    pub reservations: Vec<LibraryRoomSlotDto>,
+}
+
+/// One member candidate returned by `GET /ic-web/account/getMembers`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LibraryRoomMemberCandidateDto {
+    pub acc_no: u64,
+    pub name: String,
+    pub disabled: bool,
 }
 
 impl fmt::Debug for LibraryRoomRecordDto {
@@ -3281,6 +3327,9 @@ fn library_room_records_result(
                         .into_iter()
                         .map(|member| LibraryRoomMemberDto { name: member.name })
                         .collect(),
+                    uuid: record.uuid,
+                    resv_id: record.resv_id,
+                    status: record.status,
                 })
                 .collect(),
         },
@@ -6567,6 +6616,89 @@ impl ClientHandle {
     ) -> Result<LibraryRoomRecordsResultDto, SdkErrorDto> {
         let result = self.inner.library_room().records(&begin, &end).await?;
         Ok(library_room_records_result(result))
+    }
+
+    /// Reads the signed-in CAB study-room account profile (`GET /ic-web/auth/userInfo`).
+    pub async fn library_room_account_info(
+        &mut self,
+    ) -> Result<LibraryRoomAccountInfoDto, SdkErrorDto> {
+        let profile = self.inner.library_room().account_info().await?;
+        Ok(LibraryRoomAccountInfoDto {
+            acc_no: profile.acc_no,
+            email: profile.email,
+            phone: profile.phone,
+            has_email: profile.has_email,
+            has_phone: profile.has_phone,
+        })
+    }
+
+    /// Reads real-time room availability and existing bookings for a date (`GET /ic-web/reserve`).
+    pub async fn library_room_availability(
+        &mut self,
+        date: String,
+        kind_id: Option<u64>,
+        device_id: Option<u64>,
+    ) -> Result<Vec<LibraryRoomAvailabilityDto>, SdkErrorDto> {
+        let items = self
+            .inner
+            .library_room()
+            .availability(&date, kind_id, device_id)
+            .await?;
+        Ok(items
+            .into_iter()
+            .map(|item| LibraryRoomAvailabilityDto {
+                device_id: item.device_id,
+                device_name: item.device_name,
+                kind_id: item.kind_id,
+                kind_name: item.kind_name,
+                min_users: item.min_users,
+                max_users: item.max_users,
+                open_start: item.open_start,
+                open_end: item.open_end,
+                min_reserve_minutes: item.min_reserve_minutes,
+                max_reserve_minutes: item.max_reserve_minutes,
+                reservations: item
+                    .reservations
+                    .into_iter()
+                    .map(|slot| LibraryRoomSlotDto {
+                        begin_time: slot.begin_time,
+                        end_time: slot.end_time,
+                        status: slot.status,
+                        title: slot.title,
+                    })
+                    .collect(),
+            })
+            .collect())
+    }
+
+    /// Searches CAB member accounts by name or student ID (`GET /ic-web/account/getMembers`).
+    pub async fn library_room_search_members(
+        &mut self,
+        query: String,
+    ) -> Result<Vec<LibraryRoomMemberCandidateDto>, SdkErrorDto> {
+        let items = self.inner.library_room().search_members(&query).await?;
+        Ok(items
+            .into_iter()
+            .map(|item| LibraryRoomMemberCandidateDto {
+                acc_no: item.acc_no,
+                name: item.name,
+                disabled: item.disabled,
+            })
+            .collect())
+    }
+
+    /// Updates the signed-in CAB account's email and/or phone (`POST /ic-web/account/update`).
+    pub async fn library_room_update_contact(
+        &mut self,
+        email: Option<String>,
+        phone: Option<String>,
+    ) -> Result<(), SdkErrorDto> {
+        let request = thukit_engine::library_room_write::LibraryRoomUpdateContactRequest {
+            email,
+            phone,
+        };
+        self.inner.library_room().update_contact(&request).await?;
+        Ok(())
     }
 
     /// Reads the teaching-evaluation questionnaires the account may fill in.

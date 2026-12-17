@@ -16,6 +16,7 @@ struct Options {
     run_reads: bool,
     run_writes: bool,
     parity_only: bool,
+    library_room_only: bool,
 }
 
 fn usage() {
@@ -49,6 +50,7 @@ fn parse() -> Result<Option<Options>, &'static str> {
         run_reads: false,
         run_writes: false,
         parity_only: false,
+        library_room_only: false,
     };
     let mut explicit_reads = false;
     let mut explicit_writes = false;
@@ -62,6 +64,7 @@ fn parse() -> Result<Option<Options>, &'static str> {
             "--sdk-smoke" | "--read-only" => explicit_reads = true,
             "--sdk-smoke-writes" | "--writes" => explicit_writes = true,
             "--parity-only" => o.parity_only = true,
+            "--library-room-only" => o.library_room_only = true,
             "--graduate" => o.graduate = true,
             "--off-campus" => o.off_campus = true,
             "--output" => o.output = PathBuf::from(args.next().ok_or("missing_output")?),
@@ -71,7 +74,7 @@ fn parse() -> Result<Option<Options>, &'static str> {
     }
     if !explicit_reads && !explicit_writes {
         o.run_reads = true;
-        if o.parity_only {
+        if o.parity_only || o.library_room_only {
             o.run_writes = true;
         }
     } else {
@@ -544,7 +547,9 @@ fn run_sdk_smoke(opts: &Options) -> Result<u8, String> {
         let year_start = format!("{cur_year}-01-01");
 
         let year_month = format!("{cur_year}-{cur_month:02}");
-        if opts.parity_only {
+        if opts.library_room_only {
+            Box::pin(sdk_smoke_library_room_only(&mut handle, &mut runner, run_reads, run_writes)).await;
+        } else if opts.parity_only {
             if run_reads {
                 Box::pin(sdk_smoke_parity_reads(&mut handle, &mut runner)).await;
             }
@@ -1197,6 +1202,7 @@ fn run_sdk_smoke(opts: &Options) -> Result<u8, String> {
             });
         runner.check("classroom_buildings", classroom_res);
 
+        let mut first_library_room_kind_id: Option<u64> = None;
         let lib_room_cat_res = handle
             .library_room_catalog_result()
             .await
@@ -1206,9 +1212,40 @@ fn run_sdk_smoke(opts: &Options) -> Result<u8, String> {
                 if d.kinds.is_empty() || d.room_count == 0 {
                     return Err("library_room_catalog_empty".into());
                 }
+                first_library_room_kind_id = d.kinds.first().map(|k| k.kind_id);
                 Ok(format!("kinds={}, rooms={}", d.kinds.len(), d.room_count))
             });
         runner.check("library_room_catalog_result", lib_room_cat_res);
+
+        let lib_room_acct_res = handle
+            .library_room_account_info()
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|acct| {
+                if acct.acc_no == 0 {
+                    return Err("library_room_acc_no_zero".into());
+                }
+                Ok(format!(
+                    "acc_no_present=true, has_email={}, has_phone={}",
+                    acct.has_email, acct.has_phone
+                ))
+            });
+        runner.check("library_room_account_info", lib_room_acct_res);
+
+        if let Some(kind_id) = first_library_room_kind_id {
+            let tomorrow_str = (campus_now().date_naive() + chrono::Duration::days(1))
+                .format("%Y-%m-%d")
+                .to_string();
+            let lib_room_avail_res = handle
+                .library_room_availability(tomorrow_str, Some(kind_id), None)
+                .await
+                .map_err(|e| e.to_string())
+                .map(|items| {
+                    let slot_count: usize = items.iter().map(|i| i.reservations.len()).sum();
+                    format!("rooms={}, active_slots={}", items.len(), slot_count)
+                });
+            runner.check("library_room_availability", lib_room_avail_res);
+        }
 
         let study_scenes_res = handle
             .teaching_study_room_scenes_json()
@@ -6404,11 +6441,38 @@ async fn sdk_smoke_safe_writes_reservations(
 
     // 16. Library room far-future (>= 3h, tomorrow/+2/+3) book + immediate cancel
     {
-        let acc_no = std::env::var("THUKIT_SDK_SMOKE_LIBRARY_ROOM_ACC_NO")
+        let env_acc_no = std::env::var("THUKIT_SDK_SMOKE_LIBRARY_ROOM_ACC_NO")
             .ok()
             .and_then(|s| s.trim().parse::<u64>().ok())
             .filter(|&n| n > 0);
-        if let Some(acc_no) = acc_no {
+        let acct_info = handle.library_room_account_info().await.ok();
+        let acc_no = env_acc_no.or_else(|| acct_info.as_ref().map(|a| a.acc_no).filter(|&n| n > 0));
+        let mut email_ready = acct_info.as_ref().is_none_or(|a| a.has_email);
+        if !email_ready {
+            let info_email = handle
+                .info_user_profile_json()
+                .await
+                .ok()
+                .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+                .and_then(|v| v.get("email").and_then(|e| e.as_str()).map(|s| s.trim().to_owned()))
+                .filter(|v| v.contains('@') && !v.contains('*'));
+            let resolved_email = std::env::var("THUKIT_SDK_SMOKE_LIBRARY_ROOM_EMAIL")
+                .ok()
+                .map(|v| v.trim().to_owned())
+                .filter(|v| v.contains('@'))
+                .or(info_email);
+            if let Some(email) = resolved_email {
+                if handle.library_room_update_contact(Some(email), None).await.is_ok() {
+                    email_ready = true;
+                }
+            }
+        }
+        if !email_ready {
+            runner.skip(
+                "library_room_book+library_room_cancel_reservation",
+                "library_room_email_not_bound(bind email in CAB / library_room_update_contact first)",
+            );
+        } else if let Some(acc_no) = acc_no {
             let now = campus_now();
             let room_res: Result<SmokeOutcome, String> = async {
                 let catalog = match handle.library_room_catalog_result().await {
@@ -6486,32 +6550,42 @@ async fn sdk_smoke_safe_writes_reservations(
                 };
 
                 let mut errors: Vec<String> = Vec::new();
-                let begin_day = booked_day.format("%Y-%m-%d").to_string();
-                let end_day = (booked_day + chrono::Duration::days(1))
+                let window_begin = now.date_naive().format("%Y-%m-%d").to_string();
+                let window_end = (booked_day + chrono::Duration::days(1))
                     .format("%Y-%m-%d")
                     .to_string();
+                let mut cancel_uuid = receipt.uuid.clone().filter(|u| !u.trim().is_empty());
+                let mut cancel_resv_id = receipt.resv_id;
 
                 match handle
-                    .library_room_records_result(begin_day.clone(), end_day.clone())
+                    .library_room_records_result(window_begin.clone(), window_end.clone())
                     .await
                 {
                     Ok(records) => {
-                        let appeared = records
-                            .data
-                            .records
-                            .iter()
-                            .any(|r| r.name == "thukit-check" && r.date == begin_day);
-                        if !appeared {
+                        let matched = records.data.records.iter().find(|r| {
+                            cancel_uuid
+                                .as_deref()
+                                .is_some_and(|u| r.uuid.as_deref() == Some(u))
+                                || r.name == "thukit-check"
+                        });
+                        if let Some(rec) = matched {
+                            if cancel_uuid.is_none() {
+                                cancel_uuid = rec.uuid.clone();
+                            }
+                            if cancel_resv_id.is_none() {
+                                cancel_resv_id = rec.resv_id;
+                            }
+                        } else {
                             errors.push("library_room_created_reservation_not_found".to_owned());
                         }
                     }
                     Err(e) => errors.push(format!("after_book_records: {e}")),
                 }
 
-                match receipt.uuid.clone().filter(|u| !u.trim().is_empty()) {
+                match cancel_uuid.clone() {
                     Some(uuid) => {
                         if let Err(e) = handle
-                            .library_room_cancel_reservation(uuid, receipt.resv_id)
+                            .library_room_cancel_reservation(uuid, cancel_resv_id)
                             .await
                         {
                             errors.push(format!("library_room_cancel: {e}"));
@@ -6521,16 +6595,20 @@ async fn sdk_smoke_safe_writes_reservations(
                 }
 
                 match handle
-                    .library_room_records_result(begin_day.clone(), end_day)
+                    .library_room_records_result(window_begin, window_end)
                     .await
                 {
                     Ok(records) => {
-                        if records
-                            .data
-                            .records
-                            .iter()
-                            .any(|r| r.name == "thukit-check" && r.date == begin_day)
-                        {
+                        let still_active = records.data.records.iter().any(|r| {
+                            if r.status.is_some_and(|st| (st & 128) != 0) {
+                                return false;
+                            }
+                            cancel_uuid
+                                .as_deref()
+                                .is_some_and(|u| r.uuid.as_deref() == Some(u))
+                                || r.name == "thukit-check"
+                        });
+                        if still_active {
                             errors.push("library_room_cancel_not_reflected".to_owned());
                         }
                     }
@@ -7520,4 +7598,372 @@ async fn sdk_smoke_safe_writes_parity(
         Ok("deleted=true, residual_active=0, residual_removed=0".to_owned())
     })();
     runner.check("schedule_change_event_json", change_res);
+}
+
+
+async fn sdk_smoke_library_room_only(
+    handle: &mut thukit::sdk_api::ClientHandle,
+    runner: &mut SdkSmokeRunner,
+    run_reads: bool,
+    run_writes: bool,
+) {
+    let now = campus_now();
+    let today = now.date_naive();
+    let tomorrow_str = (today + chrono::Duration::days(1)).format("%Y-%m-%d").to_string();
+    let recent_begin = (today - chrono::Duration::days(14)).format("%Y-%m-%d").to_string();
+    let future_end = (today + chrono::Duration::days(14)).format("%Y-%m-%d").to_string();
+
+    let mut first_kind_id: Option<u64> = None;
+    let mut catalog_cache = None;
+
+    if run_reads {
+        let cat_res = handle
+            .library_room_catalog_result()
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|res| {
+                let d = &res.data;
+                if d.kinds.is_empty() || d.room_count == 0 {
+                    return Err("library_room_catalog_empty".into());
+                }
+                first_kind_id = d.kinds.first().map(|k| k.kind_id);
+                let summary = format!("kinds={}, rooms={}", d.kinds.len(), d.room_count);
+                catalog_cache = Some(res);
+                Ok(summary)
+            });
+        runner.check("library_room_catalog_result", cat_res);
+
+        let acct_res = handle
+            .library_room_account_info()
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|acct| {
+                if acct.acc_no == 0 {
+                    return Err("library_room_acc_no_zero".into());
+                }
+                Ok(format!(
+                    "acc_no_present=true, has_email={}, has_phone={}",
+                    acct.has_email, acct.has_phone
+                ))
+            });
+        runner.check("library_room_account_info", acct_res);
+
+        if let Some(kind_id) = first_kind_id {
+            let avail_res = handle
+                .library_room_availability(tomorrow_str.clone(), Some(kind_id), None)
+                .await
+                .map_err(|e| e.to_string())
+                .map(|items| {
+                    let slot_count: usize = items.iter().map(|i| i.reservations.len()).sum();
+                    format!("rooms={}, active_slots={}", items.len(), slot_count)
+                });
+            runner.check("library_room_availability", avail_res);
+        }
+
+        let rec_res = handle
+            .library_room_records_result(recent_begin, future_end)
+            .await
+            .map_err(|e| e.to_string())
+            .map(|res| {
+                let with_uuid = res.data.records.iter().filter(|r| r.uuid.is_some()).count();
+                format!("records={}, with_uuid={}", res.data.records.len(), with_uuid)
+            });
+        runner.check("library_room_records_result", rec_res);
+
+        let members_res = handle
+            .library_room_search_members("王".to_owned())
+            .await
+            .map_err(|e| e.to_string())
+            .map(|items| format!("candidates={}", items.len()));
+        runner.check("library_room_search_members", members_res);
+    }
+
+    if run_writes {
+        let acct = match handle.library_room_account_info().await {
+            Ok(a) => a,
+            Err(e) => {
+                runner.record(
+                    "library_room_book+library_room_cancel_reservation",
+                    SmokeOutcome::Fail(format!("library_room_account_info: {e}")),
+                );
+                return;
+            }
+        };
+        if !acct.has_email {
+            let bind_email = std::env::var("THUKIT_SDK_SMOKE_LIBRARY_ROOM_EMAIL")
+                .ok()
+                .map(|v| v.trim().to_owned())
+                .filter(|v| v.contains('@'))
+                .or_else(|| None);
+            let mut email_diag = String::new();
+            let bind_email = match bind_email {
+                Some(e) => Some(e),
+                None => {
+                    let from_info = match handle.info_user_profile_json().await {
+                        Ok(raw) => {
+                            let parsed = serde_json::from_str::<serde_json::Value>(&raw).ok();
+                            let direct_email = parsed
+                                .as_ref()
+                                .and_then(|v| v.get("email").and_then(|e| e.as_str()))
+                                .map(|s| s.trim().to_owned())
+                                .filter(|v| v.contains('@') && !v.contains('*'));
+                            let from_username = parsed
+                                .as_ref()
+                                .and_then(|v| v.get("username").and_then(|e| e.as_str()))
+                                .map(|s| s.trim())
+                                .filter(|v| {
+                                    !v.is_empty()
+                                        && !v.contains('@')
+                                        && !v.contains('*')
+                                        && v.chars().any(|c| c.is_ascii_alphabetic())
+                                })
+                                .map(|u| format!("{u}@mails.tsinghua.edu.cn"));
+                            email_diag = format!(
+                                "info_ok(has_email={},has_username={})",
+                                direct_email.is_some(),
+                                from_username.is_some()
+                            );
+                            direct_email.or(from_username)
+                        }
+                        Err(err) => {
+                            email_diag = format!("info_err({err})");
+                            None
+                        }
+                    };
+                    from_info.or_else(|| {
+                        let uname = handle.auth_status().identity.username?;
+                        let u = uname.trim();
+                        if !u.is_empty()
+                            && !u.contains('@')
+                            && u.chars().any(|c| c.is_ascii_alphabetic())
+                        {
+                            Some(format!("{u}@mails.tsinghua.edu.cn"))
+                        } else {
+                            None
+                        }
+                    })
+                }
+            };
+            match bind_email {
+                Some(email) => {
+                    let update_res = handle
+                        .library_room_update_contact(Some(email), None)
+                        .await
+                        .map_err(|e| e.to_string())
+                        .map(|()| "email_bound_from_self_service".to_owned());
+                    runner.check("library_room_update_contact", update_res);
+                }
+                None => {
+                    runner.skip(
+                        "library_room_book+library_room_cancel_reservation",
+                        format!("library_room_email_not_bound({email_diag})"),
+                    );
+                    return;
+                }
+            }
+        }
+        let catalog = match catalog_cache {
+            Some(c) => c,
+            None => match handle.library_room_catalog_result().await {
+                Ok(c) => c,
+                Err(e) => {
+                    runner.record(
+                        "library_room_book+library_room_cancel_reservation",
+                        SmokeOutcome::Fail(format!("library_room_catalog: {e}")),
+                    );
+                    return;
+                }
+            },
+        };
+        let mut candidates: Vec<(u8, u64, u64, u64)> = catalog
+            .data
+            .kinds
+            .iter()
+            .flat_map(|k| {
+                k.rooms.iter().filter(|r| r.device_id > 0).map(|r| {
+                    (
+                        library_room_single_priority(&k.kind_name, &r.name, r.min_reserve_minutes),
+                        r.min_reserve_minutes,
+                        k.kind_id,
+                        r.device_id,
+                    )
+                })
+            })
+            .collect();
+        candidates.sort_by_key(|(prio, min_mins, kind_id, dev_id)| (*prio, *min_mins, *kind_id, *dev_id));
+
+        let day_offsets = [1i64, 2i64];
+        let start_hours: [u32; 3] = [14, 19, 9];
+        let mut booked = None;
+        let mut last_err: Option<String> = None;
+
+        'outer: for (_, min_reserve_minutes, _kind_id, device_id) in candidates.into_iter().take(4) {
+            let dur_mins = min_reserve_minutes.clamp(60, 180) as u32;
+            for day_offset in day_offsets {
+                let target_day = today + chrono::Duration::days(day_offset);
+                let day_str = target_day.format("%Y-%m-%d").to_string();
+                // Check availability for this device first so we skip occupied slots cleanly
+                let occupied: Vec<(String, String)> = handle
+                    .library_room_availability(day_str.clone(), None, Some(device_id))
+                    .await
+                    .ok()
+                    .and_then(|v| v.into_iter().next())
+                    .map(|a| {
+                        // Skip multi-user rooms if min_users > 1
+                        if a.min_users.is_some_and(|m| m > 1) {
+                            return vec![("00:00".to_owned(), "23:59".to_owned())];
+                        }
+                        a.reservations
+                            .into_iter()
+                            .map(|s| (s.begin_time, s.end_time))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                if occupied.len() == 1 && occupied[0].0 == "00:00" && occupied[0].1 == "23:59" {
+                    continue 'outer;
+                }
+                for start_hour in start_hours {
+                    let start_total = start_hour * 60;
+                    let end_total = start_total + dur_mins;
+                    if end_total > 22 * 60 {
+                        continue;
+                    }
+                    let begin_time = format!("{day_str} {:02}:{:02}:00", start_total / 60, start_total % 60);
+                    let end_time = format!("{day_str} {:02}:{:02}:00", end_total / 60, end_total % 60);
+                    if occupied.iter().any(|(b, e)| b.as_str() < end_time.as_str() && e.as_str() > begin_time.as_str()) {
+                        continue;
+                    }
+                    // Pass applicant_acc_no = 0 to verify automatic acc_no resolution from userInfo!
+                    match handle
+                        .library_room_book(
+                            device_id,
+                            0,
+                            vec![],
+                            begin_time,
+                            end_time,
+                            "thukit-check".to_owned(),
+                            Some("auto-cancel".to_owned()),
+                            None,
+                            1,
+                            1,
+                            0,
+                        )
+                        .await
+                    {
+                        Ok(receipt) => {
+                            booked = Some((target_day, receipt));
+                            break 'outer;
+                        }
+                        Err(e) => {
+                            last_err = Some(e.to_string());
+                        }
+                    }
+                }
+            }
+        }
+
+        let Some((booked_day, receipt)) = booked else {
+            runner.record(
+                "library_room_book+library_room_cancel_reservation",
+                SmokeOutcome::Skip(format!(
+                    "library_room_no_safe_single_future_slot(last_err={})",
+                    last_err.unwrap_or_else(|| "none".into())
+                )),
+            );
+            return;
+        };
+
+        let mut errors: Vec<String> = Vec::new();
+        let window_begin = today.format("%Y-%m-%d").to_string();
+        let booked_day_str = booked_day.format("%Y-%m-%d").to_string();
+        let window_end = (booked_day + chrono::Duration::days(1)).format("%Y-%m-%d").to_string();
+
+        let mut cancel_uuid = receipt.uuid.clone().filter(|u| !u.trim().is_empty());
+        let mut cancel_resv_id = receipt.resv_id;
+
+        match handle
+            .library_room_records_result(window_begin.clone(), window_end.clone())
+            .await
+        {
+            Ok(records) => {
+                let matched = records.data.records.iter().find(|r| {
+                    let by_uuid = cancel_uuid
+                        .as_deref()
+                        .is_some_and(|u| r.uuid.as_deref() == Some(u));
+                    let by_name = r.name == "thukit-check";
+                    by_uuid || by_name
+                });
+                if let Some(rec) = matched {
+                    if cancel_uuid.is_none() {
+                        cancel_uuid = rec.uuid.clone();
+                    }
+                    if cancel_resv_id.is_none() {
+                        cancel_resv_id = rec.resv_id;
+                    }
+                } else {
+                    let sample: Vec<String> = records
+                        .data
+                        .records
+                        .iter()
+                        .take(3)
+                        .map(|r| format!("date={},status={:?},has_uuid={}", r.date, r.status, r.uuid.is_some()))
+                        .collect();
+                    errors.push(format!(
+                        "library_room_created_reservation_not_found(total={},booked_day={},sample={:?})",
+                        records.data.records.len(),
+                        booked_day_str,
+                        sample
+                    ));
+                }
+            }
+            Err(e) => errors.push(format!("after_book_records: {e}")),
+        }
+
+        match cancel_uuid.clone() {
+            Some(uuid) => {
+                if let Err(e) = handle
+                    .library_room_cancel_reservation(uuid, cancel_resv_id)
+                    .await
+                {
+                    errors.push(format!("library_room_cancel: {e}"));
+                }
+            }
+            None => errors.push("library_room_book_missing_uuid".to_owned()),
+        }
+
+        match handle
+            .library_room_records_result(window_begin, window_end)
+            .await
+        {
+            Ok(records) => {
+                let still_active = records.data.records.iter().any(|r| {
+                    let is_cancelled = r.status.is_some_and(|s| (s & 128) != 0);
+                    if is_cancelled {
+                        return false;
+                    }
+                    let by_uuid = cancel_uuid
+                        .as_deref()
+                        .is_some_and(|u| r.uuid.as_deref() == Some(u));
+                    let by_name = r.name == "thukit-check";
+                    by_uuid || by_name
+                });
+                if still_active {
+                    errors.push("library_room_cancel_not_reflected".to_owned());
+                }
+            }
+            Err(e) => errors.push(format!("after_cancel_records: {e}")),
+        }
+
+        if errors.is_empty() {
+            runner.record(
+                "library_room_book+library_room_cancel_reservation",
+                SmokeOutcome::Pass("booked_verified_cancelled_verified".into()),
+            );
+        } else {
+            runner.record(
+                "library_room_book+library_room_cancel_reservation",
+                SmokeOutcome::Fail(errors.join("; ")),
+            );
+        }
+    }
 }

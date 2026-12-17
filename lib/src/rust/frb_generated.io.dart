@@ -518,6 +518,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       dynamic raw);
 
   @protected
+  LibraryRoomAccountInfoDto dco_decode_library_room_account_info_dto(
+      dynamic raw);
+
+  @protected
+  LibraryRoomAvailabilityDto dco_decode_library_room_availability_dto(
+      dynamic raw);
+
+  @protected
   LibraryRoomBookReceiptDto dco_decode_library_room_book_receipt_dto(
       dynamic raw);
 
@@ -540,6 +548,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LibraryRoomKindDto dco_decode_library_room_kind_dto(dynamic raw);
 
   @protected
+  LibraryRoomMemberCandidateDto dco_decode_library_room_member_candidate_dto(
+      dynamic raw);
+
+  @protected
   LibraryRoomMemberDto dco_decode_library_room_member_dto(dynamic raw);
 
   @protected
@@ -552,6 +564,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   LibraryRoomRecordsResultDto dco_decode_library_room_records_result_dto(
       dynamic raw);
+
+  @protected
+  LibraryRoomSlotDto dco_decode_library_room_slot_dto(dynamic raw);
 
   @protected
   LibrarySeatDto dco_decode_library_seat_dto(dynamic raw);
@@ -697,10 +712,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       dynamic raw);
 
   @protected
+  List<LibraryRoomAvailabilityDto>
+      dco_decode_list_library_room_availability_dto(dynamic raw);
+
+  @protected
   List<LibraryRoomDto> dco_decode_list_library_room_dto(dynamic raw);
 
   @protected
   List<LibraryRoomKindDto> dco_decode_list_library_room_kind_dto(dynamic raw);
+
+  @protected
+  List<LibraryRoomMemberCandidateDto>
+      dco_decode_list_library_room_member_candidate_dto(dynamic raw);
 
   @protected
   List<LibraryRoomMemberDto> dco_decode_list_library_room_member_dto(
@@ -709,6 +732,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   List<LibraryRoomRecordDto> dco_decode_list_library_room_record_dto(
       dynamic raw);
+
+  @protected
+  List<LibraryRoomSlotDto> dco_decode_list_library_room_slot_dto(dynamic raw);
 
   @protected
   List<LibrarySeatDto> dco_decode_list_library_seat_dto(dynamic raw);
@@ -1714,6 +1740,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  LibraryRoomAccountInfoDto sse_decode_library_room_account_info_dto(
+      SseDeserializer deserializer);
+
+  @protected
+  LibraryRoomAvailabilityDto sse_decode_library_room_availability_dto(
+      SseDeserializer deserializer);
+
+  @protected
   LibraryRoomBookReceiptDto sse_decode_library_room_book_receipt_dto(
       SseDeserializer deserializer);
 
@@ -1737,6 +1771,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  LibraryRoomMemberCandidateDto sse_decode_library_room_member_candidate_dto(
+      SseDeserializer deserializer);
+
+  @protected
   LibraryRoomMemberDto sse_decode_library_room_member_dto(
       SseDeserializer deserializer);
 
@@ -1750,6 +1788,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   LibraryRoomRecordsResultDto sse_decode_library_room_records_result_dto(
+      SseDeserializer deserializer);
+
+  @protected
+  LibraryRoomSlotDto sse_decode_library_room_slot_dto(
       SseDeserializer deserializer);
 
   @protected
@@ -1925,6 +1967,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  List<LibraryRoomAvailabilityDto>
+      sse_decode_list_library_room_availability_dto(
+          SseDeserializer deserializer);
+
+  @protected
   List<LibraryRoomDto> sse_decode_list_library_room_dto(
       SseDeserializer deserializer);
 
@@ -1933,11 +1980,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  List<LibraryRoomMemberCandidateDto>
+      sse_decode_list_library_room_member_candidate_dto(
+          SseDeserializer deserializer);
+
+  @protected
   List<LibraryRoomMemberDto> sse_decode_list_library_room_member_dto(
       SseDeserializer deserializer);
 
   @protected
   List<LibraryRoomRecordDto> sse_decode_list_library_room_record_dto(
+      SseDeserializer deserializer);
+
+  @protected
+  List<LibraryRoomSlotDto> sse_decode_list_library_room_slot_dto(
       SseDeserializer deserializer);
 
   @protected
@@ -3033,6 +3089,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       LibraryReservationsResultDto self, SseSerializer serializer);
 
   @protected
+  void sse_encode_library_room_account_info_dto(
+      LibraryRoomAccountInfoDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_library_room_availability_dto(
+      LibraryRoomAvailabilityDto self, SseSerializer serializer);
+
+  @protected
   void sse_encode_library_room_book_receipt_dto(
       LibraryRoomBookReceiptDto self, SseSerializer serializer);
 
@@ -3057,6 +3121,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       LibraryRoomKindDto self, SseSerializer serializer);
 
   @protected
+  void sse_encode_library_room_member_candidate_dto(
+      LibraryRoomMemberCandidateDto self, SseSerializer serializer);
+
+  @protected
   void sse_encode_library_room_member_dto(
       LibraryRoomMemberDto self, SseSerializer serializer);
 
@@ -3071,6 +3139,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_library_room_records_result_dto(
       LibraryRoomRecordsResultDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_library_room_slot_dto(
+      LibraryRoomSlotDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_library_seat_dto(
@@ -3243,6 +3315,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       List<LibraryReservationDto> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_library_room_availability_dto(
+      List<LibraryRoomAvailabilityDto> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_library_room_dto(
       List<LibraryRoomDto> self, SseSerializer serializer);
 
@@ -3251,12 +3327,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       List<LibraryRoomKindDto> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_library_room_member_candidate_dto(
+      List<LibraryRoomMemberCandidateDto> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_library_room_member_dto(
       List<LibraryRoomMemberDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_library_room_record_dto(
       List<LibraryRoomRecordDto> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_library_room_slot_dto(
+      List<LibraryRoomSlotDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_library_seat_dto(

@@ -67,6 +67,80 @@ class LibraryRoomMember {
 ///
 /// The service's own cancellation handle is deliberately not exposed: no
 /// cancellation is reachable through this client.
+/// Signed-in CAB study-room account profile returned by `GET /ic-web/auth/userInfo`.
+class LibraryRoomAccountInfo {
+  const LibraryRoomAccountInfo({
+    required this.accNo,
+    this.email,
+    this.phone,
+    required this.hasEmail,
+    required this.hasPhone,
+  });
+
+  final BigInt accNo;
+  final String? email;
+  final String? phone;
+  final bool hasEmail;
+  final bool hasPhone;
+}
+
+/// One occupied reservation slot returned by `GET /ic-web/reserve`.
+class LibraryRoomSlot {
+  const LibraryRoomSlot({
+    required this.beginTime,
+    required this.endTime,
+    this.status,
+    this.title,
+  });
+
+  final String beginTime;
+  final String endTime;
+  final int? status;
+  final String? title;
+}
+
+/// Real-time availability and reservation rules for one room on a given date.
+class LibraryRoomAvailability {
+  LibraryRoomAvailability({
+    required this.deviceId,
+    required this.deviceName,
+    this.kindId,
+    this.kindName,
+    this.minUsers,
+    this.maxUsers,
+    this.openStart,
+    this.openEnd,
+    this.minReserveMinutes,
+    this.maxReserveMinutes,
+    required List<LibraryRoomSlot> reservations,
+  }) : reservations = List.unmodifiable(reservations);
+
+  final BigInt deviceId;
+  final String deviceName;
+  final BigInt? kindId;
+  final String? kindName;
+  final int? minUsers;
+  final int? maxUsers;
+  final String? openStart;
+  final String? openEnd;
+  final BigInt? minReserveMinutes;
+  final BigInt? maxReserveMinutes;
+  final List<LibraryRoomSlot> reservations;
+}
+
+/// One member candidate returned by `GET /ic-web/account/getMembers`.
+class LibraryRoomMemberCandidate {
+  const LibraryRoomMemberCandidate({
+    required this.accNo,
+    required this.name,
+    required this.disabled,
+  });
+
+  final BigInt accNo;
+  final String name;
+  final bool disabled;
+}
+
 class LibraryRoomRecord {
   LibraryRoomRecord({
     required this.name,
@@ -76,6 +150,9 @@ class LibraryRoomRecord {
     required this.beginTime,
     required this.endTime,
     required List<LibraryRoomMember> members,
+    this.uuid,
+    this.resvId,
+    this.status,
   }) : members = List.unmodifiable(members);
 
   /// The name the reservation is held under.
@@ -87,6 +164,9 @@ class LibraryRoomRecord {
   final String beginTime;
   final String endTime;
   final List<LibraryRoomMember> members;
+  final String? uuid;
+  final BigInt? resvId;
+  final int? status;
 }
 
 /// The library's study-room application (`研读间`).
@@ -132,24 +212,102 @@ class LibraryRoomClient {
         ),
       );
 
-  /// Books a CAB study room.
+  /// Reads the signed-in CAB account profile (`GET /ic-web/auth/userInfo`).
+  Future<LibraryRoomAccountInfo> accountInfo() => _sdkCall(() async {
+        final dto = await _handle.libraryRoomAccountInfo();
+        return LibraryRoomAccountInfo(
+          accNo: dto.accNo,
+          email: dto.email,
+          phone: dto.phone,
+          hasEmail: dto.hasEmail,
+          hasPhone: dto.hasPhone,
+        );
+      });
+
+  /// Reads real-time study-room availability and existing bookings for a date
+  /// (`GET /ic-web/reserve`). [date] may be `YYYY-MM-DD` or `YYYYMMDD`.
+  Future<List<LibraryRoomAvailability>> availability({
+    required String date,
+    BigInt? kindId,
+    BigInt? deviceId,
+  }) =>
+      _sdkCall(() async {
+        final items = await _handle.libraryRoomAvailability(
+          date: date,
+          kindId: kindId,
+          deviceId: deviceId,
+        );
+        return items
+            .map(
+              (item) => LibraryRoomAvailability(
+                deviceId: item.deviceId,
+                deviceName: item.deviceName,
+                kindId: item.kindId,
+                kindName: item.kindName,
+                minUsers: item.minUsers,
+                maxUsers: item.maxUsers,
+                openStart: item.openStart,
+                openEnd: item.openEnd,
+                minReserveMinutes: item.minReserveMinutes,
+                maxReserveMinutes: item.maxReserveMinutes,
+                reservations: item.reservations
+                    .map(
+                      (slot) => LibraryRoomSlot(
+                        beginTime: slot.beginTime,
+                        endTime: slot.endTime,
+                        status: slot.status?.toInt(),
+                        title: slot.title,
+                      ),
+                    )
+                    .toList(growable: false),
+              ),
+            )
+            .toList(growable: false);
+      });
+
+  /// Searches CAB member accounts by name or student ID (`GET /ic-web/account/getMembers`).
+  Future<List<LibraryRoomMemberCandidate>> searchMembers(String query) =>
+      _sdkCall(() async {
+        final items = await _handle.libraryRoomSearchMembers(query: query);
+        return items
+            .map(
+              (item) => LibraryRoomMemberCandidate(
+                accNo: item.accNo,
+                name: item.name,
+                disabled: item.disabled,
+              ),
+            )
+            .toList(growable: false);
+      });
+
+  /// Updates the signed-in CAB account's email and/or phone (`POST /ic-web/account/update`).
+  Future<void> updateContact({String? email, String? phone}) =>
+      _sdkCall(() async {
+        await _handle.libraryRoomUpdateContact(email: email, phone: phone);
+      });
+
+  /// Books a CAB study room (`POST /ic-web/reserve`).
+  ///
+  /// When [applicantAccNo] is omitted or zero, the signed-in account's `accNo`
+  /// from `/ic-web/auth/userInfo` is populated automatically.
   Future<LibraryRoomBookReceipt> bookRoom({
     required BigInt deviceId,
-    required BigInt applicantAccNo,
+    BigInt? applicantAccNo,
     List<BigInt> memberAccNos = const [],
     required String beginTime,
     required String endTime,
     required String topic,
     String? memo,
     String? captcha,
-    int sysKind = 8,
+    int sysKind = 1,
     int memberKind = 1,
     int resvProperty = 0,
   }) =>
       _sdkCall(() async {
+        final effectiveAccNo = applicantAccNo ?? BigInt.zero;
         final dto = await _handle.libraryRoomBook(
           deviceId: deviceId,
-          applicantAccNo: applicantAccNo,
+          applicantAccNo: effectiveAccNo,
           memberAccNos: Uint64List.fromList(memberAccNos),
           beginTime: beginTime,
           endTime: endTime,
@@ -239,6 +397,9 @@ ReadResult<List<LibraryRoomRecord>> _libraryRoomRecords(
               members: record.members
                   .map((member) => LibraryRoomMember(name: member.name))
                   .toList(growable: false),
+              uuid: record.uuid,
+              resvId: record.resvId,
+              status: record.status?.toInt(),
             ),
           )
           .toList(growable: false),

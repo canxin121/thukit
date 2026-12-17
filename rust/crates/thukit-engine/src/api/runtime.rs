@@ -2526,6 +2526,9 @@ pub struct LibraryRoomRecordDto {
     pub begin_time: String,
     pub end_time: String,
     pub members: Vec<LibraryRoomMemberDto>,
+    pub uuid: Option<String>,
+    pub resv_id: Option<u64>,
+    pub status: Option<i64>,
 }
 
 /// One participant of a reservation, by printed name only.
@@ -3174,6 +3177,9 @@ fn library_room_record_dto(record: LibraryRoomRecord) -> LibraryRoomRecordDto {
             .into_iter()
             .map(|member| LibraryRoomMemberDto { name: member.name })
             .collect(),
+        uuid: record.uuid,
+        resv_id: record.resv_id,
+        status: record.status,
     }
 }
 
@@ -4052,6 +4058,10 @@ pub struct CampusRuntime {
     library_room_adapter: Option<LibraryRoomAdapter>,
     library_room_proof: Option<LibraryRoomBusinessProof>,
     library_room_account_pid: Option<String>,
+    library_room_account_acc_no: Option<u64>,
+    library_room_account_email: Option<String>,
+    library_room_account_phone: Option<String>,
+    library_room_token: Option<String>,
     card_client: Option<CampusCardClient>,
     card_session: Option<CampusCardSession>,
     // One initial target-auth chain per explicit login. Retain after failure
@@ -5195,6 +5205,10 @@ impl CampusRuntime {
             library_room_adapter: None,
             library_room_proof: None,
             library_room_account_pid: None,
+            library_room_account_acc_no: None,
+            library_room_account_email: None,
+            library_room_account_phone: None,
+            library_room_token: None,
             card_client: None,
             card_session: None,
             card_auth_attempted: false,
@@ -19333,7 +19347,7 @@ impl CampusRuntime {
         &mut self,
         user: &UserIdentity,
         ledger: BankLedger,
-    ) -> Result<(), String> {
+    ) -> Result<bool, String> {
         if self
             .bank_payment_adapter
             .as_ref()
@@ -19341,7 +19355,7 @@ impl CampusRuntime {
             == Some(ledger)
             && self.bank_payment_service_is_proven()
         {
-            return Ok(());
+            return Ok(true);
         }
         let context_exists = self.bank_payment_adapter.is_some()
             || self.bank_payment_proof.is_some()
@@ -19351,7 +19365,8 @@ impl CampusRuntime {
                 .await
                 .map_err(|error| self.record_error(format!("INFO 自动续接失败: {error}")))?;
         }
-        self.prepare_bank_payment_adapter(user, ledger).await
+        self.prepare_bank_payment_adapter(user, ledger).await?;
+        Ok(false)
     }
 
     async fn prepare_bank_payment_adapter(
@@ -19362,34 +19377,52 @@ impl CampusRuntime {
         self.invalidate_bank_payment_session();
         self.ensure_info_session(user).await?;
 
-        // The payroll ledger is addressed at its own fixed WebVPN mapping.  The
-        // reference client reaches this host through its `"default"` roam, and
-        // that roam's *last* action is `return await uFetch(url)` — a plain GET
-        // of this very mapping's `/yhdfcx/search.do` page, whose `<option>`
-        // values are the years.  The portal leg before it only discovers the
-        // mapped URL, which this engine already holds as a constant, and this
-        // engine's own `read_years` performs exactly that GET.  Dispatching the
-        // portal leg as well therefore adds a request the reference does not
-        // require the caller to depend on, and one the portal answers for this
-        // selector with a login requirement.  The INFO session above stays the
-        // precondition and is what authenticates the mapping, and the adapter
-        // keeps its own expiry classification for a mapping that has since
-        // lapsed.
-        let mut base_url = self
-            .info_adapter
-            .as_ref()
-            .map(|info| info.config().webvpn_base_url.clone())
-            .ok_or_else(|| self.record_error("INFO 服务会话尚未建立"))?;
+        // `yhdf.tsinghua.edu.cn` binds the student's identity to a server-side
+        // `JSESSIONID` only after exchanging a one-time INFO roaming ticket at
+        // `/yhdfcx/roam.jsp?ticket=...` (or `/yhdfcx_jjh/roam.jsp?ticket=...`).
+        // Calling `GET /yhdfcx/login.do` directly without roaming returns HTTP
+        // 200 with "对不起，没有您的银行代发数据！" instead of a login redirect.
+        let transport = self.identity.transport().clone();
+        let mut handoff = match self.info_adapter.as_ref() {
+            Some(info) => info.additional_roaming(ledger.webvpn_target()).await,
+            None => return Err(self.record_error("INFO 服务会话尚未建立")),
+        };
+        if matches!(
+            &handoff,
+            Err(InfoSessionError::LoginRequired | InfoSessionError::IdentityNotAuthenticated)
+        ) {
+            if let Err(error) = self
+                .refresh_nonacademic_service_after_expiry(ServiceId::Info)
+                .await
+            {
+                return Err(self.record_error(format!("银行到款漫游续接失败: {error}")));
+            }
+            handoff = match self.info_adapter.as_ref() {
+                Some(info) => info.additional_roaming(ledger.webvpn_target()).await,
+                None => return Err(self.record_error("INFO 服务会话续接后尚未建立")),
+            };
+        }
+        let roaming_url = handoff.map_err(|error| {
+            let reason = info_failure_code(&error);
+            self.last_bank_payment_failure_code = Some(reason);
+            self.record_business_failure("bank_payment", "bank_payment_handoff", reason)
+        })?;
+        let mut base_url = Url::parse(roaming_url.as_str())
+            .map_err(|_| self.record_error("银行到款 roaming URL is invalid"))?;
         let expected = Url::parse(BANK_WEBVPN_BASE_URL).expect("static bank mapping");
+        if !base_url.path().starts_with(expected.path()) {
+            self.last_bank_payment_failure_code = Some("bank_payment_mapping_rejected");
+            return Err(self.record_business_failure(
+                "bank_payment",
+                "bank_payment_handoff",
+                "bank_payment_mapping_rejected",
+            ));
+        }
         base_url.set_path(expected.path());
         base_url.set_query(None);
         base_url.set_fragment(None);
-        let adapter = BankPaymentAdapter::try_with_transport(
-            base_url,
-            ledger,
-            self.identity.transport().clone(),
-        )
-        .map_err(|error| self.record_error(format!("银行到款 adapter: {error}")))?;
+        let adapter = BankPaymentAdapter::try_with_transport(base_url, ledger, transport)
+            .map_err(|error| self.record_error(format!("银行到款 adapter: {error}")))?;
         self.bank_payment_adapter = Some(adapter);
         Ok(())
     }
@@ -19409,7 +19442,8 @@ impl CampusRuntime {
         crate::telemetry::observe("bank_payment", "load_bank_payment_ledger_result", async {
             self.allow_live_operation()?;
             let user = self.ensure_identity_user_for_live_read().await?;
-            self.ensure_bank_payment_reader_session(&user, ledger)
+            let reused_session = self
+                .ensure_bank_payment_reader_session(&user, ledger)
                 .await?;
 
             let mut result = {
@@ -19418,6 +19452,18 @@ impl CampusRuntime {
                 };
                 adapter.read_ledger_with_proof().await
             };
+            // `yhdf.tsinghua.edu.cn` reports an expired server-side JSESSIONID
+            // as HTTP 200 "没有您的银行代发数据" rather than a login redirect,
+            // so re-roam once when a reused session suddenly yields an empty ledger.
+            if reused_session
+                && matches!(&result, Ok(read) if read.value.months.is_empty())
+            {
+                self.prepare_bank_payment_adapter(&user, ledger).await?;
+                let Some(adapter) = self.bank_payment_adapter.as_ref() else {
+                    return self.fail("银行到款重新漫游后会话未建立");
+                };
+                result = adapter.read_ledger_with_proof().await;
+            }
             if matches!(&result, Err(error) if error.is_session_expired()) {
                 self.invalidate_bank_payment_session();
                 if let Err(error) = self
@@ -20429,6 +20475,10 @@ impl CampusRuntime {
             self.record_resolved_student_id(&user.username, &account.pid);
         }
         self.library_room_account_pid = Some(account.pid);
+        self.library_room_account_acc_no = account.acc_no;
+        self.library_room_account_email = account.email;
+        self.library_room_account_phone = account.phone;
+        self.library_room_token = account.token;
         Ok(())
     }
 
@@ -22121,6 +22171,10 @@ impl CampusRuntime {
         self.library_room_adapter = None;
         self.library_room_proof = None;
         self.library_room_account_pid = None;
+        self.library_room_account_acc_no = None;
+        self.library_room_account_email = None;
+        self.library_room_account_phone = None;
+        self.library_room_token = None;
     }
 
     fn reserves_service_is_proven(&self) -> bool {
@@ -26133,10 +26187,136 @@ impl CampusRuntime {
         };
         let config = crate::library_room_read::LibraryRoomAdapterConfig::new(adapter.base_url().as_str())
             .map_err(|_| crate::library_room_write::LibraryRoomWriteError::InvalidBaseUrl)?;
-        crate::library_room_write::LibraryRoomWriteAdapter::try_with_transport(
+        let token = self.library_room_token.clone().or_else(|| adapter.token());
+        Ok(crate::library_room_write::LibraryRoomWriteAdapter::try_with_transport(
             config,
             adapter.transport().clone(),
-        )
+        )?
+        .with_token(token))
+    }
+
+    pub(crate) fn cached_library_room_acc_no(&self) -> Option<u64> {
+        self.library_room_account_acc_no
+    }
+
+    pub(crate) async fn load_library_room_account_profile(
+        &mut self,
+    ) -> Result<crate::library_room_read::LibraryRoomAccountProfile, String> {
+        self.allow_live_operation()?;
+        self.last_library_room_failure_code = None;
+        let user = self.ensure_identity_user_for_live_read().await?;
+        self.ensure_library_room_reader_session(&user).await?;
+        let mut info = {
+            let Some(adapter) = self.library_room_adapter.as_ref() else {
+                return self.fail("研读间服务会话未建立");
+            };
+            adapter.read_account_info().await
+        };
+        if matches!(&info, Err(error) if error.requires_identity_recovery()) {
+            self.library_room_account_pid = None;
+            self.library_room_proof = None;
+            self.login_library_room_session(&user).await?;
+            let Some(adapter) = self.library_room_adapter.as_ref() else {
+                return self.fail("研读间自动续接后会话未建立");
+            };
+            info = adapter.read_account_info().await;
+        }
+        let account = info.map_err(|error| {
+            let reason = error.diagnostic_code();
+            self.last_library_room_failure_code = Some(reason);
+            self.record_business_failure("library_room", "library_room_account_info", reason)
+        })?;
+        self.library_room_account_pid = Some(account.pid);
+        self.library_room_account_acc_no = account.acc_no;
+        self.library_room_account_email = account.email.clone();
+        self.library_room_account_phone = account.phone.clone();
+        if account.token.is_some() {
+            self.library_room_token = account.token;
+        }
+        let Some(acc_no) = account.acc_no.filter(|&n| n > 0) else {
+            self.last_library_room_failure_code = Some("library_room_field");
+            return Err(self.record_business_failure(
+                "library_room",
+                "library_room_account_info",
+                "library_room_field",
+            ));
+        };
+        let has_email = account.email.as_deref().is_some_and(|e| !e.trim().is_empty());
+        let has_phone = account.phone.as_deref().is_some_and(|p| !p.trim().is_empty());
+        Ok(crate::library_room_read::LibraryRoomAccountProfile {
+            acc_no,
+            email: account.email,
+            phone: account.phone,
+            has_email,
+            has_phone,
+        })
+    }
+
+    pub(crate) async fn load_library_room_availability(
+        &mut self,
+        resv_date: &str,
+        kind_id: Option<u64>,
+        device_id: Option<u64>,
+        sys_kind: u32,
+    ) -> Result<Vec<crate::library_room_read::LibraryRoomAvailability>, String> {
+        self.allow_live_operation()?;
+        self.last_library_room_failure_code = None;
+        let user = self.ensure_identity_user_for_live_read().await?;
+        self.ensure_library_room_reader_session(&user).await?;
+        let mut result = {
+            let Some(adapter) = self.library_room_adapter.as_ref() else {
+                return self.fail("研读间服务会话未建立");
+            };
+            adapter
+                .read_availability(resv_date, kind_id, device_id, sys_kind)
+                .await
+        };
+        if matches!(&result, Err(error) if error.requires_identity_recovery()) {
+            self.library_room_account_pid = None;
+            self.library_room_proof = None;
+            self.login_library_room_session(&user).await?;
+            let Some(adapter) = self.library_room_adapter.as_ref() else {
+                return self.fail("研读间自动续接后会话未建立");
+            };
+            result = adapter
+                .read_availability(resv_date, kind_id, device_id, sys_kind)
+                .await;
+        }
+        result.map_err(|error| {
+            let reason = error.diagnostic_code();
+            self.last_library_room_failure_code = Some(reason);
+            self.record_business_failure("library_room", "library_room_availability", reason)
+        })
+    }
+
+    pub(crate) async fn search_library_room_members(
+        &mut self,
+        query: &str,
+    ) -> Result<Vec<crate::library_room_read::LibraryRoomMemberCandidate>, String> {
+        self.allow_live_operation()?;
+        self.last_library_room_failure_code = None;
+        let user = self.ensure_identity_user_for_live_read().await?;
+        self.ensure_library_room_reader_session(&user).await?;
+        let mut result = {
+            let Some(adapter) = self.library_room_adapter.as_ref() else {
+                return self.fail("研读间服务会话未建立");
+            };
+            adapter.search_members(query).await
+        };
+        if matches!(&result, Err(error) if error.requires_identity_recovery()) {
+            self.library_room_account_pid = None;
+            self.library_room_proof = None;
+            self.login_library_room_session(&user).await?;
+            let Some(adapter) = self.library_room_adapter.as_ref() else {
+                return self.fail("研读间自动续接后会话未建立");
+            };
+            result = adapter.search_members(query).await;
+        }
+        result.map_err(|error| {
+            let reason = error.diagnostic_code();
+            self.last_library_room_failure_code = Some(reason);
+            self.record_business_failure("library_room", "library_room_members", reason)
+        })
     }
 
     pub(crate) fn sports_adapter(&self) -> Option<&crate::sports_read::SportsAdapter> {

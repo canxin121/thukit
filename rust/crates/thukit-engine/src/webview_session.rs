@@ -910,7 +910,7 @@ mod tests {
             "https://webvpn.tsinghua.edu.cn/",
             "https://ecard.tsinghua.edu.cn/",
             "https://myhome.tsinghua.edu.cn/",
-            "https://cab.hs.lib.tsinghua.edu.cn/",
+            "https://cab.lib.tsinghua.edu.cn/",
             "https://seat.lib.tsinghua.edu.cn/",
             "https://hospital.tsinghua.edu.cn/",
             "https://LEARN.TSINGHUA.EDU.CN/f/wlxt/index",

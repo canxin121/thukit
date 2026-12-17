@@ -314,14 +314,16 @@ pub use library_read::{
     parse_day_segments, parse_seat_availability, parse_socket_status,
 };
 pub use library_room_read::{
-    LIBRARY_ROOM_CATALOG_PATH, LIBRARY_ROOM_MAX_WINDOW_DAYS, LIBRARY_ROOM_RECORDS_PATH,
-    LIBRARY_ROOM_USER_INFO_PATH, LIBRARY_ROOM_WEBVPN_TARGET, LibraryRoom, LibraryRoomAdapter,
-    LibraryRoomAdapterConfig, LibraryRoomAdapterError, LibraryRoomBusinessProof,
-    LibraryRoomCatalog, LibraryRoomCatalogRead, LibraryRoomKind, LibraryRoomMember,
-    LibraryRoomMethod, LibraryRoomOperation, LibraryRoomParseError, LibraryRoomProfile,
-    LibraryRoomRecord, LibraryRoomRecordsRead, LibraryRoomRequestPlan,
-    LibraryRoomSessionPrerequisite, parse_library_room_catalog_json,
-    parse_library_room_records_json,
+    LIBRARY_ROOM_AVAILABILITY_PATH, LIBRARY_ROOM_CATALOG_PATH, LIBRARY_ROOM_MAX_WINDOW_DAYS,
+    LIBRARY_ROOM_RECORDS_PATH, LIBRARY_ROOM_SEARCH_MEMBERS_PATH, LIBRARY_ROOM_USER_INFO_PATH,
+    LIBRARY_ROOM_WEBVPN_TARGET, LibraryRoom, LibraryRoomAccountProfile, LibraryRoomAdapter,
+    LibraryRoomAdapterConfig, LibraryRoomAdapterError, LibraryRoomAvailability,
+    LibraryRoomBusinessProof, LibraryRoomCatalog, LibraryRoomCatalogRead, LibraryRoomKind,
+    LibraryRoomMember, LibraryRoomMemberCandidate, LibraryRoomMethod, LibraryRoomOperation,
+    LibraryRoomParseError, LibraryRoomProfile, LibraryRoomRecord, LibraryRoomRecordsRead,
+    LibraryRoomRequestPlan, LibraryRoomSessionPrerequisite, LibraryRoomSlot,
+    parse_library_room_availability_json, parse_library_room_catalog_json,
+    parse_library_room_member_candidates_json, parse_library_room_records_json,
 };
 pub use library_write::{
     LIBRARY_BOOK_PATH_PREFIX, LIBRARY_BOOK_PATH_SUFFIX, LIBRARY_BOOKING_RECORD_PATH,

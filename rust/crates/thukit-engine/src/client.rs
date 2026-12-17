@@ -2013,13 +2013,76 @@ impl LibraryRoomClient<'_> {
                             name: member.name,
                         })
                         .collect(),
+                    uuid: record.uuid,
+                    resv_id: record.resv_id,
+                    status: record.status,
                 })
                 .collect(),
             metadata,
         ))
     }
 
+    /// Reads the signed-in CAB account profile (`GET /ic-web/auth/userInfo`),
+    /// including the numeric `acc_no` required for bookings and email binding status.
+    pub async fn account_info(
+        &mut self,
+    ) -> Result<crate::library_room_read::LibraryRoomAccountProfile, Error> {
+        self.runtime
+            .load_library_room_account_profile()
+            .await
+            .map_err(|_| library_room_failure(self.runtime))
+    }
+
+    /// Reads real-time study-room availability and existing bookings for a date
+    /// (`GET /ic-web/reserve`).
+    pub async fn availability(
+        &mut self,
+        date: &str,
+        kind_id: Option<u64>,
+        device_id: Option<u64>,
+    ) -> Result<Vec<crate::library_room_read::LibraryRoomAvailability>, Error> {
+        self.runtime
+            .load_library_room_availability(
+                date,
+                kind_id,
+                device_id,
+                crate::library_room_write::LIBRARY_ROOM_DEFAULT_SYS_KIND,
+            )
+            .await
+            .map_err(|_| library_room_failure(self.runtime))
+    }
+
+    /// Searches CAB member accounts by name or student ID (`GET /ic-web/account/getMembers`).
+    pub async fn search_members(
+        &mut self,
+        query: &str,
+    ) -> Result<Vec<crate::library_room_read::LibraryRoomMemberCandidate>, Error> {
+        self.runtime
+            .search_library_room_members(query)
+            .await
+            .map_err(|_| library_room_failure(self.runtime))
+    }
+
+    /// Updates the signed-in CAB account's email and/or phone (`POST /ic-web/account/update`).
+    pub async fn update_contact(
+        &mut self,
+        request: &crate::library_room_write::LibraryRoomUpdateContactRequest,
+    ) -> Result<(), Error> {
+        let adapter = self
+            .runtime
+            .ensure_library_room_write_ready()
+            .await
+            .map_err(crate::client_extra::map_library_room_write_error)?;
+        adapter
+            .update_contact(request)
+            .await
+            .map_err(crate::client_extra::map_library_room_write_error)
+    }
+
     /// Submits a one-shot CAB study-room reservation (`POST /ic-web/reserve`).
+    ///
+    /// When `request.applicant_acc_no == 0`, the authenticated account's `accNo`
+    /// from `/ic-web/auth/userInfo` is populated automatically.
     pub async fn book_room(
         &mut self,
         request: &crate::library_room_write::LibraryRoomBookRequest,
@@ -2029,8 +2092,21 @@ impl LibraryRoomClient<'_> {
             .ensure_library_room_write_ready()
             .await
             .map_err(crate::client_extra::map_library_room_write_error)?;
+        let mut effective = request.clone();
+        if effective.applicant_acc_no == 0 {
+            let acc_no = match self.runtime.cached_library_room_acc_no().filter(|&n| n > 0) {
+                Some(n) => n,
+                None => self.account_info().await?.acc_no,
+            };
+            effective.applicant_acc_no = acc_no;
+            if effective.member_acc_nos.is_empty() {
+                effective.member_acc_nos.push(acc_no);
+            } else if !effective.member_acc_nos.contains(&acc_no) {
+                effective.member_acc_nos.insert(0, acc_no);
+            }
+        }
         adapter
-            .book_room(request)
+            .book_room(&effective)
             .await
             .map_err(crate::client_extra::map_library_room_write_error)
     }

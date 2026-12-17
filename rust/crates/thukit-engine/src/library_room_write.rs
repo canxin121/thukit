@@ -34,6 +34,9 @@ pub const LIBRARY_ROOM_BOOK_PATH: &str = "/ic-web/reserve";
 /// CAB study-room reservation cancellation endpoint (`POST` JSON).
 pub const LIBRARY_ROOM_CANCEL_PATH: &str = "/ic-web/reserve/delete";
 
+/// CAB account contact update endpoint (`POST` JSON: `{"email": "..."}` / `{"handPhone": "..."}`).
+pub const LIBRARY_ROOM_UPDATE_ACCOUNT_PATH: &str = "/ic-web/account/update";
+
 /// Default IC-Web `sysKind` for study rooms (`研读间`).
 pub const LIBRARY_ROOM_DEFAULT_SYS_KIND: u32 = 1;
 
@@ -55,6 +58,7 @@ const MAX_DURATION_MINUTES: i64 = 24 * 60;
 pub enum LibraryRoomWriteOperation {
     BookRoom,
     CancelReservation,
+    UpdateContact,
 }
 
 /// Transport-neutral plan describing one CAB write request.
@@ -231,10 +235,18 @@ pub struct LibraryRoomCancelReceipt {
     pub uuid: String,
 }
 
+/// Parameters for updating the signed-in CAB account's email or phone (`POST /ic-web/account/update`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LibraryRoomUpdateContactRequest {
+    pub email: Option<String>,
+    pub phone: Option<String>,
+}
+
 /// Write adapter for Tsinghua Library CAB study-room booking & cancellation.
 pub struct LibraryRoomWriteAdapter {
     base_url: Url,
     transport: CampusHttpTransport,
+    token: Option<String>,
 }
 
 impl fmt::Debug for LibraryRoomWriteAdapter {
@@ -262,6 +274,7 @@ impl LibraryRoomWriteAdapter {
         Ok(Self {
             base_url,
             transport,
+            token: None,
         })
     }
 
@@ -293,6 +306,18 @@ impl LibraryRoomWriteAdapter {
         &self.transport
     }
 
+    pub fn with_token(mut self, token: Option<String>) -> Self {
+        self.token = token.and_then(|t| {
+            let trimmed = t.trim().to_owned();
+            if trimmed.is_empty() || trimmed.chars().any(char::is_control) {
+                None
+            } else {
+                Some(trimmed)
+            }
+        });
+        self
+    }
+
     /// Books a study room on CAB (`POST /ic-web/reserve`).
     pub async fn book_room(
         &self,
@@ -313,6 +338,17 @@ impl LibraryRoomWriteAdapter {
         parse_cancel_room_response(&body, &request.uuid)
     }
 
+    /// Updates the signed-in CAB account's email and/or phone (`POST /ic-web/account/update`).
+    pub async fn update_contact(
+        &self,
+        request: &LibraryRoomUpdateContactRequest,
+    ) -> Result<(), LibraryRoomWriteError> {
+        let http_request = self.build_update_contact_request(request)?;
+        let body = self.post_exclusive(http_request).await?;
+        let _ = parse_cab_envelope(&body)?;
+        Ok(())
+    }
+
     /// Builds the `POST /ic-web/reserve` request after strict input validation.
     pub fn build_book_room_request(
         &self,
@@ -325,10 +361,16 @@ impl LibraryRoomWriteAdapter {
             webvpn_target: LIBRARY_ROOM_WEBVPN_TARGET,
         };
         let endpoint = self.endpoint(&plan)?;
-        self.transport
+        let mut builder = self
+            .transport
             .client()
             .post(endpoint)
             .header(CONTENT_TYPE, "application/json")
+            .header("lan", "1");
+        if let Some(token) = self.token.as_deref() {
+            builder = builder.header("token", token);
+        }
+        builder
             .json(&payload)
             .build()
             .map_err(|error| LibraryRoomWriteError::Transport(TransportError::Request(error)))
@@ -346,10 +388,43 @@ impl LibraryRoomWriteAdapter {
             webvpn_target: LIBRARY_ROOM_WEBVPN_TARGET,
         };
         let endpoint = self.endpoint(&plan)?;
-        self.transport
+        let mut builder = self
+            .transport
             .client()
             .post(endpoint)
             .header(CONTENT_TYPE, "application/json")
+            .header("lan", "1");
+        if let Some(token) = self.token.as_deref() {
+            builder = builder.header("token", token);
+        }
+        builder
+            .json(&payload)
+            .build()
+            .map_err(|error| LibraryRoomWriteError::Transport(TransportError::Request(error)))
+    }
+
+    /// Builds the `POST /ic-web/account/update` request after strict input validation.
+    pub fn build_update_contact_request(
+        &self,
+        request: &LibraryRoomUpdateContactRequest,
+    ) -> Result<reqwest::Request, LibraryRoomWriteError> {
+        let payload = build_update_contact_payload(request)?;
+        let plan = LibraryRoomWritePlan {
+            operation: LibraryRoomWriteOperation::UpdateContact,
+            path: LIBRARY_ROOM_UPDATE_ACCOUNT_PATH,
+            webvpn_target: LIBRARY_ROOM_WEBVPN_TARGET,
+        };
+        let endpoint = self.endpoint(&plan)?;
+        let mut builder = self
+            .transport
+            .client()
+            .post(endpoint)
+            .header(CONTENT_TYPE, "application/json")
+            .header("lan", "1");
+        if let Some(token) = self.token.as_deref() {
+            builder = builder.header("token", token);
+        }
+        builder
             .json(&payload)
             .build()
             .map_err(|error| LibraryRoomWriteError::Transport(TransportError::Request(error)))
@@ -485,10 +560,13 @@ pub fn build_book_room_payload(
         "resvBeginTime": begin,
         "resvEndTime": end,
         "testName": request.topic.trim(),
+        "resvKind": 2,
+        "appUrl": "",
         "captcha": request.captcha.as_deref().unwrap_or(""),
         "resvProperty": request.resv_property,
         "resvDev": [request.device_id],
         "memo": request.memo.as_deref().unwrap_or(""),
+        "addServices": [],
     }))
 }
 
@@ -504,6 +582,39 @@ pub fn build_cancel_room_payload(
     map.insert("uuid".to_owned(), Value::String(request.uuid.clone()));
     if let Some(resv_id) = request.resv_id {
         map.insert("resvId".to_owned(), Value::from(resv_id));
+    }
+    Ok(Value::Object(map))
+}
+
+/// Validates and builds the JSON payload for `POST /ic-web/account/update`.
+pub fn build_update_contact_payload(
+    request: &LibraryRoomUpdateContactRequest,
+) -> Result<Value, LibraryRoomWriteError> {
+    let mut map = Map::new();
+    if let Some(email) = request.email.as_deref() {
+        let trimmed = email.trim();
+        if trimmed.is_empty()
+            || trimmed.len() > 128
+            || trimmed.chars().any(char::is_control)
+            || !trimmed.contains('@')
+            || !trimmed.split('@').nth(1).is_some_and(|d| d.contains('.'))
+        {
+            return Err(LibraryRoomWriteError::InvalidInput { field: "email" });
+        }
+        map.insert("email".to_owned(), Value::String(trimmed.to_owned()));
+    }
+    if let Some(phone) = request.phone.as_deref() {
+        let trimmed = phone.trim();
+        if trimmed.is_empty()
+            || trimmed.len() > 32
+            || trimmed.chars().any(char::is_control)
+        {
+            return Err(LibraryRoomWriteError::InvalidInput { field: "phone" });
+        }
+        map.insert("handPhone".to_owned(), Value::String(trimmed.to_owned()));
+    }
+    if map.is_empty() {
+        return Err(LibraryRoomWriteError::InvalidInput { field: "contact" });
     }
     Ok(Value::Object(map))
 }
@@ -880,6 +991,45 @@ mod tests {
         assert!(matches!(
             parse_cancel_room_response("not json", "u-42"),
             Err(LibraryRoomWriteError::Unconfirmed)
+        ));
+    }
+
+    #[test]
+    fn book_payload_includes_cab_fields_and_update_contact_validates() {
+        let req = LibraryRoomBookRequest {
+            device_id: 1001,
+            applicant_acc_no: 4242,
+            member_acc_nos: vec![4242],
+            begin_time: "2026-12-18 14:00:00".to_owned(),
+            end_time: "2026-12-18 16:00:00".to_owned(),
+            topic: "研讨".to_owned(),
+            memo: None,
+            captcha: None,
+            sys_kind: 1,
+            member_kind: 1,
+            resv_property: 0,
+        };
+        let payload = build_book_room_payload(&req).expect("book payload");
+        assert_eq!(payload["sysKind"], 1);
+        assert_eq!(payload["resvKind"], 2);
+        assert_eq!(payload["appUrl"], "");
+        assert_eq!(payload["addServices"], serde_json::json!([]));
+
+        let contact = LibraryRoomUpdateContactRequest {
+            email: Some("student@mails.tsinghua.edu.cn".to_owned()),
+            phone: Some("13800138000".to_owned()),
+        };
+        let cpayload = build_update_contact_payload(&contact).expect("contact payload");
+        assert_eq!(cpayload["email"], "student@mails.tsinghua.edu.cn");
+        assert_eq!(cpayload["handPhone"], "13800138000");
+
+        let bad = LibraryRoomUpdateContactRequest {
+            email: Some("not-an-email".to_owned()),
+            phone: None,
+        };
+        assert!(matches!(
+            build_update_contact_payload(&bad),
+            Err(LibraryRoomWriteError::InvalidInput { field: "email" })
         ));
     }
 }

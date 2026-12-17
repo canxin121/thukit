@@ -101,6 +101,12 @@ pub const LIBRARY_ROOM_CATALOG_PATH: &str = "/ic-web/roomDevice/roomInfos";
 /// The account's own reservation list.
 pub const LIBRARY_ROOM_RECORDS_PATH: &str = "/ic-web/reserve/resvInfo";
 
+/// The real-time room reservation/availability query endpoint.
+pub const LIBRARY_ROOM_AVAILABILITY_PATH: &str = "/ic-web/reserve";
+
+/// The member search endpoint for group study-room reservations.
+pub const LIBRARY_ROOM_SEARCH_MEMBERS_PATH: &str = "/ic-web/account/getMembers";
+
 /// The status filter, ordering column and direction the service is asked for.
 ///
 /// They are the service's own values, not caller preferences, so they stay
@@ -144,6 +150,8 @@ pub enum LibraryRoomOperation {
     ReadRecords,
     ReadUserInfo,
     DiscoverIdentityRoute,
+    ReadAvailability,
+    SearchMembers,
 }
 
 /// A study-room request uses the WebVPN transport attached to the active
@@ -233,13 +241,121 @@ impl LibraryRoomProfile {
             session_prerequisite: LibraryRoomSessionPrerequisite::ExistingIdentitySession,
         }
     }
+
+    pub fn availability_request(
+        self,
+        resv_date: &str,
+        kind_id: Option<u64>,
+        device_id: Option<u64>,
+        sys_kind: u32,
+    ) -> Result<LibraryRoomRequestPlan, LibraryRoomAdapterError> {
+        let normalized_date = normalize_resv_date(resv_date)?;
+        if sys_kind == 0 {
+            return Err(LibraryRoomAdapterError::InvalidWindow);
+        }
+        let mut query = format!("sysKind={sys_kind}&resvDates={normalized_date}");
+        if let Some(kind_id) = kind_id {
+            if kind_id == 0 {
+                return Err(LibraryRoomAdapterError::InvalidWindow);
+            }
+            query.push_str(&format!("&kindIds={kind_id}"));
+        }
+        if let Some(device_id) = device_id {
+            if device_id == 0 {
+                return Err(LibraryRoomAdapterError::InvalidWindow);
+            }
+            query.push_str(&format!("&devIds={device_id}"));
+        }
+        Ok(LibraryRoomRequestPlan {
+            operation: LibraryRoomOperation::ReadAvailability,
+            method: LibraryRoomMethod::Get,
+            path: LIBRARY_ROOM_AVAILABILITY_PATH,
+            query: Some(query),
+            webvpn_target: LIBRARY_ROOM_WEBVPN_TARGET,
+            session_prerequisite: LibraryRoomSessionPrerequisite::ExistingIdentitySession,
+        })
+    }
+
+    pub fn search_members_request(
+        self,
+        key: &str,
+        page: u32,
+        page_num: u32,
+    ) -> Result<LibraryRoomRequestPlan, LibraryRoomAdapterError> {
+        let trimmed = key.trim();
+        if trimmed.is_empty()
+            || trimmed.chars().count() > 64
+            || trimmed.chars().any(char::is_control)
+        {
+            return Err(LibraryRoomAdapterError::InvalidWindow);
+        }
+        let encoded = percent_encode_query_value(trimmed);
+        let page = page.max(1);
+        let page_num = page_num.clamp(1, 50);
+        Ok(LibraryRoomRequestPlan {
+            operation: LibraryRoomOperation::SearchMembers,
+            method: LibraryRoomMethod::Get,
+            path: LIBRARY_ROOM_SEARCH_MEMBERS_PATH,
+            query: Some(format!("key={encoded}&page={page}&pageNum={page_num}")),
+            webvpn_target: LIBRARY_ROOM_WEBVPN_TARGET,
+            session_prerequisite: LibraryRoomSessionPrerequisite::ExistingIdentitySession,
+        })
+    }
 }
 
 /// CAB's account id is kept inside the Runtime and compared with the active
 /// Identity username. It is never included in a public room DTO or diagnostic.
+#[derive(Clone)]
 pub(crate) struct LibraryRoomAccountInfo {
     pub(crate) pid: String,
     pub(crate) acc_no: Option<u64>,
+    pub(crate) email: Option<String>,
+    pub(crate) phone: Option<String>,
+    pub(crate) token: Option<String>,
+}
+
+/// Public summary of the signed-in CAB study-room account returned by
+/// `GET /ic-web/auth/userInfo`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LibraryRoomAccountProfile {
+    pub acc_no: u64,
+    pub email: Option<String>,
+    pub phone: Option<String>,
+    pub has_email: bool,
+    pub has_phone: bool,
+}
+
+/// One existing reservation slot returned by `GET /ic-web/reserve`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LibraryRoomSlot {
+    pub begin_time: String,
+    pub end_time: String,
+    pub status: Option<i64>,
+    pub title: Option<String>,
+}
+
+/// Real-time availability and reservation rules for one study room on a date.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LibraryRoomAvailability {
+    pub device_id: u64,
+    pub device_name: String,
+    pub kind_id: Option<u64>,
+    pub kind_name: Option<String>,
+    pub min_users: Option<u32>,
+    pub max_users: Option<u32>,
+    pub open_start: Option<String>,
+    pub open_end: Option<String>,
+    pub min_reserve_minutes: Option<u64>,
+    pub max_reserve_minutes: Option<u64>,
+    pub reservations: Vec<LibraryRoomSlot>,
+}
+
+/// A member candidate returned by `GET /ic-web/account/getMembers`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LibraryRoomMemberCandidate {
+    pub acc_no: u64,
+    pub name: String,
+    pub disabled: bool,
 }
 
 /// One reservable device inside a room kind.
@@ -388,6 +504,12 @@ pub struct LibraryRoomRecord {
     pub begin_time: String,
     pub end_time: String,
     pub members: Vec<LibraryRoomMember>,
+    /// CAB reservation UUID used for cancellation (`POST /ic-web/reserve/delete`).
+    pub uuid: Option<String>,
+    /// Optional numeric reservation ID (`resvId`).
+    pub resv_id: Option<u64>,
+    /// Optional CAB reservation status bitmask (`resvStatus`).
+    pub status: Option<i64>,
 }
 
 /// Parser failures retain only stable names.  They never keep response bytes,
@@ -624,6 +746,7 @@ pub struct LibraryRoomAdapter {
     profile: LibraryRoomProfile,
     binding: u64,
     generation: std::sync::atomic::AtomicU64,
+    token: std::sync::RwLock<Option<String>>,
 }
 
 impl LibraryRoomAdapter {
@@ -643,6 +766,7 @@ impl LibraryRoomAdapter {
             profile: LibraryRoomProfile::standard(),
             binding: NEXT_LIBRARY_ROOM_ADAPTER_BINDING.fetch_add(1, Ordering::Relaxed),
             generation: std::sync::atomic::AtomicU64::new(0),
+            token: std::sync::RwLock::new(None),
         })
     }
 
@@ -661,6 +785,23 @@ impl LibraryRoomAdapter {
     /// The number of accepted reads this adapter has served.
     pub fn generation(&self) -> u64 {
         self.generation.load(Ordering::Relaxed)
+    }
+
+    pub fn set_token(&self, token: Option<String>) {
+        if let Ok(mut guard) = self.token.write() {
+            *guard = token.and_then(|t| {
+                let trimmed = t.trim().to_owned();
+                if trimmed.is_empty() || trimmed.chars().any(char::is_control) {
+                    None
+                } else {
+                    Some(trimmed)
+                }
+            });
+        }
+    }
+
+    pub fn token(&self) -> Option<String> {
+        self.token.read().ok().and_then(|g| g.clone())
     }
 
     /// Reads the room kinds and the devices inside each one.
@@ -739,18 +880,56 @@ impl LibraryRoomAdapter {
                     context: "account id is missing",
                 },
             ))?;
-        let acc_no = data
-            .as_object()
+        let object = data.as_object();
+        let acc_no = object
             .and_then(|object| object.get("accNo"))
             .and_then(|v| {
                 v.as_u64()
                     .or_else(|| v.as_i64().and_then(|n| u64::try_from(n).ok()))
                     .or_else(|| v.as_str().and_then(|s| s.trim().parse::<u64>().ok()))
             });
+        let email = optional_clean_text(object.and_then(|o| o.get("email")));
+        let phone = optional_clean_text(
+            object
+                .and_then(|o| o.get("handPhone"))
+                .or_else(|| object.and_then(|o| o.get("phone"))),
+        );
+        let token = optional_clean_text(object.and_then(|o| o.get("token")));
+        if token.is_some() {
+            self.set_token(token.clone());
+        }
         Ok(LibraryRoomAccountInfo {
             pid: pid.to_owned(),
             acc_no,
+            email,
+            phone,
+            token,
         })
+    }
+
+    /// Reads real-time study-room availability and existing bookings for a date.
+    pub async fn read_availability(
+        &self,
+        resv_date: &str,
+        kind_id: Option<u64>,
+        device_id: Option<u64>,
+        sys_kind: u32,
+    ) -> Result<Vec<LibraryRoomAvailability>, LibraryRoomAdapterError> {
+        let plan = self
+            .profile
+            .availability_request(resv_date, kind_id, device_id, sys_kind)?;
+        let body = self.get(&plan).await?;
+        parse_library_room_availability_json(&body).map_err(map_parse_error)
+    }
+
+    /// Searches CAB members by name or student ID for group room booking.
+    pub async fn search_members(
+        &self,
+        key: &str,
+    ) -> Result<Vec<LibraryRoomMemberCandidate>, LibraryRoomAdapterError> {
+        let plan = self.profile.search_members_request(key, 1, 10)?;
+        let body = self.get(&plan).await?;
+        parse_library_room_member_candidates_json(&body).map_err(map_parse_error)
     }
 
     /// Reads the account's own reservations for one bounded window.
@@ -800,17 +979,21 @@ impl LibraryRoomAdapter {
         let endpoint = self.endpoint(plan)?;
         let expected_path = endpoint.path().to_owned();
         let expected_query = endpoint.query().map(str::to_owned);
+        let mut req_builder = self
+            .transport
+            .client()
+            .get(endpoint)
+            // `thu-info-lib`'s shared `uFetch` helper sends this on
+            // GET requests too; CAB uses that same helper for every
+            // envelope endpoint.
+            .header(CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .header("lan", "1");
+        if let Some(token) = self.token() {
+            req_builder = req_builder.header("token", token);
+        }
         let response = self
             .transport
-            .send(
-                self.transport
-                    .client()
-                    .get(endpoint)
-                    // `thu-info-lib`'s shared `uFetch` helper sends this on
-                    // GET requests too; CAB uses that same helper for every
-                    // envelope endpoint.
-                    .header(CONTENT_TYPE, "application/x-www-form-urlencoded"),
-            )
+            .send(req_builder)
             .await
             .map_err(|error| LibraryRoomAdapterError::Transport(TransportError::Request(error)))?;
         let status = response.status();
@@ -1218,6 +1401,15 @@ fn parse_record(
             name: required_text(member.get("trueName"), index)?,
         });
     }
+    let uuid = optional_clean_text(object.get("uuid"));
+    let resv_id = object.get("resvId").and_then(|v| {
+        v.as_u64()
+            .or_else(|| v.as_i64().and_then(|n| u64::try_from(n).ok()))
+            .or_else(|| v.as_str().and_then(|s| s.trim().parse::<u64>().ok()))
+    });
+    let status = object
+        .get("resvStatus")
+        .and_then(|v| v.as_i64().or_else(|| v.as_str().and_then(|s| s.trim().parse::<i64>().ok())));
     Ok(LibraryRoomRecord {
         name: required_text(object.get("resvName"), index)?,
         device_name: required_text(device.get("devName"), index)?,
@@ -1226,7 +1418,189 @@ fn parse_record(
         begin_time: required_text(object.get("resvBeginTime"), index)?,
         end_time: required_text(object.get("resvEndTime"), index)?,
         members,
+        uuid,
+        resv_id,
+        status,
     })
+}
+
+/// Parses real-time room availability from `GET /ic-web/reserve`.
+pub fn parse_library_room_availability_json(
+    body: &str,
+) -> Result<Vec<LibraryRoomAvailability>, LibraryRoomParseError> {
+    let data = envelope(body)?;
+    let items = data.as_array().ok_or(LibraryRoomParseError::Malformed {
+        context: "availability is not a list",
+    })?;
+    if items.len() > MAX_ROOMS_PER_KIND {
+        return Err(LibraryRoomParseError::TooManyEntries);
+    }
+    let mut out = Vec::with_capacity(items.len());
+    for (index, entry) in items.iter().enumerate() {
+        let obj = entry
+            .as_object()
+            .ok_or(LibraryRoomParseError::Malformed { context: "room_availability" })?;
+        let device_id = positive_id(obj.get("devId"), index)?;
+        let device_name = required_text(obj.get("devName"), index)?;
+        let kind_id = obj.get("kindId").and_then(|v| v.as_u64());
+        let kind_name = optional_clean_text(obj.get("kindName"));
+        let min_users = optional_u32_field(obj, &["minUser", "minUsers"]);
+        let max_users = optional_u32_field(obj, &["maxUser", "maxUsers"]);
+        let open_start = optional_clean_text(obj.get("openStart"));
+        let open_end = optional_clean_text(obj.get("openEnd"));
+        let rule = obj.get("resvRule").and_then(serde_json::Value::as_object);
+        let min_reserve_minutes = rule
+            .and_then(|r| r.get("minResvTime"))
+            .or_else(|| obj.get("minResvTime"))
+            .and_then(|v| v.as_u64());
+        let max_reserve_minutes = rule
+            .and_then(|r| r.get("maxResvTime"))
+            .or_else(|| obj.get("maxResvTime"))
+            .and_then(|v| v.as_u64());
+
+        let mut reservations = Vec::new();
+        if let Some(resv_arr) = obj.get("resvInfo").and_then(serde_json::Value::as_array) {
+            for slot in resv_arr.iter().take(MAX_RECORDS) {
+                let Some(slot_obj) = slot.as_object() else {
+                    continue;
+                };
+                let status = slot_obj
+                    .get("resvStatus")
+                    .and_then(|v| v.as_i64());
+                // CAB frontend ignores cancelled entries where (resvStatus & 128) > 0
+                if status.is_some_and(|st| (st & 128) > 0) {
+                    continue;
+                }
+                let begin_time = format_cab_slot_time(
+                    slot_obj
+                        .get("startTime")
+                        .or_else(|| slot_obj.get("resvBeginTime")),
+                );
+                let end_time = format_cab_slot_time(
+                    slot_obj
+                        .get("endTime")
+                        .or_else(|| slot_obj.get("resvEndTime")),
+                );
+                if let (Some(begin_time), Some(end_time)) = (begin_time, end_time) {
+                    let title = optional_clean_text(
+                        slot_obj
+                            .get("title")
+                            .or_else(|| slot_obj.get("resvName")),
+                    );
+                    reservations.push(LibraryRoomSlot {
+                        begin_time,
+                        end_time,
+                        status,
+                        title,
+                    });
+                }
+            }
+        }
+        out.push(LibraryRoomAvailability {
+            device_id,
+            device_name,
+            kind_id,
+            kind_name,
+            min_users,
+            max_users,
+            open_start,
+            open_end,
+            min_reserve_minutes,
+            max_reserve_minutes,
+            reservations,
+        });
+    }
+    Ok(out)
+}
+
+/// Parses member search results from `GET /ic-web/account/getMembers`.
+pub fn parse_library_room_member_candidates_json(
+    body: &str,
+) -> Result<Vec<LibraryRoomMemberCandidate>, LibraryRoomParseError> {
+    let data = envelope(body)?;
+    let items = data.as_array().ok_or(LibraryRoomParseError::Malformed {
+        context: "members are not a list",
+    })?;
+    if items.len() > MAX_MEMBERS {
+        return Err(LibraryRoomParseError::TooManyEntries);
+    }
+    let mut out = Vec::with_capacity(items.len());
+    for (index, entry) in items.iter().enumerate() {
+        let obj = entry
+            .as_object()
+            .ok_or(LibraryRoomParseError::Malformed { context: "member_candidate" })?;
+        let acc_no = positive_id(obj.get("accNo"), index)?;
+        let name = optional_clean_text(obj.get("trueName"))
+            .or_else(|| optional_clean_text(obj.get("logonName")))
+            .ok_or(LibraryRoomParseError::MissingField { row: index })?;
+        let status = obj.get("status").and_then(serde_json::Value::as_i64);
+        let local_status = obj.get("localstatus").and_then(serde_json::Value::as_i64);
+        let disabled = status == Some(2) || local_status == Some(2);
+        out.push(LibraryRoomMemberCandidate {
+            acc_no,
+            name,
+            disabled,
+        });
+    }
+    Ok(out)
+}
+
+fn optional_clean_text(value: Option<&serde_json::Value>) -> Option<String> {
+    let text = match value {
+        Some(serde_json::Value::String(s)) => s.trim().to_owned(),
+        _ => return None,
+    };
+    if text.is_empty()
+        || text.chars().any(char::is_control)
+        || text.chars().count() > MAX_TEXT_CHARS
+    {
+        return None;
+    }
+    Some(text)
+}
+
+fn format_cab_slot_time(value: Option<&serde_json::Value>) -> Option<String> {
+    match value {
+        Some(serde_json::Value::String(s)) => {
+            let trimmed = s.trim();
+            if trimmed.is_empty() || trimmed.chars().any(char::is_control) {
+                None
+            } else {
+                Some(trimmed.to_owned())
+            }
+        }
+        Some(serde_json::Value::Number(n)) => {
+            let ms = n.as_i64()?;
+            // CAB timestamps are epoch milliseconds in Beijing time (UTC+8).
+            let dt = chrono::DateTime::from_timestamp_millis(ms)?;
+            let bj = dt + chrono::Duration::hours(8);
+            Some(bj.format("%Y-%m-%d %H:%M:%S").to_string())
+        }
+        _ => None,
+    }
+}
+
+fn normalize_resv_date(raw: &str) -> Result<String, LibraryRoomAdapterError> {
+    let trimmed = raw.trim();
+    if let Ok(d) = NaiveDate::parse_from_str(trimmed, "%Y-%m-%d") {
+        return Ok(d.format("%Y%m%d").to_string());
+    }
+    if let Ok(d) = NaiveDate::parse_from_str(trimmed, "%Y%m%d") {
+        return Ok(d.format("%Y%m%d").to_string());
+    }
+    Err(LibraryRoomAdapterError::InvalidWindow)
+}
+
+fn percent_encode_query_value(value: &str) -> String {
+    let mut out = String::with_capacity(value.len() * 3);
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            out.push(byte as char);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
 }
 
 /// Reads one required, bounded, control-free text field.
@@ -1496,5 +1870,72 @@ mod single_user_filter_tests {
             Some(3)
         );
         assert!(!basic.kinds[1].rooms[0].is_single_user_eligible(&basic.kinds[1].kind_name));
+    }
+
+    #[test]
+    fn parses_availability_members_and_record_metadata() {
+        let avail_json = r#"{
+            "code": 0,
+            "data": [
+                {
+                    "devId": 1001,
+                    "devName": "人文馆G层单人研读间01",
+                    "kindId": 10,
+                    "kindName": "单人研读间",
+                    "minUser": 1,
+                    "maxUser": 1,
+                    "openStart": "08:00",
+                    "openEnd": "22:00",
+                    "resvRule": {"minResvTime": 60, "maxResvTime": 240},
+                    "resvInfo": [
+                        {"startTime": 1766030400000, "endTime": 1766037600000, "resvStatus": 1027, "title": "active"},
+                        {"startTime": 1766041200000, "endTime": 1766044800000, "resvStatus": 1155, "title": "cancelled"}
+                    ]
+                }
+            ]
+        }"#;
+        let avail = parse_library_room_availability_json(avail_json).expect("availability");
+        assert_eq!(avail.len(), 1);
+        assert_eq!(avail[0].device_id, 1001);
+        assert_eq!(avail[0].min_users, Some(1));
+        assert_eq!(avail[0].max_users, Some(1));
+        assert_eq!(avail[0].min_reserve_minutes, Some(60));
+        assert_eq!(avail[0].max_reserve_minutes, Some(240));
+        assert_eq!(avail[0].reservations.len(), 1);
+        assert_eq!(avail[0].reservations[0].status, Some(1027));
+
+        let members_json = r#"{
+            "code": 0,
+            "data": [
+                {"accNo": 123456, "trueName": "张三", "logonName": "zhangsan22"}
+            ]
+        }"#;
+        let members = parse_library_room_member_candidates_json(members_json).expect("members");
+        assert_eq!(members.len(), 1);
+        assert_eq!(members[0].acc_no, 123456);
+        assert_eq!(members[0].name, "张三");
+        assert!(!members[0].disabled);
+
+        let rec_json = r#"{
+            "code": 0,
+            "data": [
+                {
+                    "uuid": "uuid-abc-123",
+                    "resvId": 98765,
+                    "resvStatus": 1027,
+                    "resvName": "讨论",
+                    "resvDate": "2026-12-18",
+                    "resvBeginTime": "14:00",
+                    "resvEndTime": "16:00",
+                    "resvDevInfoList": [{"devName": "单人研读间01", "kindName": "单人研读间"}],
+                    "resvMemberInfoList": [{"trueName": "张三"}]
+                }
+            ]
+        }"#;
+        let recs = parse_library_room_records_json(rec_json).expect("records");
+        assert_eq!(recs.len(), 1);
+        assert_eq!(recs[0].uuid.as_deref(), Some("uuid-abc-123"));
+        assert_eq!(recs[0].resv_id, Some(98765));
+        assert_eq!(recs[0].status, Some(1027));
     }
 }
