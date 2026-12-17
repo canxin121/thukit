@@ -301,7 +301,7 @@ pub struct CampusAccountSessionsDto {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum ServiceSecondFactorTarget {
+pub(crate) enum ServiceSecondFactorTarget {
     Portal,
     CampusCard,
     Electricity,
@@ -4363,6 +4363,7 @@ pub(crate) fn create_sdk_runtime_with_identity_persistence(
     data_root: PathBuf,
     cache_root: PathBuf,
 ) -> Result<CampusRuntime, crate::error::Error> {
+    crate::telemetry::init_app_logging();
     let mut runtime = CampusRuntime::new_with_stage_mode(
         AUTO_SEMESTER.to_owned(),
         false,
@@ -6618,6 +6619,68 @@ impl CampusRuntime {
         }
     }
 
+    pub(crate) fn has_service_second_factor_challenge(&self) -> bool {
+        self.current_service_second_factor().is_some()
+    }
+
+    pub(crate) fn has_pending_service_second_factor_for(
+        &self,
+        target: Option<ServiceSecondFactorTarget>,
+    ) -> bool {
+        let Some(pending) = self.current_service_second_factor() else {
+            return false;
+        };
+        if pending.target == ServiceSecondFactorTarget::Portal {
+            return true;
+        }
+        if target.is_some_and(|expected| pending.target == expected) {
+            return true;
+        }
+        self.last_error
+            .as_deref()
+            .is_some_and(|error| error.contains("请先完成当前服务的二次认证"))
+    }
+
+    fn clear_service_second_factor_blocks(&mut self) {
+        if self
+            .portal_failure
+            .as_ref()
+            .is_some_and(|(_, reason)| reason.contains("请先完成当前服务的二次认证"))
+        {
+            self.portal_failure = None;
+        }
+        let blocked_services: Vec<ServiceId> = self
+            .automatic_refresh_results
+            .iter()
+            .filter_map(|(service, result)| match result {
+                Err(error) if error.contains("请先完成当前服务的二次认证") => Some(*service),
+                _ => None,
+            })
+            .collect();
+        for service in blocked_services {
+            self.clear_automatic_refresh_state(service);
+        }
+        if self
+            .last_error
+            .as_deref()
+            .is_some_and(|error| error.contains("请先完成当前服务的二次认证"))
+        {
+            self.last_error = None;
+        }
+    }
+
+    /// Cancels a pending service-level second-factor challenge (such as
+    /// Electricity or CampusCard) without disturbing the authenticated primary
+    /// Identity session, and clears any sibling-service blocks caused while the
+    /// challenge was active.
+    pub fn cancel_service_second_factor(&mut self) -> bool {
+        let had_pending = self.service_second_factor.take().is_some();
+        if had_pending {
+            self.clear_service_second_factor_blocks();
+        }
+        had_pending
+    }
+
     fn allow_new_identity_handoff(&self) -> Result<(), String> {
         if self.service_second_factor.is_some()
             || self
@@ -6788,6 +6851,7 @@ impl CampusRuntime {
         };
         let target = service_second_factor_retry_target(pending.target);
         self.service_second_factor = None;
+        self.clear_service_second_factor_blocks();
         let user = self
             .coordinator
             .registry()
@@ -15722,6 +15786,7 @@ impl CampusRuntime {
             }
             if service == "campus_card" {
                 self.pending_card_password = None;
+                self.last_campus_card_failure_code = None;
                 self.recovery
                     .target_credentials
                     .remove(&ServiceSecondFactorTarget::CampusCard);
@@ -16278,8 +16343,45 @@ impl CampusRuntime {
             || self.automatic_refresh_attempted.contains(&service)
             || self.automatic_refresh_results.contains_key(&service);
 
-        let _ = context_exists;
-        self.refresh_academic_service_after_expiry(service).await?;
+        if context_exists {
+            self.refresh_academic_service_after_expiry(service).await?;
+        } else {
+            // First-ever lazy setup: preserve any already-proven portal/INFO
+            // proof instead of wiping `portal_bootstrapped`, while still
+            // recording the bounded one-shot gate against burst replays.
+            if !self.automatic_refresh_attempted.insert(service) {
+                return Err("该服务正在续接或续接结果未确认，请稍后手动重试".to_owned());
+            }
+            let witness = self.identity.transport().replay_fence();
+            let result = async {
+                if !self.service_session_is_proven(ServiceId::Identity) {
+                    self.refresh_identity_after_expiry().await?;
+                }
+                let user = self
+                    .coordinator
+                    .registry()
+                    .snapshot_for(ServiceId::Identity)
+                    .user
+                    .ok_or_else(|| self.record_error("统一认证会话缺少用户信息"))?;
+                if !self.portal_bootstrapped && !self.service_session_is_proven(ServiceId::Info) {
+                    self.ensure_portal_bootstrap(&user).await?;
+                }
+                if service == ServiceId::Learn {
+                    self.establish_learn_runtime(&user).await?;
+                } else {
+                    if !self.service_session_is_proven(ServiceId::Learn) {
+                        Box::pin(self.ensure_academic_reader_session(ServiceId::Learn)).await?;
+                    }
+                    self.establish_registrar_runtime(&user).await?;
+                }
+                self.persist_resume_state(&user)?;
+                self.last_error = None;
+                Ok(())
+            }
+            .await;
+            self.record_recovery_result(service, &result, witness);
+            result?;
+        }
         if self.service_session_is_proven(service) {
             Ok(())
         } else {
@@ -16359,6 +16461,9 @@ impl CampusRuntime {
         // bounded service-refresh chain; probing again would duplicate the
         // shared handoff and can consume a one-shot continuation twice.
         if self.current_recovery_portal_proof != CurrentRecoveryPortalProof::CookieRevalidated {
+            // Never wipe an active portal proof if a pending target 2FA would
+            // immediately reject a fresh portal handoff.
+            self.allow_new_identity_handoff()?;
             self.portal_bootstrapped = false;
             self.portal_csrf = None;
         }
@@ -16454,6 +16559,7 @@ impl CampusRuntime {
                 if self.current_recovery_portal_proof
                     != CurrentRecoveryPortalProof::CookieRevalidated
                 {
+                    self.allow_new_identity_handoff()?;
                     self.portal_bootstrapped = false;
                     self.portal_csrf = None;
                     self.portal_failure = None;
@@ -16711,10 +16817,33 @@ impl CampusRuntime {
         let downstream_result = self.finish_downstream_sessions(user.clone()).await;
 
         if let Err(error) = downstream_result {
+            // Still update the post-bootstrap Identity checkpoint if portal
+            // bootstrap succeeded inside this login boundary (before any
+            // SelfService handoff) so restored sessions retain the portal
+            // cookies and detected stage.
+            if self.sdk_identity_snapshot_once
+                && self.portal_bootstrapped
+                && !self.service_session_is_proven(ServiceId::Usereg)
+            {
+                self.identity_snapshot_written = false;
+                let _ = self.persist_resume_state(&user);
+            }
             return Err(error);
         }
         if let Err(error) = info_result {
+            if self.sdk_identity_snapshot_once
+                && self.portal_bootstrapped
+                && !self.service_session_is_proven(ServiceId::Usereg)
+            {
+                self.identity_snapshot_written = false;
+                let _ = self.persist_resume_state(&user);
+            }
             return Err(error);
+        }
+        if self.sdk_identity_snapshot_once
+            && !self.service_session_is_proven(ServiceId::Usereg)
+        {
+            self.identity_snapshot_written = false;
         }
         self.persist_resume_state(&user)?;
         self.last_error = None;
@@ -16732,7 +16861,10 @@ impl CampusRuntime {
     /// a verified credential boundary can use the account-bound saved login.
     fn service_needs_portal_bootstrap(&self, service: &str) -> bool {
         match service {
-            "learn" => !self.service_session_is_proven(ServiceId::Learn),
+            "learn" => {
+                !self.service_session_is_proven(ServiceId::Learn)
+                    && !self.service_session_is_proven(ServiceId::Info)
+            }
             // A proven Learn or Registrar session does not trigger primary
             // reauthentication. Fresh Registrar roam checks the INFO proof
             // separately inside its target-specific handoff.
@@ -16778,6 +16910,7 @@ impl CampusRuntime {
             }
             self.portal_failure = match &result {
                 Ok(()) => None,
+                Err(reason) if reason.contains("请先完成当前服务的二次认证") => None,
                 Err(reason) => Some((std::time::Instant::now(), reason.clone())),
             };
             result
@@ -16827,12 +16960,21 @@ impl CampusRuntime {
         if !self.identity_available_for_portal_probe(user) {
             return self.fail("WebVPN 门户需要先完成统一认证");
         }
-        self.allow_new_identity_handoff()?;
+        let handoff_allowed = self.allow_new_identity_handoff().is_ok();
         // A fresh in-memory password is not a reason to discard useful SSO
         // cookies. Always prove carried target cookies before a target login.
+        // When another target has a pending 2FA challenge, restrict this probe
+        // to cookie-only verification (`initialize_resource = false`) so an
+        // already-valid WebVPN/INFO session remains usable without touching
+        // `id.tsinghua.edu.cn`.
         trace_session_reuse("webvpn", "probe_existing");
         let reason = match self
-            .probe_existing_portal_with_adapter_and_config(user, true, adapter, portal_config)
+            .probe_existing_portal_with_adapter_and_config(
+                user,
+                handoff_allowed,
+                adapter,
+                portal_config,
+            )
             .await
         {
             Ok(()) => {
@@ -16841,6 +16983,9 @@ impl CampusRuntime {
             }
             Err(reason) => reason,
         };
+        if !handoff_allowed {
+            return self.allow_new_identity_handoff();
+        }
         self.portal_password_required = portal_probe_requires_login(&reason);
         let mut boundary = crate::portal_resume::recovery_boundary(&reason);
         if boundary == Some(crate::portal_resume::RecoveryBoundary::WebVpn)
@@ -20958,7 +21103,7 @@ impl CampusRuntime {
         if self.service_session_is_proven(ServiceId::CampusCard) {
             return Ok(());
         }
-        self.allow_new_identity_handoff()?;
+        self.last_campus_card_failure_code = None;
         if !self.service_session_is_proven(ServiceId::Identity)
             || self
                 .coordinator
@@ -21023,6 +21168,7 @@ impl CampusRuntime {
         let card_login_path = format!("/do/off/ui/auth/login/form/{CAMPUS_CARD_SSO_TARGET}");
         let card_origin = self.configured_card_origin()?;
 
+        self.allow_new_identity_handoff()?;
         // Claim before the first request; cancellation/unknown outcomes must
         // not trigger another automatic target login or ticket consumption.
         self.card_auth_attempted = true;
@@ -21117,6 +21263,7 @@ impl CampusRuntime {
                         card_origin.clone(),
                     ));
                 }
+                self.last_campus_card_failure_code = None;
                 return self.fail("campus_card_password_required");
             }
             let password = zeroize::Zeroizing::new(match self.primary_password.clone() {
@@ -32469,6 +32616,125 @@ mod semester_schedule_cache_sync_tests {
             fingerprint_path.exists(),
             ".thudo-device-fingerprint must be preserved on logout"
         );
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    fn prove_test_identity(runtime: &mut CampusRuntime, username: &str) {
+        runtime
+            .coordinator
+            .registry_mut()
+            .transition(
+                ServiceId::Identity,
+                crate::session::SessionTransition::BeginAuthentication,
+            )
+            .expect("begin identity auth");
+        runtime
+            .coordinator
+            .registry_mut()
+            .transition(
+                ServiceId::Identity,
+                crate::session::SessionTransition::AuthenticationSucceeded {
+                    user: UserIdentity {
+                        username: username.to_owned(),
+                        display_name: None,
+                    },
+                    ticket: None,
+                    csrf: None,
+                    expires_at: None,
+                },
+            )
+            .expect("complete identity auth");
+    }
+
+    #[tokio::test]
+    async fn pending_electricity_second_factor_does_not_wipe_portal_and_can_cancel() {
+        let base = std::env::temp_dir().join(format!("thukit-svc-2fa-{}", Uuid::new_v4()));
+        let mut runtime = make_test_runtime(&base, "2023010002", "2025-2026-2", AcademicStage::Undergraduate);
+        prove_test_identity(&mut runtime, "2023010002");
+        runtime.portal_bootstrapped = true;
+        runtime.portal_csrf = crate::protocol::CsrfToken::new("csrf-token-keep");
+        runtime.service_second_factor = Some(PendingServiceSecondFactor {
+            target: ServiceSecondFactorTarget::Electricity,
+            challenge: crate::protocol::SecondFactorChallenge {
+                methods: vec![crate::protocol::SecondFactorMethod::Sms],
+                masked_phone: Some("138****0000".to_owned()),
+                expires_at: None,
+            },
+        });
+
+        assert!(runtime.has_service_second_factor_challenge());
+        assert!(runtime.has_pending_service_second_factor_for(Some(
+            ServiceSecondFactorTarget::Electricity
+        )));
+        assert!(!runtime.has_pending_service_second_factor_for(Some(
+            ServiceSecondFactorTarget::CampusCard
+        )));
+
+        // A pending target 2FA must not let academic expiry refresh wipe a live portal proof.
+        let err = runtime
+            .refresh_academic_service_after_expiry_inner(ServiceId::Learn)
+            .await
+            .unwrap_err();
+        assert!(err.contains("请先完成当前服务的二次认证"));
+        assert!(
+            runtime.portal_bootstrapped,
+            "portal_bootstrapped must survive blocked academic refresh"
+        );
+        assert_eq!(
+            runtime.portal_csrf.as_ref().map(crate::protocol::CsrfToken::as_str),
+            Some("csrf-token-keep"),
+            "portal_csrf must survive blocked academic refresh"
+        );
+
+        // Blocking error recorded in last_error/automatic_refresh_results should clear on cancel.
+        runtime.last_error = Some(err.clone());
+        runtime
+            .automatic_refresh_results
+            .insert(ServiceId::Learn, Err(err));
+        runtime.automatic_refresh_attempted.insert(ServiceId::Learn);
+        assert!(runtime.has_pending_service_second_factor_for(None));
+
+        assert!(runtime.cancel_service_second_factor());
+        assert!(!runtime.cancel_service_second_factor());
+        assert!(!runtime.has_service_second_factor_challenge());
+        assert!(runtime.service_session_is_proven(ServiceId::Identity));
+        assert!(runtime.automatic_refresh_results.get(&ServiceId::Learn).is_none());
+        assert!(!runtime.automatic_refresh_attempted.contains(&ServiceId::Learn));
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn missing_target_credential_for_optional_service_preserves_identity_and_portal() {
+        let base = std::env::temp_dir().join(format!("thukit-target-cred-{}", Uuid::new_v4()));
+        let mut runtime = make_test_runtime(&base, "2023010003", "2025-2026-2", AcademicStage::Undergraduate);
+        prove_test_identity(&mut runtime, "2023010003");
+        runtime.portal_bootstrapped = true;
+        runtime.portal_csrf = crate::protocol::CsrfToken::new("portal-csrf");
+        runtime.remember_credentials = false;
+        let user = UserIdentity {
+            username: "2023010003".to_owned(),
+            display_name: None,
+        };
+
+        let err = runtime
+            .load_target_credential(&user, ServiceSecondFactorTarget::Electricity)
+            .unwrap_err();
+        assert!(!err.is_empty());
+        assert!(
+            runtime.service_session_is_proven(ServiceId::Identity),
+            "optional downstream target must not expire primary Identity"
+        );
+        assert!(
+            !runtime.recovery.login_required,
+            "optional downstream target must not mark global login_required"
+        );
+        assert!(
+            runtime.portal_bootstrapped,
+            "optional downstream target must not wipe portal_bootstrapped"
+        );
+        assert_eq!(runtime.portal_csrf.as_ref().map(crate::protocol::CsrfToken::as_str), Some("portal-csrf"));
 
         let _ = fs::remove_dir_all(&base);
     }

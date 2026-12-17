@@ -713,6 +713,20 @@ class IdentityAuthClient {
         ),
       );
 
+  /// Explicitly establishes or retries one named service session on this
+  /// Client's shared Rust runtime, reopening its bounded retry gate on explicit
+  /// user action.
+  Future<AuthStatus> establishServiceSession(String service) => _sdkCall(
+        () async => _authStatus(
+          await _handle.establishServiceSession(service: service),
+        ),
+      );
+
+  /// Cancels a pending service-level second-factor challenge without disturbing
+  /// the authenticated primary Identity session.
+  Future<bool> cancelServiceSecondFactor() =>
+      _sdkCall(() => _handle.cancelServiceSecondFactor());
+
   /// Logs out Identity and its derived service proofs. A selected SelfService
   /// account remains visible as expired because its shared access route ends.
   Future<AuthStatus> logout() =>

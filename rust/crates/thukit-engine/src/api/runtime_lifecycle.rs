@@ -176,8 +176,18 @@ impl CampusRuntime {
         user: &UserIdentity,
         target: ServiceSecondFactorTarget,
     ) -> Result<String, String> {
+        let missing_credential_error = |runtime: &mut Self| -> String {
+            if target == ServiceSecondFactorTarget::Portal {
+                runtime.require_identity_login("统一认证会话已过期，请重新登录")
+            } else {
+                // An optional downstream target (e.g. Electricity, Reserves,
+                // LibraryRoom) lacking a saved password must never expire the
+                // proven primary Identity session or wipe portal_bootstrapped.
+                runtime.record_error("目标服务需要重新建立会话验证，请手动重试或重新登录")
+            }
+        };
         if !self.saved_credential_opt_in_matches(user) {
-            return Err(self.require_identity_login("统一认证会话已过期，请重新登录"));
+            return Err(missing_credential_error(self));
         }
         if !self.recovery.target_credentials.insert(target) {
             return Err("服务会话自动续接未完成，请重新建立服务会话".to_owned());
@@ -194,7 +204,7 @@ impl CampusRuntime {
                 self.recovery.target_credentials.remove(&target);
                 Err(self.record_error("THUdo 私有凭证库暂时不可用，请稍后重试"))
             }
-            _ => Err(self.require_identity_login("统一认证会话已过期，请重新登录")),
+            _ => Err(missing_credential_error(self)),
         }
     }
 

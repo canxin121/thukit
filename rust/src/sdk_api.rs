@@ -10519,6 +10519,49 @@ impl ClientHandle {
         Ok(self.auth_status())
     }
 
+    /// Explicitly establishes or retries one named service session on this
+    /// Client's shared Rust runtime, reopening its bounded retry gate on user
+    /// action.
+    pub async fn establish_service_session(
+        &mut self,
+        service: String,
+    ) -> Result<AuthStatusDto, SdkErrorDto> {
+        let normalized = service.trim();
+        match normalized {
+            "learn" => {
+                self.learn_course_references.clear();
+                self.learn_homework_references.clear();
+                self.learn_course_file_references.clear();
+            }
+            "library" => {
+                self.library_references.clear();
+                self.library_floor_references.clear();
+                self.library_section_references.clear();
+                self.library_window_references.clear();
+                self.library_availability_references.clear();
+                self.library_seat_reference_ids.clear();
+                self.library_reservation_references.clear();
+            }
+            "classroom" => {
+                self.classroom_building_references.clear();
+            }
+            _ => {}
+        }
+        let status = self
+            .inner
+            .auth()
+            .identity()
+            .establish_service_session(normalized)
+            .await?;
+        Ok(map_auth_status(status))
+    }
+
+    /// Cancels a pending service-level second-factor challenge without
+    /// altering the authenticated primary Identity session.
+    pub fn cancel_service_second_factor(&mut self) -> bool {
+        self.inner.auth().identity().cancel_service_second_factor()
+    }
+
     /// Renews selected Discover Library (`discover.lib.tsinghua.edu.cn`) loans
     /// and returns `DiscoverLibRenewResultDto` as JSON.
     pub async fn discover_lib_renew_loans_json(

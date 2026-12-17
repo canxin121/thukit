@@ -4,6 +4,7 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import 'frb_generated.dart';
+
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `academic_term_dto`, `access_method_dto`, `access_method`, `article_detail_result`, `assessment_form_dto`, `assessment_list_result`, `assessment_person_dto`, `bank_payment_ledger_result`, `build_info_search_query`, `campus_card_account_result`, `campus_card_transactions_result`, `classroom_availability_result`, `classroom_buildings_result`, `clear_library_availability_descendants`, `clear_library_descendants`, `clear_library_section_descendants`, `clear_library_window_descendants`, `context_mismatch`, `course_score_result`, `daily_overview_result`, `electricity_payment_history_result`, `electricity_remainder_result`, `exam_report_result`, `grade_report_result`, `graduate_income_result`, `invalid_input`, `invalidate_auth_bound_references`, `invoice_document_result`, `invoice_page_result`, `laundry_error`, `laundry_group_dto`, `laundry_rooms_dto`, `laundry_vendor_code`, `learn_announcements_result`, `learn_course_catalog_result`, `learn_course_discussions_result`, `learn_course_file_categories_result`, `learn_course_files_result`, `learn_homework_detail_result`, `learn_homework_grades_result`, `learn_homework_list_result`, `learn_term_calendar_result`, `library_availability_result`, `library_directory_result`, `library_floors_result`, `library_reservations_result`, `library_room_catalog_result`, `library_room_records_result`, `library_sections_result`, `library_sockets_result`, `library_time_windows_result`, `map_account_status`, `map_auth_status`, `map_identity_outcome`, `map_sports_write_outcome`, `new`, `new`, `news_article_dto`, `news_catalog_result`, `news_favorites_result`, `news_page_result`, `news_subscriptions_result`, `overview_schedule_dto`, `overview_todo_dto`, `parse_cloud_auth`, `parse_course_selection_stage`, `person_answers`, `physical_exam_result`, `portal_connection_result`, `program_completion_result`, `replace_sports_reservation_references`, `replace_sports_slot_references`, `reserves_detail_result`, `reserves_search_result`, `runtime_string_error`, `saved_learn_course_file`, `schedule_event_dto`, `school_calendar_image_result`, `second_factor_method_wire`, `selector`, `selector`, `self_service_account_result`, `self_service_devices_result`, `self_service_usage_result`, `semester_schedule_result`, `serialize_portal_json`, `serialize_sdk_json`, `service_hall_directory_result`, `service_hall_pending_result`, `service_hall_phase_details_result`, `service_hall_task_list_result`, `sports_records_result`, `sports_resources_result`, `water_error`
@@ -13,8 +14,9 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 /// Suggests the Identity login-stage preference without creating a Client or
 /// performing authentication/network I/O.
 Future<LoginStageDto?> suggestIdentityLoginStage({required String username}) =>
-    RustLib.instance.api
-        .crateSdkApiSuggestIdentityLoginStage(username: username);
+    RustLib.instance.api.crateSdkApiSuggestIdentityLoginStage(
+      username: username,
+    );
 
 /// Returns all 78 canonical WebView-only entries for high-risk campus flows.
 Future<List<CampusWebViewEntryDto>> canonicalWebviewEntries() =>
@@ -47,8 +49,11 @@ Future<List<LaundryOptionDto>> waterBrands() =>
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ClientHandle>>
 abstract class ClientHandle implements RustOpaqueInterface {
   /// Adds a campus event subscription rule and returns the write result as JSON.
-  Future<String> addInfoEventSubscriptionJson(
-      {String? categoryCode, String? departmentCode, String? keyword});
+  Future<String> addInfoEventSubscriptionJson({
+    String? categoryCode,
+    String? departmentCode,
+    String? keyword,
+  });
 
   /// Lists API and WebView flow capabilities evaluated against the current
   /// student identity as JSON, optionally filtered by `domain`.
@@ -98,8 +103,9 @@ abstract class ClientHandle implements RustOpaqueInterface {
   /// The two ledgers are two path families on one campus host, so each is
   /// read separately.  Amounts cross the bridge as exact integer cents and
   /// never through a floating-point type.
-  Future<BankPaymentLedgerResultDto> bankPaymentLedgerResult(
-      {required BankLedgerDto ledger});
+  Future<BankPaymentLedgerResultDto> bankPaymentLedgerResult({
+    required BankLedgerDto ledger,
+  });
 
   /// Loads tuition payment info (`交费信息查询`) as JSON.
   Future<String> bankTuitionPaymentInfoJson();
@@ -109,10 +115,11 @@ abstract class ClientHandle implements RustOpaqueInterface {
 
   /// Reads a verified school-calendar image using fixed semester/language
   /// enums and an optional bounded year.
-  Future<SchoolCalendarImageResultDto> calendarSchoolImage(
-      {int? year,
-      required SchoolCalendarSemesterDto semester,
-      required SchoolCalendarLanguageDto language});
+  Future<SchoolCalendarImageResultDto> calendarSchoolImage({
+    int? year,
+    required SchoolCalendarSemesterDto semester,
+    required SchoolCalendarLanguageDto language,
+  });
 
   /// Returns the built-in offline campus shuttle timetable snapshot as JSON.
   Future<String> campusBusBuiltinSnapshotJson();
@@ -137,10 +144,11 @@ abstract class ClientHandle implements RustOpaqueInterface {
   Future<void> campusCardSubmitPassword({required String password});
 
   /// Reads a complete transaction range of at most 31 campus days.
-  Future<CampusCardTransactionsResultDto> campusCardTransactions(
-      {required String startDate,
-      required String endDate,
-      required CampusCardTransactionTypeDto transactionType});
+  Future<CampusCardTransactionsResultDto> campusCardTransactions({
+    required String startDate,
+    required String endDate,
+    required CampusCardTransactionTypeDto transactionType,
+  });
 
   /// Loads the graduate archive destination query overview as JSON.
   Future<String> campusExtrasArchiveDestinationOverviewJson();
@@ -160,6 +168,10 @@ abstract class ClientHandle implements RustOpaqueInterface {
   /// Cancels only the pending SelfService login interaction.
   Future<void> cancelSelfServiceLogin();
 
+  /// Cancels a pending service-level second-factor challenge without
+  /// altering the authenticated primary Identity session.
+  Future<bool> cancelServiceSecondFactor();
+
   /// Loads Tsinghua Career Center events for one date (`YYYY-MM-DD`) as JSON.
   Future<String> careerDayEventsJson({required String date});
 
@@ -170,13 +182,14 @@ abstract class ClientHandle implements RustOpaqueInterface {
   Future<String> careerJobPostTabsJson();
 
   /// Searches Tsinghua Career Center job posts as JSON.
-  Future<String> careerJobPostsJson(
-      {String? keyword,
-      String? employer,
-      String? location,
-      String? jobType,
-      String? degree,
-      required int page});
+  Future<String> careerJobPostsJson({
+    String? keyword,
+    String? employer,
+    String? location,
+    String? jobType,
+    String? degree,
+    required int page,
+  });
 
   /// Loads today's Tsinghua Career Center fairs/talks as JSON.
   Future<String> careerTodayFairsJson();
@@ -187,8 +200,10 @@ abstract class ClientHandle implements RustOpaqueInterface {
 
   /// Reads one building's weekly room matrix. A missing week selects the
   /// source-provided building default; supplied weeks are validated first.
-  Future<ClassroomAvailabilityResultDto> classroomAvailability(
-      {required String buildingReferenceId, int? week});
+  Future<ClassroomAvailabilityResultDto> classroomAvailability({
+    required String buildingReferenceId,
+    int? week,
+  });
 
   /// Reads the classroom building directory and replaces its references.
   Future<ClassroomBuildingsResultDto> classroomBuildings();
@@ -200,141 +215,160 @@ abstract class ClientHandle implements RustOpaqueInterface {
   Future<void> clearInfoWorkbenchTodoCache();
 
   /// Creates a new directory in Tsinghua Cloud and returns the write receipt as JSON.
-  Future<String> cloudCreateDirJson(
-      {required String repoId,
-      required String path,
-      String? authMode,
-      String? authToken,
-      String? csrfToken});
+  Future<String> cloudCreateDirJson({
+    required String repoId,
+    required String path,
+    String? authMode,
+    String? authToken,
+    String? csrfToken,
+  });
 
   /// Creates a share link for a Tsinghua Cloud file or directory and returns it as JSON.
-  Future<String> cloudCreateShareLinkJson(
-      {required String repoId,
-      required String path,
-      String? password,
-      int? expireDays,
-      bool? canEdit,
-      bool? canDownload,
-      bool? canUpload,
-      String? authMode,
-      String? authToken,
-      String? csrfToken});
+  Future<String> cloudCreateShareLinkJson({
+    required String repoId,
+    required String path,
+    String? password,
+    int? expireDays,
+    bool? canEdit,
+    bool? canDownload,
+    bool? canUpload,
+    String? authMode,
+    String? authToken,
+    String? csrfToken,
+  });
 
   /// Deletes a directory in Tsinghua Cloud and returns the write receipt as JSON.
-  Future<String> cloudDeleteDirJson(
-      {required String repoId,
-      required String path,
-      String? authMode,
-      String? authToken,
-      String? csrfToken});
+  Future<String> cloudDeleteDirJson({
+    required String repoId,
+    required String path,
+    String? authMode,
+    String? authToken,
+    String? csrfToken,
+  });
 
   /// Deletes a file in Tsinghua Cloud and returns the write receipt as JSON.
-  Future<String> cloudDeleteFileJson(
-      {required String repoId,
-      required String path,
-      String? authMode,
-      String? authToken,
-      String? csrfToken});
+  Future<String> cloudDeleteFileJson({
+    required String repoId,
+    required String path,
+    String? authMode,
+    String? authToken,
+    String? csrfToken,
+  });
 
   /// Deletes a Tsinghua Cloud share link by token and returns the write receipt as JSON.
-  Future<String> cloudDeleteShareLinkJson(
-      {required String token,
-      String? authMode,
-      String? authToken,
-      String? csrfToken});
+  Future<String> cloudDeleteShareLinkJson({
+    required String token,
+    String? authMode,
+    String? authToken,
+    String? csrfToken,
+  });
 
   /// Resolves a temporary direct download URL for a Tsinghua Cloud file.
-  Future<String> cloudDownloadLink(
-      {required String repoId,
-      required String path,
-      required bool reuse,
-      String? authMode,
-      String? authToken});
+  Future<String> cloudDownloadLink({
+    required String repoId,
+    required String path,
+    required bool reuse,
+    String? authMode,
+    String? authToken,
+  });
 
   /// Obtains a temporary Seafile upload link for `parent_dir` in `repo_id`.
-  Future<String> cloudGetUploadLink(
-      {required String repoId,
-      required String parentDir,
-      String? authMode,
-      String? authToken,
-      String? csrfToken});
+  Future<String> cloudGetUploadLink({
+    required String repoId,
+    required String parentDir,
+    String? authMode,
+    String? authToken,
+    String? csrfToken,
+  });
 
   /// Compares local files in `local_sync_dir` against the remote Cloud sync repository as JSON.
-  Future<String> cloudInspectSyncDiffJson(
-      {required String localSyncDir,
-      String? repoIdOverride,
-      String? authMode,
-      String? authToken});
+  Future<String> cloudInspectSyncDiffJson({
+    required String localSyncDir,
+    String? repoIdOverride,
+    String? authMode,
+    String? authToken,
+  });
 
   /// Lists directory entries inside `path` of Tsinghua Cloud library `repo_id` as JSON.
-  Future<String> cloudListDirJson(
-      {required String repoId,
-      required String path,
-      String? authMode,
-      String? authToken});
+  Future<String> cloudListDirJson({
+    required String repoId,
+    required String path,
+    String? authMode,
+    String? authToken,
+  });
 
   /// Pulls selected (or all remote-newer) files from Cloud sync into `local_sync_dir` as JSON.
-  Future<String> cloudPullSyncJson(
-      {required String localSyncDir,
-      String? repoIdOverride,
-      required List<String> relativePaths,
-      String? authMode,
-      String? authToken});
+  Future<String> cloudPullSyncJson({
+    required String localSyncDir,
+    String? repoIdOverride,
+    required List<String> relativePaths,
+    String? authMode,
+    String? authToken,
+  });
 
   /// Pushes selected (or all modified) local files from `local_sync_dir` to Cloud sync as JSON.
-  Future<String> cloudPushSyncJson(
-      {required String localSyncDir,
-      String? repoIdOverride,
-      required List<String> relativePaths,
-      String? authMode,
-      String? authToken,
-      String? csrfToken});
+  Future<String> cloudPushSyncJson({
+    required String localSyncDir,
+    String? repoIdOverride,
+    required List<String> relativePaths,
+    String? authMode,
+    String? authToken,
+    String? csrfToken,
+  });
 
   /// Renames a file or directory in Tsinghua Cloud and returns the write receipt as JSON.
-  Future<String> cloudRenameEntryJson(
-      {required String repoId,
-      required String path,
-      required String newName,
-      required bool isDir,
-      String? authMode,
-      String? authToken,
-      String? csrfToken});
+  Future<String> cloudRenameEntryJson({
+    required String repoId,
+    required String path,
+    required String newName,
+    required bool isDir,
+    String? authMode,
+    String? authToken,
+    String? csrfToken,
+  });
 
   /// Lists accessible Tsinghua Cloud libraries as JSON.
   Future<String> cloudReposJson({String? authMode, String? authToken});
 
   /// Searches files in Tsinghua Cloud as JSON.
-  Future<String> cloudSearchFilesJson(
-      {required String query,
-      String? repoId,
-      int? page,
-      int? perPage,
-      String? authMode,
-      String? authToken});
+  Future<String> cloudSearchFilesJson({
+    required String query,
+    String? repoId,
+    int? page,
+    int? perPage,
+    String? authMode,
+    String? authToken,
+  });
 
   /// Loads public Tsinghua Cloud Seafile server metadata as JSON.
   Future<String> cloudServerInfoJson({String? authMode, String? authToken});
 
   /// Lists Tsinghua Cloud share links as JSON.
-  Future<String> cloudShareLinksJson(
-      {String? repoId, String? path, String? authMode, String? authToken});
+  Future<String> cloudShareLinksJson({
+    String? repoId,
+    String? path,
+    String? authMode,
+    String? authToken,
+  });
 
   /// Uploads raw file bytes to an upload link and returns the upload result as JSON.
-  Future<String> cloudUploadFileBytesJson(
-      {required String uploadLink,
-      required String parentDir,
-      required String filename,
-      required List<int> bytes,
-      required bool replace,
-      String? authMode,
-      String? authToken,
-      String? csrfToken});
+  Future<String> cloudUploadFileBytesJson({
+    required String uploadLink,
+    required String parentDir,
+    required String filename,
+    required List<int> bytes,
+    required bool replace,
+    String? authMode,
+    String? authToken,
+    String? csrfToken,
+  });
 
   /// Completes a pending service-level second-factor challenge with the
   /// user-entered verification code.
-  Future<AuthStatusDto> completeServiceSecondFactor(
-      {required SecondFactorMethodDto method,
-      required String verificationCode});
+  Future<AuthStatusDto> completeServiceSecondFactor({
+    required SecondFactorMethodDto method,
+    required String verificationCode,
+  });
 
   /// Looks up one course result by the caller's course number.
   ///
@@ -346,23 +380,28 @@ abstract class ClientHandle implements RustOpaqueInterface {
   Future<CourseScoreResultDto> courseScoreResult({required String courseId});
 
   /// Searches the Tsinghua course selection catalog as JSON.
-  Future<String> courseSelectionSearchCatalogJson(
-      {required String stage,
-      required String term,
-      String? courseCode,
-      String? courseSequence,
-      String? courseName,
-      String? department,
-      String? instructor,
-      int? page});
+  Future<String> courseSelectionSearchCatalogJson({
+    required String stage,
+    required String term,
+    String? courseCode,
+    String? courseSequence,
+    String? courseName,
+    String? department,
+    String? instructor,
+    int? page,
+  });
 
   /// Loads selected courses from course selection (`zhjwxk`/`yjsy`) as JSON.
-  Future<String> courseSelectionSelectedCoursesJson(
-      {required String stage, required String term});
+  Future<String> courseSelectionSelectedCoursesJson({
+    required String stage,
+    required String term,
+  });
 
   /// Loads wish-list courses from course selection (`zhjwxk`/`yjsy`) as JSON.
-  Future<String> courseSelectionWishListJson(
-      {required String stage, required String term});
+  Future<String> courseSelectionWishListJson({
+    required String stage,
+    required String term,
+  });
 
   /// Deletes a campus event subscription rule by ID.
   Future<void> deleteInfoEventSubscription({required String ruleId});
@@ -387,8 +426,10 @@ abstract class ClientHandle implements RustOpaqueInterface {
   Future<String> discoverLibFinesJson();
 
   /// Loads Discover Library loan history as JSON.
-  Future<String> discoverLibLoanHistoryJson(
-      {required int offset, required int bulk});
+  Future<String> discoverLibLoanHistoryJson({
+    required int offset,
+    required int bulk,
+  });
 
   /// Loads Discover Library current loans as JSON.
   Future<String> discoverLibLoansJson({required int offset, required int bulk});
@@ -404,17 +445,19 @@ abstract class ClientHandle implements RustOpaqueInterface {
   Future<String> discoverLibScopesJson();
 
   /// Searches Discover Library catalog as JSON.
-  Future<String> discoverLibSearchJson(
-      {required String keyword,
-      required String scope,
-      required String sort,
-      required String qInclude,
-      required int offset,
-      required int pageSize});
+  Future<String> discoverLibSearchJson({
+    required String keyword,
+    required String scope,
+    required String sort,
+    required String qInclude,
+    required int offset,
+    required int pageSize,
+  });
 
   /// Downloads an INFO news attachment by file ID.
-  Future<InfoDownloadedFileDto> downloadInfoNewsAttachment(
-      {required String fileId});
+  Future<InfoDownloadedFileDto> downloadInfoNewsAttachment({
+    required String fileId,
+  });
 
   /// Loads usage count metadata for one Tsinghua Library ecollection database as JSON.
   Future<String> ecollectionDatabaseCountJson({required String mmsid});
@@ -435,21 +478,23 @@ abstract class ClientHandle implements RustOpaqueInterface {
   Future<String> ecollectionJournalTopbarJson();
 
   /// Lists Tsinghua Library ecollection journals as JSON.
-  Future<String> ecollectionListJournalsJson(
-      {String? keyword,
-      String? subjectId,
-      String? letter,
-      required int pageNum,
-      required int pageSize});
+  Future<String> ecollectionListJournalsJson({
+    String? keyword,
+    String? subjectId,
+    String? letter,
+    required int pageNum,
+    required int pageSize,
+  });
 
   /// Queries Tsinghua Library ecollection databases by letter/filters as JSON.
-  Future<String> ecollectionSelectDatabasesByLetterJson(
-      {String? letter,
-      String? keyword,
-      String? subjectId,
-      String? databaseTypeId,
-      required int pageNum,
-      required int pageSize});
+  Future<String> ecollectionSelectDatabasesByLetterJson({
+    String? letter,
+    String? keyword,
+    String? subjectId,
+    String? databaseTypeId,
+    required int pageNum,
+    required int pageSize,
+  });
 
   /// Loads one Tsinghua Library ecollection database detail as JSON.
   Future<String> ecollectionViewDatabaseDescJson({required String mmsid});
@@ -459,6 +504,11 @@ abstract class ClientHandle implements RustOpaqueInterface {
 
   /// Reads the current dorm-electricity remainder.
   Future<ElectricityRemainderResultDto> electricityRemainder();
+
+  /// Explicitly establishes or retries one named service session on this
+  /// Client's shared Rust runtime, reopening its bounded retry gate on user
+  /// action.
+  Future<AuthStatusDto> establishServiceSession({required String service});
 
   /// Pure RFC 5545 `.ics` export for an `InfoEventItem` supplied as JSON.
   Future<String> exportInfoEventIcs({required String eventJson});
@@ -473,8 +523,10 @@ abstract class ClientHandle implements RustOpaqueInterface {
   ///
   /// Both bounds must be eight digits.  A range that is not is refused before
   /// any request, so caller text never becomes a service-side filter.
-  Future<GraduateIncomeResultDto> graduateIncomeResult(
-      {required String begin, required String end});
+  Future<GraduateIncomeResultDto> graduateIncomeResult({
+    required String begin,
+    required String end,
+  });
 
   /// Loads the read-only graduate academic progress overview (`zhjw`) as JSON.
   Future<String> graduateProgressOverviewJson();
@@ -486,15 +538,20 @@ abstract class ClientHandle implements RustOpaqueInterface {
   Future<String> hallEventDetailJson({required BigInt eventId});
 
   /// Loads recent Tsinghua Hall events for a channel as JSON.
-  Future<String> hallRecentEventsJson(
-      {required String channel, required int top});
+  Future<String> hallRecentEventsJson({
+    required String channel,
+    required int top,
+  });
 
   /// Loads paginated Tsinghua Hall schedule as JSON.
   Future<String> hallScheduleJson({required int page});
 
   /// Searches Tsinghua Hospital medicines by query and category as JSON.
-  Future<String> hospitalSearchMedicinesJson(
-      {required String query, required String category, required int page});
+  Future<String> hospitalSearchMedicinesJson({
+    required String query,
+    required String category,
+    required int page,
+  });
 
   /// Reads the current Identity second-factor interaction without starting
   /// or replaying a login operation.
@@ -523,15 +580,18 @@ abstract class ClientHandle implements RustOpaqueInterface {
   Future<String> infoCommonServicesListJson();
 
   /// Loads a paginated department sub-site apps list as JSON.
-  Future<String> infoDepartmentAppsPageJson(
-      {required String code, required int currentPage});
+  Future<String> infoDepartmentAppsPageJson({
+    required String code,
+    required int currentPage,
+  });
 
   /// Loads articles for a department sub-site column as JSON.
-  Future<String> infoDepartmentColumnArticlesJson(
-      {required String code,
-      required String lmid,
-      required String lmmc,
-      required String dwh});
+  Future<String> infoDepartmentColumnArticlesJson({
+    required String code,
+    required String lmid,
+    required String lmmc,
+    required String dwh,
+  });
 
   /// Loads the canonical 72-unit Tsinghua department directory as JSON.
   Future<String> infoDepartmentDirectoryJson();
@@ -546,22 +606,28 @@ abstract class ClientHandle implements RustOpaqueInterface {
   Future<String> infoDeptHotAppsJson({required String dwnm});
 
   /// Edits an existing campus event subscription rule (`dyid`) and returns the result as JSON.
-  Future<String> infoEditEventSubscriptionJson(
-      {required String dyid,
-      String? categoryCode,
-      String? departmentCode,
-      String? keyword});
+  Future<String> infoEditEventSubscriptionJson({
+    required String dyid,
+    String? categoryCode,
+    String? departmentCode,
+    String? keyword,
+  });
 
   /// Edits an existing INFO subscription condition (`editSubscribeCondition`).
-  Future<void> infoEditSubscribeCondition(
-      {required String ruleId, required String moduleId, required String dygz});
+  Future<void> infoEditSubscribeCondition({
+    required String ruleId,
+    required String moduleId,
+    required String dygz,
+  });
 
   /// Translates a campus event description via AI (`hdrcTranslate`).
   Future<String> infoEventAiTranslate({required String eventId});
 
   /// Resolves an INFO event attachment download URL (`wjid`) as JSON.
-  Future<String> infoEventAttachmentUrlJson(
-      {required String wjid, String? eventId});
+  Future<String> infoEventAttachmentUrlJson({
+    required String wjid,
+    String? eventId,
+  });
 
   /// Loads one campus event detail page as JSON.
   Future<String> infoEventDetailJson({required String eventId});
@@ -591,19 +657,25 @@ abstract class ClientHandle implements RustOpaqueInterface {
   Future<String> infoEventsDayJson({required String date});
 
   /// Loads paginated campus events as JSON.
-  Future<String> infoEventsJson(
-      {String? category, String? department, required int page});
+  Future<String> infoEventsJson({
+    String? category,
+    String? department,
+    required int page,
+  });
 
   /// Loads monthly campus events calendar counts as JSON.
-  Future<String> infoEventsMonthCalendarJson(
-      {required int year, required int month});
+  Future<String> infoEventsMonthCalendarJson({
+    required int year,
+    required int month,
+  });
 
   /// Loads a flat list of campus events for a month (`YYYY-MM`) with optional filters as JSON.
-  Future<String> infoEventsMonthFlatJson(
-      {required String month,
-      String? cjf,
-      String? categoryCode,
-      String? departmentCode});
+  Future<String> infoEventsMonthFlatJson({
+    required String month,
+    String? cjf,
+    String? categoryCode,
+    String? departmentCode,
+  });
 
   /// Loads grouped favorite apps (`lx=1`) from INFO workbench as JSON.
   Future<String> infoFavoriteAppsGroupedJson();
@@ -615,8 +687,10 @@ abstract class ClientHandle implements RustOpaqueInterface {
   Future<String> infoFavoriteEventsByMonthJson({required String month});
 
   /// Loads paginated favorited campus events as JSON.
-  Future<String> infoFavoriteEventsJson(
-      {required bool past, required int page});
+  Future<String> infoFavoriteEventsJson({
+    required bool past,
+    required int page,
+  });
 
   /// Loads graduation clearance checklist status (`离校手续状态`) from `zhjw` as JSON.
   Future<String> infoGraduationClearanceStatusJson();
@@ -670,8 +744,9 @@ abstract class ClientHandle implements RustOpaqueInterface {
   Future<String> infoOpenOfficeHoursJson();
 
   /// Loads responsible departments for a portal app category (`getFzbmListByYwlb`) as JSON.
-  Future<String> infoPortalAppDepartmentsByCategoryJson(
-      {required String categoryCode});
+  Future<String> infoPortalAppDepartmentsByCategoryJson({
+    required String categoryCode,
+  });
 
   /// Loads detailed portal app info (`getYyfwInfo`) as JSON.
   Future<String> infoPortalAppDetailInfoJson({required String yyfwId});
@@ -683,15 +758,16 @@ abstract class ClientHandle implements RustOpaqueInterface {
   Future<String> infoPortalAppMenuListJson();
 
   /// Returns total matching portal application count for a filter query.
-  Future<BigInt> infoPortalAppSize(
-      {required List<String> categoryCodes,
-      required List<String> departmentCodes,
-      required List<String> subcategoryCodes,
-      String? roleCode,
-      String? keyword,
-      required int currentPage,
-      int? pageSize,
-      String? order});
+  Future<BigInt> infoPortalAppSize({
+    required List<String> categoryCodes,
+    required List<String> departmentCodes,
+    required List<String> subcategoryCodes,
+    String? roleCode,
+    String? keyword,
+    required int currentPage,
+    int? pageSize,
+    String? order,
+  });
 
   /// Loads secondary subcategories for a portal app category (`getEjfl`) as JSON.
   Future<String> infoPortalAppSubcategoriesJson({required String categoryCode});
@@ -700,12 +776,13 @@ abstract class ClientHandle implements RustOpaqueInterface {
   Future<String> infoPortalAppsAllJson();
 
   /// Loads filtered and paginated portal apps as JSON.
-  Future<String> infoPortalAppsJson(
-      {String? categoryCode,
-      String? departmentCode,
-      String? keyword,
-      required int page,
-      required int pageSize});
+  Future<String> infoPortalAppsJson({
+    String? categoryCode,
+    String? departmentCode,
+    String? keyword,
+    required int page,
+    required int pageSize,
+  });
 
   /// Loads the portal app category & responsible department filter tree (`getYwlbAndFzbm?sbsp=p`) as JSON.
   Future<String> infoPortalFilterTreeJson();
@@ -714,8 +791,10 @@ abstract class ClientHandle implements RustOpaqueInterface {
   Future<String> infoPortalMessageDetailJson({required String msgId});
 
   /// Loads one page of INFO portal messages as JSON.
-  Future<String> infoPortalMessagesJson(
-      {required bool readOnlyFlag, required int page});
+  Future<String> infoPortalMessagesJson({
+    required bool readOnlyFlag,
+    required int page,
+  });
 
   /// Loads the user's favorited portal app IDs.
   Future<List<String>> infoPortalSelfFavoriteAppIds();
@@ -736,8 +815,9 @@ abstract class ClientHandle implements RustOpaqueInterface {
   Future<String> infoSearchPersonalAppsJson({required String keyword});
 
   /// Searches personal favorite departments (`personal/getFavoriteDw`) as JSON.
-  Future<String> infoSearchPersonalFavoriteDepartmentsJson(
-      {required String keyword});
+  Future<String> infoSearchPersonalFavoriteDepartmentsJson({
+    required String keyword,
+  });
 
   /// Searches university administration service guide (`xjgfwxx`) as JSON.
   Future<String> infoSearchXjgServicesJson({required String condition});
@@ -755,8 +835,9 @@ abstract class ClientHandle implements RustOpaqueInterface {
   Future<String> infoServiceHallDetailJson({required String sxid});
 
   /// Downloads a service hall attachment file (`/b/info/wj/download/{wjid}`).
-  Future<InfoDownloadedFileDto> infoServiceHallDownloadFile(
-      {required String wjid});
+  Future<InfoDownloadedFileDto> infoServiceHallDownloadFile({
+    required String wjid,
+  });
 
   /// Loads favorited 师生综合服务大厅 items (`queryFavoritesServiceList`) as JSON.
   Future<String> infoServiceHallFavoritesListJson();
@@ -765,30 +846,37 @@ abstract class ClientHandle implements RustOpaqueInterface {
   Future<String> infoServiceHallInitCodesJson();
 
   /// Loads a paginated & filtered 师生综合服务大厅 service list (`queryServiceList`) as JSON.
-  Future<String> infoServiceHallListJson(
-      {required int currentPage,
-      required int perPageNum,
-      String? keyword,
-      String? roleCode,
-      String? businessTypeCode,
-      String? handlingModeCode,
-      String? departmentCode,
-      String? orderBy});
+  Future<String> infoServiceHallListJson({
+    required int currentPage,
+    required int perPageNum,
+    String? keyword,
+    String? roleCode,
+    String? businessTypeCode,
+    String? handlingModeCode,
+    String? departmentCode,
+    String? orderBy,
+  });
 
   /// Loads 师生综合服务大厅 notices as JSON.
   Future<String> infoServiceHallNoticesJson();
 
   /// Resolves online launch / roaming details for a service hall app (`yyfw_id`) as JSON.
-  Future<String> infoServiceHallResolveOnlineLaunchJson(
-      {required String yyfwId});
+  Future<String> infoServiceHallResolveOnlineLaunchJson({
+    required String yyfwId,
+  });
 
   /// Searches service hall items by keyword (`POST /b/service/yzs_sxb/searchService`) as JSON.
-  Future<String> infoServiceHallSearchJson(
-      {required String keyword, required int page, required int rows});
+  Future<String> infoServiceHallSearchJson({
+    required String keyword,
+    required int page,
+    required int rows,
+  });
 
   /// Adds or removes a service hall item from user favorites.
-  Future<void> infoServiceHallSetFavorite(
-      {required String sxid, required bool favorite});
+  Future<void> infoServiceHallSetFavorite({
+    required String sxid,
+    required bool favorite,
+  });
 
   /// Loads 师生综合服务大厅 search autocomplete tips for `query` as JSON.
   Future<String> infoServiceSearchTipsJson({required String query});
@@ -800,8 +888,10 @@ abstract class ClientHandle implements RustOpaqueInterface {
   Future<void> infoSetPortalLanguage({required String lang});
 
   /// Updates an INFO workbench profile preference (`key`, `value`).
-  Future<void> infoSetProfilePreference(
-      {required String key, required String value});
+  Future<void> infoSetProfilePreference({
+    required String key,
+    required String value,
+  });
 
   /// Loads student news right-rail sections for a column (`lmid`) as JSON.
   Future<String> infoStudentRightSectionsJson({required String lmid});
@@ -810,8 +900,11 @@ abstract class ClientHandle implements RustOpaqueInterface {
   Future<String> infoStudentStatusInfoJson();
 
   /// Submits feedback on an INFO AI translation and returns the write outcome (`accepted`/`refused`/`login_required`/`unrecognized`).
-  Future<String> infoSubmitAiTranslateFeedback(
-      {required String ywid, required String results, String? suggestion});
+  Future<String> infoSubmitAiTranslateFeedback({
+    required String ywid,
+    required String results,
+    String? suggestion,
+  });
 
   /// Loads subscribable news departments for a given column (`lmid`) as JSON.
   Future<String> infoSubscribeDepartmentsByColumnJson({required String lmid});
@@ -823,24 +916,30 @@ abstract class ClientHandle implements RustOpaqueInterface {
   Future<String> infoSubscribeEventUnitsJson({String? categoryCode});
 
   /// Loads paginated subscribed campus events as JSON.
-  Future<String> infoSubscribedEventsJson(
-      {required bool past, required int page});
+  Future<String> infoSubscribedEventsJson({
+    required bool past,
+    required int page,
+  });
 
   /// Loads filtered unified search counts across news, events, services, and personal items as JSON.
-  Future<String> infoUnifiedSearchCountsFilteredJson(
-      {required String keyword,
-      String? fbdw,
-      String? searchType,
-      bool? matchExact,
-      String? dwnm,
-      String? dateType});
+  Future<String> infoUnifiedSearchCountsFilteredJson({
+    required String keyword,
+    String? fbdw,
+    String? searchType,
+    bool? matchExact,
+    String? dwnm,
+    String? dateType,
+  });
 
   /// Loads unified portal search result counts across categories as JSON.
   Future<String> infoUnifiedSearchCountsJson({required String keyword});
 
   /// Executes unified portal search as JSON.
-  Future<String> infoUnifiedSearchJson(
-      {required String keyword, required int page, required int pageSize});
+  Future<String> infoUnifiedSearchJson({
+    required String keyword,
+    required int page,
+    required int pageSize,
+  });
 
   /// Loads the INFO portal user profile (`grjbxx`) as JSON.
   Future<String> infoUserProfileJson();
@@ -888,13 +987,16 @@ abstract class ClientHandle implements RustOpaqueInterface {
   /// from an earlier page or from a dropped session is refused, and the
   /// service's own PDF bytes are returned only when the answer really was
   /// that document.
-  Future<InvoiceDocumentResultDto> invoiceDocumentResult(
-      {required String referenceId});
+  Future<InvoiceDocumentResultDto> invoiceDocumentResult({
+    required String referenceId,
+  });
 
   /// Downloads one verified e-invoice PDF document addressed by a
   /// `reference_id` from the latest invoice list call to `save_path`.
-  Future<InvoiceDocumentDownloadDto> invoiceDownloadDocument(
-      {required String referenceId, required String savePath});
+  Future<InvoiceDocumentDownloadDto> invoiceDownloadDocument({
+    required String referenceId,
+    required String savePath,
+  });
 
   /// Reads one page of issued e-invoices with extended display metadata
   /// (invoice code, payer/seller, check code, status, payment date/channel, etc.)
@@ -910,8 +1012,9 @@ abstract class ClientHandle implements RustOpaqueInterface {
   Future<InvoiceListResultDto> invoiceListResult({required int page});
 
   /// Reports whether a prepared form still refers to the current profile.
-  Future<bool> isCurrentNetworkProfileFill(
-      {required PreparedNetworkProfile prepared});
+  Future<bool> isCurrentNetworkProfileFill({
+    required PreparedNetworkProfile prepared,
+  });
 
   /// Reads one laundry vendor's building groups.
   ///
@@ -919,85 +1022,105 @@ abstract class ClientHandle implements RustOpaqueInterface {
   /// that vendor's own origin with a Cookie-free transport, so it carries no
   /// campus credential and is not gated on a campus login.  A provider this
   /// client does not read is refused before any request is built.
-  Future<List<LaundryBuildingGroupDto>> laundryBuildings(
-      {required String provider});
+  Future<List<LaundryBuildingGroupDto>> laundryBuildings({
+    required String provider,
+  });
 
   /// Reads one building's rooms and machines from one laundry vendor.
   ///
   /// `building_id` comes from a previous [`Self::laundry_buildings`] call.
   /// It is the caller's own value, so a value this client will not send is
   /// reported as invalid input without a request.
-  Future<LaundryRoomsDto> laundryRooms(
-      {required String provider, required String buildingId});
+  Future<LaundryRoomsDto> laundryRooms({
+    required String provider,
+    required String buildingId,
+  });
 
   /// Loads structured Learn announcement detail (parsed blocks, inline image
   /// selectors, attachment metadata, read state) as JSON.
-  Future<String> learnAnnouncementDetailJson(
-      {required String courseId,
-      required String announcementId,
-      String? fallbackBodyHtml,
-      String? fallbackAttachmentName});
+  Future<String> learnAnnouncementDetailJson({
+    required String courseId,
+    required String announcementId,
+    String? fallbackBodyHtml,
+    String? fallbackAttachmentName,
+  });
 
   /// Reads announcements for a course returned by this Client's latest
   /// course-directory observation.
-  Future<LearnAnnouncementsResultDto> learnAnnouncements(
-      {required String courseReferenceId});
+  Future<LearnAnnouncementsResultDto> learnAnnouncements({
+    required String courseReferenceId,
+  });
 
   /// Builds an RFC 5545 `.ics` calendar from a JSON array of Learn event inputs.
-  Future<String> learnBuildIcsCalendar(
-      {required String calendarName, required String eventsJson});
+  Future<String> learnBuildIcsCalendar({
+    required String calendarName,
+    required String eventsJson,
+  });
 
   /// Reads the verified current Learn course catalog. A successful read
   /// replaces course references and invalidates dependent homework/file refs.
   Future<LearnCourseCatalogResultDto> learnCourses();
 
   /// Reads the live discussion list for a current course reference.
-  Future<LearnCourseDiscussionsResultDto> learnDiscussions(
-      {required String courseReferenceId});
+  Future<LearnCourseDiscussionsResultDto> learnDiscussions({
+    required String courseReferenceId,
+  });
 
   /// Resolves and downloads a Learn announcement's attachment by
   /// `(course_id, announcement_id)` to `save_path`.
-  Future<LearnAttachmentDownloadDto> learnDownloadAnnouncementAttachment(
-      {required String courseId,
-      required String announcementId,
-      required String savePath});
+  Future<LearnAttachmentDownloadDto> learnDownloadAnnouncementAttachment({
+    required String courseId,
+    required String announcementId,
+    required String savePath,
+  });
 
   /// Reads verified file-category labels for a current course reference.
-  Future<LearnCourseFileCategoriesResultDto> learnFileCategories(
-      {required String courseReferenceId});
+  Future<LearnCourseFileCategoriesResultDto> learnFileCategories({
+    required String courseReferenceId,
+  });
 
   /// Reads the bounded course-file list selected by a current course ref.
   /// Successful results replace the prior file references.
-  Future<LearnCourseFilesResultDto> learnFiles(
-      {required String courseReferenceId});
+  Future<LearnCourseFilesResultDto> learnFiles({
+    required String courseReferenceId,
+  });
 
   /// Reads all homework buckets for a course selected from this Client's
   /// current catalog. A successful read replaces previous homework handles.
-  Future<LearnHomeworkListResultDto> learnHomework(
-      {required String courseReferenceId});
+  Future<LearnHomeworkListResultDto> learnHomework({
+    required String courseReferenceId,
+  });
 
   /// Reads detail for one assignment from this Client's latest homework list.
-  Future<LearnHomeworkDetailResultDto> learnHomeworkDetail(
-      {required String homeworkReferenceId});
+  Future<LearnHomeworkDetailResultDto> learnHomeworkDetail({
+    required String homeworkReferenceId,
+  });
 
   /// Reads the course's homework grade summary and itemized assignments
   /// (scores, grade levels, grader names, and teacher comments).
-  Future<LearnHomeworkGradeReportResultDto> learnHomeworkGrades(
-      {required String courseReferenceId});
+  Future<LearnHomeworkGradeReportResultDto> learnHomeworkGrades({
+    required String courseReferenceId,
+  });
 
   /// Marks a Learn course announcement as read.
-  Future<LearnAnnouncementReadReceiptDto> learnMarkAnnouncementRead(
-      {required String courseId, required String announcementId});
+  Future<LearnAnnouncementReadReceiptDto> learnMarkAnnouncementRead({
+    required String courseId,
+    required String announcementId,
+  });
 
   /// Saves a file selected from this Client's latest file read to an
   /// explicitly chosen destination. Rust validates the path and refuses
   /// to overwrite an existing file.
-  Future<SavedLearnCourseFileDto> learnSaveFile(
-      {required String fileReferenceId, required String destinationPath});
+  Future<SavedLearnCourseFileDto> learnSaveFile({
+    required String fileReferenceId,
+    required String destinationPath,
+  });
 
   /// Favorites or unfavorites a Learn course announcement.
-  Future<bool> learnSetAnnouncementFavorite(
-      {required String announcementId, required bool favorited});
+  Future<bool> learnSetAnnouncementFavorite({
+    required String announcementId,
+    required bool favorited,
+  });
 
   /// Cancels one reservation from this Client's latest reservation list.
   ///
@@ -1010,8 +1133,9 @@ abstract class ClientHandle implements RustOpaqueInterface {
   Future<LibraryDirectoryResultDto> libraryDirectory();
 
   /// Reads floors for a location from this Client's latest library directory.
-  Future<LibraryFloorsResultDto> libraryFloors(
-      {required String libraryReferenceId});
+  Future<LibraryFloorsResultDto> libraryFloors({
+    required String libraryReferenceId,
+  });
 
   /// Reads the account's own reservation list and replaces its handles.
   ///
@@ -1032,33 +1156,41 @@ abstract class ClientHandle implements RustOpaqueInterface {
   /// sent again through this Client. Only a fresh seat read makes the seat
   /// reservable again, and the account's own reservation list says what it now
   /// holds.
-  Future<void> libraryReserve(
-      {required String windowReferenceId, required String seatReferenceId});
+  Future<void> libraryReserve({
+    required String windowReferenceId,
+    required String seatReferenceId,
+  });
 
   /// Reads the signed-in CAB study-room account profile (`GET /ic-web/auth/userInfo`).
   Future<LibraryRoomAccountInfoDto> libraryRoomAccountInfo();
 
   /// Reads real-time room availability and existing bookings for a date (`GET /ic-web/reserve`).
-  Future<List<LibraryRoomAvailabilityDto>> libraryRoomAvailability(
-      {required String date, BigInt? kindId, BigInt? deviceId});
+  Future<List<LibraryRoomAvailabilityDto>> libraryRoomAvailability({
+    required String date,
+    BigInt? kindId,
+    BigInt? deviceId,
+  });
 
   /// Books a CAB study room.
-  Future<LibraryRoomBookReceiptDto> libraryRoomBook(
-      {required BigInt deviceId,
-      required BigInt applicantAccNo,
-      required Uint64List memberAccNos,
-      required String beginTime,
-      required String endTime,
-      required String topic,
-      String? memo,
-      String? captcha,
-      required int sysKind,
-      required int memberKind,
-      required int resvProperty});
+  Future<LibraryRoomBookReceiptDto> libraryRoomBook({
+    required BigInt deviceId,
+    required BigInt applicantAccNo,
+    required Uint64List memberAccNos,
+    required String beginTime,
+    required String endTime,
+    required String topic,
+    String? memo,
+    String? captcha,
+    required int sysKind,
+    required int memberKind,
+    required int resvProperty,
+  });
 
   /// Cancels a CAB study-room reservation.
-  Future<LibraryRoomCancelReceiptDto> libraryRoomCancelReservation(
-      {required String uuid, BigInt? resvId});
+  Future<LibraryRoomCancelReceiptDto> libraryRoomCancelReservation({
+    required String uuid,
+    BigInt? resvId,
+  });
 
   /// Reads the reservable study rooms of the library study-room application.
   ///
@@ -1079,31 +1211,39 @@ abstract class ClientHandle implements RustOpaqueInterface {
   /// before any request, so a reversed, malformed, or over-wide window is
   /// refused as invalid input rather than becoming a service query.  An empty
   /// list is only ever the service's own answer that the window holds nothing.
-  Future<LibraryRoomRecordsResultDto> libraryRoomRecordsResult(
-      {required String begin, required String end});
+  Future<LibraryRoomRecordsResultDto> libraryRoomRecordsResult({
+    required String begin,
+    required String end,
+  });
 
   /// Searches CAB member accounts by name or student ID (`GET /ic-web/account/getMembers`).
-  Future<List<LibraryRoomMemberCandidateDto>> libraryRoomSearchMembers(
-      {required String query});
+  Future<List<LibraryRoomMemberCandidateDto>> libraryRoomSearchMembers({
+    required String query,
+  });
 
   /// Updates the signed-in CAB account's email and/or phone (`POST /ic-web/account/update`).
   Future<void> libraryRoomUpdateContact({String? email, String? phone});
 
   /// Reads live seats for one current opening-window reference.
-  Future<LibraryAvailabilityResultDto> librarySeats(
-      {required String windowReferenceId});
+  Future<LibraryAvailabilityResultDto> librarySeats({
+    required String windowReferenceId,
+  });
 
   /// Reads sections for today or tomorrow from a current floor reference.
-  Future<LibrarySectionsResultDto> librarySections(
-      {required String floorReferenceId, required LibraryDayDto day});
+  Future<LibrarySectionsResultDto> librarySections({
+    required String floorReferenceId,
+    required LibraryDayDto day,
+  });
 
   /// Reads socket states for the seats in a prior availability result.
-  Future<LibrarySocketsResultDto> librarySockets(
-      {required String availabilityReferenceId});
+  Future<LibrarySocketsResultDto> librarySockets({
+    required String availabilityReferenceId,
+  });
 
   /// Reads opening windows for a section from the latest section response.
-  Future<LibraryTimeWindowsResultDto> libraryTimeWindows(
-      {required String sectionReferenceId});
+  Future<LibraryTimeWindowsResultDto> libraryTimeWindows({
+    required String sectionReferenceId,
+  });
 
   /// Loads current Tsinghua Library inside headcount.
   Future<int> libraryTrafficInsideCount();
@@ -1120,12 +1260,13 @@ abstract class ClientHandle implements RustOpaqueInterface {
 
   /// Starts one Identity login attempt. The password is consumed by Rust
   /// and is never included in a return value or diagnostic.
-  Future<IdentityLoginResultDto> loginIdentity(
-      {required String username,
-      required String password,
-      required LoginStageDto stage,
-      required bool trustDevice,
-      required bool rememberCredentials});
+  Future<IdentityLoginResultDto> loginIdentity({
+    required String username,
+    required String password,
+    required LoginStageDto stage,
+    required bool trustDevice,
+    required bool rememberCredentials,
+  });
 
   /// Explicitly logs out both account domains. Local connection profiles
   /// are not affected.
@@ -1139,50 +1280,63 @@ abstract class ClientHandle implements RustOpaqueInterface {
   Future<AuthStatusDto> logoutSelfService();
 
   /// Deletes one or more Coremail messages and returns the mutation result as JSON.
-  Future<String> mailDeleteMessagesJson(
-      {required String sid,
-      required List<String> mids,
-      required bool permanent});
+  Future<String> mailDeleteMessagesJson({
+    required String sid,
+    required List<String> mids,
+    required bool permanent,
+  });
 
   /// Lists all Coremail mailbox folders as JSON.
   Future<String> mailFoldersJson({required String sid});
 
   /// Marks one or more Coremail messages as flagged or unflagged and returns the mutation result as JSON.
-  Future<String> mailMarkFlaggedJson(
-      {required String sid, required List<String> mids, required bool flagged});
+  Future<String> mailMarkFlaggedJson({
+    required String sid,
+    required List<String> mids,
+    required bool flagged,
+  });
 
   /// Marks one or more Coremail messages as read or unread and returns the mutation result as JSON.
-  Future<String> mailMarkReadJson(
-      {required String sid, required List<String> mids, required bool read});
+  Future<String> mailMarkReadJson({
+    required String sid,
+    required List<String> mids,
+    required bool read,
+  });
 
   /// Lists messages in `folder_id` starting at `start` with page size `limit` as JSON.
-  Future<String> mailMessagesJson(
-      {required String sid,
-      required PlatformInt64 folderId,
-      required int start,
-      required int limit});
+  Future<String> mailMessagesJson({
+    required String sid,
+    required PlatformInt64 folderId,
+    required int start,
+    required int limit,
+  });
 
   /// Moves one or more Coremail messages to `target_fid` and returns the mutation result as JSON.
-  Future<String> mailMoveMessagesJson(
-      {required String sid,
-      required List<String> mids,
-      required PlatformInt64 targetFid});
+  Future<String> mailMoveMessagesJson({
+    required String sid,
+    required List<String> mids,
+    required PlatformInt64 targetFid,
+  });
 
   /// Reads a single Coremail message by ID as JSON, optionally marking it read.
-  Future<String> mailReadMessageJson(
-      {required String sid, required String messageId, required bool markRead});
+  Future<String> mailReadMessageJson({
+    required String sid,
+    required String messageId,
+    required bool markRead,
+  });
 
   /// Saves a composed email as a draft via Coremail and returns the compose result as JSON.
-  Future<String> mailSaveDraftJson(
-      {required String sid,
-      String? account,
-      required List<String> to,
-      required List<String> cc,
-      required List<String> bcc,
-      required String subject,
-      required String content,
-      required bool isHtml,
-      String? draftId});
+  Future<String> mailSaveDraftJson({
+    required String sid,
+    String? account,
+    required List<String> to,
+    required List<String> cc,
+    required List<String> bcc,
+    required String subject,
+    required String content,
+    required bool isHtml,
+    String? draftId,
+  });
 
   /// Fetches Coremail user mailbox attributes as JSON.
   Future<String> mailUserAttrsJson({required String sid});
@@ -1194,8 +1348,10 @@ abstract class ClientHandle implements RustOpaqueInterface {
   /// one-attempt override and is never persisted; absent an override, Rust
   /// uses only a profile password explicitly saved earlier. EAP profiles
   /// are rejected with `unsupported` and remain OS-managed.
-  Future<PortalConnectionResultDto> networkConnectPortal(
-      {required PreparedNetworkProfile prepared, String? password});
+  Future<PortalConnectionResultDto> networkConnectPortal({
+    required PreparedNetworkProfile prepared,
+    String? password,
+  });
 
   /// Explicitly disconnects the current process's proven Portal target.
   /// The operation cannot be recreated from a saved profile or an
@@ -1207,8 +1363,9 @@ abstract class ClientHandle implements RustOpaqueInterface {
   Future<PortalObservationDto> networkPortalObservation();
 
   /// Returns an opaque password handle only after an explicit caller action.
-  Future<NetworkProfilePasswordHandle?> networkProfilePasswordForFill(
-      {required PreparedNetworkProfile prepared});
+  Future<NetworkProfilePasswordHandle?> networkProfilePasswordForFill({
+    required PreparedNetworkProfile prepared,
+  });
 
   /// Lists this Client's local network profiles without revealing secrets.
   Future<List<NetworkProfileDto>> networkProfiles();
@@ -1219,22 +1376,23 @@ abstract class ClientHandle implements RustOpaqueInterface {
   /// as separate readable JSON files under caller-selected directories.
   /// They are not encrypted, and no operating-system credential store is
   /// used.
-  static Future<ClientHandle> newInstance(
-          {String? cacheRoot,
-          String? credentialStorageRoot,
-          String? credentialStorageNamespace,
-          String? profileStorageRoot,
-          String? applicationNamespace,
-          String? identitySessionRoot,
-          String? identitySessionNamespace}) =>
-      RustLib.instance.api.crateSdkApiClientHandleNew(
-          cacheRoot: cacheRoot,
-          credentialStorageRoot: credentialStorageRoot,
-          credentialStorageNamespace: credentialStorageNamespace,
-          profileStorageRoot: profileStorageRoot,
-          applicationNamespace: applicationNamespace,
-          identitySessionRoot: identitySessionRoot,
-          identitySessionNamespace: identitySessionNamespace);
+  static Future<ClientHandle> newInstance({
+    String? cacheRoot,
+    String? credentialStorageRoot,
+    String? credentialStorageNamespace,
+    String? profileStorageRoot,
+    String? applicationNamespace,
+    String? identitySessionRoot,
+    String? identitySessionNamespace,
+  }) => RustLib.instance.api.crateSdkApiClientHandleNew(
+    cacheRoot: cacheRoot,
+    credentialStorageRoot: credentialStorageRoot,
+    credentialStorageNamespace: credentialStorageNamespace,
+    profileStorageRoot: profileStorageRoot,
+    applicationNamespace: applicationNamespace,
+    identitySessionRoot: identitySessionRoot,
+    identitySessionNamespace: identitySessionNamespace,
+  );
 
   /// Adds one article from this Client's current news page to the account's
   /// favorites.
@@ -1253,21 +1411,27 @@ abstract class ClientHandle implements RustOpaqueInterface {
   /// in between: the service stores a second identical rule rather than
   /// deduplicating it, so the repeat is refused inside Rust before any
   /// request is built.
-  Future<void> newsAddSubscription(
-      {String? channelReferenceId, String? sourceReferenceId, String? keyword});
+  Future<void> newsAddSubscription({
+    String? channelReferenceId,
+    String? sourceReferenceId,
+    String? keyword,
+  });
 
   /// Reads detail only for an article reference returned by this Client's
   /// current page. The FFI identifier never contains the upstream article ID.
-  Future<ArticleDetailResultDto> newsArticle(
-      {required String referenceId, required ReadPolicyDto policy});
+  Future<ArticleDetailResultDto> newsArticle({
+    required String referenceId,
+    required ReadPolicyDto policy,
+  });
 
   /// Reads a validated INFO news list page with optional catalog references.
-  Future<NewsPageResultDto> newsArticles(
-      {required int page,
-      required int pageSize,
-      String? sourceReferenceId,
-      String? channelReferenceId,
-      required ReadPolicyDto policy});
+  Future<NewsPageResultDto> newsArticles({
+    required int page,
+    required int pageSize,
+    String? sourceReferenceId,
+    String? channelReferenceId,
+    required ReadPolicyDto policy,
+  });
 
   /// Reads the current INFO source and channel directory. Returned selectors
   /// are random handles scoped to this ClientHandle and catalog generation.
@@ -1288,17 +1452,20 @@ abstract class ClientHandle implements RustOpaqueInterface {
 
   /// Searches INFO news using a caller-provided term and optional channel
   /// reference. Query validation and the requested cache policy stay in Rust.
-  Future<NewsPageResultDto> newsSearch(
-      {required int page,
-      required String keyword,
-      String? channelReferenceId,
-      required bool exactMatch,
-      required ReadPolicyDto policy});
+  Future<NewsPageResultDto> newsSearch({
+    required int page,
+    required String keyword,
+    String? channelReferenceId,
+    required bool exactMatch,
+    required ReadPolicyDto policy,
+  });
 
   /// Reads one page selected by a handle from this Client's latest
   /// subscription list.
-  Future<NewsPageResultDto> newsSubscriptionArticles(
-      {required String referenceId, required int page});
+  Future<NewsPageResultDto> newsSubscriptionArticles({
+    required String referenceId,
+    required int page,
+  });
 
   /// Reads the current Identity account's INFO subscriptions and replaces
   /// handles returned by any earlier subscription-list read.
@@ -1306,18 +1473,23 @@ abstract class ClientHandle implements RustOpaqueInterface {
 
   /// Reads a validated, account-bound campus day. CacheOnly performs no
   /// network request and a missing cache yields an explicit CacheMiss.
-  Future<DailyOverviewResultDto> overviewDay(
-      {required String date, required ReadPolicyDto policy});
+  Future<DailyOverviewResultDto> overviewDay({
+    required String date,
+    required ReadPolicyDto policy,
+  });
 
   /// Lists 93001 campus phonebook entries for a unit (and optional sub-unit) as JSON.
-  Future<String> phonebookListByUnitJson(
-      {required String oneCompanyName,
-      String? twoCompanyName,
-      String? campusCard});
+  Future<String> phonebookListByUnitJson({
+    required String oneCompanyName,
+    String? twoCompanyName,
+    String? campusCard,
+  });
 
   /// Searches 93001 campus phonebook entries by alias/keyword as JSON.
-  Future<String> phonebookSearchByAliasJson(
-      {required String query, String? campusCard});
+  Future<String> phonebookSearchByAliasJson({
+    required String query,
+    String? campusCard,
+  });
 
   /// Lists sub-units under a top-level 93001 phonebook unit as JSON.
   Future<String> phonebookSubUnitsJson({required String oneCompanyName});
@@ -1330,8 +1502,9 @@ abstract class ClientHandle implements RustOpaqueInterface {
   Future<PhysicalExamResultDto> physicalExamResult();
 
   /// Prepares non-secret form fields and a Client/version-bound handle.
-  Future<PreparedNetworkProfile> prepareNetworkProfileFill(
-      {required String id});
+  Future<PreparedNetworkProfile> prepareNetworkProfileFill({
+    required String id,
+  });
 
   /// Prepares a domain-allowlisted WebView session handoff (normalized
   /// `targetUrl`, `authenticated`, `cookies`, `note`) as camelCase JSON.
@@ -1345,10 +1518,11 @@ abstract class ClientHandle implements RustOpaqueInterface {
   Future<SelfServiceCaptchaDto> refreshSelfServiceCaptcha();
 
   /// Reads examination details for one specific course code/sequence/term.
-  Future<ExamReportResultDto> registrarExamCourse(
-      {required String courseCode,
-      required String courseSequence,
-      required String term});
+  Future<ExamReportResultDto> registrarExamCourse({
+    required String courseCode,
+    required String courseSequence,
+    required String term,
+  });
 
   /// Reads the complete examination report for the authenticated stage.
   Future<ExamReportResultDto> registrarExams();
@@ -1365,8 +1539,9 @@ abstract class ClientHandle implements RustOpaqueInterface {
   /// `reserves_search_result`; one from a superseded search or from another
   /// client does not resolve, and the call fails rather than reading a
   /// different book.
-  Future<ReservesDetailResultDto> reservesDetailResult(
-      {required String referenceId});
+  Future<ReservesDetailResultDto> reservesDetailResult({
+    required String referenceId,
+  });
 
   /// Searches the course-reserve textbook catalogue by book name.
   ///
@@ -1379,12 +1554,15 @@ abstract class ClientHandle implements RustOpaqueInterface {
   /// Every row's `reference_id` is an opaque handle into this search; it is
   /// replaced by each new search and cleared whenever the account context
   /// changes.
-  Future<ReservesSearchResultDto> reservesSearchResult(
-      {required String bookName, required int page});
+  Future<ReservesSearchResultDto> reservesSearchResult({
+    required String bookName,
+    required int page,
+  });
 
   /// Resolves an INFO portal app roaming URL or `yyfwId` to its target URL.
-  Future<String> resolveInfoAppRedirectUrl(
-      {required String yyfwIdOrRoamingUrl});
+  Future<String> resolveInfoAppRedirectUrl({
+    required String yyfwIdOrRoamingUrl,
+  });
 
   /// Resolves the student's identity classification (fetching INFO profile
   /// once if currently `Unknown`) and returns the snapshot as JSON.
@@ -1393,27 +1571,35 @@ abstract class ClientHandle implements RustOpaqueInterface {
   /// Saves validated dashboard and location preferences to this Client's
   /// verified Identity account. This is a local write and never sends a
   /// request to a campus service.
-  Future<ExperiencePreferencesDto> saveExperiencePreferences(
-      {required ExperiencePreferencesDto preferences});
+  Future<ExperiencePreferencesDto> saveExperiencePreferences({
+    required ExperiencePreferencesDto preferences,
+  });
 
   /// Saves a local profile. Saving never connects to a network or changes
   /// either Auth domain. Password storage occurs only when `password` is
   /// explicitly supplied.
-  Future<NetworkProfileDto> saveNetworkProfile(
-      {required String label,
-      required String username,
-      required NetworkAccessMethodDto method,
-      String? password});
+  Future<NetworkProfileDto> saveNetworkProfile({
+    required String label,
+    required String username,
+    required NetworkAccessMethodDto method,
+    String? password,
+  });
 
   /// Applies a schedule event lifecycle action (`remove` / `restore`) and
   /// returns the updated `ScheduleWorkspaceDto` as JSON.
-  Future<String> scheduleChangeEventJson(
-      {required String eventId, required String scope, required String action});
+  Future<String> scheduleChangeEventJson({
+    required String eventId,
+    required String scope,
+    required String action,
+  });
 
   /// Links or unlinks a schedule event to a verified Learn course and
   /// returns the updated `ScheduleWorkspaceDto` as JSON.
-  Future<String> scheduleLinkCourseJson(
-      {required String eventId, String? courseId, required bool automatic});
+  Future<String> scheduleLinkCourseJson({
+    required String eventId,
+    String? courseId,
+    required bool automatic,
+  });
 
   /// Creates or edits a local schedule event from a `ScheduleEditDto` JSON
   /// payload and returns the updated `ScheduleWorkspaceDto` as JSON.
@@ -1424,19 +1610,21 @@ abstract class ClientHandle implements RustOpaqueInterface {
   Future<String> scheduleWorkspaceJson();
 
   /// Searches department service guide items by keyword as JSON.
-  Future<String> searchInfoDepartmentServiceItemsJson(
-      {required String keyword});
+  Future<String> searchInfoDepartmentServiceItemsJson({
+    required String keyword,
+  });
 
   /// Searches and filters the THOS online service hall catalogue.
-  Future<ServiceHallDirectoryResultDto> searchThosServices(
-      {String? keyword,
-      String? categoryIds,
-      String? unitId,
-      String? firstCharacter,
-      String? department,
-      String? kind,
-      required bool openOnly,
-      required bool forceRefresh});
+  Future<ServiceHallDirectoryResultDto> searchThosServices({
+    String? keyword,
+    String? categoryIds,
+    String? unitId,
+    String? firstCharacter,
+    String? department,
+    String? kind,
+    required bool openOnly,
+    required bool forceRefresh,
+  });
 
   /// Reads the account profile belonging only to the SelfService account.
   Future<SelfServiceAccountResultDto> selfServiceAccount();
@@ -1453,13 +1641,15 @@ abstract class ClientHandle implements RustOpaqueInterface {
   Future<SelfServiceUsageResultDto> selfServiceUsage();
 
   /// Sends one second-factor code request for the current Identity flow.
-  Future<IdentityLoginResultDto> sendIdentityCode(
-      {required SecondFactorMethodDto method});
+  Future<IdentityLoginResultDto> sendIdentityCode({
+    required SecondFactorMethodDto method,
+  });
 
   /// Sends a service-level second-factor verification code for the pending
   /// target-service challenge.
-  Future<AuthStatusDto> sendServiceSecondFactorCode(
-      {required SecondFactorMethodDto method});
+  Future<AuthStatusDto> sendServiceSecondFactorCode({
+    required SecondFactorMethodDto method,
+  });
 
   /// Aborts (withdraws) an active THOS application.
   Future<void> serviceHallAbortTask({required String procInstId});
@@ -1477,54 +1667,66 @@ abstract class ClientHandle implements RustOpaqueInterface {
   Future<void> serviceHallMarkAllUnreadRead();
 
   /// Marks one THOS unread copy item as read.
-  Future<void> serviceHallMarkUnreadRead(
-      {required String procInstId, required String workitemId});
+  Future<void> serviceHallMarkUnreadRead({
+    required String procInstId,
+    required String workitemId,
+  });
 
   /// Reads online service-hall pending tasks through this Client's shared
   /// Runtime and with an explicit cache policy.
-  Future<ServiceHallPendingResultDto> serviceHallPending(
-      {required ServiceHallReadPolicyDto policy});
+  Future<ServiceHallPendingResultDto> serviceHallPending({
+    required ServiceHallReadPolicyDto policy,
+  });
 
   /// Reads stage details for a phase-list entry previously returned by this
   /// ClientHandle. Raw service selectors never cross the bridge.
-  Future<ServiceHallPhaseDetailsResultDto> serviceHallPhaseDetails(
-      {required String referenceId, required ServiceHallReadPolicyDto policy});
+  Future<ServiceHallPhaseDetailsResultDto> serviceHallPhaseDetails({
+    required String referenceId,
+    required ServiceHallReadPolicyDto policy,
+  });
 
   /// Reads the pre-application reminder info for one THOS service.
   Future<String> serviceHallServiceReminderJson({required String serviceId});
 
   /// Reads the complete online service-hall catalogue through the same
   /// Client and with an explicit cache policy.
-  Future<ServiceHallDirectoryResultDto> serviceHallServices(
-      {required ServiceHallReadPolicyDto policy});
+  Future<ServiceHallDirectoryResultDto> serviceHallServices({
+    required ServiceHallReadPolicyDto policy,
+  });
 
   /// Collects or uncollects a THOS service.
-  Future<void> serviceHallSetServiceCollected(
-      {required String serviceId, required bool collected});
+  Future<void> serviceHallSetServiceCollected({
+    required String serviceId,
+    required bool collected,
+  });
 
   /// Submits a service evaluation (1..=5 stars; content required when score <= 3).
-  Future<void> serviceHallSubmitServiceComment(
-      {required String serviceId,
-      required String procInstId,
-      required int score,
-      required String content});
+  Future<void> serviceHallSubmitServiceComment({
+    required String serviceId,
+    required String procInstId,
+    required int score,
+    required String content,
+  });
 
   /// Reads the approval history timeline for one THOS task (`proc_inst_id`).
   Future<String> serviceHallTaskHistoryJson({required String procInstId});
 
   /// Reads one fixed service-hall task view. Phase references remain
   /// opaque, short-lived, and bound to this ClientHandle.
-  Future<ServiceHallTaskListResultDto> serviceHallTasks(
-      {required ServiceHallTaskViewDto view,
-      required ServiceHallReadPolicyDto policy});
+  Future<ServiceHallTaskListResultDto> serviceHallTasks({
+    required ServiceHallTaskViewDto view,
+    required ServiceHallReadPolicyDto policy,
+  });
 
   /// Explicitly sets the active academic stage (`Undergraduate` or
   /// `Graduate`) on the underlying runtime.
   Future<AcademicStageDto> setAcademicStage({required AcademicStageDto stage});
 
   /// Adds or removes a campus event favorite.
-  Future<void> setInfoEventFavorite(
-      {required String eventId, required bool favorited});
+  Future<void> setInfoEventFavorite({
+    required String eventId,
+    required bool favorited,
+  });
 
   /// Likes or unlikes a campus event.
   Future<void> setInfoEventLike({required String eventId, required bool liked});
@@ -1533,8 +1735,10 @@ abstract class ClientHandle implements RustOpaqueInterface {
   Future<void> setInfoNewsLike({required String xxid, required bool liked});
 
   /// Adds or removes a portal app favorite.
-  Future<void> setInfoPortalAppFavorite(
-      {required String yyfwId, required bool favorited});
+  Future<void> setInfoPortalAppFavorite({
+    required String yyfwId,
+    required bool favorited,
+  });
 
   /// Sets the active academic semester (e.g. `"auto"` or `"2025-2026-2"`)
   /// on the underlying runtime and returns the normalized semester value.
@@ -1549,8 +1753,9 @@ abstract class ClientHandle implements RustOpaqueInterface {
   /// No client has ever observed this route's refusal wording, so a readable
   /// answer that is not affirmative is reported as `outcome_unconfirmed`
   /// rather than as a refusal.
-  Future<void> sportsCancelReservation(
-      {required String reservationReferenceId});
+  Future<void> sportsCancelReservation({
+    required String reservationReferenceId,
+  });
 
   /// Places one booking of a slot from this Client's latest slot read.
   ///
@@ -1579,8 +1784,10 @@ abstract class ClientHandle implements RustOpaqueInterface {
   /// The last case is **never** resolved by calling this again: an order whose
   /// answer was lost may already be in effect.  Re-read
   /// [`Self::sports_records_result`] to learn what the account now holds.
-  Future<void> sportsMakeOrder(
-      {required String slotReferenceId, required String captcha});
+  Future<void> sportsMakeOrder({
+    required String slotReferenceId,
+    required String captcha,
+  });
 
   /// Reads the account's unpaid sports reservations followed by its paid
   /// ones.
@@ -1602,63 +1809,74 @@ abstract class ClientHandle implements RustOpaqueInterface {
   /// read of this venue replaces the whole set, so an older handle stops
   /// working rather than booking against a slot list the venue has moved on
   /// from.
-  Future<SportsResourcesResultDto> sportsResourcesResult(
-      {required String gymId, required String itemId, required String date});
+  Future<SportsResourcesResultDto> sportsResourcesResult({
+    required String gymId,
+    required String itemId,
+    required String date,
+  });
 
   /// Submits a sports venue reservation via the new venue API.
-  Future<VenueAddReserveReceiptDto> sportsVenueAddReserve(
-      {required String sceneUuid,
-      String? sceneUseType,
-      required String siteUuid,
-      String? siteType,
-      required String resvKind,
-      required List<String> resvMember,
-      required List<VenueReserveTimeRangeDto> reserveTime,
-      String? payType,
-      String? purchaseUuid,
-      String? lockKey,
-      int? ignoreError,
-      String? captcha});
+  Future<VenueAddReserveReceiptDto> sportsVenueAddReserve({
+    required String sceneUuid,
+    String? sceneUseType,
+    required String siteUuid,
+    String? siteType,
+    required String resvKind,
+    required List<String> resvMember,
+    required List<VenueReserveTimeRangeDto> reserveTime,
+    String? payType,
+    String? purchaseUuid,
+    String? lockKey,
+    int? ignoreError,
+    String? captcha,
+  });
 
   /// Cancels a sports venue reservation via the new venue API.
-  Future<VenueCancelReserveReceiptDto> sportsVenueCancelReserve(
-      {required String resvUuid});
+  Future<VenueCancelReserveReceiptDto> sportsVenueCancelReserve({
+    required String resvUuid,
+  });
 
   /// Reads sports venue reservation history records as JSON.
-  Future<String> sportsVenueHistoryRecordsJson(
-      {required String year,
-      required String startDate,
-      required String endDate,
-      required int pageNum,
-      required int pageSize});
+  Future<String> sportsVenueHistoryRecordsJson({
+    required String year,
+    required String startDate,
+    required String endDate,
+    required int pageNum,
+    required int pageSize,
+  });
 
   /// Reads sports venue period availability slots as JSON.
-  Future<String> sportsVenuePeriodAvailabilityJson(
-      {required String sceneUuid,
-      required String siteUuid,
-      required String siteType,
-      required String startDate,
-      required String endDate,
-      required String startTime,
-      required String endTime});
+  Future<String> sportsVenuePeriodAvailabilityJson({
+    required String sceneUuid,
+    required String siteUuid,
+    required String siteType,
+    required String startDate,
+    required String endDate,
+    required String startTime,
+    required String endTime,
+  });
 
   /// Reads live sports venue `(scene_uuid, site_uuid, site_type)` samples as JSON.
   Future<String> sportsVenueSceneSamplesJson({required String date});
 
   /// Reads sports venue user credit records as JSON.
-  Future<String> sportsVenueUserCreditJson(
-      {required int pageNum, required int pageSize});
+  Future<String> sportsVenueUserCreditJson({
+    required int pageNum,
+    required int pageSize,
+  });
 
   /// Starts the SelfService captcha flow using an explicitly requested
   /// stored credential. Passwords remain inside Rust.
-  Future<SelfServiceCaptchaDto> startSavedSelfServiceLogin(
-      {required String username});
+  Future<SelfServiceCaptchaDto> startSavedSelfServiceLogin({
+    required String username,
+  });
 
   /// Starts the independent SelfService captcha flow.
-  Future<SelfServiceCaptchaDto> startSelfServiceLogin(
-      {required String username,
-      required String password,
-      required bool rememberCredentials});
+  Future<SelfServiceCaptchaDto> startSelfServiceLogin({
+    required String username,
+    required String password,
+    required bool rememberCredentials,
+  });
 
   /// Loads graduate income summary (`研究生收入汇总`) as JSON.
   /// Returns the current student's identity classification snapshot as JSON
@@ -1670,49 +1888,60 @@ abstract class ClientHandle implements RustOpaqueInterface {
 
   /// Submits one user-entered Identity code. The SDK does not replay an
   /// ambiguous one-shot submission.
-  Future<IdentityLoginResultDto> submitIdentityCode(
-      {required SecondFactorMethodDto method, required String code});
+  Future<IdentityLoginResultDto> submitIdentityCode({
+    required SecondFactorMethodDto method,
+    required String code,
+  });
 
   /// Submits a human-entered captcha and optional SMS code once.
-  Future<SelfServiceLoginResultDto> submitSelfServiceCaptcha(
-      {required String answer, String? smsCode});
+  Future<SelfServiceLoginResultDto> submitSelfServiceCaptcha({
+    required String answer,
+    String? smsCode,
+  });
 
   /// Submits a teaching building study room reservation (`POST /site/api/reserve/addReserve`) and returns the receipt as JSON.
-  Future<String> teachingStudyRoomAddReserveJson(
-      {required String sceneUuid,
-      required String siteUuid,
-      required String reserveDate,
-      required String startTime,
-      required String endTime,
-      required String title,
-      required List<String> memberIds,
-      String? remark});
+  Future<String> teachingStudyRoomAddReserveJson({
+    required String sceneUuid,
+    required String siteUuid,
+    required String reserveDate,
+    required String startTime,
+    required String endTime,
+    required String title,
+    required List<String> memberIds,
+    String? remark,
+  });
 
   /// Reads daily teaching building study room availability slots (`GET /site/api/reserve/current/page`) as JSON.
-  Future<String> teachingStudyRoomAvailabilityJson(
-      {required String sceneUuid,
-      required String date,
-      required int pageNum,
-      required int pageSize});
+  Future<String> teachingStudyRoomAvailabilityJson({
+    required String sceneUuid,
+    required String date,
+    required int pageNum,
+    required int pageSize,
+  });
 
   /// Cancels a teaching building study room reservation (`POST /site/api/reserve/cancelReserve`) and returns the receipt as JSON.
-  Future<String> teachingStudyRoomCancelReserveJson(
-      {required String reserveUuid, String? reason});
+  Future<String> teachingStudyRoomCancelReserveJson({
+    required String reserveUuid,
+    String? reason,
+  });
 
   /// Reads selectable teaching building study rooms (`GET /site/api/site/choose`) as JSON.
   Future<String> teachingStudyRoomChooseSitesJson({required String sceneUuid});
 
   /// Reads historical personal teaching building study room reservations (`GET /site/api/reserve/historyRecord`) as JSON.
-  Future<String> teachingStudyRoomHistoryReservationsJson(
-      {required String year,
-      required String startDate,
-      required String endDate,
-      required int pageNum,
-      required int pageSize});
+  Future<String> teachingStudyRoomHistoryReservationsJson({
+    required String year,
+    required String startDate,
+    required String endDate,
+    required int pageNum,
+    required int pageSize,
+  });
 
   /// Reads active personal teaching building study room reservations (`GET /site/api/reserve/reserveRecord`) as JSON.
-  Future<String> teachingStudyRoomMyReservationsJson(
-      {required int pageNum, required int pageSize});
+  Future<String> teachingStudyRoomMyReservationsJson({
+    required int pageNum,
+    required int pageSize,
+  });
 
   /// Reads teaching building study room scenes / buildings (`GET /site/api/site/scene/list`) as JSON.
   Future<String> teachingStudyRoomScenesJson();
@@ -1721,12 +1950,13 @@ abstract class ClientHandle implements RustOpaqueInterface {
   Future<void> updateInfoWorkbenchFavoriteSort({required List<String> scids});
 
   /// Updates one local profile and invalidates earlier prepared references.
-  Future<NetworkProfileDto> updateNetworkProfile(
-      {required String id,
-      required String label,
-      required String username,
-      required NetworkAccessMethodDto method,
-      String? password});
+  Future<NetworkProfileDto> updateNetworkProfile({
+    required String id,
+    required String label,
+    required String username,
+    required NetworkAccessMethodDto method,
+    String? password,
+  });
 
   /// The vendor's water brands with the labels it prints for them.
   ///
@@ -1742,15 +1972,20 @@ abstract class ClientHandle implements RustOpaqueInterface {
   Future<WaterUserDto> waterUser({required String deliveryId});
 
   /// Loads Yuketang card detail as JSON.
-  Future<String> yuketangCardDetailJson(
-      {required BigInt classroomId, required BigInt cardId});
+  Future<String> yuketangCardDetailJson({
+    required BigInt classroomId,
+    required BigInt cardId,
+  });
 
   /// Loads Yuketang enrolled courses as JSON.
   Future<String> yuketangCoursesJson();
 
   /// Loads Yuketang classroom activity logs as JSON.
-  Future<String> yuketangLearnLogsJson(
-      {required BigInt classroomId, required int page, required int offset});
+  Future<String> yuketangLearnLogsJson({
+    required BigInt classroomId,
+    required int page,
+    required int offset,
+  });
 
   /// Loads Yuketang presentation detail as JSON.
   Future<String> yuketangPresentationJson({required BigInt presentationId});
@@ -1778,12 +2013,7 @@ abstract class PreparedNetworkProfile implements RustOpaqueInterface {
 }
 
 /// Academic stage established by this Client's Registrar proof.
-enum AcademicStageDto {
-  undergraduate,
-  graduate,
-  unknown,
-  ;
-}
+enum AcademicStageDto { undergraduate, graduate, unknown }
 
 /// One term returned by the authenticated Learn calendar.
 class AcademicTermDto {
@@ -1830,7 +2060,6 @@ enum AccountStateDto {
   authenticating,
   expired,
   unknown,
-  ;
 }
 
 /// Redacted status for one account domain.
@@ -1838,10 +2067,7 @@ class AccountStatusDto {
   final AccountStateDto state;
   final String? username;
 
-  const AccountStatusDto({
-    required this.state,
-    this.username,
-  });
+  const AccountStatusDto({required this.state, this.username});
 
   @override
   int get hashCode => state.hashCode ^ username.hashCode;
@@ -1892,10 +2118,7 @@ class ArticleDetailResultDto {
   final ArticleDetailDto data;
   final ReadMetadataDto metadata;
 
-  const ArticleDetailResultDto({
-    required this.data,
-    required this.metadata,
-  });
+  const ArticleDetailResultDto({required this.data, required this.metadata});
 
   @override
   int get hashCode => data.hashCode ^ metadata.hashCode;
@@ -1976,9 +2199,7 @@ class AssessmentFormDto {
 class AssessmentListDataDto {
   final List<AssessmentListItemDto> items;
 
-  const AssessmentListDataDto({
-    required this.items,
-  });
+  const AssessmentListDataDto({required this.items});
 
   @override
   int get hashCode => items.hashCode;
@@ -2021,10 +2242,7 @@ class AssessmentListResultDto {
   final AssessmentListDataDto data;
   final ReadMetadataDto metadata;
 
-  const AssessmentListResultDto({
-    required this.data,
-    required this.metadata,
-  });
+  const AssessmentListResultDto({required this.data, required this.metadata});
 
   @override
   int get hashCode => data.hashCode ^ metadata.hashCode;
@@ -2098,10 +2316,7 @@ class AuthStatusDto {
   final AccountStatusDto identity;
   final AccountStatusDto selfService;
 
-  const AuthStatusDto({
-    required this.identity,
-    required this.selfService,
-  });
+  const AuthStatusDto({required this.identity, required this.selfService});
 
   @override
   int get hashCode => identity.hashCode ^ selfService.hashCode;
@@ -2122,7 +2337,6 @@ enum BankLedgerDto {
 
   /// `银行代发（基金会）`
   foundation,
-  ;
 }
 
 /// One payroll ledger as it crosses the bridge.
@@ -2238,10 +2452,7 @@ class BankReceiptMonthDto {
   final String month;
   final List<BankReceiptDto> receipts;
 
-  const BankReceiptMonthDto({
-    required this.month,
-    required this.receipts,
-  });
+  const BankReceiptMonthDto({required this.month, required this.receipts});
 
   @override
   int get hashCode => month.hashCode ^ receipts.hashCode;
@@ -2256,13 +2467,7 @@ class BankReceiptMonthDto {
 }
 
 /// Freshness classification for a cache-backed read.
-enum CacheFreshnessDto {
-  fresh,
-  stale,
-  notApplicable,
-  unknown,
-  ;
-}
+enum CacheFreshnessDto { fresh, stale, notApplicable, unknown }
 
 /// Validated campus-card account display values. Debug omits personal fields.
 class CampusCardAccountDto {
@@ -2354,10 +2559,7 @@ class CampusCardAccountResultDto {
 }
 
 /// Target-specific interaction requested by the campus-card service.
-enum CampusCardInteractionDto {
-  passwordRequired,
-  ;
-}
+enum CampusCardInteractionDto { passwordRequired }
 
 /// One validated campus-card ledger row without an upstream transaction ID.
 class CampusCardTransactionDto {
@@ -2410,7 +2612,6 @@ enum CampusCardTransactionTypeDto {
   recharge,
   subsidy,
   unknown,
-  ;
 }
 
 /// A complete transaction range and all its validated rows.
@@ -2583,9 +2784,7 @@ class ClassroomBuildingDto {
 class ClassroomBuildingsDto {
   final List<ClassroomBuildingDto> items;
 
-  const ClassroomBuildingsDto({
-    required this.items,
-  });
+  const ClassroomBuildingsDto({required this.items});
 
   @override
   int get hashCode => items.hashCode;
@@ -2625,10 +2824,7 @@ class ClassroomRoomDto {
   final String name;
   final List<ClassroomSlotDto> slots;
 
-  const ClassroomRoomDto({
-    required this.name,
-    required this.slots,
-  });
+  const ClassroomRoomDto({required this.name, required this.slots});
 
   @override
   int get hashCode => name.hashCode ^ slots.hashCode;
@@ -2647,10 +2843,7 @@ class ClassroomSlotDto {
   final ClassroomSlotStatusDto status;
   final String? unknownClassName;
 
-  const ClassroomSlotDto({
-    required this.status,
-    this.unknownClassName,
-  });
+  const ClassroomSlotDto({required this.status, this.unknownClassName});
 
   @override
   int get hashCode => status.hashCode ^ unknownClassName.hashCode;
@@ -2672,7 +2865,6 @@ enum ClassroomSlotStatusDto {
   borrowed,
   disabled,
   unknown,
-  ;
 }
 
 /// One course result in a Registrar grade report.
@@ -2759,10 +2951,7 @@ class CourseScoreResultDto {
   final CourseScoreDto data;
   final ReadMetadataDto metadata;
 
-  const CourseScoreResultDto({
-    required this.data,
-    required this.metadata,
-  });
+  const CourseScoreResultDto({required this.data, required this.metadata});
 
   @override
   int get hashCode => data.hashCode ^ metadata.hashCode;
@@ -2833,10 +3022,7 @@ class DailyOverviewResultDto {
   final DailyOverviewDto data;
   final ReadMetadataDto metadata;
 
-  const DailyOverviewResultDto({
-    required this.data,
-    required this.metadata,
-  });
+  const DailyOverviewResultDto({required this.data, required this.metadata});
 
   @override
   int get hashCode => data.hashCode ^ metadata.hashCode;
@@ -3058,10 +3244,7 @@ class ExamReportDto {
   final AcademicStageDto stage;
   final List<ExamDto> exams;
 
-  const ExamReportDto({
-    required this.stage,
-    required this.exams,
-  });
+  const ExamReportDto({required this.stage, required this.exams});
 
   @override
   int get hashCode => stage.hashCode ^ exams.hashCode;
@@ -3080,10 +3263,7 @@ class ExamReportResultDto {
   final ExamReportDto data;
   final ReadMetadataDto metadata;
 
-  const ExamReportResultDto({
-    required this.data,
-    required this.metadata,
-  });
+  const ExamReportResultDto({required this.data, required this.metadata});
 
   @override
   int get hashCode => data.hashCode ^ metadata.hashCode;
@@ -3107,7 +3287,6 @@ enum ExamWeekdayDto {
   saturday,
   sunday,
   unknown,
-  ;
 }
 
 /// Account-scoped dashboard and location preferences.
@@ -3164,11 +3343,7 @@ class GradeReportDto {
   final GradeReportKindDto? kind;
   final List<CourseGradeDto> courses;
 
-  const GradeReportDto({
-    required this.stage,
-    this.kind,
-    required this.courses,
-  });
+  const GradeReportDto({required this.stage, this.kind, required this.courses});
 
   @override
   int get hashCode => stage.hashCode ^ kind.hashCode ^ courses.hashCode;
@@ -3184,23 +3359,14 @@ class GradeReportDto {
 }
 
 /// The selected undergraduate grade curriculum.
-enum GradeReportKindDto {
-  firstDegree,
-  secondDegree,
-  minor,
-  unknown,
-  ;
-}
+enum GradeReportKindDto { firstDegree, secondDegree, minor, unknown }
 
 /// A successful grade-report read with source metadata.
 class GradeReportResultDto {
   final GradeReportDto data;
   final ReadMetadataDto metadata;
 
-  const GradeReportResultDto({
-    required this.data,
-    required this.metadata,
-  });
+  const GradeReportResultDto({required this.data, required this.metadata});
 
   @override
   int get hashCode => data.hashCode ^ metadata.hashCode;
@@ -3220,10 +3386,7 @@ class GraduateIncomeDataDto {
   /// The service's total record count, when it reported one.
   final BigInt? total;
 
-  const GraduateIncomeDataDto({
-    required this.records,
-    this.total,
-  });
+  const GraduateIncomeDataDto({required this.records, this.total});
 
   @override
   int get hashCode => records.hashCode ^ total.hashCode;
@@ -3297,10 +3460,7 @@ class GraduateIncomeResultDto {
   final GraduateIncomeDataDto data;
   final ReadMetadataDto metadata;
 
-  const GraduateIncomeResultDto({
-    required this.data,
-    required this.metadata,
-  });
+  const GraduateIncomeResultDto({required this.data, required this.metadata});
 
   @override
   int get hashCode => data.hashCode ^ metadata.hashCode;
@@ -3376,9 +3536,7 @@ class InfoDownloadedFileDto {
 class InvoiceDocumentDataDto {
   final Uint8List bytes;
 
-  const InvoiceDocumentDataDto({
-    required this.bytes,
-  });
+  const InvoiceDocumentDataDto({required this.bytes});
 
   @override
   int get hashCode => bytes.hashCode;
@@ -3435,10 +3593,7 @@ class InvoiceDocumentResultDto {
   final InvoiceDocumentDataDto data;
   final ReadMetadataDto metadata;
 
-  const InvoiceDocumentResultDto({
-    required this.data,
-    required this.metadata,
-  });
+  const InvoiceDocumentResultDto({required this.data, required this.metadata});
 
   @override
   int get hashCode => data.hashCode ^ metadata.hashCode;
@@ -3458,10 +3613,7 @@ class InvoiceListDataDto {
   /// The service's total record count across all pages.
   final BigInt total;
 
-  const InvoiceListDataDto({
-    required this.records,
-    required this.total,
-  });
+  const InvoiceListDataDto({required this.records, required this.total});
 
   @override
   int get hashCode => records.hashCode ^ total.hashCode;
@@ -3479,10 +3631,7 @@ class InvoiceListResultDto {
   final InvoiceListDataDto data;
   final ReadMetadataDto metadata;
 
-  const InvoiceListResultDto({
-    required this.data,
-    required this.metadata,
-  });
+  const InvoiceListResultDto({required this.data, required this.metadata});
 
   @override
   int get hashCode => data.hashCode ^ metadata.hashCode;
@@ -3698,10 +3847,7 @@ class LaundryOptionDto {
   final String key;
   final String label;
 
-  const LaundryOptionDto({
-    required this.key,
-    required this.label,
-  });
+  const LaundryOptionDto({required this.key, required this.label});
 
   @override
   int get hashCode => key.hashCode ^ label.hashCode;
@@ -3720,10 +3866,7 @@ class LaundryRoomDto {
   final String name;
   final List<LaundryMachineDto> machines;
 
-  const LaundryRoomDto({
-    required this.name,
-    required this.machines,
-  });
+  const LaundryRoomDto({required this.name, required this.machines});
 
   @override
   int get hashCode => name.hashCode ^ machines.hashCode;
@@ -3865,9 +4008,7 @@ class LearnAnnouncementReadReceiptDto {
 class LearnAnnouncementsDto {
   final List<LearnAnnouncementDto> items;
 
-  const LearnAnnouncementsDto({
-    required this.items,
-  });
+  const LearnAnnouncementsDto({required this.items});
 
   @override
   int get hashCode => items.hashCode;
@@ -3955,10 +4096,7 @@ class LearnCourseCatalogDto {
   final String semester;
   final List<LearnCourseDto> courses;
 
-  const LearnCourseCatalogDto({
-    required this.semester,
-    required this.courses,
-  });
+  const LearnCourseCatalogDto({required this.semester, required this.courses});
 
   @override
   int get hashCode => semester.hashCode ^ courses.hashCode;
@@ -4114,9 +4252,7 @@ class LearnCourseDto {
 class LearnCourseFileCategoriesDto {
   final List<LearnCourseFileCategoryDto> items;
 
-  const LearnCourseFileCategoriesDto({
-    required this.items,
-  });
+  const LearnCourseFileCategoriesDto({required this.items});
 
   @override
   int get hashCode => items.hashCode;
@@ -4155,9 +4291,7 @@ class LearnCourseFileCategoriesResultDto {
 class LearnCourseFileCategoryDto {
   final String title;
 
-  const LearnCourseFileCategoryDto({
-    required this.title,
-  });
+  const LearnCourseFileCategoryDto({required this.title});
 
   @override
   int get hashCode => title.hashCode;
@@ -4219,10 +4353,7 @@ class LearnCourseFilesDto {
   final List<LearnCourseFileDto> items;
   final ReadCoverageDto coverage;
 
-  const LearnCourseFilesDto({
-    required this.items,
-    required this.coverage,
-  });
+  const LearnCourseFilesDto({required this.items, required this.coverage});
 
   @override
   int get hashCode => items.hashCode ^ coverage.hashCode;
@@ -4241,10 +4372,7 @@ class LearnCourseFilesResultDto {
   final LearnCourseFilesDto data;
   final ReadMetadataDto metadata;
 
-  const LearnCourseFilesResultDto({
-    required this.data,
-    required this.metadata,
-  });
+  const LearnCourseFilesResultDto({required this.data, required this.metadata});
 
   @override
   int get hashCode => data.hashCode ^ metadata.hashCode;
@@ -4290,7 +4418,6 @@ enum LearnHomeworkAttachmentKindDto {
   submitted,
   grade,
   unknown,
-  ;
 }
 
 /// Read-only assignment body, grading info, and attachment metadata.
@@ -4513,9 +4640,7 @@ class LearnHomeworkGradeReportResultDto {
 class LearnHomeworkListDto {
   final List<LearnHomeworkDto> items;
 
-  const LearnHomeworkListDto({
-    required this.items,
-  });
+  const LearnHomeworkListDto({required this.items});
 
   @override
   int get hashCode => items.hashCode;
@@ -4551,23 +4676,14 @@ class LearnHomeworkListResultDto {
 }
 
 /// The normalized state of one Learn assignment.
-enum LearnHomeworkStateDto {
-  pending,
-  submitted,
-  graded,
-  unknown,
-  ;
-}
+enum LearnHomeworkStateDto { pending, submitted, graded, unknown }
 
 /// Current and following academic terms from Learn.
 class LearnTermCalendarDto {
   final AcademicTermDto current;
   final List<AcademicTermDto> upcoming;
 
-  const LearnTermCalendarDto({
-    required this.current,
-    required this.upcoming,
-  });
+  const LearnTermCalendarDto({required this.current, required this.upcoming});
 
   @override
   int get hashCode => current.hashCode ^ upcoming.hashCode;
@@ -4651,20 +4767,13 @@ class LibraryAvailabilityResultDto {
 }
 
 /// The only dates currently accepted by the library service.
-enum LibraryDayDto {
-  today,
-  tomorrow,
-  unknown,
-  ;
-}
+enum LibraryDayDto { today, tomorrow, unknown }
 
 /// Root library locations returned by one verified directory read.
 class LibraryDirectoryDto {
   final List<LibraryPlaceDto> libraries;
 
-  const LibraryDirectoryDto({
-    required this.libraries,
-  });
+  const LibraryDirectoryDto({required this.libraries});
 
   @override
   int get hashCode => libraries.hashCode;
@@ -4682,10 +4791,7 @@ class LibraryDirectoryResultDto {
   final LibraryDirectoryDto data;
   final ReadMetadataDto metadata;
 
-  const LibraryDirectoryResultDto({
-    required this.data,
-    required this.metadata,
-  });
+  const LibraryDirectoryResultDto({required this.data, required this.metadata});
 
   @override
   int get hashCode => data.hashCode ^ metadata.hashCode;
@@ -4739,9 +4845,7 @@ class LibraryFloorDto {
 class LibraryFloorsDto {
   final List<LibraryFloorDto> items;
 
-  const LibraryFloorsDto({
-    required this.items,
-  });
+  const LibraryFloorsDto({required this.items});
 
   @override
   int get hashCode => items.hashCode;
@@ -4759,10 +4863,7 @@ class LibraryFloorsResultDto {
   final LibraryFloorsDto data;
   final ReadMetadataDto metadata;
 
-  const LibraryFloorsResultDto({
-    required this.data,
-    required this.metadata,
-  });
+  const LibraryFloorsResultDto({required this.data, required this.metadata});
 
   @override
   int get hashCode => data.hashCode ^ metadata.hashCode;
@@ -4857,9 +4958,7 @@ class LibraryReservationDto {
 class LibraryReservationsDto {
   final List<LibraryReservationDto> reservations;
 
-  const LibraryReservationsDto({
-    required this.reservations,
-  });
+  const LibraryReservationsDto({required this.reservations});
 
   @override
   int get hashCode => reservations.hashCode;
@@ -4995,10 +5094,7 @@ class LibraryRoomBookReceiptDto {
   final String? uuid;
   final BigInt? resvId;
 
-  const LibraryRoomBookReceiptDto({
-    this.uuid,
-    this.resvId,
-  });
+  const LibraryRoomBookReceiptDto({this.uuid, this.resvId});
 
   @override
   int get hashCode => uuid.hashCode ^ resvId.hashCode;
@@ -5016,9 +5112,7 @@ class LibraryRoomBookReceiptDto {
 class LibraryRoomCancelReceiptDto {
   final String uuid;
 
-  const LibraryRoomCancelReceiptDto({
-    required this.uuid,
-  });
+  const LibraryRoomCancelReceiptDto({required this.uuid});
 
   @override
   int get hashCode => uuid.hashCode;
@@ -5169,9 +5263,7 @@ class LibraryRoomMemberCandidateDto {
 class LibraryRoomMemberDto {
   final String name;
 
-  const LibraryRoomMemberDto({
-    required this.name,
-  });
+  const LibraryRoomMemberDto({required this.name});
 
   @override
   int get hashCode => name.hashCode;
@@ -5247,9 +5339,7 @@ class LibraryRoomRecordDto {
 class LibraryRoomRecordsDataDto {
   final List<LibraryRoomRecordDto> records;
 
-  const LibraryRoomRecordsDataDto({
-    required this.records,
-  });
+  const LibraryRoomRecordsDataDto({required this.records});
 
   @override
   int get hashCode => records.hashCode;
@@ -5379,10 +5469,7 @@ class LibrarySectionsDto {
   final String day;
   final List<LibrarySectionDto> items;
 
-  const LibrarySectionsDto({
-    required this.day,
-    required this.items,
-  });
+  const LibrarySectionsDto({required this.day, required this.items});
 
   @override
   int get hashCode => day.hashCode ^ items.hashCode;
@@ -5401,10 +5488,7 @@ class LibrarySectionsResultDto {
   final LibrarySectionsDto data;
   final ReadMetadataDto metadata;
 
-  const LibrarySectionsResultDto({
-    required this.data,
-    required this.metadata,
-  });
+  const LibrarySectionsResultDto({required this.data, required this.metadata});
 
   @override
   int get hashCode => data.hashCode ^ metadata.hashCode;
@@ -5419,12 +5503,7 @@ class LibrarySectionsResultDto {
 }
 
 /// Socket state for one seat from the independent library socket service.
-enum LibrarySocketStateDto {
-  available,
-  unavailable,
-  unknown,
-  ;
-}
+enum LibrarySocketStateDto { available, unavailable, unknown }
 
 /// Socket state associated with a seat in one availability result.
 class LibrarySocketStatusDto {
@@ -5452,9 +5531,7 @@ class LibrarySocketStatusDto {
 class LibrarySocketsDto {
   final List<LibrarySocketStatusDto> statuses;
 
-  const LibrarySocketsDto({
-    required this.statuses,
-  });
+  const LibrarySocketsDto({required this.statuses});
 
   @override
   int get hashCode => statuses.hashCode;
@@ -5472,10 +5549,7 @@ class LibrarySocketsResultDto {
   final LibrarySocketsDto data;
   final ReadMetadataDto metadata;
 
-  const LibrarySocketsResultDto({
-    required this.data,
-    required this.metadata,
-  });
+  const LibrarySocketsResultDto({required this.data, required this.metadata});
 
   @override
   int get hashCode => data.hashCode ^ metadata.hashCode;
@@ -5520,10 +5594,7 @@ class LibraryTimeWindowsDto {
   final String day;
   final List<LibraryTimeWindowDto> items;
 
-  const LibraryTimeWindowsDto({
-    required this.day,
-    required this.items,
-  });
+  const LibraryTimeWindowsDto({required this.day, required this.items});
 
   @override
   int get hashCode => day.hashCode ^ items.hashCode;
@@ -5560,20 +5631,10 @@ class LibraryTimeWindowsResultDto {
 }
 
 /// Identity academic-stage preference for a single explicit login.
-enum LoginStageDto {
-  auto,
-  undergraduate,
-  graduate,
-  ;
-}
+enum LoginStageDto { auto, undergraduate, graduate }
 
 /// The intended use of a local campus-network profile.
-enum NetworkAccessMethodDto {
-  portal,
-  systemWifiEap,
-  unknown,
-  ;
-}
+enum NetworkAccessMethodDto { portal, systemWifiEap, unknown }
 
 /// Non-secret display and form fields for one saved local network profile.
 class NetworkProfileDto {
@@ -5692,10 +5753,7 @@ class NewsAttachmentDto {
   final String? id;
   final String name;
 
-  const NewsAttachmentDto({
-    this.id,
-    required this.name,
-  });
+  const NewsAttachmentDto({this.id, required this.name});
 
   @override
   int get hashCode => id.hashCode ^ name.hashCode;
@@ -5710,12 +5768,7 @@ class NewsAttachmentDto {
 }
 
 /// Whether INFO confirmed the complete channel directory.
-enum NewsCatalogCoverageDto {
-  complete,
-  partial,
-  unknown,
-  ;
-}
+enum NewsCatalogCoverageDto { complete, partial, unknown }
 
 /// Validated source and channel choices from INFO.
 class NewsCatalogDto {
@@ -5748,10 +5801,7 @@ class NewsCatalogResultDto {
   final NewsCatalogDto data;
   final ReadMetadataDto metadata;
 
-  const NewsCatalogResultDto({
-    required this.data,
-    required this.metadata,
-  });
+  const NewsCatalogResultDto({required this.data, required this.metadata});
 
   @override
   int get hashCode => data.hashCode ^ metadata.hashCode;
@@ -5770,10 +5820,7 @@ class NewsChannelDto {
   final String referenceId;
   final String title;
 
-  const NewsChannelDto({
-    required this.referenceId,
-    required this.title,
-  });
+  const NewsChannelDto({required this.referenceId, required this.title});
 
   @override
   int get hashCode => referenceId.hashCode ^ title.hashCode;
@@ -5791,9 +5838,7 @@ class NewsChannelDto {
 class NewsFavoritesDto {
   final List<NewsArticleDto> articles;
 
-  const NewsFavoritesDto({
-    required this.articles,
-  });
+  const NewsFavoritesDto({required this.articles});
 
   @override
   int get hashCode => articles.hashCode;
@@ -5811,10 +5856,7 @@ class NewsFavoritesResultDto {
   final NewsFavoritesDto data;
   final ReadMetadataDto metadata;
 
-  const NewsFavoritesResultDto({
-    required this.data,
-    required this.metadata,
-  });
+  const NewsFavoritesResultDto({required this.data, required this.metadata});
 
   @override
   int get hashCode => data.hashCode ^ metadata.hashCode;
@@ -5833,10 +5875,7 @@ class NewsPageDto {
   final int page;
   final List<NewsArticleDto> articles;
 
-  const NewsPageDto({
-    required this.page,
-    required this.articles,
-  });
+  const NewsPageDto({required this.page, required this.articles});
 
   @override
   int get hashCode => page.hashCode ^ articles.hashCode;
@@ -5855,10 +5894,7 @@ class NewsPageResultDto {
   final NewsPageDto data;
   final ReadMetadataDto metadata;
 
-  const NewsPageResultDto({
-    required this.data,
-    required this.metadata,
-  });
+  const NewsPageResultDto({required this.data, required this.metadata});
 
   @override
   int get hashCode => data.hashCode ^ metadata.hashCode;
@@ -5877,10 +5913,7 @@ class NewsSourceDto {
   final String referenceId;
   final String name;
 
-  const NewsSourceDto({
-    required this.referenceId,
-    required this.name,
-  });
+  const NewsSourceDto({required this.referenceId, required this.name});
 
   @override
   int get hashCode => referenceId.hashCode ^ name.hashCode;
@@ -5938,9 +5971,7 @@ class NewsSubscriptionDto {
 class NewsSubscriptionsDto {
   final List<NewsSubscriptionDto> rules;
 
-  const NewsSubscriptionsDto({
-    required this.rules,
-  });
+  const NewsSubscriptionsDto({required this.rules});
 
   @override
   int get hashCode => rules.hashCode;
@@ -6023,7 +6054,6 @@ enum OverviewScheduleKindDto {
   deadline,
   reminder,
   unknown,
-  ;
 }
 
 /// Section-level failure flags; a partial summary is never labeled complete.
@@ -6067,10 +6097,7 @@ class OverviewTodoDto {
   final String title;
   final String? dueAtUtc;
 
-  const OverviewTodoDto({
-    required this.title,
-    this.dueAtUtc,
-  });
+  const OverviewTodoDto({required this.title, this.dueAtUtc});
 
   @override
   int get hashCode => title.hashCode ^ dueAtUtc.hashCode;
@@ -6161,11 +6188,7 @@ class PhysicalExamItemDto {
   final String? measurement;
   final String? score;
 
-  const PhysicalExamItemDto({
-    required this.key,
-    this.measurement,
-    this.score,
-  });
+  const PhysicalExamItemDto({required this.key, this.measurement, this.score});
 
   @override
   int get hashCode => key.hashCode ^ measurement.hashCode ^ score.hashCode;
@@ -6184,10 +6207,7 @@ class PhysicalExamResultDto {
   final PhysicalExamDataDto data;
   final ReadMetadataDto metadata;
 
-  const PhysicalExamResultDto({
-    required this.data,
-    required this.metadata,
-  });
+  const PhysicalExamResultDto({required this.data, required this.metadata});
 
   @override
   int get hashCode => data.hashCode ^ metadata.hashCode;
@@ -6202,12 +6222,7 @@ class PhysicalExamResultDto {
 }
 
 /// TUNet-only registration evidence for the current local IPv4.
-enum PortalAddressRegistrationDto {
-  registered,
-  notRegistered,
-  unknown,
-  ;
-}
+enum PortalAddressRegistrationDto { registered, notRegistered, unknown }
 
 /// Result of one explicitly requested, positively verified Portal operation.
 class PortalConnectionResultDto {
@@ -6232,12 +6247,7 @@ class PortalConnectionResultDto {
 }
 
 /// State explicitly confirmed by a Portal connect or disconnect operation.
-enum PortalConnectionStateDto {
-  connected,
-  disconnected,
-  unknown,
-  ;
-}
+enum PortalConnectionStateDto { connected, disconnected, unknown }
 
 class PortalObservationDto {
   final PortalAddressRegistrationDto registration;
@@ -6422,7 +6432,6 @@ enum ReadCoverageDto {
   partialSourceChanged,
   partialCompletionUnconfirmed,
   unknown,
-  ;
 }
 
 /// Source, freshness, observation time, and completeness of a successful read.
@@ -6462,23 +6471,10 @@ class ReadMetadataDto {
 }
 
 /// Cache policy for a news read.
-enum ReadPolicyDto {
-  cacheOnly,
-  preferFreshCache,
-  refresh,
-  refreshOrCached,
-  ;
-}
+enum ReadPolicyDto { cacheOnly, preferFreshCache, refresh, refreshOrCached }
 
 /// Stable origin categories for data returned by the SDK.
-enum ReadSourceDto {
-  live,
-  memoryCache,
-  clientCache,
-  persistentCache,
-  unknown,
-  ;
-}
+enum ReadSourceDto { live, memoryCache, clientCache, persistentCache, unknown }
 
 /// One catalogue record as the bridge reports it.
 ///
@@ -6531,10 +6527,7 @@ class ReservesChapterDto {
   final String title;
   final String url;
 
-  const ReservesChapterDto({
-    required this.title,
-    required this.url,
-  });
+  const ReservesChapterDto({required this.title, required this.url});
 
   @override
   int get hashCode => title.hashCode ^ url.hashCode;
@@ -6600,10 +6593,7 @@ class ReservesDetailResultDto {
   final ReservesDetailDataDto data;
   final ReadMetadataDto metadata;
 
-  const ReservesDetailResultDto({
-    required this.data,
-    required this.metadata,
-  });
+  const ReservesDetailResultDto({required this.data, required this.metadata});
 
   @override
   int get hashCode => data.hashCode ^ metadata.hashCode;
@@ -6653,10 +6643,7 @@ class ReservesSearchResultDto {
   final ReservesSearchDataDto data;
   final ReadMetadataDto metadata;
 
-  const ReservesSearchResultDto({
-    required this.data,
-    required this.metadata,
-  });
+  const ReservesSearchResultDto({required this.data, required this.metadata});
 
   @override
   int get hashCode => data.hashCode ^ metadata.hashCode;
@@ -6674,9 +6661,7 @@ class ReservesSearchResultDto {
 class SavedLearnCourseFileDto {
   final BigInt bytesWritten;
 
-  const SavedLearnCourseFileDto({
-    required this.bytesWritten,
-  });
+  const SavedLearnCourseFileDto({required this.bytesWritten});
 
   @override
   int get hashCode => bytesWritten.hashCode;
@@ -6734,15 +6719,7 @@ class ScheduleEventDto {
 }
 
 /// A normalized category for one semester-schedule event.
-enum ScheduleEventKindDto {
-  course,
-  exam,
-  event,
-  deadline,
-  reminder,
-  unknown,
-  ;
-}
+enum ScheduleEventKindDto { course, exam, event, deadline, reminder, unknown }
 
 /// A validated, published school-calendar image.
 class SchoolCalendarImageDto {
@@ -6803,20 +6780,10 @@ class SchoolCalendarImageResultDto {
 }
 
 /// A language selector for the published school calendar.
-enum SchoolCalendarLanguageDto {
-  chinese,
-  english,
-  unknown,
-  ;
-}
+enum SchoolCalendarLanguageDto { chinese, english, unknown }
 
 /// A semester selector for the published school calendar.
-enum SchoolCalendarSemesterDto {
-  autumn,
-  spring,
-  unknown,
-  ;
-}
+enum SchoolCalendarSemesterDto { autumn, spring, unknown }
 
 /// A stable, credential-free error crossing the Flutter bridge.
 class SdkErrorDto implements FrbException {
@@ -6851,13 +6818,7 @@ class SdkErrorDto implements FrbException {
 }
 
 /// Supported Identity second-factor method.
-enum SecondFactorMethodDto {
-  sms,
-  wechat,
-  mobile,
-  totp,
-  ;
-}
+enum SecondFactorMethodDto { sms, wechat, mobile, totp }
 
 /// Account details returned by the independently authenticated SelfService
 /// account page.
@@ -6935,10 +6896,7 @@ class SelfServiceCaptchaDto {
   final String contentType;
   final Uint8List bytes;
 
-  const SelfServiceCaptchaDto({
-    required this.contentType,
-    required this.bytes,
-  });
+  const SelfServiceCaptchaDto({required this.contentType, required this.bytes});
 
   @override
   int get hashCode => contentType.hashCode ^ bytes.hashCode;
@@ -7021,7 +6979,6 @@ enum SelfServiceLoginPhaseDto {
   refreshRequired,
   restartRequired,
   unknown,
-  ;
 }
 
 /// Result of submitting the SelfService image challenge.
@@ -7093,10 +7050,7 @@ class SelfServiceUsageResultDto {
   final SelfServiceUsageDto data;
   final ReadMetadataDto metadata;
 
-  const SelfServiceUsageResultDto({
-    required this.data,
-    required this.metadata,
-  });
+  const SelfServiceUsageResultDto({required this.data, required this.metadata});
 
   @override
   int get hashCode => data.hashCode ^ metadata.hashCode;
@@ -7159,10 +7113,7 @@ class SemesterScheduleResultDto {
   final SemesterScheduleDto data;
   final ReadMetadataDto metadata;
 
-  const SemesterScheduleResultDto({
-    required this.data,
-    required this.metadata,
-  });
+  const SemesterScheduleResultDto({required this.data, required this.metadata});
 
   @override
   int get hashCode => data.hashCode ^ metadata.hashCode;
@@ -7276,9 +7227,7 @@ class ServiceHallPendingResultDto {
 class ServiceHallPhaseDetailsDto {
   final List<ServiceHallPhaseStepDto> steps;
 
-  const ServiceHallPhaseDetailsDto({
-    required this.steps,
-  });
+  const ServiceHallPhaseDetailsDto({required this.steps});
 
   @override
   int get hashCode => steps.hashCode;
@@ -7318,10 +7267,7 @@ class ServiceHallPhaseItemDto {
   final String name;
   final String state;
 
-  const ServiceHallPhaseItemDto({
-    required this.name,
-    required this.state,
-  });
+  const ServiceHallPhaseItemDto({required this.name, required this.state});
 
   @override
   int get hashCode => name.hashCode ^ state.hashCode;
@@ -7365,12 +7311,7 @@ class ServiceHallPhaseStepDto {
 }
 
 /// Cache behavior for an explicit service-hall read.
-enum ServiceHallReadPolicyDto {
-  cacheOnly,
-  preferFreshCache,
-  refresh,
-  ;
-}
+enum ServiceHallReadPolicyDto { cacheOnly, preferFreshCache, refresh }
 
 /// A read-only catalogue entry from the online service hall.
 class ServiceHallServiceDto {
@@ -7519,14 +7460,7 @@ class ServiceHallTaskListResultDto {
 }
 
 /// One fixed read-only service-hall task view.
-enum ServiceHallTaskViewDto {
-  completed,
-  drafts,
-  copies,
-  phases,
-  unknown,
-  ;
-}
+enum ServiceHallTaskViewDto { completed, drafts, copies, phases, unknown }
 
 /// A read-only workflow task. The optional phase handle is opaque and scoped
 /// to the Client and complete phase-list generation that produced it.
@@ -7592,9 +7526,7 @@ class ServiceHallWorkflowTaskDto {
 class SportsRecordsDataDto {
   final List<SportsReservationRecordDto> records;
 
-  const SportsRecordsDataDto({
-    required this.records,
-  });
+  const SportsRecordsDataDto({required this.records});
 
   @override
   int get hashCode => records.hashCode;
@@ -7611,10 +7543,7 @@ class SportsRecordsResultDto {
   final SportsRecordsDataDto data;
   final ReadMetadataDto metadata;
 
-  const SportsRecordsResultDto({
-    required this.data,
-    required this.metadata,
-  });
+  const SportsRecordsResultDto({required this.data, required this.metadata});
 
   @override
   int get hashCode => data.hashCode ^ metadata.hashCode;
@@ -7803,10 +7732,7 @@ class SportsResourcesResultDto {
   final SportsResourcesDto data;
   final ReadMetadataDto metadata;
 
-  const SportsResourcesResultDto({
-    required this.data,
-    required this.metadata,
-  });
+  const SportsResourcesResultDto({required this.data, required this.metadata});
 
   @override
   int get hashCode => data.hashCode ^ metadata.hashCode;
@@ -7857,10 +7783,7 @@ class VenueCancelReserveReceiptDto {
   final String outcome;
   final PlatformInt64? code;
 
-  const VenueCancelReserveReceiptDto({
-    required this.outcome,
-    this.code,
-  });
+  const VenueCancelReserveReceiptDto({required this.outcome, this.code});
 
   @override
   int get hashCode => outcome.hashCode ^ code.hashCode;
@@ -7904,10 +7827,7 @@ class WaterUserDto {
   final String name;
   final String address;
 
-  const WaterUserDto({
-    required this.name,
-    required this.address,
-  });
+  const WaterUserDto({required this.name, required this.address});
 
   @override
   int get hashCode => name.hashCode ^ address.hashCode;

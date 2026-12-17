@@ -3136,6 +3136,18 @@ async fn offline_contract_runtime_parity_methods() {
         .await
         .unwrap_err(),
     ));
+    assert!(!handle.cancel_service_second_factor());
+    let invalid_service_err = Box::pin(handle.establish_service_session("unknown_svc".to_owned()))
+        .await
+        .unwrap_err();
+    assert_eq!(invalid_service_err.code, "invalid_input");
+    checks.push(("establish_service_session_invalid", invalid_service_err));
+    let signed_out_service_err =
+        Box::pin(handle.establish_service_session("electricity".to_owned()))
+            .await
+            .unwrap_err();
+    assert_eq!(signed_out_service_err.code, "session_required");
+    checks.push(("establish_service_session_signed_out", signed_out_service_err));
 
     // 4. Discover Library actions
     checks.push((

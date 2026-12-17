@@ -69,6 +69,18 @@ impl IdentityAuthClient<'_> {
         self.inner.revalidate_identity_session().await
     }
 
+    /// Explicitly establishes or retries a named downstream service session,
+    /// reopening its bounded retry gate on explicit caller action.
+    pub async fn establish_service_session(&mut self, service: &str) -> Result<AuthStatus, Error> {
+        self.inner.establish_service_session(service).await
+    }
+
+    /// Cancels a pending service-level second-factor challenge without
+    /// altering the authenticated primary Identity session.
+    pub fn cancel_service_second_factor(&mut self) -> bool {
+        self.inner.cancel_service_second_factor()
+    }
+
     /// Starts Identity login with the selected academic stage preference.
     pub async fn login(
         &mut self,

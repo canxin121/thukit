@@ -626,6 +626,55 @@ impl Client {
         Ok(self.runtime.auth_status())
     }
 
+    /// Explicitly establishes or retries one service session on this Client's
+    /// shared Rust runtime, reopening its bounded retry gate on user action.
+    pub async fn establish_service_session(&mut self, service: &str) -> Result<AuthStatus, Error> {
+        let normalized = service.trim();
+        let target = match normalized {
+            "learn" | "registrar" | "info" | "classroom" => None,
+            "library" => Some(crate::api::runtime::ServiceSecondFactorTarget::LibraryBooking),
+            "electricity" => Some(crate::api::runtime::ServiceSecondFactorTarget::Electricity),
+            "campus_card" => Some(crate::api::runtime::ServiceSecondFactorTarget::CampusCard),
+            _ => {
+                return Err(Error::new(
+                    Service::Auth(AuthDomain::Identity),
+                    ErrorCode::InvalidInput,
+                ));
+            }
+        };
+        match normalized {
+            "learn" => self.invalidate_learn_references(),
+            "library" => self.invalidate_library_references(),
+            "classroom" => self.invalidate_classroom_references(),
+            _ => {}
+        }
+        self.runtime
+            .establish_service_session(normalized.to_owned())
+            .await
+            .map_err(|_| {
+                let code = if (normalized == "campus_card"
+                    && self.runtime.has_campus_card_password_challenge())
+                    || self.runtime.has_pending_service_second_factor_for(target)
+                {
+                    ErrorCode::InteractionRequired
+                } else {
+                    identity_state_failure_code(
+                        &self.runtime,
+                        target,
+                        ErrorCode::ServiceUnavailable,
+                    )
+                };
+                Error::new(Service::Auth(AuthDomain::Identity), code)
+            })?;
+        Ok(self.runtime.auth_status())
+    }
+
+    /// Cancels a pending service-level second-factor challenge without
+    /// altering the authenticated primary Identity session.
+    pub fn cancel_service_second_factor(&mut self) -> bool {
+        self.runtime.cancel_service_second_factor()
+    }
+
     /// Returns the currently active Identity or service-level second-factor
     /// challenge, including one that paused a downstream handoff.
     pub fn identity_interaction(&self) -> Result<Option<IdentityLoginOutcome>, Error> {
@@ -2136,7 +2185,31 @@ impl LibraryRoomClient<'_> {
 /// the service's envelope, or a record missing a field the service sent, is
 /// `InvalidResponse` rather than an empty catalogue — the reference answers
 /// that shape from a mock, which is exactly what must not happen here.
+fn identity_state_failure_code(
+    runtime: &CampusRuntime,
+    target: Option<crate::api::runtime::ServiceSecondFactorTarget>,
+    authenticated_fallback: ErrorCode,
+) -> ErrorCode {
+    if runtime.has_pending_service_second_factor_for(target) {
+        return ErrorCode::InteractionRequired;
+    }
+    match runtime.auth_status().identity().state() {
+        AccountAuthState::SignedOut | AccountAuthState::RestoredUnverified => {
+            ErrorCode::SessionRequired
+        }
+        AccountAuthState::Expired => ErrorCode::SessionExpired,
+        AccountAuthState::NeedsInteraction => ErrorCode::InteractionRequired,
+        AccountAuthState::Authenticating => ErrorCode::InteractionInProgress,
+        AccountAuthState::Authenticated => authenticated_fallback,
+    }
+}
+
 fn library_room_failure(runtime: &CampusRuntime) -> Error {
+    if runtime.has_pending_service_second_factor_for(Some(
+        crate::api::runtime::ServiceSecondFactorTarget::LibraryRoom,
+    )) {
+        return Error::new(Service::LibraryRoom, ErrorCode::InteractionRequired);
+    }
     if let Some(diagnostic) = runtime.last_library_room_failure_code() {
         let code = match diagnostic {
             "library_room_auth_required" => ErrorCode::SessionExpired,
@@ -2154,16 +2227,14 @@ fn library_room_failure(runtime: &CampusRuntime) -> Error {
         };
         return Error::new(Service::LibraryRoom, code);
     }
-    let code = match runtime.auth_status().identity().state() {
-        AccountAuthState::SignedOut | AccountAuthState::RestoredUnverified => {
-            ErrorCode::SessionRequired
-        }
-        AccountAuthState::Expired => ErrorCode::SessionExpired,
-        AccountAuthState::NeedsInteraction => ErrorCode::InteractionRequired,
-        AccountAuthState::Authenticating => ErrorCode::InteractionInProgress,
-        AccountAuthState::Authenticated => ErrorCode::ServiceUnavailable,
-    };
-    Error::new(Service::LibraryRoom, code)
+    Error::new(
+        Service::LibraryRoom,
+        identity_state_failure_code(
+            runtime,
+            Some(crate::api::runtime::ServiceSecondFactorTarget::LibraryRoom),
+            ErrorCode::ServiceUnavailable,
+        ),
+    )
 }
 
 /// Read-only teaching-evaluation questionnaire list.
@@ -2725,55 +2796,44 @@ impl ElectricityClient<'_> {
 }
 
 fn campus_card_failure(runtime: &CampusRuntime) -> Error {
+    if runtime.has_campus_card_password_challenge()
+        || runtime.has_pending_service_second_factor_for(Some(
+            crate::api::runtime::ServiceSecondFactorTarget::CampusCard,
+        ))
+    {
+        return Error::new(Service::CampusCard, ErrorCode::InteractionRequired);
+    }
     // A recorded card failure code is this Runtime's own statement about what
     // went wrong, and it is the only place a write's outcome is decided.
     if let Some(code) = runtime.last_campus_card_failure_code() {
         return Error::new(Service::CampusCard, campus_card_error_code(code));
     }
-    let code = if runtime.has_campus_card_password_challenge()
-        || runtime.has_campus_card_second_factor_challenge()
-    {
-        ErrorCode::InteractionRequired
-    } else {
-        match runtime.auth_status().identity().state() {
-            AccountAuthState::SignedOut | AccountAuthState::RestoredUnverified => {
-                ErrorCode::SessionRequired
-            }
-            AccountAuthState::Expired => ErrorCode::SessionExpired,
-            AccountAuthState::NeedsInteraction => ErrorCode::InteractionRequired,
-            AccountAuthState::Authenticating => ErrorCode::InteractionInProgress,
-            AccountAuthState::Authenticated => ErrorCode::ServiceUnavailable,
-        }
-    };
-    Error::new(Service::CampusCard, code)
+    Error::new(
+        Service::CampusCard,
+        identity_state_failure_code(
+            runtime,
+            Some(crate::api::runtime::ServiceSecondFactorTarget::CampusCard),
+            ErrorCode::ServiceUnavailable,
+        ),
+    )
 }
 
 fn electricity_failure(runtime: &CampusRuntime) -> Error {
-    let code = match runtime.auth_status().identity().state() {
-        AccountAuthState::SignedOut | AccountAuthState::RestoredUnverified => {
-            ErrorCode::SessionRequired
-        }
-        AccountAuthState::Expired => ErrorCode::SessionExpired,
-        AccountAuthState::NeedsInteraction => ErrorCode::InteractionRequired,
-        AccountAuthState::Authenticating => ErrorCode::InteractionInProgress,
-        AccountAuthState::Authenticated => ErrorCode::ServiceUnavailable,
-    };
-    Error::new(Service::Electricity, code)
+    Error::new(
+        Service::Electricity,
+        identity_state_failure_code(
+            runtime,
+            Some(crate::api::runtime::ServiceSecondFactorTarget::Electricity),
+            ErrorCode::ServiceUnavailable,
+        ),
+    )
 }
 
 fn physical_exam_failure(runtime: &CampusRuntime) -> Error {
     if runtime.last_error_is_audience_not_supported() {
         return Error::new(Service::PhysicalExam, ErrorCode::AudienceNotSupported);
     }
-    let code = match runtime.auth_status().identity().state() {
-        AccountAuthState::SignedOut | AccountAuthState::RestoredUnverified => {
-            ErrorCode::SessionRequired
-        }
-        AccountAuthState::Expired => ErrorCode::SessionExpired,
-        AccountAuthState::NeedsInteraction => ErrorCode::InteractionRequired,
-        AccountAuthState::Authenticating => ErrorCode::InteractionInProgress,
-        AccountAuthState::Authenticated => ErrorCode::ServiceUnavailable,
-    };
+    let code = identity_state_failure_code(runtime, None, ErrorCode::ServiceUnavailable);
     Error::new(Service::PhysicalExam, code)
 }
 
@@ -2781,15 +2841,7 @@ fn program_failure(runtime: &CampusRuntime) -> Error {
     if runtime.last_error_is_audience_not_supported() {
         return Error::new(Service::Program, ErrorCode::AudienceNotSupported);
     }
-    let code = match runtime.auth_status().identity().state() {
-        AccountAuthState::SignedOut | AccountAuthState::RestoredUnverified => {
-            ErrorCode::SessionRequired
-        }
-        AccountAuthState::Expired => ErrorCode::SessionExpired,
-        AccountAuthState::NeedsInteraction => ErrorCode::InteractionRequired,
-        AccountAuthState::Authenticating => ErrorCode::InteractionInProgress,
-        AccountAuthState::Authenticated => ErrorCode::ServiceUnavailable,
-    };
+    let code = identity_state_failure_code(runtime, None, ErrorCode::ServiceUnavailable);
     Error::new(Service::Program, code)
 }
 
@@ -2826,15 +2878,7 @@ fn sports_failure(runtime: &CampusRuntime) -> Error {
         };
         return Error::new(Service::Sports, code);
     }
-    let code = match runtime.auth_status().identity().state() {
-        AccountAuthState::SignedOut | AccountAuthState::RestoredUnverified => {
-            ErrorCode::SessionRequired
-        }
-        AccountAuthState::Expired => ErrorCode::SessionExpired,
-        AccountAuthState::NeedsInteraction => ErrorCode::InteractionRequired,
-        AccountAuthState::Authenticating => ErrorCode::InteractionInProgress,
-        AccountAuthState::Authenticated => ErrorCode::ServiceUnavailable,
-    };
+    let code = identity_state_failure_code(runtime, None, ErrorCode::ServiceUnavailable);
     Error::new(Service::Sports, code)
 }
 
@@ -2882,15 +2926,7 @@ fn assessment_failure(runtime: &CampusRuntime) -> Error {
         };
         return Error::new(Service::Assessment, code);
     }
-    let code = match runtime.auth_status().identity().state() {
-        AccountAuthState::SignedOut | AccountAuthState::RestoredUnverified => {
-            ErrorCode::SessionRequired
-        }
-        AccountAuthState::Expired => ErrorCode::SessionExpired,
-        AccountAuthState::NeedsInteraction => ErrorCode::InteractionRequired,
-        AccountAuthState::Authenticating => ErrorCode::InteractionInProgress,
-        AccountAuthState::Authenticated => ErrorCode::ServiceUnavailable,
-    };
+    let code = identity_state_failure_code(runtime, None, ErrorCode::ServiceUnavailable);
     Error::new(Service::Assessment, code)
 }
 
@@ -2914,15 +2950,7 @@ fn invoice_failure(runtime: &CampusRuntime) -> Error {
         };
         return Error::new(Service::Invoice, code);
     }
-    let code = match runtime.auth_status().identity().state() {
-        AccountAuthState::SignedOut | AccountAuthState::RestoredUnverified => {
-            ErrorCode::SessionRequired
-        }
-        AccountAuthState::Expired => ErrorCode::SessionExpired,
-        AccountAuthState::NeedsInteraction => ErrorCode::InteractionRequired,
-        AccountAuthState::Authenticating => ErrorCode::InteractionInProgress,
-        AccountAuthState::Authenticated => ErrorCode::ServiceUnavailable,
-    };
+    let code = identity_state_failure_code(runtime, None, ErrorCode::ServiceUnavailable);
     Error::new(Service::Invoice, code)
 }
 
@@ -2934,6 +2962,11 @@ fn invoice_failure(runtime: &CampusRuntime) -> Error {
 /// `InvalidResponse` rather than an empty catalogue — the reference answers
 /// that shape from a mock, which is exactly what must not happen here.
 fn reserves_failure(runtime: &CampusRuntime) -> Error {
+    if runtime.has_pending_service_second_factor_for(Some(
+        crate::api::runtime::ServiceSecondFactorTarget::Reserves,
+    )) {
+        return Error::new(Service::Reserves, ErrorCode::InteractionRequired);
+    }
     if let Some(diagnostic) = runtime.last_reserves_failure_code() {
         let code = match diagnostic {
             "reserves_auth_required" => ErrorCode::SessionExpired,
@@ -2947,15 +2980,7 @@ fn reserves_failure(runtime: &CampusRuntime) -> Error {
         };
         return Error::new(Service::Reserves, code);
     }
-    let code = match runtime.auth_status().identity().state() {
-        AccountAuthState::SignedOut | AccountAuthState::RestoredUnverified => {
-            ErrorCode::SessionRequired
-        }
-        AccountAuthState::Expired => ErrorCode::SessionExpired,
-        AccountAuthState::NeedsInteraction => ErrorCode::InteractionRequired,
-        AccountAuthState::Authenticating => ErrorCode::InteractionInProgress,
-        AccountAuthState::Authenticated => ErrorCode::ServiceUnavailable,
-    };
+    let code = identity_state_failure_code(runtime, None, ErrorCode::ServiceUnavailable);
     Error::new(Service::Reserves, code)
 }
 
@@ -2983,15 +3008,7 @@ fn bank_payment_failure(runtime: &CampusRuntime) -> Error {
         };
         return Error::new(Service::BankPayment, code);
     }
-    let code = match runtime.auth_status().identity().state() {
-        AccountAuthState::SignedOut | AccountAuthState::RestoredUnverified => {
-            ErrorCode::SessionRequired
-        }
-        AccountAuthState::Expired => ErrorCode::SessionExpired,
-        AccountAuthState::NeedsInteraction => ErrorCode::InteractionRequired,
-        AccountAuthState::Authenticating => ErrorCode::InteractionInProgress,
-        AccountAuthState::Authenticated => ErrorCode::ServiceUnavailable,
-    };
+    let code = identity_state_failure_code(runtime, None, ErrorCode::ServiceUnavailable);
     Error::new(Service::BankPayment, code)
 }
 
@@ -3012,15 +3029,7 @@ fn graduate_income_failure(runtime: &CampusRuntime) -> Error {
         };
         return Error::new(Service::GraduateIncome, code);
     }
-    let code = match runtime.auth_status().identity().state() {
-        AccountAuthState::SignedOut | AccountAuthState::RestoredUnverified => {
-            ErrorCode::SessionRequired
-        }
-        AccountAuthState::Expired => ErrorCode::SessionExpired,
-        AccountAuthState::NeedsInteraction => ErrorCode::InteractionRequired,
-        AccountAuthState::Authenticating => ErrorCode::InteractionInProgress,
-        AccountAuthState::Authenticated => ErrorCode::ServiceUnavailable,
-    };
+    let code = identity_state_failure_code(runtime, None, ErrorCode::ServiceUnavailable);
     Error::new(Service::GraduateIncome, code)
 }
 
@@ -3041,28 +3050,12 @@ fn course_score_failure(runtime: &CampusRuntime) -> Error {
         };
         return Error::new(Service::CourseScore, code);
     }
-    let code = match runtime.auth_status().identity().state() {
-        AccountAuthState::SignedOut | AccountAuthState::RestoredUnverified => {
-            ErrorCode::SessionRequired
-        }
-        AccountAuthState::Expired => ErrorCode::SessionExpired,
-        AccountAuthState::NeedsInteraction => ErrorCode::InteractionRequired,
-        AccountAuthState::Authenticating => ErrorCode::InteractionInProgress,
-        AccountAuthState::Authenticated => ErrorCode::ServiceUnavailable,
-    };
+    let code = identity_state_failure_code(runtime, None, ErrorCode::ServiceUnavailable);
     Error::new(Service::CourseScore, code)
 }
 
 fn classrooms_failure(runtime: &CampusRuntime) -> Error {
-    let code = match runtime.auth_status().identity().state() {
-        AccountAuthState::SignedOut | AccountAuthState::RestoredUnverified => {
-            ErrorCode::SessionRequired
-        }
-        AccountAuthState::Expired => ErrorCode::SessionExpired,
-        AccountAuthState::NeedsInteraction => ErrorCode::InteractionRequired,
-        AccountAuthState::Authenticating => ErrorCode::InteractionInProgress,
-        AccountAuthState::Authenticated => ErrorCode::ServiceUnavailable,
-    };
+    let code = identity_state_failure_code(runtime, None, ErrorCode::ServiceUnavailable);
     Error::new(Service::Classrooms, code)
 }
 
@@ -3562,6 +3555,11 @@ impl LibraryClient<'_> {
 }
 
 fn library_failure(runtime: &CampusRuntime) -> Error {
+    if runtime.has_pending_service_second_factor_for(Some(
+        crate::api::runtime::ServiceSecondFactorTarget::LibraryBooking,
+    )) {
+        return Error::new(Service::Library, ErrorCode::InteractionRequired);
+    }
     // A recorded business failure code is the runtime's own statement about
     // what went wrong, and it is the only place a write's outcome is decided:
     // a refused or unreadable dispatch is unknown rather than failed, and a
@@ -3569,16 +3567,14 @@ fn library_failure(runtime: &CampusRuntime) -> Error {
     if let Some(code) = runtime.last_library_failure_code() {
         return Error::new(Service::Library, library_error_code(code));
     }
-    let code = match runtime.auth_status().identity().state() {
-        AccountAuthState::SignedOut | AccountAuthState::RestoredUnverified => {
-            ErrorCode::SessionRequired
-        }
-        AccountAuthState::Expired => ErrorCode::SessionExpired,
-        AccountAuthState::NeedsInteraction => ErrorCode::InteractionRequired,
-        AccountAuthState::Authenticating => ErrorCode::InteractionInProgress,
-        AccountAuthState::Authenticated => ErrorCode::ServiceUnavailable,
-    };
-    Error::new(Service::Library, code)
+    Error::new(
+        Service::Library,
+        identity_state_failure_code(
+            runtime,
+            Some(crate::api::runtime::ServiceSecondFactorTarget::LibraryBooking),
+            ErrorCode::ServiceUnavailable,
+        ),
+    )
 }
 
 fn library_error_code(diagnostic: &str) -> ErrorCode {
@@ -3708,15 +3704,7 @@ fn parse_library_time(value: &str) -> Result<chrono::NaiveTime, Error> {
 }
 
 fn service_hall_failure(runtime: &CampusRuntime) -> Error {
-    let code = match runtime.auth_status().identity().state() {
-        AccountAuthState::SignedOut | AccountAuthState::RestoredUnverified => {
-            ErrorCode::SessionRequired
-        }
-        AccountAuthState::Expired => ErrorCode::SessionExpired,
-        AccountAuthState::NeedsInteraction => ErrorCode::InteractionRequired,
-        AccountAuthState::Authenticating => ErrorCode::InteractionInProgress,
-        AccountAuthState::Authenticated => ErrorCode::ServiceUnavailable,
-    };
+    let code = identity_state_failure_code(runtime, None, ErrorCode::ServiceUnavailable);
     Error::new(Service::ServiceHall, code)
 }
 
@@ -4033,15 +4021,7 @@ fn registrar_failure(runtime: &CampusRuntime) -> Error {
     if runtime.last_error_is_audience_not_supported() {
         return Error::new(Service::Registrar, ErrorCode::AudienceNotSupported);
     }
-    let code = match runtime.auth_status().identity().state() {
-        AccountAuthState::SignedOut | AccountAuthState::RestoredUnverified => {
-            ErrorCode::SessionRequired
-        }
-        AccountAuthState::Expired => ErrorCode::SessionExpired,
-        AccountAuthState::NeedsInteraction => ErrorCode::InteractionRequired,
-        AccountAuthState::Authenticating => ErrorCode::InteractionInProgress,
-        AccountAuthState::Authenticated => ErrorCode::ServiceUnavailable,
-    };
+    let code = identity_state_failure_code(runtime, None, ErrorCode::ServiceUnavailable);
     Error::new(Service::Registrar, code)
 }
 
@@ -4391,15 +4371,7 @@ fn map_school_calendar(
 }
 
 fn calendar_failure(runtime: &CampusRuntime) -> Error {
-    let code = match runtime.auth_status().identity().state() {
-        AccountAuthState::SignedOut | AccountAuthState::RestoredUnverified => {
-            ErrorCode::SessionRequired
-        }
-        AccountAuthState::Expired => ErrorCode::SessionExpired,
-        AccountAuthState::NeedsInteraction => ErrorCode::InteractionRequired,
-        AccountAuthState::Authenticating => ErrorCode::InteractionInProgress,
-        AccountAuthState::Authenticated => ErrorCode::ServiceUnavailable,
-    };
+    let code = identity_state_failure_code(runtime, None, ErrorCode::ServiceUnavailable);
     Error::new(Service::Calendar, code)
 }
 
@@ -5504,15 +5476,7 @@ fn map_homework_attachment(
 }
 
 fn learn_failure(runtime: &CampusRuntime) -> Error {
-    let code = match runtime.auth_status().identity().state() {
-        AccountAuthState::SignedOut | AccountAuthState::RestoredUnverified => {
-            ErrorCode::SessionRequired
-        }
-        AccountAuthState::Expired => ErrorCode::SessionExpired,
-        AccountAuthState::NeedsInteraction => ErrorCode::InteractionRequired,
-        AccountAuthState::Authenticating => ErrorCode::InteractionInProgress,
-        AccountAuthState::Authenticated => ErrorCode::ServiceUnavailable,
-    };
+    let code = identity_state_failure_code(runtime, None, ErrorCode::ServiceUnavailable);
     Error::new(Service::Learn, code)
 }
 
@@ -5556,15 +5520,7 @@ fn news_failure(runtime: &CampusRuntime, fallback: ErrorCode) -> Error {
     if let Some(code) = runtime.last_info_failure_code() {
         return Error::new(Service::News, info_error_code(code));
     }
-    let state = runtime.auth_status().identity().state();
-    let code = match state {
-        crate::auth::AccountAuthState::SignedOut => ErrorCode::SessionRequired,
-        crate::auth::AccountAuthState::Expired => ErrorCode::SessionExpired,
-        crate::auth::AccountAuthState::NeedsInteraction => ErrorCode::InteractionRequired,
-        crate::auth::AccountAuthState::Authenticating => ErrorCode::InteractionInProgress,
-        crate::auth::AccountAuthState::RestoredUnverified => ErrorCode::SessionRequired,
-        crate::auth::AccountAuthState::Authenticated => fallback,
-    };
+    let code = identity_state_failure_code(runtime, None, fallback);
     Error::new(Service::News, code)
 }
 

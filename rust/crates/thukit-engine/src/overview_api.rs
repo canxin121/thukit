@@ -220,14 +220,18 @@ fn invalid() -> Error {
 }
 
 fn overview_failure(runtime: &crate::api::runtime::CampusRuntime) -> Error {
-    let code = match runtime.auth_status().identity().state() {
-        AccountAuthState::SignedOut | AccountAuthState::RestoredUnverified => {
-            ErrorCode::SessionRequired
+    let code = if runtime.has_pending_service_second_factor_for(None) {
+        ErrorCode::InteractionRequired
+    } else {
+        match runtime.auth_status().identity().state() {
+            AccountAuthState::SignedOut | AccountAuthState::RestoredUnverified => {
+                ErrorCode::SessionRequired
+            }
+            AccountAuthState::Expired => ErrorCode::SessionExpired,
+            AccountAuthState::NeedsInteraction => ErrorCode::InteractionRequired,
+            AccountAuthState::Authenticating => ErrorCode::InteractionInProgress,
+            AccountAuthState::Authenticated => ErrorCode::ServiceUnavailable,
         }
-        AccountAuthState::Expired => ErrorCode::SessionExpired,
-        AccountAuthState::NeedsInteraction => ErrorCode::InteractionRequired,
-        AccountAuthState::Authenticating => ErrorCode::InteractionInProgress,
-        AccountAuthState::Authenticated => ErrorCode::ServiceUnavailable,
     };
     Error::new(Service::Overview, code)
 }
