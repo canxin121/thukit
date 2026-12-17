@@ -822,9 +822,6 @@ pub mod xjgfwxx_read {
 }
 
 /// INFO Portal read-only meeting room directory types.
-pub mod info_meeting_room_read {
-    pub use thukit_engine::info_meeting_room_read::*;
-}
 
 /// Official INFO school calendar article & notice types.
 pub mod school_calendar {
@@ -887,4 +884,8 @@ pub mod webview {
 
 pub mod ffi_compat {
     pub use thukit_engine::*;
+}
+
+pub mod capabilities {
+    pub use thukit_engine::capabilities::*;
 }

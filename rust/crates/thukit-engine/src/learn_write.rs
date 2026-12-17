@@ -34,22 +34,12 @@ pub const LEARN_SUBMIT_HOMEWORK_PATH: &str = "/b/wlxt/kczy/zy/student/tjzy";
 /// Student discussion topic creation route (`POST` form-urlencoded).
 pub const LEARN_STUDENT_DISCUSSION_CREATE_PATH: &str = "/b/wlxt/bbs/bbs_tltb/student/add";
 
-/// Teacher discussion topic creation route (`POST` form-urlencoded).
-pub const LEARN_TEACHER_DISCUSSION_CREATE_PATH: &str = "/b/wlxt/bbs/bbs_tltb/teacher/add";
-
 /// Student discussion reply route (`POST` form-urlencoded).
 pub const LEARN_STUDENT_DISCUSSION_REPLY_PATH: &str = "/b/wlxt/bbs/bbs_tltb/student/reply";
-
-/// Teacher discussion reply route (`POST` form-urlencoded).
-pub const LEARN_TEACHER_DISCUSSION_REPLY_PATH: &str = "/b/wlxt/bbs/bbs_tltb/teacher/reply";
 
 /// Student announcement detail route whose fetch marks the announcement read (`GET`).
 pub const LEARN_STUDENT_ANNOUNCEMENT_READ_PATH: &str =
     "/f/wlxt/kcgg/wlkc_ggb/student/beforeViewXs";
-
-/// Teacher announcement detail route (`GET`).
-pub const LEARN_TEACHER_ANNOUNCEMENT_READ_PATH: &str =
-    "/f/wlxt/kcgg/wlkc_ggb/teacher/beforeViewJs";
 
 /// Student announcement favorite addition route (`GET`, student-only).
 pub const LEARN_STUDENT_ANNOUNCEMENT_FAVORITE_ADD_PATH: &str = "/b/xt/wlkc_xsscb/student/add";
@@ -388,7 +378,6 @@ impl LearnWriteAdapter {
 
         let path = match self.learn.config().role() {
             CourseRole::Student => LEARN_STUDENT_DISCUSSION_CREATE_PATH,
-            CourseRole::Teacher => LEARN_TEACHER_DISCUSSION_CREATE_PATH,
         };
         let url = self.endpoint_with_csrf(path, csrf)?;
         let mut form: Vec<(&str, &str)> = Vec::with_capacity(4);
@@ -423,7 +412,6 @@ impl LearnWriteAdapter {
 
         let path = match self.learn.config().role() {
             CourseRole::Student => LEARN_STUDENT_DISCUSSION_REPLY_PATH,
-            CourseRole::Teacher => LEARN_TEACHER_DISCUSSION_REPLY_PATH,
         };
         let url = self.endpoint_with_csrf(path, csrf)?;
         let mut form: Vec<(&str, &str)> = Vec::with_capacity(4);
@@ -455,7 +443,6 @@ impl LearnWriteAdapter {
 
         let path = match self.learn.config().role() {
             CourseRole::Student => LEARN_STUDENT_ANNOUNCEMENT_READ_PATH,
-            CourseRole::Teacher => LEARN_TEACHER_ANNOUNCEMENT_READ_PATH,
         };
         let mut url = self
             .learn
@@ -930,20 +917,8 @@ mod tests {
     }
 
     #[test]
-    fn build_submit_homework_rejects_teacher_role_and_bad_filename() {
-        let teacher = test_adapter(CourseRole::Teacher);
+    fn build_submit_homework_rejects_bad_filename() {
         let csrf = learn_csrf("csrf-123");
-        let submission = LearnHomeworkSubmission {
-            student_homework_id: "xszy-001".to_owned(),
-            content: "answer".to_owned(),
-            attachment: None,
-            remove_existing_attachment: false,
-        };
-        assert_eq!(
-            teacher.build_submit_homework_request(&csrf, &submission, "B1").unwrap_err(),
-            LearnWriteError::UnsupportedRole
-        );
-
         let student = test_adapter(CourseRole::Student);
         let bad_attachment = LearnHomeworkSubmission {
             student_homework_id: "xszy-001".to_owned(),
@@ -1102,20 +1077,6 @@ mod tests {
         assert_eq!(
             delete_req.url().as_str(),
             "https://learn.tsinghua.edu.cn/b/xt/wlkc_xsscb/student/delete?ywid=gg-99&_csrf=fav-tok-1"
-        );
-
-        let teacher = test_adapter(CourseRole::Teacher);
-        assert_eq!(
-            teacher
-                .build_set_announcement_favorite_request(&csrf, "gg-99", true)
-                .unwrap_err(),
-            LearnWriteError::UnsupportedRole
-        );
-        assert_eq!(
-            teacher
-                .build_set_announcement_favorite_request(&csrf, "gg-99", false)
-                .unwrap_err(),
-            LearnWriteError::UnsupportedRole
         );
 
         assert_eq!(

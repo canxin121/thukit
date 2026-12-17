@@ -483,47 +483,7 @@ async fn run_info_portal_app_fav_like_sandbox(
     fav_res?;
     restore_fav?;
 
-    // B. Like toggle -> verify -> unconditional restore -> secondary readback
-    let orig_liked = runtime
-        .load_info_self_liked_apps()
-        .await
-        .map_err(|e| format!("info_portal_app_like_init_failed: {e}"))?;
-    let orig_like = orig_liked.iter().any(|id| id == &app_id);
-    let next_like = !orig_like;
-    let like_res: Result<(), String> = async {
-        runtime
-            .set_info_portal_app_like(&app_id, next_like)
-            .await
-            .map_err(|e| format!("info_portal_app_like_set_failed: {e}"))?;
-        let after = runtime
-            .load_info_self_liked_apps()
-            .await
-            .map_err(|e| format!("info_portal_app_like_after_failed: {e}"))?;
-        if after.iter().any(|id| id == &app_id) != next_like {
-            return Err("info_portal_app_like_not_reflected".into());
-        }
-        Ok(())
-    }
-    .await;
-    let restore_like: Result<(), String> = async {
-        runtime
-            .set_info_portal_app_like(&app_id, orig_like)
-            .await
-            .map_err(|e| format!("info_portal_app_like_restore_failed: {e}"))?;
-        let restored = runtime
-            .load_info_self_liked_apps()
-            .await
-            .map_err(|e| format!("info_portal_app_like_restore_readback_failed: {e}"))?;
-        if restored.iter().any(|id| id == &app_id) != orig_like {
-            return Err("info_portal_app_like_restore_not_reflected".into());
-        }
-        Ok(())
-    }
-    .await;
-    like_res?;
-    restore_like?;
-
-    Ok(Outcome::Passed(Some(4)))
+    Ok(Outcome::Passed(Some(2)))
 }
 
 // ===========================================================================

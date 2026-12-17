@@ -69,14 +69,8 @@ const MAX_SPAN_TEXT_BYTES: usize = 128 * 1024;
 pub const STUDENT_ACTIVE_PATH: &str = "/b/wlxt/kcgg/wlkc_ggb/student/pageListXsbyWgq";
 /// Expired student course announcements.
 pub const STUDENT_EXPIRED_PATH: &str = "/b/wlxt/kcgg/wlkc_ggb/student/pageListXsbyYgq";
-/// Active teacher/TA course announcements.
-pub const TEACHER_ACTIVE_PATH: &str = "/b/wlxt/kcgg/wlkc_ggb/teacher/pageListbyWgq";
-/// Expired teacher/TA course announcements.
-pub const TEACHER_EXPIRED_PATH: &str = "/b/wlxt/kcgg/wlkc_ggb/teacher/pageListbyYgq";
 /// Student course announcement detail route (also marks the announcement read on server).
 pub const STUDENT_DETAIL_PATH: &str = "/f/wlxt/kcgg/wlkc_ggb/student/beforeViewXs";
-/// Teacher/TA course announcement detail route.
-pub const TEACHER_DETAIL_PATH: &str = "/f/wlxt/kcgg/wlkc_ggb/teacher/beforeViewJs";
 
 /// The two list responses that the public Learn client combines.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -90,8 +84,6 @@ impl LearnAnnouncementBucket {
         match (role, self) {
             (CourseRole::Student, Self::Active) => STUDENT_ACTIVE_PATH,
             (CourseRole::Student, Self::Expired) => STUDENT_EXPIRED_PATH,
-            (CourseRole::Teacher, Self::Active) => TEACHER_ACTIVE_PATH,
-            (CourseRole::Teacher, Self::Expired) => TEACHER_EXPIRED_PATH,
         }
     }
 
@@ -2091,8 +2083,7 @@ fn resolve_learn_request_url(base_url: &Url, raw: &str) -> Result<Url, LearnAnno
     Ok(url)
 }
 
-/// Builds the exclusive `GET` request for an announcement detail page
-/// (`beforeViewXs` for students, `beforeViewJs` for teachers).
+/// Builds the exclusive `GET` request for a student announcement detail page (`beforeViewXs`).
 pub fn build_announcement_detail_request(
     learn: &LearnClient,
     transport: &CampusHttpTransport,
@@ -2110,7 +2101,6 @@ pub fn build_announcement_detail_request(
     }
     let path = match learn.config().role() {
         CourseRole::Student => STUDENT_DETAIL_PATH,
-        CourseRole::Teacher => TEACHER_DETAIL_PATH,
     };
     let mut url = learn
         .resolve_endpoint(path)
@@ -2356,12 +2346,6 @@ fn extract_detail_attachment(
         CourseRole::Student => &[
             "div#attachment a.ml-10[href]",
             "a.ml-10[href]",
-            "div#attachment a[href*=\"download\"]",
-            "div#attachment a[href]",
-        ],
-        CourseRole::Teacher => &[
-            "div#attachment a#wjid[href]",
-            "a#wjid[href]",
             "div#attachment a[href*=\"download\"]",
             "div#attachment a[href]",
         ],
@@ -3222,7 +3206,7 @@ mod tests {
     }
 
     #[test]
-    fn build_detail_request_and_parse_detail_html_for_student_and_teacher() {
+    fn build_detail_request_and_parse_detail_html_for_student() {
         let transport = CampusHttpTransport::new("THYou/test").expect("transport");
         let csrf = learn_csrf("tok-detail-1");
 
@@ -3242,23 +3226,6 @@ mod tests {
         assert_eq!(
             req.url().as_str(),
             "https://learn.tsinghua.edu.cn/f/wlxt/kcgg/wlkc_ggb/student/beforeViewXs?wlkcid=c-101&id=gg-202&_csrf=tok-detail-1"
-        );
-
-        let teacher_client = LearnClient::new(
-            LearnClientConfig::new("https://learn.tsinghua.edu.cn/", CourseRole::Teacher)
-                .expect("config"),
-        );
-        let treq = build_announcement_detail_request(
-            &teacher_client,
-            &transport,
-            &csrf,
-            "c-101",
-            "gg-202",
-        )
-        .expect("teacher detail request");
-        assert_eq!(
-            treq.url().as_str(),
-            "https://learn.tsinghua.edu.cn/f/wlxt/kcgg/wlkc_ggb/teacher/beforeViewJs?wlkcid=c-101&id=gg-202&_csrf=tok-detail-1"
         );
 
         let student_html = r#"
@@ -3293,39 +3260,6 @@ mod tests {
         assert_eq!(attachment.name, "复习提纲/2026.pdf");
         assert_eq!(attachment.suggested_filename, "复习提纲_2026.pdf");
         assert_eq!(attachment.size.as_deref(), Some("2.4 MB"));
-
-        let teacher_html = r#"
-            <html><body>
-              <div id="attachment">
-                <div class="fl">
-                  <a id="wjid" href="/b/wlxt/kcgg/wlkc_ggb/teacher/downloadFile?wjid=tw-1">教学计划.docx</a>
-                  <span class="color666">512 KB</span>
-                </div>
-              </div>
-            </body></html>
-        "#;
-        let tdetail = parse_announcement_detail_html(
-            teacher_html,
-            CourseRole::Teacher,
-            &learn_base(),
-            "c-101",
-            "gg-202",
-            Some("<p>来自列表缓存的正文</p>"),
-            None,
-        )
-        .expect("teacher detail parse");
-        assert_eq!(
-            tdetail.parsed_body.blocks,
-            vec![AnnouncementBlock::Paragraph {
-                spans: vec![AnnouncementInlineSpan::Text {
-                    text: "来自列表缓存的正文".to_owned()
-                }]
-            }]
-        );
-        let t_att = tdetail.attachment.expect("teacher attachment");
-        assert_eq!(t_att.name, "教学计划.docx");
-        assert_eq!(t_att.suggested_filename, "教学计划.docx");
-        assert_eq!(t_att.size.as_deref(), Some("512 KB"));
 
         let off_origin_html = r#"
             <html><body>

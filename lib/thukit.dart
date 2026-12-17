@@ -19,6 +19,7 @@ import 'src/rust/sdk_api.dart' as native;
 import 'src/int64.dart' show platformInt64FromBigInt;
 
 export 'src/second_factor_method.dart' show SecondFactorMethod;
+part 'src/capabilities.dart';
 part 'src/read.dart';
 part 'src/overview.dart';
 part 'src/experience.dart';
@@ -387,6 +388,47 @@ class ThuKitClient {
         mail = MailClient._(handle);
 
   final native.ClientHandle _handle;
+
+  /// Returns the current student's identity classification without issuing
+  /// network requests.
+  Future<StudentIdentitySnapshot> studentIdentitySnapshot() async {
+    final raw = await _sdkCall(() => _handle.studentIdentitySnapshotJson());
+    return StudentIdentitySnapshot.fromJson(
+      jsonDecode(raw) as Map<String, dynamic>,
+    );
+  }
+
+  /// Resolves the student's identity classification, attempting one INFO
+  /// profile fetch if currently [StudentKind.unknown].
+  Future<StudentIdentitySnapshot> resolveStudentIdentity() async {
+    final raw = await _sdkCall(() => _handle.resolveStudentIdentityJson());
+    return StudentIdentitySnapshot.fromJson(
+      jsonDecode(raw) as Map<String, dynamic>,
+    );
+  }
+
+  /// Lists API and WebView flow capabilities evaluated against the current
+  /// student identity, optionally filtered by [domain].
+  Future<List<ApiCapabilityStatus>> apiCapabilities({String? domain}) async {
+    final raw = await _sdkCall(
+      () => _handle.apiCapabilitiesJson(domain: domain),
+    );
+    final decoded = jsonDecode(raw) as List<dynamic>;
+    return decoded
+        .map((item) => ApiCapabilityStatus.fromJson(item as Map<String, dynamic>))
+        .toList(growable: false);
+  }
+
+  /// Checks availability of a single capability [apiId] for the current
+  /// student identity.
+  Future<ApiCapabilityStatus> checkApiAvailability(String apiId) async {
+    final raw = await _sdkCall(
+      () => _handle.checkApiAvailabilityJson(apiId: apiId),
+    );
+    return ApiCapabilityStatus.fromJson(
+      jsonDecode(raw) as Map<String, dynamic>,
+    );
+  }
 
   /// Authentication operations for Identity and SelfService.
   final AuthClient auth;

@@ -9,24 +9,18 @@ pub(super) fn calendar_selector(stage: AcademicStage) -> &'static str {
     }
 }
 
-/// Applies the same academic-stage rule as THUInfo's `InfoHelper.graduate()`.
+/// Infers the academic stage from a 10-digit student ID via the strict
+/// capability matrix rule (`crate::capabilities::infer_student_kind_from_id`).
 ///
-/// The reference client first requires the login id to be an all-digit
-/// student id, then treats the fifth digit (index 4) as the stage marker:
-/// `2` and `3` mean graduate; every other digit means undergraduate.  Keep
-/// this as a pure, fallible helper so an unexpected SSO username never turns
-/// into a guessed academic stage.
+/// Non-10-digit IDs (such as 8-digit faculty IDs), non-numeric SSO usernames,
+/// and unrecognized digit prefixes return `None` instead of being misclassified
+/// as undergraduate.
 pub(super) fn academic_stage_from_student_id(username: &str) -> Option<AcademicStage> {
-    let bytes = username.as_bytes();
-    if bytes.len() <= 4 || !bytes.iter().all(u8::is_ascii_digit) {
-        return None;
+    match crate::capabilities::infer_student_kind_from_id(username)? {
+        crate::capabilities::StudentKind::Undergraduate => Some(AcademicStage::Undergraduate),
+        crate::capabilities::StudentKind::Graduate => Some(AcademicStage::Graduate),
+        crate::capabilities::StudentKind::Unknown => None,
     }
-
-    Some(if matches!(bytes[4], b'2' | b'3') {
-        AcademicStage::Graduate
-    } else {
-        AcademicStage::Undergraduate
-    })
 }
 
 fn alternate_stage(stage: AcademicStage) -> AcademicStage {

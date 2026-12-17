@@ -244,6 +244,12 @@ impl Client {
     /// Reuses the runtime's established [`crate::program_read::ProgramAdapter`],
     /// triggering the standard program session handoff first if needed.
     pub async fn graduate_full_plan(&mut self) -> Result<FullProgram, Error> {
+        self.runtime
+            .ensure_student_audience(
+                "graduate_full_plan",
+                crate::capabilities::StudentAudience::GraduateOnly,
+            )
+            .map_err(|_| Error::new(Service::Program, ErrorCode::AudienceNotSupported))?;
         if self.runtime.program_adapter().is_none() {
             self.runtime
                 .load_program_completion_result()
@@ -1803,6 +1809,12 @@ impl CourseSelectionClient<'_> {
 
     /// Reads the undergraduate course-selection wish list for `term`.
     pub async fn wish_list(&mut self, term: &str) -> Result<Vec<SelectedCourseRecord>, Error> {
+        self.runtime
+            .ensure_student_audience(
+                "course_selection_wish_list_json",
+                crate::capabilities::StudentAudience::UndergraduateOnly,
+            )
+            .map_err(|_| Error::new(Service::Registrar, ErrorCode::AudienceNotSupported))?;
         self.adapter()
             .await?
             .read_wish_list(term)
@@ -2111,8 +2123,16 @@ impl CampusExtrasClient<'_> {
     pub async fn regulations_index(
         &mut self,
     ) -> Result<crate::campus_extras_read::RegulationsIndex, Error> {
+        let settled = self
+            .runtime
+            .bootstrap_tsinghua_sso_url(crate::campus_extras_read::REGULATIONS_INDEX_URL)
+            .await;
+        let url = settled
+            .as_ref()
+            .map(|u| u.as_str())
+            .unwrap_or(crate::campus_extras_read::REGULATIONS_INDEX_URL);
         self.adapter()
-            .fetch_regulations_index()
+            .fetch_regulations_index_from(url)
             .await
             .map_err(map_campus_extras_error)
     }
@@ -2121,8 +2141,16 @@ impl CampusExtrasClient<'_> {
     pub async fn teaching_building_rooms_overview(
         &mut self,
     ) -> Result<crate::campus_extras_read::TeachingBuildingRoomsOverview, Error> {
+        let settled = self
+            .runtime
+            .bootstrap_tsinghua_sso_url(crate::campus_extras_read::TEACHING_BUILDING_ROOMS_URL)
+            .await;
+        let url = settled
+            .as_ref()
+            .map(|u| u.as_str())
+            .unwrap_or(crate::campus_extras_read::TEACHING_BUILDING_ROOMS_URL);
         self.adapter()
-            .fetch_teaching_building_rooms_overview()
+            .fetch_teaching_building_rooms_overview_from(url)
             .await
             .map_err(map_campus_extras_error)
     }

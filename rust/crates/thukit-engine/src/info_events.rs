@@ -58,9 +58,6 @@ pub const EVENTS_FILTER_CATEGORY_PATH: &str = "/b/hdrc_fg/index/all/condition/hd
 /// Event publishing department (`fbdw`) filter option list endpoint.
 pub const EVENTS_FILTER_DEPARTMENT_PATH: &str = "/b/hdrc_fg/index/all/condition/fbdw";
 
-/// Elasticsearch-backed campus events search endpoint.
-pub const EVENTS_SEARCH_PATH: &str = "/b/hdrc/search/info/hdrc_fg/teacher/getHdrcSearchPageList";
-
 /// Server-side-rendered event detail page (`?hdrc_id={id}`).
 pub const EVENTS_DETAIL_PATH: &str = "/f/info/hdrc_fg/common/detail";
 
@@ -379,88 +376,6 @@ pub struct InfoEventWriteResult {
 // ---------------------------------------------------------------------------
 // Request payload builders
 // ---------------------------------------------------------------------------
-
-/// Builds the `EsParamClass` JSON string for [`EVENTS_SEARCH_PATH`].
-///
-/// Supported `scope` values:
-/// - `""` or `"all"`: searches across title, speaker, location, organizer, and tags.
-/// - `"future"` / `"past"`: searches all fields and includes a time-scope filter.
-/// - `"bt"` / `"title"`, `"bgr"` / `"speaker"`, `"hddd"` / `"location"`,
-///   `"zbdw"` / `"organizer"`, `"bq"` / `"tag"`: narrows search to that field.
-/// - Any other non-empty scope value is passed as a category filter (`hdlxmc`).
-pub fn build_events_search_payload(
-    keyword: &str,
-    scope: &str,
-    page: u32,
-) -> Result<String, InfoEventsError> {
-    if page == 0 {
-        return Err(InfoEventsError::InvalidPage);
-    }
-
-    let trimmed_keyword = keyword.trim();
-    validate_text_input("keyword", trimmed_keyword, MAX_KEYWORD_CHARS)?;
-
-    let trimmed_scope = scope.trim();
-    validate_text_input("scope", trimmed_scope, 64)?;
-
-    let mut params = Map::new();
-    let mut filter = Map::new();
-    let mut sort_direction = "desc";
-
-    match trimmed_scope.to_ascii_lowercase().as_str() {
-        "" | "all" => {
-            insert_all_search_fields(&mut params, trimmed_keyword);
-        }
-        "future" => {
-            insert_all_search_fields(&mut params, trimmed_keyword);
-            filter.insert("scope".to_owned(), Value::String("future".to_owned()));
-            sort_direction = "asc";
-        }
-        "past" => {
-            insert_all_search_fields(&mut params, trimmed_keyword);
-            filter.insert("scope".to_owned(), Value::String("past".to_owned()));
-        }
-        "bt" | "title" => {
-            params.insert("bt".to_owned(), Value::String(trimmed_keyword.to_owned()));
-        }
-        "bgr" | "speaker" => {
-            params.insert("bgr".to_owned(), Value::String(trimmed_keyword.to_owned()));
-        }
-        "hddd" | "location" => {
-            params.insert("hddd".to_owned(), Value::String(trimmed_keyword.to_owned()));
-        }
-        "zbdw" | "organizer" => {
-            params.insert("zbdw".to_owned(), Value::String(trimmed_keyword.to_owned()));
-        }
-        "bq" | "tag" => {
-            params.insert("bq".to_owned(), Value::String(trimmed_keyword.to_owned()));
-        }
-        _ => {
-            insert_all_search_fields(&mut params, trimmed_keyword);
-            filter.insert("hdlxmc".to_owned(), Value::String(trimmed_scope.to_owned()));
-        }
-    }
-
-    let mut order = Map::new();
-    order.insert("hdrq".to_owned(), Value::String(sort_direction.to_owned()));
-
-    let mut root = Map::new();
-    root.insert("params".to_owned(), Value::Object(params));
-    root.insert("filter".to_owned(), Value::Object(filter));
-    root.insert("order".to_owned(), Value::Object(order));
-    root.insert("isExactMatch".to_owned(), Value::String("否".to_owned()));
-    root.insert("pageNumber".to_owned(), Value::Number(page.into()));
-
-    serde_json::to_string(&Value::Object(root)).map_err(|err| InfoEventsError::Serialization {
-        detail: err.to_string(),
-    })
-}
-
-fn insert_all_search_fields(params: &mut Map<String, Value>, keyword: &str) {
-    for field in ["bt", "bgr", "hddd", "zbdw", "bq"] {
-        params.insert(field.to_owned(), Value::String(keyword.to_owned()));
-    }
-}
 
 /// Builds Info Portal's single-quoted `dygz` subscription condition string for
 /// [`EVENTS_ADD_SUBSCRIBE_PATH`] and [`EVENTS_EDIT_SUBSCRIBE_PATH`], e.g.
@@ -4186,20 +4101,7 @@ mod tests {
     }
 
     #[test]
-    fn build_search_payload_and_subscription_dygz() {
-        let payload_str =
-            build_events_search_payload("人工智能", "future", 2).expect("valid search payload");
-        let parsed: Value = serde_json::from_str(&payload_str).expect("valid JSON");
-        assert_eq!(parsed["params"]["bt"], "人工智能");
-        assert_eq!(parsed["filter"]["scope"], "future");
-        assert_eq!(parsed["order"]["hdrq"], "asc");
-        assert_eq!(parsed["pageNumber"], 2);
-
-        assert_eq!(
-            build_events_search_payload("AI", "all", 0),
-            Err(InfoEventsError::InvalidPage)
-        );
-
+    fn build_subscription_dygz() {
         let dygz = build_event_subscription_dygz(Some("01"), Some("1001"), Some("AI's\\Lab"))
             .expect("valid dygz");
         assert_eq!(dygz, "{'hdlxm':'01','zbdwm':'1001','bt':'AI\\'s\\\\Lab'}");

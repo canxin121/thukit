@@ -19,6 +19,7 @@ pub mod bank_read;
 pub mod cache;
 pub mod calendar_api;
 pub mod campus_card_adapter;
+pub mod capabilities;
 pub mod campus_card_api;
 pub mod campus_card_read;
 pub mod campus_card_write;
@@ -64,7 +65,6 @@ pub mod info_client;
 pub mod info_department;
 pub mod info_events;
 pub mod info_extras_read;
-pub mod info_meeting_room_read;
 pub mod info_news;
 pub mod info_portal_apps;
 pub mod info_profile_enrichment;
@@ -297,8 +297,7 @@ pub use learn::{
 pub use learn_announcements::{
     LearnAnnouncement, LearnAnnouncementBucket, LearnAnnouncementConfig, LearnAnnouncementError,
     LearnAnnouncementParseError, LearnAnnouncementRequestMethod, LearnAnnouncementRequestPlan,
-    LearnAnnouncementSource, STUDENT_ACTIVE_PATH, STUDENT_EXPIRED_PATH, TEACHER_ACTIVE_PATH,
-    TEACHER_EXPIRED_PATH, parse_announcement_list,
+    LearnAnnouncementSource, STUDENT_ACTIVE_PATH, STUDENT_EXPIRED_PATH, parse_announcement_list,
 };
 pub use learn_client::{
     CourseJsonError, CsrfEvidence, CsrfParseError, CsrfSource, LearnClient, LearnClientConfig,

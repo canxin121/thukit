@@ -505,6 +505,38 @@ impl Client {
 
     /// Reads the full graduate degree training plan for the authenticated
     /// Identity account.
+    /// Returns the current student's identity classification without issuing
+    /// network requests.
+    pub fn student_identity_snapshot(&self) -> thukit_engine::capabilities::StudentIdentitySnapshot {
+        self.inner.student_identity_snapshot()
+    }
+
+    /// Resolves the student's identity classification, attempting one INFO
+    /// profile fetch if currently `Unknown`.
+    pub async fn resolve_student_identity(
+        &mut self,
+    ) -> Result<thukit_engine::capabilities::StudentIdentitySnapshot, Error> {
+        self.inner.resolve_student_identity().await
+    }
+
+    /// Lists API and WebView flow capabilities evaluated against the current
+    /// resolved student identity.
+    pub fn api_capabilities(
+        &self,
+        domain: Option<&str>,
+    ) -> Vec<thukit_engine::capabilities::ApiCapabilityStatus> {
+        self.inner.api_capabilities(domain)
+    }
+
+    /// Checks availability of a single capability ID for the current resolved
+    /// student identity.
+    pub fn check_api_availability(
+        &self,
+        api_id: &str,
+    ) -> thukit_engine::capabilities::ApiCapabilityStatus {
+        self.inner.check_api_availability(api_id)
+    }
+
     pub async fn graduate_full_plan(
         &mut self,
     ) -> Result<thukit_engine::program_read::FullProgram, Error> {
@@ -2004,16 +2036,6 @@ impl InfoPortalClient<'_> {
         self.inner.events(category, department, page).await
     }
 
-    /// Searches campus events via the Elasticsearch-backed endpoint.
-    pub async fn search_events(
-        &mut self,
-        keyword: &str,
-        scope: &str,
-        page: u32,
-    ) -> Result<crate::info_events::InfoEventPage, Error> {
-        self.inner.search_events(keyword, scope, page).await
-    }
-
     /// Loads campus event category and publishing department filter options.
     pub async fn event_filters(
         &mut self,
@@ -2066,15 +2088,6 @@ impl InfoPortalClient<'_> {
         &mut self,
     ) -> Result<Vec<crate::info_portal_apps::PortalAppCategoryGroup>, Error> {
         self.inner.portal_apps_all().await
-    }
-
-    /// Searches portal apps by keyword.
-    pub async fn search_portal_apps(
-        &mut self,
-        keyword: &str,
-        page: u32,
-    ) -> Result<Vec<crate::info_portal_apps::PortalAppEntry>, Error> {
-        self.inner.search_portal_apps(keyword, page).await
     }
 
     /// Adds or removes a portal app favorite.
@@ -2389,14 +2402,6 @@ impl InfoPortalClient<'_> {
         self.inner.service_hall_favorites_list().await
     }
 
-    /// Loads a portal app's description (`getYyfwjs?yyfwid=...`).
-    pub async fn portal_app_description(
-        &mut self,
-        yyfw_id: &str,
-    ) -> Result<crate::info_service_hall::InfoPortalAppDescription, Error> {
-        self.inner.portal_app_description(yyfw_id).await
-    }
-
     /// Loads the user's recent portal search history (`getSearchData`).
     pub async fn portal_search_history(
         &mut self,
@@ -2439,15 +2444,6 @@ impl InfoPortalClient<'_> {
         lmid: Option<&str>,
     ) -> Result<Vec<thukit_engine::info_news::NewsBannerItem>, Error> {
         self.inner.news_banner(lmid).await
-    }
-
-    pub async fn recent_news(
-        &mut self,
-        o_type: &str,
-        page: u32,
-        page_size: u32,
-    ) -> Result<thukit_engine::info_news::NewsPage, Error> {
-        self.inner.recent_news(o_type, page, page_size).await
     }
 
     pub async fn news_media(
@@ -2513,10 +2509,6 @@ impl InfoPortalClient<'_> {
         dwnm: &str,
     ) -> Result<Vec<thukit_engine::info_portal_apps::PortalAppEntry>, Error> {
         self.inner.dept_hot_apps(dwnm).await
-    }
-
-    pub async fn self_liked_apps(&mut self) -> Result<Vec<String>, Error> {
-        self.inner.self_liked_apps().await
     }
 
     pub async fn record_search_history(
@@ -2862,19 +2854,6 @@ impl InfoPortalClient<'_> {
         self.inner.search_xjg_services(condition).await
     }
 
-    pub async fn info_meeting_rooms(
-        &mut self,
-    ) -> Result<crate::info_meeting_room_read::InfoMeetingRoomList, Error> {
-        self.inner.info_meeting_rooms().await
-    }
-
-    pub async fn info_meeting_rooms_with_query(
-        &mut self,
-        query: &[(&str, &str)],
-    ) -> Result<crate::info_meeting_room_read::InfoMeetingRoomList, Error> {
-        self.inner.info_meeting_rooms_with_query(query).await
-    }
-
     pub async fn graduate_personal_plan(
         &mut self,
     ) -> Result<crate::program::GraduatePersonalPlan, Error> {
@@ -3012,12 +2991,6 @@ impl InfoPortalClient<'_> {
         self.inner.subscribe_columns_by_department(dwh).await
     }
 
-    pub async fn today_office_notices(
-        &mut self,
-    ) -> Result<Vec<crate::info_news::NewsTodayOfficeNotice>, Error> {
-        self.inner.today_office_notices().await
-    }
-
     pub async fn submit_ai_translate_feedback(
         &mut self,
         ywid: &str,
@@ -3059,48 +3032,6 @@ impl InfoPortalClient<'_> {
         query: &crate::info_workbench::InfoSearchQuery,
     ) -> Result<crate::info_workbench::InfoSearchAllSumSize, Error> {
         self.inner.search_all_sum_size(query).await
-    }
-
-    pub async fn search_facets_xnzx_types(
-        &mut self,
-        query: &crate::info_workbench::InfoSearchQuery,
-    ) -> Result<Vec<crate::info_workbench::InfoSearchFacetBucket>, Error> {
-        self.inner.search_facets_xnzx_types(query).await
-    }
-
-    pub async fn search_facets_xnzx_departments(
-        &mut self,
-        query: &crate::info_workbench::InfoSearchQuery,
-    ) -> Result<Vec<crate::info_workbench::InfoSearchFacetBucket>, Error> {
-        self.inner.search_facets_xnzx_departments(query).await
-    }
-
-    pub async fn search_facets_hdrc_types(
-        &mut self,
-        query: &crate::info_workbench::InfoSearchQuery,
-    ) -> Result<Vec<crate::info_workbench::InfoSearchFacetBucket>, Error> {
-        self.inner.search_facets_hdrc_types(query).await
-    }
-
-    pub async fn search_facets_hdrc_departments(
-        &mut self,
-        query: &crate::info_workbench::InfoSearchQuery,
-    ) -> Result<Vec<crate::info_workbench::InfoSearchFacetBucket>, Error> {
-        self.inner.search_facets_hdrc_departments(query).await
-    }
-
-    pub async fn search_facets_yyfw_types(
-        &mut self,
-        query: &crate::info_workbench::InfoSearchQuery,
-    ) -> Result<Vec<crate::info_workbench::InfoSearchFacetBucket>, Error> {
-        self.inner.search_facets_yyfw_types(query).await
-    }
-
-    pub async fn search_facets_yyfw_departments(
-        &mut self,
-        query: &crate::info_workbench::InfoSearchQuery,
-    ) -> Result<Vec<crate::info_workbench::InfoSearchFacetBucket>, Error> {
-        self.inner.search_facets_yyfw_departments(query).await
     }
 
     pub async fn search_facets_personal_types(

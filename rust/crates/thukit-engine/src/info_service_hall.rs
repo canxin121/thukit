@@ -1,5 +1,5 @@
-//! Tsinghua INFO 师生综合服务大厅 (`/b/service/yzs_sxb/*`), portal app
-//! description (`getYyfwjs`), user search history (`getSearchData`), and
+//! Tsinghua INFO 师生综合服务大厅 (`/b/service/yzs_sxb/*`), user search
+//! history (`getSearchData`), and
 //! app filter tree (`getYwlbAndFzbm?sbsp=p`) protocol definitions, request
 //! builders, URL helpers, and strict response parsers.
 //!
@@ -74,9 +74,6 @@ pub const SERVICE_HALL_NOTICES_PATH: &str = "/b/info/xxfb_fg/xnzx/getindex";
 
 /// Column ID for 师生综合服务大厅 notices.
 pub const SERVICE_HALL_NOTICES_LMID: &str = "LM_XJ_SSZHFWDTTZ";
-
-/// Portal app description endpoint (`GET ?yyfwid={yyfwid}`).
-pub const PORTAL_APP_DESCRIPTION_PATH: &str = "/b/yyfw/vyyfwxx/info/portal_fg/teacher/getYyfwjs";
 
 /// Portal online application redirect endpoint (`GET ?yyfwid={yyfwid}&machine=p`).
 pub const PORTAL_ONLINE_APP_REDIRECT_PATH: &str =
@@ -305,17 +302,6 @@ pub struct InfoServiceHallInitCodes {
     pub departments: Vec<InfoServiceHallCodeOption>,
 }
 
-/// Application description from
-/// `GET /b/yyfw/vyyfwxx/info/portal_fg/teacher/getYyfwjs?yyfwid={yyfwid}`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct InfoPortalAppDescription {
-    pub app_id: String,
-    pub name: Option<String>,
-    pub description: String,
-    pub department: Option<String>,
-    pub contact: Option<String>,
-}
-
 /// One detailed record in the user's portal search history.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InfoPortalSearchHistoryEntry {
@@ -360,14 +346,6 @@ pub struct InfoPortalFilterTree {
 pub fn info_service_hall_detail_url(sxid: &str) -> Result<String, InfoServiceHallError> {
     let clean = validate_identifier(sxid, "sxid")?;
     Ok(format!("{SERVICE_HALL_DETAIL_URL_PREFIX}{clean}"))
-}
-
-/// Validates `yyfwid` and returns the query pairs for `getYyfwjs`.
-pub fn build_app_description_query(
-    yyfw_id: &str,
-) -> Result<Vec<(String, String)>, InfoServiceHallError> {
-    let clean = validate_identifier(yyfw_id, "yyfwid")?;
-    Ok(vec![("yyfwid".to_owned(), clean)])
 }
 
 /// Validates `yyfwid` and returns the query pairs for
@@ -675,127 +653,6 @@ pub fn parse_service_init_codes(
         handling_modes: parse_code_options(raw_handling_modes, CONTEXT)?,
         departments: parse_code_options(raw_departments, CONTEXT)?,
     })
-}
-
-/// Parses `GET /b/yyfw/vyyfwxx/info/portal_fg/teacher/getYyfwjs?yyfwid={yyfwid}`.
-pub fn parse_portal_app_description(
-    yyfw_id: &str,
-    body: &str,
-) -> Result<InfoPortalAppDescription, InfoServiceHallError> {
-    const CONTEXT: &str = "portal_app_description";
-    let fallback_id = validate_identifier(yyfw_id, "yyfwid")?;
-    let root = parse_info_json_payload(body, CONTEXT)?;
-
-    match root {
-        Value::String(text) => Ok(InfoPortalAppDescription {
-            app_id: fallback_id,
-            name: None,
-            description: decode_basic_html_entities(text.trim()),
-            department: None,
-            contact: None,
-        }),
-        Value::Null => Ok(InfoPortalAppDescription {
-            app_id: fallback_id,
-            name: None,
-            description: String::new(),
-            department: None,
-            contact: None,
-        }),
-        Value::Array(arr) => {
-            if let Some(first) = arr.into_iter().next() {
-                match first {
-                    Value::String(text) => Ok(InfoPortalAppDescription {
-                        app_id: fallback_id,
-                        name: None,
-                        description: decode_basic_html_entities(text.trim()),
-                        department: None,
-                        contact: None,
-                    }),
-                    Value::Object(obj) => {
-                        let app_id = first_string_field(&obj, &["yyfwid", "yyfwId", "id", "appId"])
-                            .unwrap_or(fallback_id);
-                        let name = first_string_field(&obj, &["yyfwmc", "fwmc", "mc", "name", "title"])
-                            .map(|s| decode_basic_html_entities(&s));
-                        let description = first_string_field(
-                            &obj,
-                            &[
-                                "yyfwjs",
-                                "fwjs",
-                                "js",
-                                "yyjs",
-                                "description",
-                                "desc",
-                                "content",
-                                "remark",
-                            ],
-                        )
-                        .map(|s| decode_basic_html_entities(&s))
-                        .unwrap_or_default();
-                        let department =
-                            first_string_field(&obj, &["fzbmmc", "dwmc", "dwjc", "department"])
-                                .map(|s| decode_basic_html_entities(&s));
-                        let contact =
-                            first_string_field(&obj, &["lxdh", "lxfs", "contact", "phone"]);
-                        Ok(InfoPortalAppDescription {
-                            app_id,
-                            name,
-                            description,
-                            department,
-                            contact,
-                        })
-                    }
-                    _ => Ok(InfoPortalAppDescription {
-                        app_id: fallback_id,
-                        name: None,
-                        description: String::new(),
-                        department: None,
-                        contact: None,
-                    }),
-                }
-            } else {
-                Ok(InfoPortalAppDescription {
-                    app_id: fallback_id,
-                    name: None,
-                    description: String::new(),
-                    department: None,
-                    contact: None,
-                })
-            }
-        }
-        Value::Object(obj) => {
-            let app_id = first_string_field(&obj, &["yyfwid", "yyfwId", "id", "appId"])
-                .unwrap_or(fallback_id);
-            let name = first_string_field(&obj, &["yyfwmc", "fwmc", "mc", "name", "title"])
-                .map(|s| decode_basic_html_entities(&s));
-            let description = first_string_field(
-                &obj,
-                &[
-                    "yyfwjs",
-                    "fwjs",
-                    "js",
-                    "yyjs",
-                    "description",
-                    "desc",
-                    "content",
-                    "remark",
-                ],
-            )
-            .map(|s| decode_basic_html_entities(&s))
-            .unwrap_or_default();
-            let department = first_string_field(&obj, &["fzbmmc", "dwmc", "dwjc", "department"])
-                .map(|s| decode_basic_html_entities(&s));
-            let contact = first_string_field(&obj, &["lxdh", "lxfs", "contact", "phone"]);
-
-            Ok(InfoPortalAppDescription {
-                app_id,
-                name,
-                description,
-                department,
-                contact,
-            })
-        }
-        _ => Err(malformed(CONTEXT, "expected JSON string, null, or object")),
-    }
 }
 
 /// Parses `GET /b/usersearch_fg/user_search_records/getSearchData`.
@@ -1686,8 +1543,8 @@ impl ServiceHallFeedbackRating {
     }
 }
 
-/// Resolved online launch information for a service hall linked app (`yyfwid`),
-/// combining `getYyfwjs` and `onlineAppRedirect?yyfwid={yyfwid}&machine=p`.
+/// Resolved online launch information for a service hall linked app (`yyfwid`)
+/// from `onlineAppRedirect?yyfwid={yyfwid}&machine=p`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InfoServiceHallOnlineLaunch {
     pub app_id: String,
@@ -1695,8 +1552,6 @@ pub struct InfoServiceHallOnlineLaunch {
     pub roaming_url: Option<String>,
     pub next_url: Option<String>,
     pub intro_url: Option<String>,
-    #[serde(default)]
-    pub app_description: Option<InfoPortalAppDescription>,
 }
 
 /// Parses search autocomplete tips from [`SERVICE_HALL_SEARCH_TIP_PATH`].
@@ -2562,35 +2417,17 @@ pub async fn record_service_hall_detail_log(
     Ok(())
 }
 
-/// Combines raw response bodies from `getYyfwjs` and
+/// Parses the raw response body from
 /// `onlineAppRedirect?yyfwid={yyfwid}&machine=p` into an
 /// [`InfoServiceHallOnlineLaunch`].
 pub fn parse_service_hall_online_launch(
     yyfw_id: &str,
-    app_desc_body: Option<&str>,
     redirect_body: Option<&str>,
 ) -> Result<InfoServiceHallOnlineLaunch, InfoServiceHallError> {
     const CTX: &str = "service_hall_online_launch";
     let clean_id = validate_identifier(yyfw_id, "yyfwid")?;
 
-    let mut intro_url = Some(format!(
-        "https://info.tsinghua.edu.cn{PORTAL_APP_DESCRIPTION_PATH}?yyfwid={clean_id}"
-    ));
-    let mut app_description = None;
-    let mut desc_online_hint = None;
-
-    if let Some(desc_raw) = app_desc_body {
-        app_description = Some(parse_portal_app_description(&clean_id, desc_raw)?);
-        if let Ok(Value::Object(obj)) = parse_info_json_payload(desc_raw, "portal_app_description") {
-            if let Some(url) =
-                first_string_field(&obj, &["introurl", "introUrl", "jsurl", "jsUrl", "fwjsurl"])
-            {
-                intro_url = Some(url);
-            }
-            desc_online_hint = first_bool_like_field(&obj, &["isOnline", "is_online", "sfzx", "sfsx"]);
-        }
-    }
-
+    let mut intro_url = None;
     let mut roaming_url = None;
     let mut next_url = None;
     let mut redirect_online_hint = None;
@@ -2638,7 +2475,6 @@ pub fn parse_service_hall_online_launch(
                 None
             }
         })
-        .or(desc_online_hint)
         .unwrap_or(false);
 
     Ok(InfoServiceHallOnlineLaunch {
@@ -2647,36 +2483,21 @@ pub fn parse_service_hall_online_launch(
         roaming_url,
         next_url,
         intro_url,
-        app_description,
     })
 }
 
-/// Resolves online launch metadata for a service hall linked app (`yyfwid`) by
-/// chaining `GET getYyfwjs?yyfwid={yyfwid}` and
+/// Resolves online launch metadata for a service hall linked app (`yyfwid`) via
 /// `GET onlineAppRedirect?yyfwid={yyfwid}&machine=p`.
 ///
 /// If `onlineAppRedirect` returns a non-auth business failure (for example,
 /// when the application is offline or guide-only), this function still returns
-/// `Ok(InfoServiceHallOnlineLaunch)` with `is_online: false` and the resolved
-/// `intro_url` / `app_description`.
+/// `Ok(InfoServiceHallOnlineLaunch)` with `is_online: false`.
 pub async fn resolve_service_hall_online_launch(
     session: &InfoSessionAdapter,
     coordinator: &SessionCoordinator,
     yyfw_id: &str,
 ) -> Result<InfoServiceHallOnlineLaunch, InfoServiceHallError> {
     let clean_id = validate_identifier(yyfw_id, "yyfwid")?;
-    let desc_query = build_app_description_query(&clean_id)?;
-    let desc_refs: Vec<(&str, &str)> = desc_query
-        .iter()
-        .map(|(k, v)| (k.as_str(), v.as_str()))
-        .collect();
-    let app_desc_body = session
-        .get_portal_page(coordinator, PORTAL_APP_DESCRIPTION_PATH, &desc_refs)
-        .await
-        .map_err(|err| InfoServiceHallError::Session {
-            message: err.to_string(),
-        })?;
-
     let redirect_query = build_online_app_redirect_query(&clean_id)?;
     let redirect_refs: Vec<(&str, &str)> = redirect_query
         .iter()
@@ -2689,11 +2510,10 @@ pub async fn resolve_service_hall_online_launch(
             message: err.to_string(),
         })?;
 
-    match parse_service_hall_online_launch(&clean_id, Some(&app_desc_body), Some(&redirect_body)) {
+    match parse_service_hall_online_launch(&clean_id, Some(&redirect_body)) {
         Ok(launch) => Ok(launch),
         Err(InfoServiceHallError::BusinessFailure { .. }) => {
-            parse_service_hall_online_launch(&clean_id, Some(&app_desc_body), None)
-                .or_else(|_| parse_service_hall_online_launch(&clean_id, None, Some(&redirect_body)))
+            parse_service_hall_online_launch(&clean_id, None)
         }
         Err(err) => Err(err),
     }
@@ -2835,31 +2655,6 @@ mod tests {
         assert_eq!(codes.business_types[0].code, "001");
         assert_eq!(codes.handling_modes[0].name, "线上办理");
         assert_eq!(codes.departments[0].code, "D01");
-    }
-
-    #[test]
-    fn parses_portal_app_description_object_and_string() {
-        let obj_json = r#"{
-            "result":"success",
-            "msg":null,
-            "object":{
-                "yyfwid":"app_42",
-                "yyfwmc":"网络学堂",
-                "yyfwjs":"提供课程资料、作业与通知服务",
-                "fzbmmc":"信息化技术中心",
-                "lxdh":"62784859"
-            }
-        }"#;
-        let desc = parse_portal_app_description("app_42", obj_json).expect("valid desc");
-        assert_eq!(desc.app_id, "app_42");
-        assert_eq!(desc.name.as_deref(), Some("网络学堂"));
-        assert_eq!(desc.description, "提供课程资料、作业与通知服务");
-        assert_eq!(desc.department.as_deref(), Some("信息化技术中心"));
-        assert_eq!(desc.contact.as_deref(), Some("62784859"));
-
-        let str_json = r#"{"result":"success","msg":null,"object":"纯文本应用介绍"}"#;
-        let desc2 = parse_portal_app_description("app_42", str_json).expect("valid string desc");
-        assert_eq!(desc2.description, "纯文本应用介绍");
     }
 
     #[test]
@@ -3416,24 +3211,16 @@ mod tests {
 
     #[test]
     fn parses_service_hall_online_launch_online_and_offline() {
-        let desc_json = r#"{
-            "result":"success",
-            "object":{
-                "yyfwid":"yyfw_100",
-                "yyfwmc":"在线证明系统",
-                "yyfwjs":"提供自助证明开具",
-                "fzbmmc":"教务处"
-            }
-        }"#;
         let redirect_json = r#"{
             "result":"success",
             "object":{
                 "roamingurl":"https://info.tsinghua.edu.cn/roam?ticket=abc",
-                "nexturl":"https://cert.tsinghua.edu.cn/apply"
+                "nexturl":"https://cert.tsinghua.edu.cn/apply",
+                "introurl":"https://cert.tsinghua.edu.cn/intro"
             }
         }"#;
         let launch =
-            parse_service_hall_online_launch("yyfw_100", Some(desc_json), Some(redirect_json))
+            parse_service_hall_online_launch("yyfw_100", Some(redirect_json))
                 .expect("online launch");
         assert_eq!(launch.app_id, "yyfw_100");
         assert!(launch.is_online);
@@ -3447,22 +3234,15 @@ mod tests {
         );
         assert_eq!(
             launch.intro_url.as_deref(),
-            Some("https://info.tsinghua.edu.cn/b/yyfw/vyyfwxx/info/portal_fg/teacher/getYyfwjs?yyfwid=yyfw_100")
-        );
-        assert_eq!(
-            launch
-                .app_description
-                .as_ref()
-                .and_then(|d| d.name.as_deref()),
-            Some("在线证明系统")
+            Some("https://cert.tsinghua.edu.cn/intro")
         );
 
-        let offline = parse_service_hall_online_launch("yyfw_100", Some(desc_json), None)
+        let offline = parse_service_hall_online_launch("yyfw_100", None)
             .expect("offline fallback");
         assert!(!offline.is_online);
         assert_eq!(offline.roaming_url, None);
         assert_eq!(offline.next_url, None);
-        assert!(offline.intro_url.is_some());
+        assert_eq!(offline.intro_url, None);
 
         let redirect_q = build_online_app_redirect_query("yyfw_100").expect("redirect query");
         assert_eq!(

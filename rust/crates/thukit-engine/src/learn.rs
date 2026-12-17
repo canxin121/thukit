@@ -17,9 +17,6 @@ pub enum LearnError {
     #[error("semester must use the canonical YYYY-YYYY-1/2/3 identifier")]
     InvalidSemesterId,
 
-    #[error("course index is required for teacher requests")]
-    MissingTeacherCourseIndex,
-
     #[error("path segment contains a reserved separator")]
     InvalidPathSegment,
 
@@ -81,11 +78,6 @@ impl LearnProfile {
                     "/b/wlxt/kc/v_wlkc_xs_xkb_kcb_extend/student/loadCourseBySemesterId/{semester}/{language}"
                 )
             }
-            CourseRole::Teacher => {
-                let course_index = course_index.ok_or(LearnError::MissingTeacherCourseIndex)?;
-                validate_segment(course_index, LearnError::InvalidPathSegment)?;
-                format!("/b/kc/v_wlkc_kcb/queryAsorCoCourseList/{semester}/{course_index}")
-            }
         };
 
         Ok(LearnCourseRequest {
@@ -100,29 +92,15 @@ impl LearnProfile {
     /// Builds every course-list request used by the role profile.
     ///
     /// The student endpoint has one logical list and does not use a
-    /// co-course index.  The teacher endpoint has two independently returned
-    /// lists in the current public client: index `0` is the assistant-course
-    /// view and index `1` is the co-taught-course view.  A caller may still
-    /// provide one explicit teacher index when it is intentionally reading
-    /// only one of those views.
+    /// co-course index.
     pub fn course_requests(
         self,
         semester: &str,
         language: Option<&str>,
-        course_index: Option<&str>,
+        _course_index: Option<&str>,
     ) -> Result<Vec<LearnCourseRequest>, LearnError> {
         match self.role {
             CourseRole::Student => Ok(vec![self.course_request(semester, language, None)?]),
-            CourseRole::Teacher => {
-                let indices = match course_index {
-                    Some(index) => vec![index.to_owned()],
-                    None => vec!["0".to_owned(), "1".to_owned()],
-                };
-                indices
-                    .iter()
-                    .map(|index| self.course_request(semester, language, Some(index)))
-                    .collect()
-            }
         }
     }
 

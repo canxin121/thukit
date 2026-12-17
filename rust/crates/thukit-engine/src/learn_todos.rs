@@ -96,7 +96,7 @@ impl LearnTodoConfig {
         self
     }
 
-    fn validate(&self, role: CourseRole) -> Result<(), ServiceError> {
+    fn validate(&self, _role: CourseRole) -> Result<(), ServiceError> {
         if validate_semester_id(&self.semester).is_err()
             || validate_segment(&self.language, LearnError::InvalidPathSegment).is_err()
             || self.course_index.as_deref().is_some_and(|value| {
@@ -105,16 +105,6 @@ impl LearnTodoConfig {
         {
             return Err(adapter_error(
                 "learning todo semester or language is invalid",
-            ));
-        }
-        if matches!(role, CourseRole::Teacher)
-            && self
-                .course_index
-                .as_deref()
-                .is_none_or(|value| value.trim().is_empty())
-        {
-            return Err(adapter_error(
-                "teacher learning todo source requires a course index",
             ));
         }
         Ok(())

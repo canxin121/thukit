@@ -12,13 +12,12 @@ use crate::{
         LearnClient, LearnClientError, LearnPageClassification, decode_learn_html,
         is_login_failure_message,
     },
-    protocol::{CourseRole, ServiceId},
+    protocol::ServiceId,
     session::BoundCsrfToken,
     transport::CampusHttpTransport,
 };
 
 const STUDENT_PATH: &str = "/b/wlxt/bbs/bbs_tltb/student/kctlList";
-const TEACHER_PATH: &str = "/b/wlxt/bbs/bbs_tltb/teacher/kctlList";
 const LIMIT: usize = 200;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -66,10 +65,7 @@ pub(crate) async fn read_course_discussions(
     {
         return Err(LearnDiscussionError::Route);
     }
-    let path = match learn.config().role() {
-        CourseRole::Student => STUDENT_PATH,
-        CourseRole::Teacher => TEACHER_PATH,
-    };
+    let path = STUDENT_PATH;
     let mut url = learn
         .resolve_endpoint(path)
         .map_err(|_| LearnDiscussionError::Route)?;

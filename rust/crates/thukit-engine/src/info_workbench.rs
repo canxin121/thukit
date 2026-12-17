@@ -52,19 +52,6 @@ pub const WORKBENCH_SUBSCRIBED_EVENTS_PREVIEW_PATH: &str =
     "/b/info/gxfw_fg/common/querySubscribeEventList/six";
 
 pub const SEARCH_ALL_SUM_SIZE_PATH: &str = "/b/all/search/info/all/common/getSearchAllSumSize";
-pub const SEARCH_XNZX_TYPE_PATH: &str = "/b/xnzx/search/info/xxfb_fg/teacher/getXnzxType";
-pub const SEARCH_XNZX_FBDW_TYPE_PATH: &str = "/b/xnzx/search/info/xxfb_fg/teacher/getXnzxFbdwType";
-pub const SEARCH_HDRC_SUM_SIZE_PATH: &str =
-    "/b/hdrc/search/info/hdrc_fg/teacher/getSearchHdrcSumSize";
-pub const SEARCH_HDRC_TYPE_PATH: &str = "/b/hdrc/search/info/hdrc_fg/teacher/getHdrcSearchType";
-pub const SEARCH_HDRC_FBDW_TYPE_PATH: &str =
-    "/b/hdrc/search/info/hdrc_fg/teacher/getHdrcSearchFbdwType";
-pub const SEARCH_YYFW_SUM_SIZE_PATH: &str =
-    "/b/yyfw/vyyfwxx/info/portal_fg/teacher/getSearchYyfwSumSize";
-pub const SEARCH_YYFW_TYPE_COUNT_PATH: &str =
-    "/b/yyfw/vyyfwxx/info/portal_fg/teacher/getYyfwTypeCount";
-pub const SEARCH_YYFW_FBDW_TYPE_COUNT_PATH: &str =
-    "/b/yyfw/vyyfwxx/info/portal_fg/teacher/getYyfwFbdwTypeCountData";
 pub const SEARCH_PERSONAL_TYPE_PATH: &str = "/b/search/personal/getPersonalType";
 pub const SEARCH_PERSONAL_FBDW_PATH: &str = "/b/search/personal/getPersonalFbdw";
 pub const SEARCH_DEPARTMENT_TABS_CONFIG_PATH: &str = "/b/info/common/bmwz_csb/getByDwhWithYyfw";
@@ -3388,96 +3375,6 @@ pub async fn fetch_search_all_sum_size(
     parse_search_all_sum_size(&body)
 }
 
-/// Fetches news (`xnzx`) category facet buckets via
-/// `POST /b/xnzx/search/info/xxfb_fg/teacher/getXnzxType`.
-pub async fn fetch_search_xnzx_type_facets(
-    session: &InfoSessionAdapter,
-    coordinator: &SessionCoordinator,
-    query: &InfoSearchQuery,
-) -> Result<Vec<InfoSearchFacetBucket>, InfoWorkbenchError> {
-    let body = post_es_search_form(session, coordinator, SEARCH_XNZX_TYPE_PATH, query).await?;
-    parse_search_facet_buckets(&body, "search_xnzx_type_facets")
-}
-
-/// Fetches news (`xnzx`) department facet buckets via
-/// `POST /b/xnzx/search/info/xxfb_fg/teacher/getXnzxFbdwType`.
-pub async fn fetch_search_xnzx_department_facets(
-    session: &InfoSessionAdapter,
-    coordinator: &SessionCoordinator,
-    query: &InfoSearchQuery,
-) -> Result<Vec<InfoSearchFacetBucket>, InfoWorkbenchError> {
-    let body = post_es_search_form(session, coordinator, SEARCH_XNZX_FBDW_TYPE_PATH, query).await?;
-    parse_search_facet_buckets(&body, "search_xnzx_department_facets")
-}
-
-/// Fetches events (`hdrc`) search total hit count via
-/// `POST /b/hdrc/search/info/hdrc_fg/teacher/getSearchHdrcSumSize`.
-pub async fn fetch_search_hdrc_sum_size(
-    session: &InfoSessionAdapter,
-    coordinator: &SessionCoordinator,
-    query: &InfoSearchQuery,
-) -> Result<usize, InfoWorkbenchError> {
-    let body = post_es_search_form(session, coordinator, SEARCH_HDRC_SUM_SIZE_PATH, query).await?;
-    parse_search_sum_size(&body, "search_hdrc_sum_size")
-}
-
-/// Fetches events (`hdrc`) category facet buckets via
-/// `POST /b/hdrc/search/info/hdrc_fg/teacher/getHdrcSearchType`.
-pub async fn fetch_search_hdrc_type_facets(
-    session: &InfoSessionAdapter,
-    coordinator: &SessionCoordinator,
-    query: &InfoSearchQuery,
-) -> Result<Vec<InfoSearchFacetBucket>, InfoWorkbenchError> {
-    let body = post_es_search_form(session, coordinator, SEARCH_HDRC_TYPE_PATH, query).await?;
-    parse_search_facet_buckets(&body, "search_hdrc_type_facets")
-}
-
-/// Fetches events (`hdrc`) department facet buckets via
-/// `POST /b/hdrc/search/info/hdrc_fg/teacher/getHdrcSearchFbdwType`.
-pub async fn fetch_search_hdrc_department_facets(
-    session: &InfoSessionAdapter,
-    coordinator: &SessionCoordinator,
-    query: &InfoSearchQuery,
-) -> Result<Vec<InfoSearchFacetBucket>, InfoWorkbenchError> {
-    let body = post_es_search_form(session, coordinator, SEARCH_HDRC_FBDW_TYPE_PATH, query).await?;
-    parse_search_facet_buckets(&body, "search_hdrc_department_facets")
-}
-
-/// Fetches services (`yyfw`) search total hit count via
-/// `POST /b/yyfw/vyyfwxx/info/portal_fg/teacher/getSearchYyfwSumSize`.
-pub async fn fetch_search_yyfw_sum_size(
-    session: &InfoSessionAdapter,
-    coordinator: &SessionCoordinator,
-    query: &InfoSearchQuery,
-) -> Result<usize, InfoWorkbenchError> {
-    let body = post_es_search_form(session, coordinator, SEARCH_YYFW_SUM_SIZE_PATH, query).await?;
-    parse_search_sum_size(&body, "search_yyfw_sum_size")
-}
-
-/// Fetches services (`yyfw`) category facet buckets via
-/// `POST /b/yyfw/vyyfwxx/info/portal_fg/teacher/getYyfwTypeCount`.
-pub async fn fetch_search_yyfw_type_facets(
-    session: &InfoSessionAdapter,
-    coordinator: &SessionCoordinator,
-    query: &InfoSearchQuery,
-) -> Result<Vec<InfoSearchFacetBucket>, InfoWorkbenchError> {
-    let body =
-        post_es_search_form(session, coordinator, SEARCH_YYFW_TYPE_COUNT_PATH, query).await?;
-    parse_search_facet_buckets(&body, "search_yyfw_type_facets")
-}
-
-/// Fetches services (`yyfw`) department facet buckets via
-/// `POST /b/yyfw/vyyfwxx/info/portal_fg/teacher/getYyfwFbdwTypeCountData`.
-pub async fn fetch_search_yyfw_department_facets(
-    session: &InfoSessionAdapter,
-    coordinator: &SessionCoordinator,
-    query: &InfoSearchQuery,
-) -> Result<Vec<InfoSearchFacetBucket>, InfoWorkbenchError> {
-    let body =
-        post_es_search_form(session, coordinator, SEARCH_YYFW_FBDW_TYPE_COUNT_PATH, query).await?;
-    parse_search_facet_buckets(&body, "search_yyfw_department_facets")
-}
-
 /// Fetches personal search category facet buckets via
 /// `POST /b/search/personal/getPersonalType`.
 pub async fn fetch_search_personal_type_facets(
@@ -4326,38 +4223,6 @@ mod tests {
         assert_eq!(
             SEARCH_ALL_SUM_SIZE_PATH,
             "/b/all/search/info/all/common/getSearchAllSumSize"
-        );
-        assert_eq!(
-            SEARCH_XNZX_TYPE_PATH,
-            "/b/xnzx/search/info/xxfb_fg/teacher/getXnzxType"
-        );
-        assert_eq!(
-            SEARCH_XNZX_FBDW_TYPE_PATH,
-            "/b/xnzx/search/info/xxfb_fg/teacher/getXnzxFbdwType"
-        );
-        assert_eq!(
-            SEARCH_HDRC_SUM_SIZE_PATH,
-            "/b/hdrc/search/info/hdrc_fg/teacher/getSearchHdrcSumSize"
-        );
-        assert_eq!(
-            SEARCH_HDRC_TYPE_PATH,
-            "/b/hdrc/search/info/hdrc_fg/teacher/getHdrcSearchType"
-        );
-        assert_eq!(
-            SEARCH_HDRC_FBDW_TYPE_PATH,
-            "/b/hdrc/search/info/hdrc_fg/teacher/getHdrcSearchFbdwType"
-        );
-        assert_eq!(
-            SEARCH_YYFW_SUM_SIZE_PATH,
-            "/b/yyfw/vyyfwxx/info/portal_fg/teacher/getSearchYyfwSumSize"
-        );
-        assert_eq!(
-            SEARCH_YYFW_TYPE_COUNT_PATH,
-            "/b/yyfw/vyyfwxx/info/portal_fg/teacher/getYyfwTypeCount"
-        );
-        assert_eq!(
-            SEARCH_YYFW_FBDW_TYPE_COUNT_PATH,
-            "/b/yyfw/vyyfwxx/info/portal_fg/teacher/getYyfwFbdwTypeCountData"
         );
         assert_eq!(
             SEARCH_PERSONAL_TYPE_PATH,

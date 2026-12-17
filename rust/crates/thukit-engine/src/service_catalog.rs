@@ -920,7 +920,6 @@ pub enum CampusWebViewFlow {
     DormHousingApply,
     GraduateOffCampusSubsidy,
     CampusCardAccessAuth,
-    InfoMeetingRoomBooking,
     MabeiSportsCompetition,
     HistoryMuseumBooking,
     CampusGroupVisitBooking,
@@ -1002,7 +1001,6 @@ pub const ALL_CAMPUS_WEBVIEW_FLOWS: &[CampusWebViewFlow] = &[
     CampusWebViewFlow::DormHousingApply,
     CampusWebViewFlow::GraduateOffCampusSubsidy,
     CampusWebViewFlow::CampusCardAccessAuth,
-    CampusWebViewFlow::InfoMeetingRoomBooking,
     CampusWebViewFlow::MabeiSportsCompetition,
     CampusWebViewFlow::HistoryMuseumBooking,
     CampusWebViewFlow::CampusGroupVisitBooking,
@@ -1085,7 +1083,6 @@ impl CampusWebViewFlow {
             Self::DormHousingApply => "dorm_housing_apply",
             Self::GraduateOffCampusSubsidy => "graduate_off_campus_subsidy",
             Self::CampusCardAccessAuth => "campus_card_access_auth",
-            Self::InfoMeetingRoomBooking => "info_meeting_room_booking",
             Self::MabeiSportsCompetition => "mabei_sports_competition",
             Self::HistoryMuseumBooking => "history_museum_booking",
             Self::CampusGroupVisitBooking => "campus_group_visit_booking",
@@ -1644,14 +1641,6 @@ pub const CANONICAL_WEBVIEW_ENTRIES: &[CampusWebViewEntry] = &[
         url: "https://thos.tsinghua.edu.cn/fp/visitService?service_id=10075733977296896",
     },
     CampusWebViewEntry {
-        flow: CampusWebViewFlow::InfoMeetingRoomBooking,
-        key: CampusWebViewFlow::InfoMeetingRoomBooking.as_str(),
-        display_name: "会议室预定",
-        display_name_key: "webview.campus.info_meeting_room_booking",
-        category: ServiceCategory::Campus,
-        url: "https://info.tsinghua.edu.cn/f/info/hysyd_fg/hysyd_hysb/list",
-    },
-    CampusWebViewEntry {
         flow: CampusWebViewFlow::MabeiSportsCompetition,
         key: CampusWebViewFlow::MabeiSportsCompetition.as_str(),
         display_name: "马杯体育竞赛系统",
@@ -1835,20 +1824,19 @@ pub const fn canonical_webview_entry(flow: CampusWebViewFlow) -> &'static Campus
         CampusWebViewFlow::DormHousingApply => &CANONICAL_WEBVIEW_ENTRIES[61],
         CampusWebViewFlow::GraduateOffCampusSubsidy => &CANONICAL_WEBVIEW_ENTRIES[62],
         CampusWebViewFlow::CampusCardAccessAuth => &CANONICAL_WEBVIEW_ENTRIES[63],
-        CampusWebViewFlow::InfoMeetingRoomBooking => &CANONICAL_WEBVIEW_ENTRIES[64],
-        CampusWebViewFlow::MabeiSportsCompetition => &CANONICAL_WEBVIEW_ENTRIES[65],
-        CampusWebViewFlow::HistoryMuseumBooking => &CANONICAL_WEBVIEW_ENTRIES[66],
-        CampusWebViewFlow::CampusGroupVisitBooking => &CANONICAL_WEBVIEW_ENTRIES[67],
-        CampusWebViewFlow::ThuIptv => &CANONICAL_WEBVIEW_ENTRIES[68],
-        CampusWebViewFlow::FinanceComprehensivePortal => &CANONICAL_WEBVIEW_ENTRIES[69],
-        CampusWebViewFlow::LabReagentManagement => &CANONICAL_WEBVIEW_ENTRIES[70],
-        CampusWebViewFlow::StateAssetsManagement => &CANONICAL_WEBVIEW_ENTRIES[71],
-        CampusWebViewFlow::PartyMemberManagement => &CANONICAL_WEBVIEW_ENTRIES[72],
-        CampusWebViewFlow::ThuSurveyPlatform => &CANONICAL_WEBVIEW_ENTRIES[73],
-        CampusWebViewFlow::PresidentMailbox => &CANONICAL_WEBVIEW_ENTRIES[74],
-        CampusWebViewFlow::BanshiServiceSearch => &CANONICAL_WEBVIEW_ENTRIES[75],
-        CampusWebViewFlow::PersonalInfoMaintenance => &CANONICAL_WEBVIEW_ENTRIES[76],
-        CampusWebViewFlow::AuthwebFullLoginLog => &CANONICAL_WEBVIEW_ENTRIES[77],
+        CampusWebViewFlow::MabeiSportsCompetition => &CANONICAL_WEBVIEW_ENTRIES[64],
+        CampusWebViewFlow::HistoryMuseumBooking => &CANONICAL_WEBVIEW_ENTRIES[65],
+        CampusWebViewFlow::CampusGroupVisitBooking => &CANONICAL_WEBVIEW_ENTRIES[66],
+        CampusWebViewFlow::ThuIptv => &CANONICAL_WEBVIEW_ENTRIES[67],
+        CampusWebViewFlow::FinanceComprehensivePortal => &CANONICAL_WEBVIEW_ENTRIES[68],
+        CampusWebViewFlow::LabReagentManagement => &CANONICAL_WEBVIEW_ENTRIES[69],
+        CampusWebViewFlow::StateAssetsManagement => &CANONICAL_WEBVIEW_ENTRIES[70],
+        CampusWebViewFlow::PartyMemberManagement => &CANONICAL_WEBVIEW_ENTRIES[71],
+        CampusWebViewFlow::ThuSurveyPlatform => &CANONICAL_WEBVIEW_ENTRIES[72],
+        CampusWebViewFlow::PresidentMailbox => &CANONICAL_WEBVIEW_ENTRIES[73],
+        CampusWebViewFlow::BanshiServiceSearch => &CANONICAL_WEBVIEW_ENTRIES[74],
+        CampusWebViewFlow::PersonalInfoMaintenance => &CANONICAL_WEBVIEW_ENTRIES[75],
+        CampusWebViewFlow::AuthwebFullLoginLog => &CANONICAL_WEBVIEW_ENTRIES[76],
     }
 }
 
@@ -1870,7 +1858,7 @@ mod webview_catalog_tests {
     #[test]
     fn every_high_risk_flow_has_a_unique_canonical_entry_and_valid_tsinghua_https_url() {
         assert_eq!(ALL_CAMPUS_WEBVIEW_FLOWS.len(), CANONICAL_WEBVIEW_ENTRIES.len());
-        assert_eq!(high_risk_webview_flows().len(), 78);
+        assert_eq!(high_risk_webview_flows().len(), 77);
         let mut keys = HashSet::new();
         for &flow in ALL_CAMPUS_WEBVIEW_FLOWS {
             let entry = canonical_webview_entry(flow);
@@ -2085,10 +2073,6 @@ mod webview_catalog_tests {
         assert_eq!(
             canonical_webview_url(CampusWebViewFlow::CampusCardAccessAuth),
             "https://thos.tsinghua.edu.cn/fp/visitService?service_id=10075733977296896"
-        );
-        assert_eq!(
-            canonical_webview_url(CampusWebViewFlow::InfoMeetingRoomBooking),
-            "https://info.tsinghua.edu.cn/f/info/hysyd_fg/hysyd_hysb/list"
         );
         assert_eq!(
             canonical_webview_url(CampusWebViewFlow::MabeiSportsCompetition),

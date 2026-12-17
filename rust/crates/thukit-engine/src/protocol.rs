@@ -39,7 +39,6 @@ pub enum ServiceSessionState {
 #[serde(rename_all = "snake_case")]
 pub enum CourseRole {
     Student,
-    Teacher,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

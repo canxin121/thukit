@@ -4399,6 +4399,7 @@ fn thos_compat_error(error: crate::error::Error) -> String {
         }
         crate::error::ErrorCode::CacheMiss => "网上服务大厅尚无可用缓存",
         crate::error::ErrorCode::NotAvailable => "网上服务大厅当前未开放该功能",
+        crate::error::ErrorCode::AudienceNotSupported => "当前账号身份不支持访问该接口",
         crate::error::ErrorCode::ServiceUnavailable
         | crate::error::ErrorCode::RateLimited
         | crate::error::ErrorCode::InvalidInput
@@ -5375,6 +5376,182 @@ impl CampusRuntime {
 
     pub(crate) fn resolved_academic_stage(&self) -> Option<AcademicStage> {
         self.stage_detected.then_some(self.stage)
+    }
+
+    /// Returns a pure, non-network snapshot of the current student's identity
+    /// classification (undergraduate / graduate / unknown) and its provenance.
+    pub fn student_identity_snapshot(&self) -> crate::capabilities::StudentIdentitySnapshot {
+        use crate::capabilities::{
+            StudentIdentitySnapshot, StudentKind, StudentKindSource,
+            infer_student_kind_from_id, infer_student_kind_from_identity_label,
+        };
+
+        let active_username = self
+            .coordinator
+            .registry()
+            .snapshot_for(ServiceId::Identity)
+            .user
+            .map(|u| u.username)
+            .or_else(|| {
+                self.resume_account_metadata
+                    .as_ref()
+                    .map(|m| m.username.clone())
+            });
+
+        let profile = match active_username.as_deref() {
+            Some(username) => self.cached_info_profile_for(username),
+            None => None,
+        };
+
+        let identity_type_label = profile
+            .and_then(|p| p.identity_type.as_deref())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
+
+        let mut student_id = profile
+            .map(|p| p.user_id.trim())
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
+
+        if let Some(label) = identity_type_label.as_deref() {
+            if let Some(kind) = infer_student_kind_from_identity_label(label) {
+                return StudentIdentitySnapshot {
+                    kind,
+                    source: StudentKindSource::InfoProfile,
+                    student_id,
+                    identity_type_label,
+                };
+            }
+        }
+
+        if let Some(id) = student_id.as_deref() {
+            if let Some(kind) = infer_student_kind_from_id(id) {
+                return StudentIdentitySnapshot {
+                    kind,
+                    source: StudentKindSource::StudentIdRule,
+                    student_id,
+                    identity_type_label,
+                };
+            }
+        }
+
+        if let Some(username) = active_username.as_deref() {
+            if let Some(kind) = infer_student_kind_from_id(username) {
+                if student_id.is_none() {
+                    student_id = Some(username.trim().to_owned());
+                }
+                return StudentIdentitySnapshot {
+                    kind,
+                    source: StudentKindSource::StudentIdRule,
+                    student_id,
+                    identity_type_label,
+                };
+            }
+        }
+
+        if self.stage_selection_explicit {
+            let kind = match self.stage {
+                AcademicStage::Undergraduate => StudentKind::Undergraduate,
+                AcademicStage::Graduate => StudentKind::Graduate,
+            };
+            return StudentIdentitySnapshot {
+                kind,
+                source: StudentKindSource::ExplicitOverride,
+                student_id,
+                identity_type_label,
+            };
+        }
+
+        if self.stage_detected || !self.stage_auto_detection {
+            let kind = match self.stage {
+                AcademicStage::Undergraduate => StudentKind::Undergraduate,
+                AcademicStage::Graduate => StudentKind::Graduate,
+            };
+            return StudentIdentitySnapshot {
+                kind,
+                source: if self.stage_detected {
+                    StudentKindSource::RegistrarProbe
+                } else {
+                    StudentKindSource::ExplicitOverride
+                },
+                student_id,
+                identity_type_label,
+            };
+        }
+
+        StudentIdentitySnapshot {
+            kind: StudentKind::Unknown,
+            source: StudentKindSource::Unknown,
+            student_id,
+            identity_type_label,
+        }
+    }
+
+    /// Resolves the student's identity classification; if currently `Unknown`,
+    /// attempts one INFO user-profile fetch before returning the snapshot.
+    pub async fn resolve_student_identity(
+        &mut self,
+    ) -> Result<crate::capabilities::StudentIdentitySnapshot, String> {
+        let current = self.student_identity_snapshot();
+        if current.kind != crate::capabilities::StudentKind::Unknown {
+            return Ok(current);
+        }
+        let _ = self.load_info_user_profile().await;
+        Ok(self.student_identity_snapshot())
+    }
+
+    /// Lists API and WebView flow capabilities evaluated against the current
+    /// resolved student identity, optionally filtered by `domain`.
+    pub fn api_capabilities(
+        &self,
+        domain: Option<&str>,
+    ) -> Vec<crate::capabilities::ApiCapabilityStatus> {
+        let kind = self.student_identity_snapshot().kind;
+        crate::capabilities::list_api_capabilities(kind, domain)
+    }
+
+    /// Checks availability of a single `api_id` for the current resolved student
+    /// identity.
+    pub fn check_api_availability(
+        &self,
+        api_id: &str,
+    ) -> crate::capabilities::ApiCapabilityStatus {
+        let kind = self.student_identity_snapshot().kind;
+        crate::capabilities::check_api_availability(api_id, kind)
+    }
+
+    /// Pre-flight audience guard: blocks calls only when the student's identity
+    /// is definitively known (`Undergraduate` or `Graduate`) and conflicts with
+    /// `required`, without issuing any HTTP request.
+    pub(crate) fn ensure_student_audience(
+        &self,
+        api_id: &'static str,
+        required: crate::capabilities::StudentAudience,
+    ) -> Result<(), String> {
+        use crate::capabilities::{StudentAudience, StudentKind};
+        let kind = self.student_identity_snapshot().kind;
+        let conflict = matches!(
+            (required, kind),
+            (StudentAudience::UndergraduateOnly, StudentKind::Graduate)
+                | (StudentAudience::GraduateOnly, StudentKind::Undergraduate)
+        );
+        if conflict {
+            return Err(crate::capabilities::format_audience_error(
+                api_id, required, kind,
+            ));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn last_error_is_audience_not_supported(&self) -> bool {
+        self.last_raw_error
+            .as_deref()
+            .is_some_and(|raw| raw.contains("audience_not_supported:"))
+            || self
+                .last_error
+                .as_deref()
+                .is_some_and(|msg| msg.contains("audience_not_supported:"))
     }
 
     /// A selected stage is sufficient to choose an account-scoped durable
@@ -9453,6 +9630,8 @@ impl CampusRuntime {
         term: String,
     ) -> Result<CampusExamReportDto, String> {
         crate::telemetry::observe("registrar", "fetch_exam_course", async {
+            self.ensure_student_audience("registrar_exam_course", crate::capabilities::StudentAudience::UndergraduateOnly)
+                .map_err(|err| self.record_error(err))?;
             let parsed_term = crate::registrar_client::RegistrarExamTerm::parse(term.trim())
                 .map_err(|_| String::from("学期格式无效，应为 YYYY-YYYY-P"))?;
             let query = crate::registrar_client::RegistrarExamCourseQuery::new(
@@ -12752,6 +12931,8 @@ impl CampusRuntime {
     /// value the caller could not get from the live service.
     pub async fn load_physical_exam_result(&mut self) -> Result<PhysicalExamResultDto, String> {
         crate::telemetry::observe("physical_exam", "load_physical_exam_result", async {
+            self.ensure_student_audience("physical_exam_result", crate::capabilities::StudentAudience::UndergraduateOnly)
+                .map_err(|err| self.record_error(err))?;
             self.allow_live_operation()?;
             let user = self.ensure_identity_user_for_live_read().await?;
             self.apply_reference_academic_stage(&user);
@@ -19317,6 +19498,8 @@ impl CampusRuntime {
         end: &str,
     ) -> Result<GraduateIncomeResultDto, String> {
         crate::telemetry::observe("graduate_income", "load_graduate_income_result", async {
+            self.ensure_student_audience("graduate_income_result", crate::capabilities::StudentAudience::GraduateOnly)
+                .map_err(|err| self.record_error(err))?;
             self.allow_live_operation()?;
             // The date range is a caller argument, so it is validated before
             // any session work: an invalid argument must not cost a handoff,
@@ -25269,6 +25452,9 @@ fn sanitize_public_diagnostic_error(error: &str) -> String {
 }
 
 fn public_error(error: String) -> String {
+    if error.contains("audience_not_supported:") {
+        return error;
+    }
     // Preserve the failed authentication stage at the presentation boundary.
     // Recovery bookkeeping continues to use the original closed reason code.
     let portal_message = match error.as_str() {
@@ -27454,6 +27640,10 @@ impl CampusRuntime {
             }
         }
 
+        // Snapshot the main cookie jar before probing discover.lib SSO so any
+        // cross-domain redirects or logout cookies cannot pollute the main
+        // WebVPN / CAS session.
+        let main_jar_snapshot = self.identity.transport().cookie_jar().snapshot_bytes().ok();
         let mut discovered_jwt: Option<String> = None;
         for entry in candidates {
             let discover_ref = discover_url.clone();
@@ -27481,6 +27671,9 @@ impl CampusRuntime {
             if discovered_jwt.is_some() {
                 break;
             }
+        }
+        if let Some(bytes) = main_jar_snapshot {
+            let _ = self.identity.transport().cookie_jar().restore_bytes(&bytes);
         }
 
         if let Some(jwt) = discovered_jwt {
@@ -27878,6 +28071,8 @@ impl CampusRuntime {
     /// Reads the graduate full curriculum plan live from the degree-program service.
     pub async fn load_graduate_full_plan(&mut self) -> Result<FullProgramResultDto, String> {
         crate::telemetry::observe("program", "load_graduate_full_plan", async {
+            self.ensure_student_audience("graduate_full_plan", crate::capabilities::StudentAudience::GraduateOnly)
+                .map_err(|err| self.record_error(err))?;
             self.allow_live_operation()?;
             let user = self.ensure_identity_user_for_live_read().await?;
             self.apply_reference_academic_stage(&user);
@@ -31241,6 +31436,8 @@ impl CampusRuntime {
         term: Option<String>,
     ) -> Result<CourseSelectionSelectedResultDto, String> {
         crate::telemetry::observe("course_selection", "load_course_selection_wish_list", async {
+            self.ensure_student_audience("course_selection_wish_list_json", crate::capabilities::StudentAudience::UndergraduateOnly)
+                .map_err(|err| self.record_error(err))?;
             self.allow_live_operation()?;
             let user = self.ensure_identity_user_for_live_read().await?;
             self.apply_reference_academic_stage(&user);

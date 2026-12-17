@@ -157,6 +157,9 @@ pub enum ErrorCode {
     NotAvailable,
     /// The requested operation is unsupported by this service or host.
     Unsupported,
+    /// The requested capability is restricted to a different student audience
+    /// (for example, an undergraduate-only or graduate-only API).
+    AudienceNotSupported,
     /// The local storage boundary is unavailable or could not be verified.
     StorageUnavailable,
     /// The operation was explicitly cancelled.
@@ -186,6 +189,7 @@ impl ErrorCode {
             Self::CacheMiss => "cache_miss",
             Self::NotAvailable => "not_available",
             Self::Unsupported => "unsupported",
+            Self::AudienceNotSupported => "audience_not_supported",
             Self::StorageUnavailable => "storage_unavailable",
             Self::Cancelled => "cancelled",
             Self::Internal => "internal",
@@ -251,3 +255,106 @@ impl fmt::Display for Error {
 }
 
 impl std::error::Error for Error {}
+
+/// Structured classification result derived from a string error message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClassifiedError {
+    pub code: ErrorCode,
+    pub retryable: bool,
+    pub message: String,
+}
+
+/// Parses an `"audience_not_supported:..."` error string into a non-retryable
+/// [`ClassifiedError`] while preserving its user-facing Chinese explanation.
+pub fn parse_audience_not_supported_error(raw: &str) -> Option<ClassifiedError> {
+    let idx = raw.find("audience_not_supported:")?;
+    let payload = &raw[idx..];
+    let friendly = payload
+        .splitn(5, ':')
+        .nth(4)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("当前账号身份不支持访问该接口");
+    Some(ClassifiedError {
+        code: ErrorCode::AudienceNotSupported,
+        retryable: false,
+        message: friendly.to_owned(),
+    })
+}
+
+/// Classifies a string error into a stable [`ErrorCode`], retryability flag,
+/// and user-facing message.
+///
+/// Audience-mismatch errors containing `"audience_not_supported:"` are matched
+/// with highest priority and mapped to [`ErrorCode::AudienceNotSupported`]
+/// (`retryable: false`).
+pub fn classify_error_message(raw: &str) -> ClassifiedError {
+    if let Some(classified) = parse_audience_not_supported_error(raw) {
+        return classified;
+    }
+
+    let trimmed = raw.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    let (code, retryable) = if lower.contains("session_expired") || lower.contains("login_expired")
+    {
+        (ErrorCode::SessionExpired, false)
+    } else if lower.contains("session_required") || lower.contains("login_required") {
+        (ErrorCode::SessionRequired, false)
+    } else if lower.contains("rate_limited") || lower.contains("too many requests") {
+        (ErrorCode::RateLimited, true)
+    } else if lower.contains("network_unavailable")
+        || lower.contains("timed out")
+        || lower.contains("timeout")
+    {
+        (ErrorCode::NetworkUnavailable, true)
+    } else if lower.contains("service_unavailable") {
+        (ErrorCode::ServiceUnavailable, true)
+    } else if lower.contains("not_available") {
+        (ErrorCode::NotAvailable, false)
+    } else if lower.contains("unsupported") {
+        (ErrorCode::Unsupported, false)
+    } else if lower.contains("invalid_input") {
+        (ErrorCode::InvalidInput, false)
+    } else {
+        (ErrorCode::Internal, false)
+    };
+
+    ClassifiedError {
+        code,
+        retryable,
+        message: trimmed.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn audience_not_supported_code_and_classification() {
+        assert_eq!(ErrorCode::AudienceNotSupported.as_str(), "audience_not_supported");
+
+        let raw = "audience_not_supported:physical_exam_result:undergraduate_only:graduate:当前账号为研究生，不支持访问仅限本科生的接口";
+        let classified = classify_error_message(raw);
+        assert_eq!(classified.code, ErrorCode::AudienceNotSupported);
+        assert!(!classified.retryable);
+        assert_eq!(
+            classified.message,
+            "当前账号为研究生，不支持访问仅限本科生的接口"
+        );
+
+        let wrapped = format!("adapter error: {raw}");
+        let classified_wrapped = classify_error_message(&wrapped);
+        assert_eq!(classified_wrapped.code, ErrorCode::AudienceNotSupported);
+        assert!(!classified_wrapped.retryable);
+        assert_eq!(
+            classified_wrapped.message,
+            "当前账号为研究生，不支持访问仅限本科生的接口"
+        );
+
+        let fallback = classify_error_message("audience_not_supported:foo:undergraduate_only:graduate");
+        assert_eq!(fallback.code, ErrorCode::AudienceNotSupported);
+        assert!(!fallback.retryable);
+        assert_eq!(fallback.message, "当前账号身份不支持访问该接口");
+    }
+}

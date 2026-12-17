@@ -11,11 +11,11 @@ use crate::{
     info_events::{
         EVENTS_ADD_FAVORITE_PREFIX, EVENTS_ADD_LIKE_PREFIX, EVENTS_ADD_SUBSCRIBE_PATH,
         EVENTS_DEL_FAVORITE_PREFIX, EVENTS_DEL_LIKE_PREFIX,
-        EVENTS_DEL_SUBSCRIBE_PREFIX, EVENTS_DETAIL_PATH, EVENTS_MODULE_ID, EVENTS_SEARCH_PATH,
+        EVENTS_DEL_SUBSCRIBE_PREFIX, EVENTS_DETAIL_PATH, EVENTS_MODULE_ID,
         EVENTS_SUBSCRIBE_RULES_PATH, InfoEventCategoryOption, InfoEventDepartmentOption,
         InfoEventDetail, InfoEventItem, InfoEventMonthDay, InfoEventPage,
         InfoEventSubscriptionRule, InfoEventWriteResult, build_event_subscription_dygz,
-        build_events_search_payload, export_event_to_ics, parse_event_detail_html, parse_event_subscription_rules,
+        export_event_to_ics, parse_event_detail_html, parse_event_subscription_rules,
         parse_event_write_result, parse_events_page,
     },
     info_extras_read::{
@@ -33,25 +33,25 @@ use crate::{
     info_portal_apps::{
         DepartmentGuideUnit, DepartmentPhoneEntry, DepartmentServiceItem,
         PORTAL_APP_ALL_STUDENT_PATH, PORTAL_APP_FILTERS_PATH, PORTAL_APP_LIST_PATH,
-        PORTAL_APP_SEARCH_PATH, PORTAL_APP_SELF_FAVORITES_PATH, PORTAL_APP_SUGGEST_PATH,
+        PORTAL_APP_SELF_FAVORITES_PATH, PORTAL_APP_SUGGEST_PATH,
         PORTAL_SEARCH_SUGGEST_HISTORY_PATH, PORTAL_SEARCH_TAG_SUGGEST_PATH,
         PORTAL_SEARCH_TYPE_SUM_PATH, PORTAL_SEARCH_UNIFIED_PATH, PortalAppCategoryGroup,
         PortalAppEntry, PortalAppFilters, PortalSearchSuggestions, PortalUnifiedSearchCounts,
         PortalUnifiedSearchPage, build_add_favorite_path, build_add_like_path,
-        build_app_list_query_json, build_app_search_payload, build_del_favorite_path,
+        build_app_list_query_json, build_del_favorite_path,
         build_del_like_path, parse_portal_app_filters,
         parse_portal_apps_grouped, parse_portal_apps_list, parse_portal_write_result,
         parse_search_suggestions, parse_self_favorite_app_ids, parse_tag_suggestions,
         parse_unified_search_counts, parse_unified_search_page,
     },
     info_service_hall::{
-        InfoPortalAppDescription, InfoPortalFilterTree, InfoPortalSearchHistory,
+        InfoPortalFilterTree, InfoPortalSearchHistory,
         InfoServiceHallCount, InfoServiceHallInitCodes, InfoServiceHallItem, InfoServiceHallPage,
-        InfoServiceHallQuery, PORTAL_APP_DESCRIPTION_PATH, PORTAL_APP_FILTER_TREE_PATH,
+        InfoServiceHallQuery, PORTAL_APP_FILTER_TREE_PATH,
         PORTAL_SEARCH_HISTORY_PATH, SERVICE_HALL_COMMON_LIST_PATH, SERVICE_HALL_COUNT_PATH,
         SERVICE_HALL_FAVORITES_LIST_PATH, SERVICE_HALL_INIT_CODE_PATH, SERVICE_HALL_LIST_PATH,
-        build_app_description_query, build_filter_tree_query, build_service_list_form,
-        parse_portal_app_description, parse_portal_filter_tree, parse_portal_search_history,
+        build_filter_tree_query, build_service_list_form,
+        parse_portal_filter_tree, parse_portal_search_history,
         parse_service_count, parse_service_init_codes, parse_service_items_list,
         parse_service_list,
     },
@@ -818,23 +818,6 @@ impl CampusRuntime {
             .map_err(|err| self.record_error(format!("events parse: {err}")))
     }
 
-    /// Searches campus events via the Elasticsearch-backed `getHdrcSearchPageList`
-    /// endpoint.
-    pub async fn search_info_events(
-        &mut self,
-        keyword: &str,
-        scope: &str,
-        page: u32,
-    ) -> Result<InfoEventPage, String> {
-        let payload = build_events_search_payload(keyword, scope, page)
-            .map_err(|err| self.record_error(format!("events search payload: {err}")))?;
-        let body = self
-            .info_post_json("info_events_search", EVENTS_SEARCH_PATH, &payload)
-            .await?;
-        parse_events_page(&body)
-            .map_err(|err| self.record_error(format!("events search parse: {err}")))
-    }
-
     /// Loads event category and department filter options.
     pub async fn load_info_event_filters(
         &mut self,
@@ -1097,25 +1080,6 @@ impl CampusRuntime {
             .await?;
         parse_portal_apps_grouped(&body)
             .map_err(|err| self.record_error(format!("portal apps all: {err}")))
-    }
-
-    /// Searches portal apps by keyword.
-    pub async fn search_info_portal_apps(
-        &mut self,
-        keyword: &str,
-        page: u32,
-    ) -> Result<Vec<PortalAppEntry>, String> {
-        let form_owned = build_app_search_payload(keyword, page)
-            .map_err(|err| self.record_error(format!("portal apps search payload: {err}")))?;
-        let form_refs: Vec<(&str, &str)> = form_owned
-            .iter()
-            .map(|(k, v)| (k.as_str(), v.as_str()))
-            .collect();
-        let body = self
-            .info_post_form("info_portal_apps_search", PORTAL_APP_SEARCH_PATH, &form_refs, &[])
-            .await?;
-        parse_portal_apps_list(&body)
-            .map_err(|err| self.record_error(format!("portal apps search parse: {err}")))
     }
 
     /// Adds or removes a portal app favorite (single-shot write, no retries).
@@ -1453,6 +1417,8 @@ impl CampusRuntime {
     pub async fn load_graduate_progress_overview(
         &mut self,
     ) -> Result<GraduateProgressOverview, String> {
+        self.ensure_student_audience("graduate_progress_overview_json", crate::capabilities::StudentAudience::GraduateOnly)
+            .map_err(|err| self.record_error(err))?;
         let body = self
             .zhjw_get_page("zhjw_graduate_progress", ZHJW_GRAD_PROGRESS_PATH)
             .await?;
@@ -1466,6 +1432,8 @@ impl CampusRuntime {
         &mut self,
         kind: &str,
     ) -> Result<Vec<SelfPrintApplication>, String> {
+        self.ensure_student_audience("self_print_applications_json", crate::capabilities::StudentAudience::GraduateOnly)
+            .map_err(|err| self.record_error(err))?;
         let normalized = kind.trim().to_ascii_lowercase();
         let (path, canonical_kind) = match normalized.as_str() {
             "transcript" | "cjd" => (ZHJW_SELF_PRINT_TRANSCRIPT_JSON_PATH, "transcript"),
@@ -1553,6 +1521,8 @@ impl CampusRuntime {
         &mut self,
         sqid: &str,
     ) -> Result<Vec<u8>, String> {
+        self.ensure_student_audience("download_self_print_transcript_pdf", crate::capabilities::StudentAudience::GraduateOnly)
+            .map_err(|err| self.record_error(err))?;
         let path = self_print_pdf_download_path(sqid)
             .map_err(|err| self.record_error(format!("self-print pdf path: {err}")))?;
         let bytes = self
@@ -1572,6 +1542,8 @@ impl CampusRuntime {
     pub async fn load_graduate_english_transcript(
         &mut self,
     ) -> Result<RegistrarGradeReport, String> {
+        self.ensure_student_audience("graduate_english_transcript_json", crate::capabilities::StudentAudience::GraduateOnly)
+            .map_err(|err| self.record_error(err))?;
         let body = self
             .zhjw_get_page(
                 "zhjw_graduate_english_transcript",
@@ -1756,28 +1728,6 @@ impl CampusRuntime {
             .map_err(|err| self.record_error(format!("info service hall favorites list: {err}")))
     }
 
-    /// Loads the description for a portal application (`getYyfwjs?yyfwid=...`).
-    pub async fn load_info_portal_app_description(
-        &mut self,
-        yyfw_id: &str,
-    ) -> Result<InfoPortalAppDescription, String> {
-        let query_owned = build_app_description_query(yyfw_id)
-            .map_err(|err| self.record_error(format!("info portal app description query: {err}")))?;
-        let query_refs: Vec<(&str, &str)> = query_owned
-            .iter()
-            .map(|(k, v)| (k.as_str(), v.as_str()))
-            .collect();
-        let body = self
-            .info_get_page(
-                "info_portal_app_description",
-                PORTAL_APP_DESCRIPTION_PATH,
-                &query_refs,
-            )
-            .await?;
-        parse_portal_app_description(yyfw_id, &body)
-            .map_err(|err| self.record_error(format!("info portal app description: {err}")))
-    }
-
     /// Loads the user's recent portal search history (`getSearchData`).
     pub async fn load_info_portal_search_history(
         &mut self,
@@ -1892,21 +1842,6 @@ impl CampusRuntime {
         crate::info_news::fetch_news_banner(adapter, &self.coordinator, lmid)
             .await
             .map_err(|err| self.record_error(format!("info news banner: {err}")))
-    }
-
-    pub async fn load_info_recent_news(
-        &mut self,
-        o_type: &str,
-        page: u32,
-        page_size: u32,
-    ) -> Result<crate::info_news::NewsPage, String> {
-        self.ensure_info_portal_session().await?;
-        let Some(adapter) = self.info_adapter.as_ref() else {
-            return Err(self.record_error("INFO 服务会话尚未建立"));
-        };
-        crate::info_news::fetch_recent_news(adapter, &self.coordinator, o_type, page, page_size)
-            .await
-            .map_err(|err| self.record_error(format!("info recent news: {err}")))
     }
 
     pub async fn load_info_news_media(
@@ -2026,16 +1961,6 @@ impl CampusRuntime {
         crate::info_portal_apps::fetch_dept_hot_apps(adapter, &self.coordinator, dwnm)
             .await
             .map_err(|err| self.record_error(format!("info dept hot apps: {err}")))
-    }
-
-    pub async fn load_info_self_liked_apps(&mut self) -> Result<Vec<String>, String> {
-        self.ensure_info_portal_session().await?;
-        let Some(adapter) = self.info_adapter.as_ref() else {
-            return Err(self.record_error("INFO 服务会话尚未建立"));
-        };
-        crate::info_portal_apps::fetch_self_liked_apps(adapter, &self.coordinator)
-            .await
-            .map_err(|err| self.record_error(format!("info self liked apps: {err}")))
     }
 
     pub async fn record_info_search_history(
@@ -2213,6 +2138,8 @@ impl CampusRuntime {
     pub async fn load_all_completed_grades(
         &mut self,
     ) -> Result<crate::info_extras_read::CompletedGradesReport, String> {
+        self.ensure_student_audience("info_all_completed_grades_json", crate::capabilities::StudentAudience::GraduateOnly)
+            .map_err(|err| self.record_error(err))?;
         let base_url = self.ensure_zhjw_base_url().await?;
         let transport = self.identity.transport().clone();
         crate::info_extras_read::fetch_all_completed_grades(&transport, &base_url)
@@ -2223,6 +2150,8 @@ impl CampusRuntime {
     pub async fn load_student_status_info(
         &mut self,
     ) -> Result<crate::info_extras_read::StudentStatusInfo, String> {
+        self.ensure_student_audience("info_student_status_info_json", crate::capabilities::StudentAudience::GraduateOnly)
+            .map_err(|err| self.record_error(err))?;
         let base_url = self.ensure_zhjw_base_url().await?;
         let transport = self.identity.transport().clone();
         crate::info_extras_read::fetch_student_status_info(&transport, &base_url)
@@ -2233,6 +2162,8 @@ impl CampusRuntime {
     pub async fn load_student_photo_bytes(
         &mut self,
     ) -> Result<crate::info_extras_read::StudentPhotoBytes, String> {
+        self.ensure_student_audience("info_student_photo_bytes", crate::capabilities::StudentAudience::GraduateOnly)
+            .map_err(|err| self.record_error(err))?;
         let base_url = self.ensure_zhjw_base_url().await?;
         let transport = self.identity.transport().clone();
         crate::info_extras_read::fetch_student_photo_bytes(&transport, &base_url)
@@ -2243,6 +2174,8 @@ impl CampusRuntime {
     pub async fn load_open_office_hours(
         &mut self,
     ) -> Result<crate::info_extras_read::OpenOfficeHoursPage, String> {
+        self.ensure_student_audience("info_open_office_hours_json", crate::capabilities::StudentAudience::UndergraduateOnly)
+            .map_err(|err| self.record_error(err))?;
         let base_url = self.ensure_zhjw_base_url().await?;
         let transport = self.identity.transport().clone();
         crate::info_extras_read::fetch_open_office_hours(&transport, &base_url)
@@ -2253,6 +2186,8 @@ impl CampusRuntime {
     pub async fn load_cet_ticket_info(
         &mut self,
     ) -> Result<crate::info_extras_read::CetTicketInfo, String> {
+        self.ensure_student_audience("info_cet_ticket_info_json", crate::capabilities::StudentAudience::UndergraduateOnly)
+            .map_err(|err| self.record_error(err))?;
         let base_url = self.ensure_zhjw_base_url().await?;
         let transport = self.identity.transport().clone();
         crate::info_extras_read::fetch_cet_ticket_info(&transport, &base_url)
@@ -2263,6 +2198,8 @@ impl CampusRuntime {
     pub async fn load_major_training_plan(
         &mut self,
     ) -> Result<crate::info_extras_read::MajorTrainingPlan, String> {
+        self.ensure_student_audience("info_major_training_plan_json", crate::capabilities::StudentAudience::GraduateOnly)
+            .map_err(|err| self.record_error(err))?;
         let base_url = self.ensure_zhjw_base_url().await?;
         let transport = self.identity.transport().clone();
         crate::info_extras_read::fetch_major_training_plan(&transport, &base_url)
@@ -2273,6 +2210,8 @@ impl CampusRuntime {
     pub async fn load_thesis_review_status(
         &mut self,
     ) -> Result<crate::info_extras_read::ThesisReviewStatus, String> {
+        self.ensure_student_audience("info_thesis_review_status_json", crate::capabilities::StudentAudience::GraduateOnly)
+            .map_err(|err| self.record_error(err))?;
         let base_url = self.ensure_zhjw_base_url().await?;
         let transport = self.identity.transport().clone();
         crate::info_extras_read::fetch_thesis_review_status(&transport, &base_url)
@@ -2283,6 +2222,8 @@ impl CampusRuntime {
     pub async fn load_thesis_defense_info(
         &mut self,
     ) -> Result<crate::info_extras_read::ThesisDefenseInfo, String> {
+        self.ensure_student_audience("info_thesis_defense_info_json", crate::capabilities::StudentAudience::GraduateOnly)
+            .map_err(|err| self.record_error(err))?;
         let base_url = self.ensure_zhjw_base_url().await?;
         let transport = self.identity.transport().clone();
         crate::info_extras_read::fetch_thesis_defense_info(&transport, &base_url)
@@ -2293,6 +2234,8 @@ impl CampusRuntime {
     pub async fn load_graduation_pre_apply_status(
         &mut self,
     ) -> Result<crate::info_extras_read::GraduationPreApplyStatus, String> {
+        self.ensure_student_audience("info_graduation_pre_apply_status_json", crate::capabilities::StudentAudience::GraduateOnly)
+            .map_err(|err| self.record_error(err))?;
         let base_url = self.ensure_zhjw_base_url().await?;
         let transport = self.identity.transport().clone();
         crate::info_extras_read::fetch_graduation_pre_apply_status(&transport, &base_url)
@@ -2313,6 +2256,8 @@ impl CampusRuntime {
     pub async fn load_degree_application_checklist(
         &mut self,
     ) -> Result<crate::info_extras_read::DegreeApplicationChecklist, String> {
+        self.ensure_student_audience("info_degree_application_checklist_json", crate::capabilities::StudentAudience::GraduateOnly)
+            .map_err(|err| self.record_error(err))?;
         let base_url = self.ensure_zhjw_base_url().await?;
         let transport = self.identity.transport().clone();
         crate::info_extras_read::fetch_degree_application_checklist(&transport, &base_url)
@@ -2834,6 +2779,8 @@ impl CampusRuntime {
     pub async fn load_graduate_income_summary(
         &mut self,
     ) -> Result<crate::bank_read::GraduateIncomeSummary, String> {
+        self.ensure_student_audience("bank_graduate_income_summary_json", crate::capabilities::StudentAudience::GraduateOnly)
+            .map_err(|err| self.record_error(err))?;
         self.allow_live_operation()?;
         let user = self.ensure_identity_user_for_live_read().await?;
         self.ensure_graduate_income_reader_session(&user).await?;
@@ -3031,34 +2978,13 @@ impl CampusRuntime {
 
     // --- info_meeting_room_read (INFO 会议室只读) ---
 
-    pub async fn load_info_meeting_rooms(
-        &mut self,
-    ) -> Result<crate::info_meeting_room_read::InfoMeetingRoomList, String> {
-        self.load_info_meeting_rooms_with_query(&[]).await
-    }
-
-    pub async fn load_info_meeting_rooms_with_query(
-        &mut self,
-        query: &[(&str, &str)],
-    ) -> Result<crate::info_meeting_room_read::InfoMeetingRoomList, String> {
-        self.ensure_info_portal_session().await?;
-        let Some(adapter) = self.info_adapter.as_ref() else {
-            return Err(self.record_error("INFO 服务会话尚未建立"));
-        };
-        crate::info_meeting_room_read::fetch_info_meeting_rooms_with_query(
-            adapter.client(),
-            adapter.transport(),
-            query,
-        )
-        .await
-        .map_err(|err| self.record_error(format!("info meeting rooms: {err}")))
-    }
-
     // --- program_read (研究生个人培养计划课程清单) ---
 
     pub async fn load_graduate_personal_plan(
         &mut self,
     ) -> Result<crate::program_read::GraduatePersonalPlan, String> {
+        self.ensure_student_audience("info_graduate_personal_plan_json", crate::capabilities::StudentAudience::GraduateOnly)
+            .map_err(|err| self.record_error(err))?;
         let base_url = self.ensure_zhjw_base_url().await?;
         let transport = self.identity.transport().clone();
         crate::program_read::fetch_graduate_personal_plan(transport, base_url)
@@ -3483,18 +3409,6 @@ impl CampusRuntime {
             .map_err(|err| self.record_error(format!("info subscribe columns by dept: {err}")))
     }
 
-    pub async fn load_info_today_office_notices(
-        &mut self,
-    ) -> Result<Vec<crate::info_news::NewsTodayOfficeNotice>, String> {
-        self.ensure_info_portal_session().await?;
-        let Some(adapter) = self.info_adapter.as_ref() else {
-            return Err(self.record_error("INFO 服务会话尚未建立"));
-        };
-        crate::info_news::fetch_today_office_notices(adapter, &self.coordinator)
-            .await
-            .map_err(|err| self.record_error(format!("info today office notices: {err}")))
-    }
-
     pub async fn submit_info_ai_translate_feedback(
         &mut self,
         ywid: &str,
@@ -3586,96 +3500,6 @@ impl CampusRuntime {
         crate::info_workbench::fetch_search_all_sum_size(adapter, &self.coordinator, query)
             .await
             .map_err(|err| self.record_error(format!("info search all sum size: {err}")))
-    }
-
-    pub async fn load_info_search_facets_xnzx_types(
-        &mut self,
-        query: &crate::info_workbench::InfoSearchQuery,
-    ) -> Result<Vec<crate::info_workbench::InfoSearchFacetBucket>, String> {
-        self.ensure_info_portal_session().await?;
-        let Some(adapter) = self.info_adapter.as_ref() else {
-            return Err(self.record_error("INFO 服务会话尚未建立"));
-        };
-        crate::info_workbench::fetch_search_xnzx_type_facets(adapter, &self.coordinator, query)
-            .await
-            .map_err(|err| self.record_error(format!("info search xnzx type facets: {err}")))
-    }
-
-    pub async fn load_info_search_facets_xnzx_departments(
-        &mut self,
-        query: &crate::info_workbench::InfoSearchQuery,
-    ) -> Result<Vec<crate::info_workbench::InfoSearchFacetBucket>, String> {
-        self.ensure_info_portal_session().await?;
-        let Some(adapter) = self.info_adapter.as_ref() else {
-            return Err(self.record_error("INFO 服务会话尚未建立"));
-        };
-        crate::info_workbench::fetch_search_xnzx_department_facets(
-            adapter,
-            &self.coordinator,
-            query,
-        )
-        .await
-        .map_err(|err| self.record_error(format!("info search xnzx dept facets: {err}")))
-    }
-
-    pub async fn load_info_search_facets_hdrc_types(
-        &mut self,
-        query: &crate::info_workbench::InfoSearchQuery,
-    ) -> Result<Vec<crate::info_workbench::InfoSearchFacetBucket>, String> {
-        self.ensure_info_portal_session().await?;
-        let Some(adapter) = self.info_adapter.as_ref() else {
-            return Err(self.record_error("INFO 服务会话尚未建立"));
-        };
-        crate::info_workbench::fetch_search_hdrc_type_facets(adapter, &self.coordinator, query)
-            .await
-            .map_err(|err| self.record_error(format!("info search hdrc type facets: {err}")))
-    }
-
-    pub async fn load_info_search_facets_hdrc_departments(
-        &mut self,
-        query: &crate::info_workbench::InfoSearchQuery,
-    ) -> Result<Vec<crate::info_workbench::InfoSearchFacetBucket>, String> {
-        self.ensure_info_portal_session().await?;
-        let Some(adapter) = self.info_adapter.as_ref() else {
-            return Err(self.record_error("INFO 服务会话尚未建立"));
-        };
-        crate::info_workbench::fetch_search_hdrc_department_facets(
-            adapter,
-            &self.coordinator,
-            query,
-        )
-        .await
-        .map_err(|err| self.record_error(format!("info search hdrc dept facets: {err}")))
-    }
-
-    pub async fn load_info_search_facets_yyfw_types(
-        &mut self,
-        query: &crate::info_workbench::InfoSearchQuery,
-    ) -> Result<Vec<crate::info_workbench::InfoSearchFacetBucket>, String> {
-        self.ensure_info_portal_session().await?;
-        let Some(adapter) = self.info_adapter.as_ref() else {
-            return Err(self.record_error("INFO 服务会话尚未建立"));
-        };
-        crate::info_workbench::fetch_search_yyfw_type_facets(adapter, &self.coordinator, query)
-            .await
-            .map_err(|err| self.record_error(format!("info search yyfw type facets: {err}")))
-    }
-
-    pub async fn load_info_search_facets_yyfw_departments(
-        &mut self,
-        query: &crate::info_workbench::InfoSearchQuery,
-    ) -> Result<Vec<crate::info_workbench::InfoSearchFacetBucket>, String> {
-        self.ensure_info_portal_session().await?;
-        let Some(adapter) = self.info_adapter.as_ref() else {
-            return Err(self.record_error("INFO 服务会话尚未建立"));
-        };
-        crate::info_workbench::fetch_search_yyfw_department_facets(
-            adapter,
-            &self.coordinator,
-            query,
-        )
-        .await
-        .map_err(|err| self.record_error(format!("info search yyfw dept facets: {err}")))
     }
 
     pub async fn load_info_search_facets_personal_types(

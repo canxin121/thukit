@@ -37,9 +37,6 @@ pub const PORTAL_APP_LIST_PATH: &str = "/b/yyfw/vyyfwxx/info/portal_fg/common/ge
 pub const PORTAL_APP_SUGGEST_PATH: &str =
     "/b/yyfw/vyyfwxx/info/portal_fg/common/getSuggestAppList";
 
-/// Portal app keyword search endpoint.
-pub const PORTAL_APP_SEARCH_PATH: &str = "/b/yyfw/vyyfwxx/info/portal_fg/teacher/getSearchYyfw";
-
 /// Current user's favorited/focused apps endpoint.
 pub const PORTAL_APP_SELF_FAVORITES_PATH: &str =
     "/b/yyfw/vyyfwxx/info/portal_fg/teacher/querySelfFocuseAppList";
@@ -55,10 +52,6 @@ pub const PORTAL_APP_HOT_LIST_PATH: &str =
 /// Department-scoped hot/popular apps endpoint.
 pub const PORTAL_APP_DEPT_HOT_LIST_PATH: &str =
     "/b/yyfw/vyyfwxx/info/portal_fg/common/getBmHotAppList";
-
-/// Current user's liked apps endpoint.
-pub const PORTAL_APP_SELF_LIKED_PATH: &str =
-    "/b/yyfw/vyyfwxx/info/portal_fg/teacher/querySelfLikeAppList";
 
 /// Record a user search keyword into portal search history.
 pub const PORTAL_SEARCH_HISTORY_ADD_PATH: &str =
@@ -132,9 +125,6 @@ pub const PORTAL_APP_MENU_LIST_PATH: &str =
 
 /// Default hot-app audience type (`tjlxm`) for students.
 pub const PORTAL_HOT_APP_TYPE_STUDENT: &str = "11";
-
-/// Hot-app audience type (`tjlxm`) for faculty/staff.
-pub const PORTAL_HOT_APP_TYPE_STAFF: &str = "10";
 
 /// Default preset sort order for `getAppList`.
 pub const PORTAL_APP_ORDER_DEFAULT: &str = "yuzhipaixu";
@@ -641,43 +631,6 @@ fn validate_app_list_order(order: Option<&str>) -> Result<&'static str, InfoPort
     }
 }
 
-/// Builds the form/query key-value payload for [`PORTAL_APP_SEARCH_PATH`].
-pub fn build_app_search_payload(
-    keyword: &str,
-    page: u32,
-) -> Result<Vec<(String, String)>, InfoPortalAppsError> {
-    let trimmed = keyword.trim();
-    if trimmed.is_empty() {
-        return Err(InfoPortalAppsError::InvalidInput {
-            field: "keyword",
-            detail: "keyword must not be empty",
-        });
-    }
-    if trimmed.chars().count() > MAX_KEYWORD_CHARS {
-        return Err(InfoPortalAppsError::InvalidInput {
-            field: "keyword",
-            detail: "keyword exceeds maximum length",
-        });
-    }
-    if trimmed.chars().any(char::is_control) {
-        return Err(InfoPortalAppsError::InvalidInput {
-            field: "keyword",
-            detail: "keyword contains control characters",
-        });
-    }
-    if page == 0 {
-        return Err(InfoPortalAppsError::InvalidInput {
-            field: "page",
-            detail: "page must be at least 1",
-        });
-    }
-
-    Ok(vec![
-        ("keyword".to_owned(), trimmed.to_owned()),
-        ("currentPage".to_owned(), page.to_string()),
-    ])
-}
-
 /// Builds the JSON search payload for [`PORTAL_SEARCH_UNIFIED_PATH`]
 /// (`/b/all/search/info/all/common/getXnzxAndHdrcPageList`).
 pub fn build_unified_search_payload(
@@ -867,8 +820,8 @@ pub fn parse_portal_apps_grouped(
     }
 }
 
-/// Parses a flat list of applications from [`PORTAL_APP_LIST_PATH`],
-/// [`PORTAL_APP_SUGGEST_PATH`], or [`PORTAL_APP_SEARCH_PATH`].
+/// Parses a flat list of applications from [`PORTAL_APP_LIST_PATH`] or
+/// [`PORTAL_APP_SUGGEST_PATH`].
 pub fn parse_portal_apps_list(body: &str) -> Result<Vec<PortalAppEntry>, InfoPortalAppsError> {
     const CONTEXT: &str = "portal_apps_list";
     let root = match parse_info_json_payload(body, CONTEXT) {
@@ -2650,55 +2603,6 @@ pub fn build_record_search_history_form(
     ])
 }
 
-/// Parses the authenticated user's liked app IDs from
-/// [`PORTAL_APP_SELF_LIKED_PATH`].
-pub fn parse_self_liked_app_ids(body: &str) -> Result<Vec<String>, InfoPortalAppsError> {
-    const CONTEXT: &str = "self_liked_app_ids";
-    let root = parse_info_json_payload(body, CONTEXT)?;
-    let arr = extract_array_from_value(
-        &root,
-        CONTEXT,
-        &[
-            "dataList",
-            "resultList",
-            "resultsList",
-            "appList",
-            "yyfwList",
-            "list",
-            "rows",
-            "data",
-        ],
-    )?;
-
-    let mut ids = Vec::with_capacity(arr.len());
-    let mut seen = HashSet::new();
-    for item in arr {
-        let id = match item {
-            Value::String(raw) => {
-                let cleaned = clean_text(raw);
-                if cleaned.is_empty() {
-                    return Err(malformed(CONTEXT, "empty liked app id"));
-                }
-                cleaned
-            }
-            Value::Number(num) => num.to_string(),
-            Value::Object(map) => {
-                required_string_field(map, &["yyfwid", "yyfwId", "appId", "id"], CONTEXT, "yyfwid")?
-            }
-            _ => {
-                return Err(malformed(
-                    CONTEXT,
-                    "liked app entry must be an ID string or app object",
-                ));
-            }
-        };
-        if seen.insert(id.clone()) {
-            ids.push(id);
-        }
-    }
-    Ok(ids)
-}
-
 /// Fetches personalized recommended apps via
 /// `/b/yyfw/vyyfwxx/info/portal_fg/teacher/recommendMeApp`.
 pub async fn fetch_recommended_apps(
@@ -2778,21 +2682,6 @@ pub async fn fetch_dept_hot_apps_with_type(
             message: err.to_string(),
         })?;
     parse_portal_apps_list(&body)
-}
-
-/// Fetches the authenticated user's liked app IDs via
-/// `/b/yyfw/vyyfwxx/info/portal_fg/teacher/querySelfLikeAppList`.
-pub async fn fetch_self_liked_apps(
-    session: &InfoSessionAdapter,
-    coordinator: &SessionCoordinator,
-) -> Result<Vec<String>, InfoPortalAppsError> {
-    let body = session
-        .post_portal_form(coordinator, PORTAL_APP_SELF_LIKED_PATH, &[], &[])
-        .await
-        .map_err(|err| InfoPortalAppsError::Session {
-            message: err.to_string(),
-        })?;
-    parse_self_liked_app_ids(&body)
 }
 
 /// Records a user search keyword into portal search history via
@@ -3543,10 +3432,6 @@ mod tests {
             "/b/yyfw/vyyfwxx/info/portal_fg/common/getSuggestAppList"
         );
         assert_eq!(
-            PORTAL_APP_SEARCH_PATH,
-            "/b/yyfw/vyyfwxx/info/portal_fg/teacher/getSearchYyfw"
-        );
-        assert_eq!(
             PORTAL_APP_SELF_FAVORITES_PATH,
             "/b/yyfw/vyyfwxx/info/portal_fg/teacher/querySelfFocuseAppList"
         );
@@ -4008,22 +3893,6 @@ mod tests {
             })
         ));
 
-        let payload = build_app_search_payload(" 校园卡 ", 1).expect("search payload");
-        assert_eq!(
-            payload,
-            vec![
-                ("keyword".to_owned(), "校园卡".to_owned()),
-                ("currentPage".to_owned(), "1".to_owned()),
-            ]
-        );
-        assert!(matches!(
-            build_app_search_payload("   ", 1),
-            Err(InfoPortalAppsError::InvalidInput {
-                field: "keyword",
-                ..
-            })
-        ));
-
         assert_eq!(
             build_add_favorite_path("APP_1").expect("fav path"),
             "/b/info/gxfw_fg/common/addFavorite/YYFW/APP_1"
@@ -4154,20 +4023,6 @@ mod tests {
     }
 
     #[test]
-    fn parses_self_liked_app_ids_strings_and_objects() {
-        let body = r#"{
-            "result": "success",
-            "object": [
-                "APP-1",
-                {"yyfwid": "APP-2", "yyfwmc": "选课系统"},
-                "APP-1"
-            ]
-        }"#;
-        let ids = parse_self_liked_app_ids(body).expect("liked app ids");
-        assert_eq!(ids, vec!["APP-1".to_owned(), "APP-2".to_owned()]);
-    }
-
-    #[test]
     fn parses_recommended_and_hot_apps_lists() {
         let body = r#"{
             "result": "success",
@@ -4237,9 +4092,6 @@ mod tests {
     fn builds_hot_apps_and_dept_hot_apps_forms_with_tjlxm() {
         let student_hot = build_hot_apps_form(PORTAL_HOT_APP_TYPE_STUDENT).expect("student hot");
         assert_eq!(student_hot, vec![("tjlxm".to_owned(), "11".to_owned())]);
-
-        let staff_hot = build_hot_apps_form(PORTAL_HOT_APP_TYPE_STAFF).expect("staff hot");
-        assert_eq!(staff_hot, vec![("tjlxm".to_owned(), "10".to_owned())]);
         assert!(build_hot_apps_form("").is_err());
 
         let dept_default = build_dept_hot_apps_form("0101").expect("dept default");
@@ -4251,10 +4103,6 @@ mod tests {
                 ("tjlxm".to_owned(), "11".to_owned()),
             ]
         );
-
-        let dept_staff =
-            build_dept_hot_apps_form_with_type("0101", PORTAL_HOT_APP_TYPE_STAFF).expect("staff");
-        assert_eq!(dept_staff[2], ("tjlxm".to_owned(), "10".to_owned()));
     }
 
     #[test]

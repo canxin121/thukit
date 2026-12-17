@@ -32,11 +32,6 @@ pub const DEPARTMENT_SIDEBAR_LINKS_PATH: &str = "/b/xxfb_fg/bmsymbb/getZyHref";
 /// Department portal banner/carousel rotation items endpoint (`POST` with `lmid`).
 pub const DEPARTMENT_ROTATIONS_PATH: &str = "/b/xxfb_fg/bmsymbb/department/rotationList";
 
-/// Legacy department portal column list endpoint (`GET ?dwh={dwh}`).
-/// Note: returns HTTP 403 for standard student/faculty accounts; use
-/// [`DEPARTMENT_TEMPLATE_PATH`] instead.
-pub const DEPARTMENT_COLUMNS_PATH: &str = "/b/xxfb_fg/bmsymbb/department/getLmListByDwh";
-
 /// Department directory route redirect endpoint (`/f/info/route?id=route<32hex>`).
 pub const DEPARTMENT_ROUTE_PATH: &str = "/f/info/route";
 
@@ -60,15 +55,11 @@ pub const DEPARTMENT_DIRECTORY_DETAIL_PATH: &str = "/b/info/xxfb_fg/xnzx/templat
 /// Paginated news listing endpoint for a department sub-site (`POST ?oType=bm&lydw=...`).
 pub const DEPARTMENT_NEWS_MORE_PATH: &str = "/b/info/xxfb_fg/xnzx/template/more";
 
-/// Recent news items scoped to a department (`POST`).
-pub const DEPARTMENT_RECENT_INFO_PATH: &str =
-    "/b/xnzx/search/info/xxfb_fg/teacher/getRecentlyInfo";
-
 /// Apps scoped to one or more responsible department codes (`POST` JSON `fzbmmArray`).
-pub const DEPARTMENT_APPS_PATH: &str = "/b/yyfw/vyyfwxx/info/portal_fg/teacher/getAppList";
+pub const DEPARTMENT_APPS_PATH: &str = "/b/yyfw/vyyfwxx/info/portal_fg/common/getAppList";
 
 /// Total count of apps scoped to one or more responsible department codes (`POST` JSON `fzbmmArray`).
-pub const DEPARTMENT_APPS_SIZE_PATH: &str = "/b/yyfw/vyyfwxx/info/portal_fg/teacher/getAppSize";
+pub const DEPARTMENT_APPS_SIZE_PATH: &str = "/b/yyfw/vyyfwxx/info/portal_fg/common/getAppSize";
 
 /// Monthly campus events scoped to a department (`POST` form `cjf={code}`).
 pub const DEPARTMENT_EVENTS_MONTH_PATH: &str = "/b/hdrc_fg/index/month";
@@ -405,42 +396,6 @@ pub fn parse_department_rotations(
             image_url,
             link_url,
             sort_order,
-        });
-    }
-    Ok(out)
-}
-
-/// Parses department portal columns from [`DEPARTMENT_COLUMNS_PATH`].
-pub fn parse_department_columns(
-    body: &str,
-) -> Result<Vec<DepartmentColumn>, InfoDepartmentError> {
-    const CTX: &str = "department_columns";
-    let payload = parse_info_json_payload(body, CTX)?;
-    let arr = extract_array(&payload, &["lmList", "columnList", "dataList", "list", "rows", "data"])
-        .ok_or_else(|| malformed(CTX, "missing column list array"))?;
-
-    let mut out = Vec::with_capacity(arr.len());
-    for entry in arr {
-        let obj = entry
-            .as_object()
-            .ok_or_else(|| malformed(CTX, "column item must be an object"))?;
-        let lmid = first_string_field(obj, &["lmid", "lmId", "id", "code"])
-            .ok_or_else(|| malformed(CTX, "column item missing lmid"))?;
-        let name = first_string_field(obj, &["lmmc", "mc", "name", "title", "label"])
-            .unwrap_or_else(|| lmid.clone());
-        let english_name = first_string_field(obj, &["lmmcEn", "ywmc", "enName", "englishName"]);
-        let dwh = first_string_field(obj, &["dwh", "dwnm", "deptCode"]);
-        let parent_id = first_string_field(obj, &["flmid", "parentId", "pid"]);
-        let sort_order = first_i64_field(obj, &["px", "sort", "orderNum", "xh"]);
-        let url = first_string_field(obj, &["url", "ljdz", "href", "linkUrl"]);
-        out.push(DepartmentColumn {
-            lmid,
-            name,
-            english_name,
-            dwh,
-            parent_id,
-            sort_order,
-            url,
         });
     }
     Ok(out)
@@ -1136,7 +1091,7 @@ pub async fn fetch_department_news_page(
 }
 
 /// Fetches the total number of portal apps belonging to a department via
-/// `POST /b/yyfw/vyyfwxx/info/portal_fg/teacher/getAppSize`.
+/// `POST /b/yyfw/vyyfwxx/info/portal_fg/common/getAppSize`.
 pub async fn fetch_department_apps_size(
     session: &InfoSessionAdapter,
     coordinator: &SessionCoordinator,
@@ -1157,7 +1112,7 @@ pub async fn fetch_department_apps_size(
 }
 
 /// Fetches a page of portal apps belonging to a department via
-/// `POST /b/yyfw/vyyfwxx/info/portal_fg/teacher/getAppList` (and queries
+/// `POST /b/yyfw/vyyfwxx/info/portal_fg/common/getAppList` (and queries
 /// `getAppSize` when the list payload omits `total_count`).
 pub async fn fetch_department_apps_page(
     session: &InfoSessionAdapter,
@@ -2448,18 +2403,6 @@ mod tests {
         assert_eq!(rots[0].image_url.as_deref(), Some("/upload/rot1.jpg"));
         assert_eq!(rots[0].sort_order, Some(1));
 
-        let col_body = r#"{
-            "result": "success",
-            "object": [
-                {"lmid": "LM_JWC_TZ", "lmmc": "教务通知", "dwh": "0101", "px": 1},
-                {"lmid": "LM_JWC_XW", "lmmc": "教务新闻", "dwh": "0101", "px": 2}
-            ]
-        }"#;
-        let cols = parse_department_columns(col_body).expect("columns");
-        assert_eq!(cols.len(), 2);
-        assert_eq!(cols[0].lmid, "LM_JWC_TZ");
-        assert_eq!(cols[0].name, "教务通知");
-        assert_eq!(cols[1].sort_order, Some(2));
     }
 
     #[test]
@@ -2489,7 +2432,7 @@ mod tests {
         );
         let biz = r#"{"result":"error","msg":"部门不存在","object":null}"#;
         assert_eq!(
-            parse_department_columns(biz),
+            parse_department_apps_size(biz),
             Err(InfoDepartmentError::BusinessFailure {
                 message: "部门不存在".to_owned()
             })
@@ -2751,6 +2694,14 @@ mod tests {
         assert_eq!(
             parse_department_apps_size(r#"{"result":"success","object":18}"#).unwrap(),
             18
+        );
+        assert_eq!(
+            DEPARTMENT_APPS_PATH,
+            "/b/yyfw/vyyfwxx/info/portal_fg/common/getAppList"
+        );
+        assert_eq!(
+            DEPARTMENT_APPS_SIZE_PATH,
+            "/b/yyfw/vyyfwxx/info/portal_fg/common/getAppSize"
         );
         assert_eq!(
             parse_department_apps_size(r#"{"result":"success","object":{"total":"24"}}"#).unwrap(),

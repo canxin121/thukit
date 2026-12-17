@@ -500,6 +500,41 @@ impl ClientBuilder {
 }
 
 impl Client {
+    /// Returns the current student's identity classification without issuing
+    /// network requests.
+    pub fn student_identity_snapshot(&self) -> crate::capabilities::StudentIdentitySnapshot {
+        self.runtime.student_identity_snapshot()
+    }
+
+    /// Resolves the student's identity classification, attempting one INFO
+    /// profile fetch if currently `Unknown`.
+    pub async fn resolve_student_identity(
+        &mut self,
+    ) -> Result<crate::capabilities::StudentIdentitySnapshot, Error> {
+        self.runtime
+            .resolve_student_identity()
+            .await
+            .map_err(|_| news_failure(&self.runtime, ErrorCode::ServiceUnavailable))
+    }
+
+    /// Lists API and WebView flow capabilities evaluated against the current
+    /// resolved student identity.
+    pub fn api_capabilities(
+        &self,
+        domain: Option<&str>,
+    ) -> Vec<crate::capabilities::ApiCapabilityStatus> {
+        self.runtime.api_capabilities(domain)
+    }
+
+    /// Checks availability of a single capability ID for the current resolved
+    /// student identity.
+    pub fn check_api_availability(
+        &self,
+        api_id: &str,
+    ) -> crate::capabilities::ApiCapabilityStatus {
+        self.runtime.check_api_availability(api_id)
+    }
+
     /// Starts building a client with isolated, memory-only authentication.
     pub fn builder() -> ClientBuilder {
         ClientBuilder {
@@ -2681,6 +2716,9 @@ fn dorm_password_failure(runtime: &CampusRuntime) -> Error {
 }
 
 fn physical_exam_failure(runtime: &CampusRuntime) -> Error {
+    if runtime.last_error_is_audience_not_supported() {
+        return Error::new(Service::PhysicalExam, ErrorCode::AudienceNotSupported);
+    }
     let code = match runtime.auth_status().identity().state() {
         AccountAuthState::SignedOut | AccountAuthState::RestoredUnverified => {
             ErrorCode::SessionRequired
@@ -2694,6 +2732,9 @@ fn physical_exam_failure(runtime: &CampusRuntime) -> Error {
 }
 
 fn program_failure(runtime: &CampusRuntime) -> Error {
+    if runtime.last_error_is_audience_not_supported() {
+        return Error::new(Service::Program, ErrorCode::AudienceNotSupported);
+    }
     let code = match runtime.auth_status().identity().state() {
         AccountAuthState::SignedOut | AccountAuthState::RestoredUnverified => {
             ErrorCode::SessionRequired
@@ -2877,6 +2918,9 @@ fn reserves_failure(runtime: &CampusRuntime) -> Error {
 /// As with the invoice reader, the adapter's own diagnostic is checked first so
 /// an expired session is distinguishable from a changed deployment.
 fn bank_payment_failure(runtime: &CampusRuntime) -> Error {
+    if runtime.last_error_is_audience_not_supported() {
+        return Error::new(Service::BankPayment, ErrorCode::AudienceNotSupported);
+    }
     if let Some(diagnostic) = runtime.last_bank_payment_failure_code() {
         let code = match diagnostic {
             "bank_auth_required" => ErrorCode::SessionExpired,
@@ -2907,6 +2951,9 @@ fn bank_payment_failure(runtime: &CampusRuntime) -> Error {
 
 /// Maps one graduate-income failure to its stable code.
 fn graduate_income_failure(runtime: &CampusRuntime) -> Error {
+    if runtime.last_error_is_audience_not_supported() {
+        return Error::new(Service::GraduateIncome, ErrorCode::AudienceNotSupported);
+    }
     if let Some(diagnostic) = runtime.last_graduate_income_failure_code() {
         let code = match diagnostic {
             "graduate_income_auth_required" => ErrorCode::SessionExpired,
@@ -3027,34 +3074,73 @@ fn map_classroom_availability(
     if dto.current_week_number != requested_week.get() || !valid_weeks.contains(&requested_week) {
         return Err(invalid());
     }
-    let dates = dto
+    let current_year = chrono::Utc::now().date_naive().format("%Y").to_string();
+    let parse_classroom_date = |value: &str| -> Result<chrono::NaiveDate, Error> {
+        let trimmed = value.trim();
+        chrono::NaiveDate::parse_from_str(trimmed, "%Y-%m-%d")
+            .or_else(|_| chrono::NaiveDate::parse_from_str(trimmed, "%Y/%m/%d"))
+            .or_else(|_| chrono::NaiveDate::parse_from_str(trimmed, "%Y.%m.%d"))
+            .or_else(|_| chrono::NaiveDate::parse_from_str(trimmed, "%Y年%m月%d日"))
+            .or_else(|_| {
+                chrono::NaiveDate::parse_from_str(&format!("{current_year}-{trimmed}"), "%Y-%m-%d")
+            })
+            .or_else(|_| {
+                chrono::NaiveDate::parse_from_str(&format!("{current_year}/{trimmed}"), "%Y/%m/%d")
+            })
+            .or_else(|_| {
+                chrono::NaiveDate::parse_from_str(&format!("{current_year}.{trimmed}"), "%Y.%m.%d")
+            })
+            .or_else(|_| {
+                chrono::NaiveDate::parse_from_str(
+                    &format!("{current_year}年{trimmed}"),
+                    "%Y年%m月%d日",
+                )
+            })
+            .map_err(|_| {
+                tracing::warn!(raw_date = trimmed, "map_classroom_availability: unparseable date");
+                invalid()
+            })
+    };
+    let mut dates = dto
         .dates_of_current_week
         .into_iter()
-        .map(|value| chrono::NaiveDate::parse_from_str(&value, "%Y-%m-%d").map_err(|_| invalid()))
+        .map(|value| parse_classroom_date(&value))
         .collect::<Result<Vec<_>, _>>()?;
+    // Handle year rollover when dates omit the year (e.g. 12-28 .. 01-03).
+    for i in 1..dates.len() {
+        if dates[i] < dates[i - 1] {
+            if let Some(next_year) = dates[i].with_year(dates[i].year() + 1) {
+                dates[i] = next_year;
+            }
+        }
+    }
     let week_dates: [chrono::NaiveDate; 7] = dates.try_into().map_err(|_| invalid())?;
-    if !dates_are_monday_first(&week_dates) || dto.classroom_states.len() > 4096 {
+    let consecutive_dates = week_dates
+        .windows(2)
+        .all(|pair| pair[0].succ_opt() == Some(pair[1]));
+    if (!dates_are_monday_first(&week_dates) && !consecutive_dates)
+        || dto.classroom_states.len() > 4096
+    {
+        tracing::warn!(?week_dates, rooms = dto.classroom_states.len(), "map_classroom_availability: invalid dates or room count");
         return Err(invalid());
     }
     let mut names = std::collections::HashSet::new();
-    let rooms = dto
-        .classroom_states
-        .into_iter()
-        .map(|room| {
-            if !safe_classroom_label(&room.name)
-                || !names.insert(room.name.clone())
-                || room.statuses.len() != 42
-            {
-                return Err(invalid());
-            }
-            let slots = room
-                .statuses
-                .iter()
-                .map(|status| ClassroomSlotStatus::from_runtime(status).ok_or_else(invalid))
-                .collect::<Result<Vec<_>, _>>()?;
-            Ok(ClassroomRoomAvailability::new(room.name, slots))
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+    let mut rooms = Vec::with_capacity(dto.classroom_states.len());
+    for room in dto.classroom_states {
+        let clean_name: String = room.name.split_whitespace().collect::<Vec<_>>().join(" ");
+        if !safe_classroom_label(&clean_name) || room.statuses.len() != 42 {
+            return Err(invalid());
+        }
+        if !names.insert(clean_name.clone()) {
+            continue;
+        }
+        let slots = room
+            .statuses
+            .iter()
+            .map(|status| ClassroomSlotStatus::from_runtime(status).ok_or_else(invalid))
+            .collect::<Result<Vec<_>, _>>()?;
+        rooms.push(ClassroomRoomAvailability::new(clean_name, slots));
+    }
     Ok(ClassroomAvailability::new(
         building,
         requested_week,
@@ -3926,6 +4012,9 @@ impl CalendarClient<'_> {
 }
 
 fn registrar_failure(runtime: &CampusRuntime) -> Error {
+    if runtime.last_error_is_audience_not_supported() {
+        return Error::new(Service::Registrar, ErrorCode::AudienceNotSupported);
+    }
     let code = match runtime.auth_status().identity().state() {
         AccountAuthState::SignedOut | AccountAuthState::RestoredUnverified => {
             ErrorCode::SessionRequired
@@ -5464,6 +5553,9 @@ fn news_metadata(
 }
 
 fn news_failure(runtime: &CampusRuntime, fallback: ErrorCode) -> Error {
+    if runtime.last_error_is_audience_not_supported() {
+        return Error::new(Service::News, ErrorCode::AudienceNotSupported);
+    }
     if let Some(code) = runtime.last_info_failure_code() {
         return Error::new(Service::News, info_error_code(code));
     }
@@ -6079,18 +6171,6 @@ impl InfoPortalClient<'_> {
             .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
     }
 
-    pub async fn search_events(
-        &mut self,
-        keyword: &str,
-        scope: &str,
-        page: u32,
-    ) -> Result<crate::info_events::InfoEventPage, Error> {
-        self.runtime
-            .search_info_events(keyword, scope, page)
-            .await
-            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
-    }
-
     pub async fn event_filters(
         &mut self,
     ) -> Result<
@@ -6152,17 +6232,6 @@ impl InfoPortalClient<'_> {
     ) -> Result<Vec<crate::info_portal_apps::PortalAppCategoryGroup>, Error> {
         self.runtime
             .load_info_portal_apps_all()
-            .await
-            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
-    }
-
-    pub async fn search_portal_apps(
-        &mut self,
-        keyword: &str,
-        page: u32,
-    ) -> Result<Vec<crate::info_portal_apps::PortalAppEntry>, Error> {
-        self.runtime
-            .search_info_portal_apps(keyword, page)
             .await
             .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
     }
@@ -6552,16 +6621,6 @@ impl InfoPortalClient<'_> {
             .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
     }
 
-    pub async fn portal_app_description(
-        &mut self,
-        yyfw_id: &str,
-    ) -> Result<crate::info_service_hall::InfoPortalAppDescription, Error> {
-        self.runtime
-            .load_info_portal_app_description(yyfw_id)
-            .await
-            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
-    }
-
     pub async fn portal_search_history(
         &mut self,
     ) -> Result<crate::info_service_hall::InfoPortalSearchHistory, Error> {
@@ -6618,18 +6677,6 @@ impl InfoPortalClient<'_> {
     ) -> Result<Vec<crate::info_news::NewsBannerItem>, Error> {
         self.runtime
             .load_info_news_banner(lmid)
-            .await
-            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
-    }
-
-    pub async fn recent_news(
-        &mut self,
-        o_type: &str,
-        page: u32,
-        page_size: u32,
-    ) -> Result<crate::info_news::NewsPage, Error> {
-        self.runtime
-            .load_info_recent_news(o_type, page, page_size)
             .await
             .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
     }
@@ -6722,13 +6769,6 @@ impl InfoPortalClient<'_> {
     ) -> Result<Vec<crate::info_portal_apps::PortalAppEntry>, Error> {
         self.runtime
             .load_info_dept_hot_apps(dwnm)
-            .await
-            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
-    }
-
-    pub async fn self_liked_apps(&mut self) -> Result<Vec<String>, Error> {
-        self.runtime
-            .load_info_self_liked_apps()
             .await
             .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
     }
@@ -7227,25 +7267,6 @@ impl InfoPortalClient<'_> {
             .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
     }
 
-    pub async fn info_meeting_rooms(
-        &mut self,
-    ) -> Result<crate::info_meeting_room_read::InfoMeetingRoomList, Error> {
-        self.runtime
-            .load_info_meeting_rooms()
-            .await
-            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
-    }
-
-    pub async fn info_meeting_rooms_with_query(
-        &mut self,
-        query: &[(&str, &str)],
-    ) -> Result<crate::info_meeting_room_read::InfoMeetingRoomList, Error> {
-        self.runtime
-            .load_info_meeting_rooms_with_query(query)
-            .await
-            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
-    }
-
     pub async fn graduate_personal_plan(
         &mut self,
     ) -> Result<crate::program_read::GraduatePersonalPlan, Error> {
@@ -7429,15 +7450,6 @@ impl InfoPortalClient<'_> {
             .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
     }
 
-    pub async fn today_office_notices(
-        &mut self,
-    ) -> Result<Vec<crate::info_news::NewsTodayOfficeNotice>, Error> {
-        self.runtime
-            .load_info_today_office_notices()
-            .await
-            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
-    }
-
     pub async fn submit_ai_translate_feedback(
         &mut self,
         ywid: &str,
@@ -7493,66 +7505,6 @@ impl InfoPortalClient<'_> {
     ) -> Result<crate::info_workbench::InfoSearchAllSumSize, Error> {
         self.runtime
             .load_info_search_all_sum_size(query)
-            .await
-            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
-    }
-
-    pub async fn search_facets_xnzx_types(
-        &mut self,
-        query: &crate::info_workbench::InfoSearchQuery,
-    ) -> Result<Vec<crate::info_workbench::InfoSearchFacetBucket>, Error> {
-        self.runtime
-            .load_info_search_facets_xnzx_types(query)
-            .await
-            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
-    }
-
-    pub async fn search_facets_xnzx_departments(
-        &mut self,
-        query: &crate::info_workbench::InfoSearchQuery,
-    ) -> Result<Vec<crate::info_workbench::InfoSearchFacetBucket>, Error> {
-        self.runtime
-            .load_info_search_facets_xnzx_departments(query)
-            .await
-            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
-    }
-
-    pub async fn search_facets_hdrc_types(
-        &mut self,
-        query: &crate::info_workbench::InfoSearchQuery,
-    ) -> Result<Vec<crate::info_workbench::InfoSearchFacetBucket>, Error> {
-        self.runtime
-            .load_info_search_facets_hdrc_types(query)
-            .await
-            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
-    }
-
-    pub async fn search_facets_hdrc_departments(
-        &mut self,
-        query: &crate::info_workbench::InfoSearchQuery,
-    ) -> Result<Vec<crate::info_workbench::InfoSearchFacetBucket>, Error> {
-        self.runtime
-            .load_info_search_facets_hdrc_departments(query)
-            .await
-            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
-    }
-
-    pub async fn search_facets_yyfw_types(
-        &mut self,
-        query: &crate::info_workbench::InfoSearchQuery,
-    ) -> Result<Vec<crate::info_workbench::InfoSearchFacetBucket>, Error> {
-        self.runtime
-            .load_info_search_facets_yyfw_types(query)
-            .await
-            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
-    }
-
-    pub async fn search_facets_yyfw_departments(
-        &mut self,
-        query: &crate::info_workbench::InfoSearchQuery,
-    ) -> Result<Vec<crate::info_workbench::InfoSearchFacetBucket>, Error> {
-        self.runtime
-            .load_info_search_facets_yyfw_departments(query)
             .await
             .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
     }

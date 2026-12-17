@@ -103,10 +103,6 @@ pub const NEWS_BANNER_PATH: &str = "/b/info/xxfb_fg/xnzx/getTBanner";
 /// Default column ID used when fetching news banners.
 pub const DEFAULT_NEWS_BANNER_LMID: &str = "LM_JS_SY_DH";
 
-/// Paginated recent news feed (`POST ?oType={o_type}`).
-pub const NEWS_RECENT_MORE_PATH: &str =
-    "/b/xnzx/search/info/xxfb_fg/teacher/getRecentlyInfo/more";
-
 /// Batch image/video media lookup for news items (`GET ?xnzxIds={csv}`).
 pub const NEWS_MEDIA_PATH: &str =
     "/b/xnzx/search/info/xxfb_fg/common/getXnzxImageOrVideo";
@@ -125,16 +121,6 @@ pub const NEWS_CAMPUS_HEADLINE_IMAGE_PROXY_PATH: &str =
 
 /// Maximum byte size accepted when downloading a proxied campus headline image.
 pub const MAX_CAMPUS_HEADLINE_IMAGE_BYTES: usize = 10 * 1024 * 1024;
-
-/// Today's office notices card on the faculty homepage (`POST`).
-pub const NEWS_TODAY_OFFICE_NOTICES_PATH: &str =
-    "/b/info/xxfb_fg/xnzx/getTodayFromBgtz";
-
-/// Academic events card on the faculty homepage (`POST`).
-pub const NEWS_HOMEPAGE_ACADEMIC_EVENTS_PATH: &str = "/b/hdrc_fg/api/xxfb/xshd";
-
-/// Thesis defense events card on the faculty homepage (`POST`).
-pub const NEWS_HOMEPAGE_THESIS_DEFENSES_PATH: &str = "/b/hdrc_fg/api/xxfb/lwdbhd";
 
 /// Column display name lookup (`POST`, form `lmid`).
 pub const NEWS_COLUMN_DISPLAY_NAME_PATH: &str = "/b/info/xxfb_fg/xnzx/lm/getLmmcByLmid";
@@ -3684,65 +3670,6 @@ pub fn parse_news_banner(body: &str) -> Result<Vec<NewsBannerItem>, NewsParseErr
     Ok(out)
 }
 
-/// Parses recent news items from [`NEWS_RECENT_MORE_PATH`].
-pub fn parse_recent_news(body: &str) -> Result<NewsPage, NewsParseError> {
-    const KIND: &str = "recent_news";
-    let root = parse_news_json_envelope(body, KIND)?;
-    let arr = extract_news_array(
-        &root,
-        &["resultsList", "dataList", "list", "rows", "items"],
-    )
-    .ok_or(NewsParseError::CatalogMalformedPayload { kind: KIND })?;
-
-    let mut items = Vec::with_capacity(arr.len());
-    for (index, entry) in arr.iter().enumerate() {
-        let normalized_entry;
-        let target = if let Some(obj) = entry.as_object() {
-            if !obj.contains_key("url")
-                || !obj.contains_key("time")
-                || !obj.contains_key("dwmc_show")
-                || !obj.contains_key("yxzd")
-                || !obj.contains_key("sfsc")
-            {
-                let mut map = obj.clone();
-                if !map.contains_key("url") {
-                    if let Some(v) = map.get("xxlj").or_else(|| map.get("linkUrl")).cloned() {
-                        map.insert("url".to_owned(), v);
-                    }
-                }
-                if !map.contains_key("time") {
-                    if let Some(v) = map.get("fbsj").or_else(|| map.get("publishTime")).cloned() {
-                        map.insert("time".to_owned(), v);
-                    }
-                }
-                if !map.contains_key("dwmc_show") {
-                    if let Some(v) = map.get("fbdw").or_else(|| map.get("dwmc")).or_else(|| map.get("source")).cloned() {
-                        map.insert("dwmc_show".to_owned(), v);
-                    }
-                }
-                if !map.contains_key("yxzd") {
-                    let v = map.get("sfzd").cloned().unwrap_or_else(|| Value::String("0".to_owned()));
-                    map.insert("yxzd".to_owned(), v);
-                }
-                if !map.contains_key("sfsc") {
-                    map.insert("sfsc".to_owned(), Value::Bool(false));
-                }
-                normalized_entry = Value::Object(map);
-                &normalized_entry
-            } else {
-                entry
-            }
-        } else {
-            entry
-        };
-        items.push(parse_news_item(target, index, NewsFeedKind::Search).map_err(malformed)?);
-    }
-    Ok(NewsPage {
-        feed: NewsFeedKind::Search,
-        items,
-    })
-}
-
 fn push_news_media_entry(
     out: &mut Vec<NewsMediaItem>,
     fallback_xxid: Option<&str>,
@@ -3979,47 +3906,6 @@ pub async fn fetch_news_banner(
             message: err.to_string(),
         })?;
     parse_news_banner(&body)
-}
-
-/// Fetches paginated recent news items via
-/// `/b/xnzx/search/info/xxfb_fg/teacher/getRecentlyInfo/more?oType={o_type}`.
-pub async fn fetch_recent_news(
-    session: &InfoSessionAdapter,
-    coordinator: &SessionCoordinator,
-    o_type: &str,
-    page: u32,
-    page_size: u32,
-) -> Result<NewsPage, NewsParseError> {
-    let o_type = validate_news_query_token("oType", o_type)?;
-    if page == 0 {
-        return Err(NewsParseError::InvalidInput {
-            field: "page",
-            reason: "page must be >= 1".to_owned(),
-        });
-    }
-    if page_size == 0 || page_size > DEFAULT_MAX_PAGE_SIZE {
-        return Err(NewsParseError::InvalidInput {
-            field: "page_size",
-            reason: format!("page_size must be between 1 and {DEFAULT_MAX_PAGE_SIZE}"),
-        });
-    }
-    let page_str = page.to_string();
-    let size_str = page_size.to_string();
-    let body = session
-        .post_portal_form(
-            coordinator,
-            NEWS_RECENT_MORE_PATH,
-            &[
-                (DEFAULT_LIST_PAGE_FIELD, page_str.as_str()),
-                (DEFAULT_LIST_PAGE_SIZE_FIELD, size_str.as_str()),
-            ],
-            &[(DEFAULT_LIST_OPERATION_FIELD, o_type.as_str())],
-        )
-        .await
-        .map_err(|err| NewsParseError::Session {
-            message: err.to_string(),
-        })?;
-    parse_recent_news(&body)
 }
 
 /// Fetches image/video media metadata for one or more news IDs via
@@ -4441,46 +4327,6 @@ pub struct NewsStudentRightItem {
     pub channel_name: Option<String>,
 }
 
-/// Today's office notice entry returned by [`NEWS_TODAY_OFFICE_NOTICES_PATH`].
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-pub struct NewsTodayOfficeNotice {
-    pub id: String,
-    pub title: String,
-    #[serde(default)]
-    pub url: Option<String>,
-    #[serde(default)]
-    pub published_at: Option<String>,
-    #[serde(default)]
-    pub department_name: Option<String>,
-    #[serde(default)]
-    pub channel_id: Option<String>,
-    #[serde(default)]
-    pub is_top: bool,
-}
-
-/// Academic event or thesis defense entry returned by faculty homepage card
-/// endpoints ([`NEWS_HOMEPAGE_ACADEMIC_EVENTS_PATH`],
-/// [`NEWS_HOMEPAGE_THESIS_DEFENSES_PATH`]).
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-pub struct NewsHomepageEvent {
-    pub id: String,
-    pub title: String,
-    #[serde(default)]
-    pub speaker: Option<String>,
-    #[serde(default)]
-    pub start_time: Option<String>,
-    #[serde(default)]
-    pub end_time: Option<String>,
-    #[serde(default)]
-    pub location: Option<String>,
-    #[serde(default)]
-    pub organizer: Option<String>,
-    #[serde(default)]
-    pub url: Option<String>,
-    #[serde(default)]
-    pub event_type: Option<String>,
-}
-
 fn parse_column_items(body: &str, kind: &'static str) -> Result<Vec<NewsColumnItem>, NewsParseError> {
     let root = parse_news_json_envelope(body, kind)?;
     if root.get("object").is_some_and(Value::is_null) {
@@ -4751,163 +4597,6 @@ pub async fn fetch_campus_headline_image(
         })
 }
 
-/// Parses today's office notices returned by [`NEWS_TODAY_OFFICE_NOTICES_PATH`].
-pub fn parse_today_office_notices(
-    body: &str,
-) -> Result<Vec<NewsTodayOfficeNotice>, NewsParseError> {
-    const KIND: &str = "today_office_notices";
-    let root = parse_news_json_envelope(body, KIND)?;
-    let arr = extract_news_array(
-        &root,
-        &["dataList", "resultsList", "bgtzList", "list", "rows", "items"],
-    )
-    .ok_or(NewsParseError::CatalogMalformedPayload { kind: KIND })?;
-
-    let mut out = Vec::with_capacity(arr.len());
-    for entry in arr {
-        let obj = entry
-            .as_object()
-            .ok_or(NewsParseError::CatalogMalformedPayload { kind: KIND })?;
-        let id = news_opt_str(obj, &["xxid", "id"]).unwrap_or_default();
-        let title = optional_decoded_text_any(obj, &["bt", "title", "mc"]).unwrap_or_default();
-        if id.is_empty() && title.is_empty() {
-            continue;
-        }
-        let url = optional_clean_url(obj, &["url", "xxlj", "zxurl", "ljdz"]);
-        let published_at = optional_decoded_text_any(obj, &["fbsj", "time", "publishTime"]);
-        let department_name =
-            optional_decoded_text_any(obj, &["lydw_show", "lydw", "dwmc_show", "fbdw"]);
-        let channel_id = news_opt_str(obj, &["lmid"]);
-        let is_top = obj
-            .get("yxzd")
-            .and_then(Value::as_str)
-            .is_some_and(|v| v.contains("1-"))
-            || parse_bool_flag(obj.get("sfzd").or_else(|| obj.get("isTop")));
-        out.push(NewsTodayOfficeNotice {
-            id,
-            title,
-            url,
-            published_at,
-            department_name,
-            channel_id,
-            is_top,
-        });
-    }
-    Ok(out)
-}
-
-/// Fetches today's office notices card via
-/// `POST /b/info/xxfb_fg/xnzx/getTodayFromBgtz`.
-pub async fn fetch_today_office_notices(
-    session: &InfoSessionAdapter,
-    coordinator: &SessionCoordinator,
-) -> Result<Vec<NewsTodayOfficeNotice>, NewsParseError> {
-    let body = session
-        .post_portal_form(coordinator, NEWS_TODAY_OFFICE_NOTICES_PATH, &[], &[])
-        .await
-        .map_err(|err| NewsParseError::Session {
-            message: err.to_string(),
-        })?;
-    parse_today_office_notices(&body)
-}
-
-fn parse_homepage_events(
-    body: &str,
-    kind: &'static str,
-) -> Result<Vec<NewsHomepageEvent>, NewsParseError> {
-    let root = parse_news_json_envelope(body, kind)?;
-    let arr = extract_news_array(
-        &root,
-        &["dataList", "resultsList", "hdList", "list", "rows", "items"],
-    )
-    .ok_or(NewsParseError::CatalogMalformedPayload { kind })?;
-
-    let mut out = Vec::with_capacity(arr.len());
-    for entry in arr {
-        let obj = entry
-            .as_object()
-            .ok_or(NewsParseError::CatalogMalformedPayload { kind })?;
-        let id = news_opt_str(obj, &["hdid", "xxid", "id"]).unwrap_or_default();
-        let title =
-            optional_decoded_text_any(obj, &["hdmc", "bt", "title", "mc", "name"]).unwrap_or_default();
-        if id.is_empty() && title.is_empty() {
-            continue;
-        }
-        let speaker = optional_decoded_text_any(
-            obj,
-            &["zjr", "bgr", "dbxs", "speaker", "presenter", "xsxm"],
-        );
-        let start_time = optional_decoded_text_any(
-            obj,
-            &["kssj", "hdsj", "startTime", "fbsj", "time", "dbsj"],
-        );
-        let end_time = optional_decoded_text_any(obj, &["jssj", "endTime"]);
-        let location = optional_decoded_text_any(obj, &["hddd", "dd", "dbdd", "location", "place"]);
-        let organizer = optional_decoded_text_any(
-            obj,
-            &["zbdw", "lydw_show", "lydw", "dwmc_show", "dwmc", "yxmc", "organizer"],
-        );
-        let url = optional_clean_url(obj, &["url", "ljdz", "xxlj", "zxurl"]);
-        let event_type = optional_decoded_text_any(obj, &["hdlx", "flmc", "type", "lx"]);
-        out.push(NewsHomepageEvent {
-            id,
-            title,
-            speaker,
-            start_time,
-            end_time,
-            location,
-            organizer,
-            url,
-            event_type,
-        });
-    }
-    Ok(out)
-}
-
-/// Parses academic events returned by [`NEWS_HOMEPAGE_ACADEMIC_EVENTS_PATH`].
-pub fn parse_homepage_academic_events(
-    body: &str,
-) -> Result<Vec<NewsHomepageEvent>, NewsParseError> {
-    parse_homepage_events(body, "homepage_academic_events")
-}
-
-/// Fetches faculty homepage academic events via
-/// `POST /b/hdrc_fg/api/xxfb/xshd`.
-pub async fn fetch_homepage_academic_events(
-    session: &InfoSessionAdapter,
-    coordinator: &SessionCoordinator,
-) -> Result<Vec<NewsHomepageEvent>, NewsParseError> {
-    let body = session
-        .post_portal_form(coordinator, NEWS_HOMEPAGE_ACADEMIC_EVENTS_PATH, &[], &[])
-        .await
-        .map_err(|err| NewsParseError::Session {
-            message: err.to_string(),
-        })?;
-    parse_homepage_academic_events(&body)
-}
-
-/// Parses thesis defense events returned by [`NEWS_HOMEPAGE_THESIS_DEFENSES_PATH`].
-pub fn parse_homepage_thesis_defenses(
-    body: &str,
-) -> Result<Vec<NewsHomepageEvent>, NewsParseError> {
-    parse_homepage_events(body, "homepage_thesis_defenses")
-}
-
-/// Fetches faculty homepage thesis defense events via
-/// `POST /b/hdrc_fg/api/xxfb/lwdbhd`.
-pub async fn fetch_homepage_thesis_defenses(
-    session: &InfoSessionAdapter,
-    coordinator: &SessionCoordinator,
-) -> Result<Vec<NewsHomepageEvent>, NewsParseError> {
-    let body = session
-        .post_portal_form(coordinator, NEWS_HOMEPAGE_THESIS_DEFENSES_PATH, &[], &[])
-        .await
-        .map_err(|err| NewsParseError::Session {
-            message: err.to_string(),
-        })?;
-    parse_homepage_thesis_defenses(&body)
-}
-
 /// Parses a column display name returned by [`NEWS_COLUMN_DISPLAY_NAME_PATH`].
 pub fn parse_column_display_name(body: &str) -> Result<String, NewsParseError> {
     const KIND: &str = "column_display_name";
@@ -5129,31 +4818,6 @@ data: [DONE]\n";
     }
 
     #[test]
-    fn parses_recent_news_page() {
-        let body = r#"{
-            "result": "success",
-            "object": {
-                "resultsList": [
-                    {
-                        "xxid": "REC-01",
-                        "bt": "Recent Campus Update",
-                        "xxlj": "/f/info/xxfb_fg/xnzx/template/detail?xxid=REC-01",
-                        "fbsj": "2026-03-01",
-                        "fbdw": "校长办公室",
-                        "sfzd": "0",
-                        "lmid": "LM_BG",
-                        "sfsc": false
-                    }
-                ]
-            }
-        }"#;
-        let page = parse_recent_news(body).expect("recent news");
-        assert_eq!(page.items.len(), 1);
-        assert_eq!(page.items[0].id, "REC-01");
-        assert_eq!(page.items[0].title, "Recent Campus Update");
-    }
-
-    #[test]
     fn parses_news_media_array_and_map_shapes() {
         let array_body = r#"{
             "result": "success",
@@ -5193,10 +4857,6 @@ data: [DONE]\n";
         );
         assert_eq!(
             parse_student_main_columns(login_html).unwrap_err(),
-            NewsParseError::HtmlLoginPage
-        );
-        assert_eq!(
-            parse_today_office_notices(login_html).unwrap_err(),
             NewsParseError::HtmlLoginPage
         );
     }
@@ -5519,71 +5179,6 @@ data: [DONE]\n";
         assert!(build_campus_headline_image_url("").is_err());
         assert!(build_campus_headline_image_url("javascript:alert(1)").is_err());
         assert!(build_campus_headline_image_url("//evil.example/a.jpg").is_err());
-    }
-
-    #[test]
-    fn parses_faculty_homepage_office_notices_and_events() {
-        let notices_body = r#"{
-            "result": "success",
-            "object": [
-                {
-                    "xxid": "BG-1",
-                    "bt": "今日停电检修通知",
-                    "url": "/f/info/xxfb_fg/xnzx/template/detail?xxid=BG-1",
-                    "fbsj": "2026-04-15 08:00",
-                    "lydw_show": "修缮校园管理中心",
-                    "lmid": "LM_BGTZ",
-                    "yxzd": "1-1"
-                }
-            ]
-        }"#;
-        let notices = parse_today_office_notices(notices_body).expect("today notices");
-        assert_eq!(notices.len(), 1);
-        assert_eq!(notices[0].id, "BG-1");
-        assert!(notices[0].is_top);
-        assert_eq!(notices[0].department_name.as_deref(), Some("修缮校园管理中心"));
-
-        let xshd_body = r#"{
-            "result": "success",
-            "object": [
-                {
-                    "hdid": "XS-10",
-                    "hdmc": "人工智能前沿论坛",
-                    "zjr": "张教授",
-                    "kssj": "2026-04-16 14:00",
-                    "jssj": "2026-04-16 16:00",
-                    "hddd": "主楼后厅",
-                    "zbdw": "计算机系",
-                    "hdlx": "学术报告"
-                }
-            ]
-        }"#;
-        let xshd = parse_homepage_academic_events(xshd_body).expect("academic events");
-        assert_eq!(xshd.len(), 1);
-        assert_eq!(xshd[0].title, "人工智能前沿论坛");
-        assert_eq!(xshd[0].speaker.as_deref(), Some("张教授"));
-        assert_eq!(xshd[0].location.as_deref(), Some("主楼后厅"));
-
-        let lwdb_body = r#"{
-            "result": "success",
-            "object": {
-                "dataList": [
-                    {
-                        "id": "DB-20",
-                        "bt": "博士学位论文答辩公告",
-                        "dbxs": "李同学",
-                        "dbsj": "2026-05-10 09:00",
-                        "dbdd": "FIT楼 1-312",
-                        "yxmc": "交叉信息研究院"
-                    }
-                ]
-            }
-        }"#;
-        let lwdb = parse_homepage_thesis_defenses(lwdb_body).expect("thesis defenses");
-        assert_eq!(lwdb.len(), 1);
-        assert_eq!(lwdb[0].id, "DB-20");
-        assert_eq!(lwdb[0].speaker.as_deref(), Some("李同学"));
-        assert_eq!(lwdb[0].organizer.as_deref(), Some("交叉信息研究院"));
     }
 
     #[test]

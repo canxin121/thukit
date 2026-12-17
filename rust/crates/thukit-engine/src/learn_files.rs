@@ -12,15 +12,13 @@ use crate::{
         LearnClient, LearnClientError, LearnPageClassification, decode_learn_html,
         is_login_failure_message,
     },
-    protocol::{CourseRole, ServiceId},
+    protocol::ServiceId,
     session::BoundCsrfToken,
     transport::CampusHttpTransport,
 };
 
 const STUDENT_PATH: &str = "/b/wlxt/kj/wlkc_kjxxb/student/kjxxbByWlkcidAndSizeForStudent";
-const TEACHER_PATH: &str = "/b/wlxt/kj/v_kjxxb_wjwjb/teacher/queryByWlkcid";
 const STUDENT_CATEGORY_PATH: &str = "/b/wlxt/kj/wlkc_kjflb/student/pageList";
-const TEACHER_CATEGORY_PATH: &str = "/b/wlxt/kj/wlkc_kjflb/teacher/pageList";
 const LIMIT: usize = 200;
 
 #[derive(Clone, PartialEq, Eq)]
@@ -126,10 +124,7 @@ pub(crate) async fn read_course_files(
     {
         return Err(LearnFileError::Route);
     }
-    let path = match learn.config().role() {
-        CourseRole::Student => STUDENT_PATH,
-        CourseRole::Teacher => TEACHER_PATH,
-    };
+    let path = STUDENT_PATH;
     let mut url = learn
         .resolve_endpoint(path)
         .map_err(|_| LearnFileError::Route)?;
@@ -195,10 +190,7 @@ pub(crate) async fn read_file_categories(
     {
         return Err(LearnFileError::Route);
     }
-    let path = match learn.config().role() {
-        CourseRole::Student => STUDENT_CATEGORY_PATH,
-        CourseRole::Teacher => TEACHER_CATEGORY_PATH,
-    };
+    let path = STUDENT_CATEGORY_PATH;
     let mut url = learn
         .resolve_endpoint(path)
         .map_err(|_| LearnFileError::Route)?;

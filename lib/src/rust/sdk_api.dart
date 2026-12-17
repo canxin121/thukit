@@ -50,6 +50,10 @@ abstract class ClientHandle implements RustOpaqueInterface {
   Future<String> addInfoEventSubscriptionJson(
       {String? categoryCode, String? departmentCode, String? keyword});
 
+  /// Lists API and WebView flow capabilities evaluated against the current
+  /// student identity as JSON, optionally filtered by `domain`.
+  Future<String> apiCapabilitiesJson({String? domain});
+
   /// Reads one questionnaire's questions and the answers the service
   /// currently holds for them.
   ///
@@ -98,7 +102,6 @@ abstract class ClientHandle implements RustOpaqueInterface {
   /// Loads comprehensive finance portal summary (`财务信息综合查询`) as JSON.
   Future<String> bankFinanceComprehensiveSummaryJson();
 
-  /// Loads graduate income summary (`研究生收入汇总`) as JSON.
   Future<String> bankGraduateIncomeSummaryJson();
 
   /// Loads medical insurance info (`医保信息查询`) as JSON.
@@ -256,6 +259,10 @@ abstract class ClientHandle implements RustOpaqueInterface {
 
   /// Loads today's Tsinghua Career Center fairs/talks as JSON.
   Future<String> careerTodayFairsJson();
+
+  /// Checks availability of a single capability ID for the current student
+  /// identity and returns the status as JSON.
+  Future<String> checkApiAvailabilityJson({required String apiId});
 
   /// Reads one building's weekly room matrix. A missing week selects the
   /// source-provided building default; supplied weeks are validated first.
@@ -743,13 +750,6 @@ abstract class ClientHandle implements RustOpaqueInterface {
   /// Loads major training plan (`专业培养方案`) from `zhjw` as JSON.
   Future<String> infoMajorTrainingPlanJson();
 
-  /// Loads read-only INFO meeting rooms list as JSON.
-  Future<String> infoMeetingRoomsJson();
-
-  /// Loads read-only INFO meeting rooms list with query key-value pairs as JSON.
-  Future<String> infoMeetingRoomsWithQueryJson(
-      {required List<(String, String)> query});
-
   /// Loads AI translation for an INFO news article (`xxid`) as JSON.
   Future<String> infoNewsAiTranslateJson({required String xxid});
 
@@ -789,9 +789,6 @@ abstract class ClientHandle implements RustOpaqueInterface {
   /// Loads responsible departments for a portal app category (`getFzbmListByYwlb`) as JSON.
   Future<String> infoPortalAppDepartmentsByCategoryJson(
       {required String categoryCode});
-
-  /// Loads a portal app's description (`getYyfwjs?yyfwid=...`) as JSON.
-  Future<String> infoPortalAppDescriptionJson({required String yyfwId});
 
   /// Loads detailed portal app info (`getYyfwInfo`) as JSON.
   Future<String> infoPortalAppDetailInfoJson({required String yyfwId});
@@ -846,10 +843,6 @@ abstract class ClientHandle implements RustOpaqueInterface {
   /// Loads suggested portal apps as JSON.
   Future<String> infoPortalSuggestedAppsJson();
 
-  /// Loads recent INFO news page (`o_type`, `page`, `page_size`) as JSON.
-  Future<String> infoRecentNewsJson(
-      {required String oType, required int page, required int pageSize});
-
   /// Loads recommended INFO portal apps as JSON.
   Future<String> infoRecommendedAppsJson();
 
@@ -864,26 +857,6 @@ abstract class ClientHandle implements RustOpaqueInterface {
 
   /// Loads unified search aggregate hit counts across all scopes as JSON.
   Future<String> infoSearchAllSumSizeJson(
-      {required String keyword,
-      required bool matchExact,
-      String? searchType,
-      required bool sortByTime,
-      String? departmentName,
-      String? departmentCode,
-      required int currentPage});
-
-  /// Loads unified search facet buckets for campus events (`HDRC`) departments as JSON.
-  Future<String> infoSearchFacetsHdrcDepartmentsJson(
-      {required String keyword,
-      required bool matchExact,
-      String? searchType,
-      required bool sortByTime,
-      String? departmentName,
-      String? departmentCode,
-      required int currentPage});
-
-  /// Loads unified search facet buckets for campus events (`HDRC`) types as JSON.
-  Future<String> infoSearchFacetsHdrcTypesJson(
       {required String keyword,
       required bool matchExact,
       String? searchType,
@@ -912,46 +885,6 @@ abstract class ClientHandle implements RustOpaqueInterface {
       String? departmentCode,
       required int currentPage});
 
-  /// Loads unified search facet buckets for campus news (`XNZX`) departments as JSON.
-  Future<String> infoSearchFacetsXnzxDepartmentsJson(
-      {required String keyword,
-      required bool matchExact,
-      String? searchType,
-      required bool sortByTime,
-      String? departmentName,
-      String? departmentCode,
-      required int currentPage});
-
-  /// Loads unified search facet buckets for campus news (`XNZX`) types as JSON.
-  Future<String> infoSearchFacetsXnzxTypesJson(
-      {required String keyword,
-      required bool matchExact,
-      String? searchType,
-      required bool sortByTime,
-      String? departmentName,
-      String? departmentCode,
-      required int currentPage});
-
-  /// Loads unified search facet buckets for portal apps (`YYFW`) departments as JSON.
-  Future<String> infoSearchFacetsYyfwDepartmentsJson(
-      {required String keyword,
-      required bool matchExact,
-      String? searchType,
-      required bool sortByTime,
-      String? departmentName,
-      String? departmentCode,
-      required int currentPage});
-
-  /// Loads unified search facet buckets for portal apps (`YYFW`) types as JSON.
-  Future<String> infoSearchFacetsYyfwTypesJson(
-      {required String keyword,
-      required bool matchExact,
-      String? searchType,
-      required bool sortByTime,
-      String? departmentName,
-      String? departmentCode,
-      required int currentPage});
-
   /// Searches personal applications (`personal/getYyfw`) as JSON.
   Future<String> infoSearchPersonalAppsJson({required String keyword});
 
@@ -964,9 +897,6 @@ abstract class ClientHandle implements RustOpaqueInterface {
 
   /// Searches university administration service guide (`xjgfwxx`) as JSON.
   Future<String> infoSearchXjgServicesJson({required String condition});
-
-  /// Loads the authenticated user's liked INFO portal app IDs.
-  Future<List<String>> infoSelfLikedApps();
 
   /// Resolves a service hall department short/full name (`queryDwmc/{dwh}`).
   Future<String> infoServiceDepartmentName({required String dwh});
@@ -1077,9 +1007,6 @@ abstract class ClientHandle implements RustOpaqueInterface {
 
   /// Loads thesis blind/peer review status (`论文评阅状态`) from `zhjw` as JSON.
   Future<String> infoThesisReviewStatusJson();
-
-  /// Loads today's office notices (`今日办公通知`) as JSON.
-  Future<String> infoTodayOfficeNoticesJson();
 
   /// Loads filtered unified search counts across news, events, services, and personal items as JSON.
   Future<String> infoUnifiedSearchCountsFilteredJson(
@@ -1686,6 +1613,10 @@ abstract class ClientHandle implements RustOpaqueInterface {
   Future<String> resolveInfoAppRedirectUrl(
       {required String yyfwIdOrRoamingUrl});
 
+  /// Resolves the student's identity classification (fetching INFO profile
+  /// once if currently `Unknown`) and returns the snapshot as JSON.
+  Future<String> resolveStudentIdentityJson();
+
   /// Saves validated dashboard and location preferences to this Client's
   /// verified Identity account. This is a local write and never sends a
   /// request to a campus service.
@@ -1704,14 +1635,6 @@ abstract class ClientHandle implements RustOpaqueInterface {
   /// Searches department service guide items by keyword as JSON.
   Future<String> searchInfoDepartmentServiceItemsJson(
       {required String keyword});
-
-  /// Searches campus events via Elasticsearch as JSON.
-  Future<String> searchInfoEventsJson(
-      {required String keyword, required String scope, required int page});
-
-  /// Searches portal apps by keyword as JSON.
-  Future<String> searchInfoPortalAppsJson(
-      {required String keyword, required int page});
 
   /// Searches and filters the THOS online service hall catalogue.
   Future<ServiceHallDirectoryResultDto> searchThosServices(
@@ -1918,6 +1841,11 @@ abstract class ClientHandle implements RustOpaqueInterface {
       {required String username,
       required String password,
       required bool rememberCredentials});
+
+  /// Loads graduate income summary (`研究生收入汇总`) as JSON.
+  /// Returns the current student's identity classification snapshot as JSON
+  /// without issuing any network requests.
+  Future<String> studentIdentitySnapshotJson();
 
   /// Loads student news channels as JSON.
   Future<String> studentNewsChannelsJson();

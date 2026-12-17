@@ -37,10 +37,8 @@ const DEFAULT_LEARN_BASE_URL: &str = "https://learn.tsinghua.edu.cn/";
 // directory route. Only these exact aliases are accepted, with a single
 // missing-route fallback and independent role-specific CSRF proof.
 const DEFAULT_STUDENT_COURSE_HOME_PATH: &str = "/f/wlxt/index/course/student/index";
-const DEFAULT_TEACHER_COURSE_HOME_PATH: &str = "/f/wlxt/index/course/teacher/index";
 const DEFAULT_CSRF_FIELD_NAME: &str = "_csrf";
 const DEFAULT_STUDENT_SEMESTER_LIST_PATH: &str = "/b/wlxt/kc/v_wlkc_xs_xktjb_coassb/queryxnxq";
-const DEFAULT_TEACHER_SEMESTER_LIST_PATH: &str = "/b/kc/v_wlkc_jsb_jbxxb/queryxnxq";
 const DEFAULT_CURRENT_SEMESTER_PATH: &str = "/b/kc/zhjw_v_code_xnxq/getCurrentAndNextSemester";
 const DEFAULT_COURSE_TIME_LOCATION_PATH: &str = "/b/kc/v_wlkc_xk_sjddb/detail";
 const DEFAULT_LOGIN_PATH_HINTS: &[&str] = &["/do/off/ui/auth/login", "/auth/login", "/login"];
@@ -161,11 +159,9 @@ impl LearnClientConfig {
             cookie_roaming_entry_path: DEFAULT_COOKIE_ROAMING_ENTRY_PATH.to_owned(),
             course_home_path: match role {
                 CourseRole::Student => DEFAULT_STUDENT_COURSE_HOME_PATH.to_owned(),
-                CourseRole::Teacher => DEFAULT_TEACHER_COURSE_HOME_PATH.to_owned(),
             },
             semester_list_path: match role {
                 CourseRole::Student => DEFAULT_STUDENT_SEMESTER_LIST_PATH.to_owned(),
-                CourseRole::Teacher => DEFAULT_TEACHER_SEMESTER_LIST_PATH.to_owned(),
             },
             current_semester_path: DEFAULT_CURRENT_SEMESTER_PATH.to_owned(),
             csrf_field_name: DEFAULT_CSRF_FIELD_NAME.to_owned(),
@@ -471,9 +467,7 @@ impl LearnClient {
     fn documented_home_alias(&self) -> Option<&'static str> {
         match self.config.course_home_path.as_str() {
             DEFAULT_STUDENT_COURSE_HOME_PATH => Some("/f/wlxt/index/course/student/"),
-            DEFAULT_TEACHER_COURSE_HOME_PATH => Some("/f/wlxt/index/course/teacher/"),
             "/f/wlxt/index/course/student/" => Some(DEFAULT_STUDENT_COURSE_HOME_PATH),
-            "/f/wlxt/index/course/teacher/" => Some(DEFAULT_TEACHER_COURSE_HOME_PATH),
             _ => None,
         }
     }
@@ -493,7 +487,6 @@ impl LearnClient {
         }
         let alternate = match self.config.course_home_path.as_str() {
             DEFAULT_STUDENT_COURSE_HOME_PATH => Some("/f/wlxt/index/course/student/"),
-            DEFAULT_TEACHER_COURSE_HOME_PATH => Some("/f/wlxt/index/course/teacher/"),
             _ => None,
         };
         if matches!(response.status.as_u16(), 404 | 410)

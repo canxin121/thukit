@@ -1523,32 +1523,6 @@ class InfoServiceHallInitCodes {
   final List<InfoServiceHallCodeOption> departments;
 }
 
-/// Portal application description from `getYyfwjs?yyfwid=...`.
-class InfoPortalAppDescription {
-  const InfoPortalAppDescription({
-    required this.appId,
-    this.name,
-    required this.description,
-    this.department,
-    this.contact,
-  });
-
-  factory InfoPortalAppDescription.fromJson(Map<String, dynamic> json) =>
-      InfoPortalAppDescription(
-        appId: json['app_id'] as String? ?? '',
-        name: json['name'] as String?,
-        description: json['description'] as String? ?? '',
-        department: json['department'] as String?,
-        contact: json['contact'] as String?,
-      );
-
-  final String appId;
-  final String? name;
-  final String description;
-  final String? department;
-  final String? contact;
-}
-
 /// One detailed record in the user's portal search history (`getSearchData`).
 class InfoPortalSearchHistoryEntry {
   const InfoPortalSearchHistoryEntry({
@@ -1713,22 +1687,6 @@ class InfoPortalClient {
     return InfoEventPage.fromJson(jsonDecode(raw) as Map<String, dynamic>);
   }
 
-  /// Searches campus events via Elasticsearch.
-  Future<InfoEventPage> searchEvents({
-    required String keyword,
-    String scope = 'all',
-    int page = 1,
-  }) async {
-    final raw = await _sdkCall(
-      () => _handle.searchInfoEventsJson(
-        keyword: keyword,
-        scope: scope,
-        page: page,
-      ),
-    );
-    return InfoEventPage.fromJson(jsonDecode(raw) as Map<String, dynamic>);
-  }
-
   /// Loads campus event category and department filter options.
   Future<InfoEventFilters> eventFilters() async {
     final raw = await _sdkCall(() => _handle.infoEventFiltersJson());
@@ -1775,17 +1733,6 @@ class InfoPortalClient {
   Future<List<PortalAppCategoryGroup>> portalAppsAll() async {
     final raw = await _sdkCall(() => _handle.infoPortalAppsAllJson());
     return _decodeList(jsonDecode(raw), PortalAppCategoryGroup.fromJson);
-  }
-
-  /// Searches portal apps by keyword.
-  Future<List<PortalAppEntry>> searchPortalApps({
-    required String keyword,
-    int page = 1,
-  }) async {
-    final raw = await _sdkCall(
-      () => _handle.searchInfoPortalAppsJson(keyword: keyword, page: page),
-    );
-    return _decodeList(jsonDecode(raw), PortalAppEntry.fromJson);
   }
 
   /// Adds or removes a portal app favorite.
@@ -2146,16 +2093,6 @@ class InfoPortalClient {
     return _decodeList(jsonDecode(raw), InfoServiceHallItem.fromJson);
   }
 
-  /// Loads a portal application's description (`getYyfwjs?yyfwid=...`).
-  Future<InfoPortalAppDescription> portalAppDescription(String yyfwId) async {
-    final raw = await _sdkCall(
-      () => _handle.infoPortalAppDescriptionJson(yyfwId: yyfwId),
-    );
-    return InfoPortalAppDescription.fromJson(
-      jsonDecode(raw) as Map<String, dynamic>,
-    );
-  }
-
   /// Loads the user's recent portal search history (`getSearchData`).
   Future<InfoPortalSearchHistory> portalSearchHistory() async {
     final raw = await _sdkCall(() => _handle.infoPortalSearchHistoryJson());
@@ -2210,22 +2147,6 @@ class InfoPortalClient {
   Future<List<Map<String, dynamic>>> newsBanner({String? lmid}) async {
     final raw = await _sdkCall(() => _handle.infoNewsBannerJson(lmid: lmid));
     return _decodeJsonMapList(jsonDecode(raw));
-  }
-
-  /// Loads recent INFO news (`oType`, 1-indexed `page`, `pageSize`).
-  Future<Map<String, dynamic>> recentNews({
-    String oType = 'all',
-    int page = 1,
-    int pageSize = 20,
-  }) async {
-    final raw = await _sdkCall(
-      () => _handle.infoRecentNewsJson(
-        oType: oType,
-        page: page,
-        pageSize: pageSize,
-      ),
-    );
-    return _decodeJsonMap(jsonDecode(raw));
   }
 
   /// Loads batch INFO news image/video media metadata for `xxids`.
@@ -2291,10 +2212,6 @@ class InfoPortalClient {
     final raw = await _sdkCall(() => _handle.infoDeptHotAppsJson(dwnm: dwnm));
     return _decodeList(jsonDecode(raw), PortalAppEntry.fromJson);
   }
-
-  /// Loads the authenticated user's liked INFO portal app IDs.
-  Future<List<String>> selfLikedApps() =>
-      _sdkCall(() => _handle.infoSelfLikedApps());
 
   /// Records a portal search history keyword.
   Future<Map<String, dynamic>> recordSearchHistory(String keyword) async {
@@ -2712,23 +2629,6 @@ class InfoPortalClient {
     return XjgServiceSearchResult.fromJson(_decodeJsonMap(jsonDecode(raw)));
   }
 
-  /// Loads read-only INFO meeting rooms list.
-  Future<InfoMeetingRoomList> infoMeetingRooms() async {
-    final raw = await _sdkCall(() => _handle.infoMeetingRoomsJson());
-    return InfoMeetingRoomList.fromJson(_decodeJsonMap(jsonDecode(raw)));
-  }
-
-  /// Loads read-only INFO meeting rooms list with query parameters.
-  Future<InfoMeetingRoomList> infoMeetingRoomsWithQuery(
-    Map<String, String> query,
-  ) async {
-    final pairs = query.entries.map((e) => (e.key, e.value)).toList();
-    final raw = await _sdkCall(
-      () => _handle.infoMeetingRoomsWithQueryJson(query: pairs),
-    );
-    return InfoMeetingRoomList.fromJson(_decodeJsonMap(jsonDecode(raw)));
-  }
-
   /// Loads the graduate personal study plan (`个人培养计划`).
   Future<GraduatePersonalPlan> graduatePersonalPlan() async {
     final raw = await _sdkCall(() => _handle.infoGraduatePersonalPlanJson());
@@ -2930,12 +2830,6 @@ class InfoPortalClient {
     return _decodeList(jsonDecode(raw), InfoNewsColumnItem.fromJson);
   }
 
-  /// Loads today's office notices (`今日办公通知`).
-  Future<List<InfoNewsTodayOfficeNotice>> todayOfficeNotices() async {
-    final raw = await _sdkCall(() => _handle.infoTodayOfficeNoticesJson());
-    return _decodeList(jsonDecode(raw), InfoNewsTodayOfficeNotice.fromJson);
-  }
-
   /// Submits feedback on an INFO AI translation.
   /// Returns `'accepted'`, `'refused'`, `'login_required'`, or `'unrecognized'`.
   Future<String> submitAiTranslateFeedback(
@@ -3009,114 +2903,6 @@ class InfoPortalClient {
       ),
     );
     return InfoSearchAllSumSize.fromJson(_decodeJsonMap(jsonDecode(raw)));
-  }
-
-  /// Loads unified search facet buckets for campus news (`XNZX`) types.
-  Future<List<InfoSearchFacetBucket>> searchFacetsXnzxTypes(
-    InfoSearchQuery query,
-  ) async {
-    final raw = await _sdkCall(
-      () => _handle.infoSearchFacetsXnzxTypesJson(
-        keyword: query.keyword,
-        matchExact: query.matchExact,
-        searchType: query.searchType,
-        sortByTime: query.sortByTime,
-        departmentName: query.departmentName,
-        departmentCode: query.departmentCode,
-        currentPage: query.currentPage,
-      ),
-    );
-    return _decodeList(jsonDecode(raw), InfoSearchFacetBucket.fromJson);
-  }
-
-  /// Loads unified search facet buckets for campus news (`XNZX`) departments.
-  Future<List<InfoSearchFacetBucket>> searchFacetsXnzxDepartments(
-    InfoSearchQuery query,
-  ) async {
-    final raw = await _sdkCall(
-      () => _handle.infoSearchFacetsXnzxDepartmentsJson(
-        keyword: query.keyword,
-        matchExact: query.matchExact,
-        searchType: query.searchType,
-        sortByTime: query.sortByTime,
-        departmentName: query.departmentName,
-        departmentCode: query.departmentCode,
-        currentPage: query.currentPage,
-      ),
-    );
-    return _decodeList(jsonDecode(raw), InfoSearchFacetBucket.fromJson);
-  }
-
-  /// Loads unified search facet buckets for campus events (`HDRC`) types.
-  Future<List<InfoSearchFacetBucket>> searchFacetsHdrcTypes(
-    InfoSearchQuery query,
-  ) async {
-    final raw = await _sdkCall(
-      () => _handle.infoSearchFacetsHdrcTypesJson(
-        keyword: query.keyword,
-        matchExact: query.matchExact,
-        searchType: query.searchType,
-        sortByTime: query.sortByTime,
-        departmentName: query.departmentName,
-        departmentCode: query.departmentCode,
-        currentPage: query.currentPage,
-      ),
-    );
-    return _decodeList(jsonDecode(raw), InfoSearchFacetBucket.fromJson);
-  }
-
-  /// Loads unified search facet buckets for campus events (`HDRC`) departments.
-  Future<List<InfoSearchFacetBucket>> searchFacetsHdrcDepartments(
-    InfoSearchQuery query,
-  ) async {
-    final raw = await _sdkCall(
-      () => _handle.infoSearchFacetsHdrcDepartmentsJson(
-        keyword: query.keyword,
-        matchExact: query.matchExact,
-        searchType: query.searchType,
-        sortByTime: query.sortByTime,
-        departmentName: query.departmentName,
-        departmentCode: query.departmentCode,
-        currentPage: query.currentPage,
-      ),
-    );
-    return _decodeList(jsonDecode(raw), InfoSearchFacetBucket.fromJson);
-  }
-
-  /// Loads unified search facet buckets for portal apps (`YYFW`) types.
-  Future<List<InfoSearchFacetBucket>> searchFacetsYyfwTypes(
-    InfoSearchQuery query,
-  ) async {
-    final raw = await _sdkCall(
-      () => _handle.infoSearchFacetsYyfwTypesJson(
-        keyword: query.keyword,
-        matchExact: query.matchExact,
-        searchType: query.searchType,
-        sortByTime: query.sortByTime,
-        departmentName: query.departmentName,
-        departmentCode: query.departmentCode,
-        currentPage: query.currentPage,
-      ),
-    );
-    return _decodeList(jsonDecode(raw), InfoSearchFacetBucket.fromJson);
-  }
-
-  /// Loads unified search facet buckets for portal apps (`YYFW`) departments.
-  Future<List<InfoSearchFacetBucket>> searchFacetsYyfwDepartments(
-    InfoSearchQuery query,
-  ) async {
-    final raw = await _sdkCall(
-      () => _handle.infoSearchFacetsYyfwDepartmentsJson(
-        keyword: query.keyword,
-        matchExact: query.matchExact,
-        searchType: query.searchType,
-        sortByTime: query.sortByTime,
-        departmentName: query.departmentName,
-        departmentCode: query.departmentCode,
-        currentPage: query.currentPage,
-      ),
-    );
-    return _decodeList(jsonDecode(raw), InfoSearchFacetBucket.fromJson);
   }
 
   /// Loads unified search facet buckets for personal scope types.
@@ -3961,70 +3747,6 @@ class XjgServiceSearchResult {
   final List<XjgDepartmentOffice> offices;
 }
 
-/// Read-only INFO meeting room entry.
-class InfoMeetingRoom {
-  InfoMeetingRoom({
-    this.roomId,
-    required this.name,
-    this.buildingOrLocation,
-    this.department,
-    this.capacity,
-    List<String> equipment = const <String>[],
-    this.status,
-    this.contact,
-    this.remark,
-    this.detailUrl,
-  }) : equipment = List.unmodifiable(equipment);
-
-  factory InfoMeetingRoom.fromJson(Map<String, dynamic> json) =>
-      InfoMeetingRoom(
-        roomId: json['room_id'] as String?,
-        name: json['name'] as String? ?? '',
-        buildingOrLocation: json['building_or_location'] as String?,
-        department: json['department'] as String?,
-        capacity: (json['capacity'] as num?)?.toInt(),
-        equipment: _decodeStringList(json['equipment']),
-        status: json['status'] as String?,
-        contact: json['contact'] as String?,
-        remark: json['remark'] as String?,
-        detailUrl: json['detail_url'] as String?,
-      );
-
-  final String? roomId;
-  final String name;
-  final String? buildingOrLocation;
-  final String? department;
-  final int? capacity;
-  final List<String> equipment;
-  final String? status;
-  final String? contact;
-  final String? remark;
-  final String? detailUrl;
-}
-
-/// Paginated/listed INFO meeting rooms response.
-class InfoMeetingRoomList {
-  InfoMeetingRoomList({
-    List<InfoMeetingRoom> rooms = const <InfoMeetingRoom>[],
-    this.total,
-    this.page,
-    this.totalPages,
-  }) : rooms = List.unmodifiable(rooms);
-
-  factory InfoMeetingRoomList.fromJson(Map<String, dynamic> json) =>
-      InfoMeetingRoomList(
-        rooms: _decodeList(json['rooms'], InfoMeetingRoom.fromJson),
-        total: (json['total'] as num?)?.toInt(),
-        page: (json['page'] as num?)?.toInt(),
-        totalPages: (json['total_pages'] as num?)?.toInt(),
-      );
-
-  final List<InfoMeetingRoom> rooms;
-  final int? total;
-  final int? page;
-  final int? totalPages;
-}
-
 /// One course inside a graduate student's personal study plan (`个人培养计划`).
 class GraduatePersonalPlanCourse {
   const GraduatePersonalPlanCourse({
@@ -4199,7 +3921,6 @@ class InfoServiceHallOnlineLaunch {
     this.roamingUrl,
     this.nextUrl,
     this.introUrl,
-    this.appDescription,
   });
 
   factory InfoServiceHallOnlineLaunch.fromJson(Map<String, dynamic> json) =>
@@ -4209,11 +3930,6 @@ class InfoServiceHallOnlineLaunch {
         roamingUrl: json['roaming_url'] as String?,
         nextUrl: json['next_url'] as String?,
         introUrl: json['intro_url'] as String?,
-        appDescription: json['app_description'] is Map<String, dynamic>
-            ? InfoPortalAppDescription.fromJson(
-                json['app_description'] as Map<String, dynamic>,
-              )
-            : null,
       );
 
   final String appId;
@@ -4221,7 +3937,6 @@ class InfoServiceHallOnlineLaunch {
   final String? roamingUrl;
   final String? nextUrl;
   final String? introUrl;
-  final InfoPortalAppDescription? appDescription;
 }
 
 /// Related application card inside an INFO news detail.
@@ -4463,38 +4178,6 @@ class InfoNewsDepartmentOption {
   final String id;
   final String name;
   final int? count;
-}
-
-/// Today's office notice (`今日办公通知`) entry.
-class InfoNewsTodayOfficeNotice {
-  const InfoNewsTodayOfficeNotice({
-    required this.id,
-    required this.title,
-    this.url,
-    this.publishedAt,
-    this.departmentName,
-    this.channelId,
-    this.isTop = false,
-  });
-
-  factory InfoNewsTodayOfficeNotice.fromJson(Map<String, dynamic> json) =>
-      InfoNewsTodayOfficeNotice(
-        id: json['id'] as String? ?? '',
-        title: json['title'] as String? ?? '',
-        url: json['url'] as String?,
-        publishedAt: json['published_at'] as String?,
-        departmentName: json['department_name'] as String?,
-        channelId: json['channel_id'] as String?,
-        isTop: json['is_top'] as bool? ?? false,
-      );
-
-  final String id;
-  final String title;
-  final String? url;
-  final String? publishedAt;
-  final String? departmentName;
-  final String? channelId;
-  final bool isTop;
 }
 
 /// Lightweight news preview entry on the INFO workbench.

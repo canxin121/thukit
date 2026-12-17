@@ -16,14 +16,13 @@ use uuid::Uuid;
 
 use crate::{
     learn_client::LearnClient,
-    protocol::{CourseRole, ServiceId},
+    protocol::ServiceId,
     session::BoundCsrfToken,
     telemetry::timing::{BoundedStreamError, stream_bounded_to_writer},
     transport::CampusHttpTransport,
 };
 
 const STUDENT_PATH: &str = "/b/wlxt/kj/wlkc_kjxxb/student/downloadFile";
-const TEACHER_PATH: &str = "/b/wlxt/kj/wlkc_kjxxb/teacher/downloadFile";
 const MAX_BYTES: usize = 512 * 1024 * 1024;
 
 #[derive(Debug, Error)]
@@ -112,10 +111,7 @@ async fn fetch_to_writer<W: Write>(
     {
         return Err(LearnFileDownloadError::Route);
     }
-    let path = match learn.config().role() {
-        CourseRole::Student => STUDENT_PATH,
-        CourseRole::Teacher => TEACHER_PATH,
-    };
+    let path = STUDENT_PATH;
     let mut url = learn
         .resolve_endpoint(path)
         .map_err(|_| LearnFileDownloadError::Route)?;

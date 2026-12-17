@@ -132,4 +132,36 @@ void main() {
       );
     });
   });
+
+  group('Student capabilities DTO JSON decoding', () {
+    test('decodes StudentIdentitySnapshot and ApiCapabilityStatus from Rust JSON', () {
+      final snap = StudentIdentitySnapshot.fromJson(<String, dynamic>{
+        'kind': 'graduate',
+        'source': 'info_profile',
+        'student_id': '2024210001',
+        'identity_type_label': '硕士研究生',
+      });
+      expect(snap.kind, StudentKind.graduate);
+      expect(snap.source, 'info_profile');
+      expect(snap.studentId, '2024210001');
+      expect(snap.identityTypeLabel, '硕士研究生');
+
+      final cap = ApiCapabilityStatus.fromJson(<String, dynamic>{
+        'id': 'physical_exam_result',
+        'domain': 'physical_exam',
+        'display_name': '体测成绩',
+        'surface': 'native_api',
+        'audience': 'undergraduate_only',
+        'available': false,
+        'reason': 'requires_undergraduate',
+      });
+      expect(cap.id, 'physical_exam_result');
+      expect(cap.domain, 'physical_exam');
+      expect(cap.displayName, '体测成绩');
+      expect(cap.surface, 'native_api');
+      expect(cap.audience, StudentAudience.undergraduateOnly);
+      expect(cap.available, isFalse);
+      expect(cap.reason, 'requires_undergraduate');
+    });
+  });
 }

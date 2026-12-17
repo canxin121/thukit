@@ -7369,21 +7369,6 @@ impl ClientHandle {
         serialize_portal_json(&value)
     }
 
-    /// Searches campus events via Elasticsearch as JSON.
-    pub async fn search_info_events_json(
-        &mut self,
-        keyword: String,
-        scope: String,
-        page: u32,
-    ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
-            .info_portal()
-            .search_events(&keyword, &scope, page)
-            .await?;
-        serialize_portal_json(&value)
-    }
-
     /// Loads event category and department filter options as JSON (`{"categories": [...], "departments": [...]}`).
     pub async fn info_event_filters_json(&mut self) -> Result<String, SdkErrorDto> {
         let (categories, departments) = self.inner.info_portal().event_filters().await?;
@@ -7441,20 +7426,6 @@ impl ClientHandle {
     /// Loads all grouped student portal apps as JSON.
     pub async fn info_portal_apps_all_json(&mut self) -> Result<String, SdkErrorDto> {
         let value = self.inner.info_portal().portal_apps_all().await?;
-        serialize_portal_json(&value)
-    }
-
-    /// Searches portal apps by keyword as JSON.
-    pub async fn search_info_portal_apps_json(
-        &mut self,
-        keyword: String,
-        page: u32,
-    ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
-            .info_portal()
-            .search_portal_apps(&keyword, page)
-            .await?;
         serialize_portal_json(&value)
     }
 
@@ -7919,19 +7890,6 @@ impl ClientHandle {
         serialize_portal_json(&value)
     }
 
-    /// Loads a portal app's description (`getYyfwjs?yyfwid=...`) as JSON.
-    pub async fn info_portal_app_description_json(
-        &mut self,
-        yyfw_id: String,
-    ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
-            .info_portal()
-            .portal_app_description(&yyfw_id)
-            .await?;
-        serialize_portal_json(&value)
-    }
-
     /// Loads the user's recent portal search history (`getSearchData`) as JSON.
     pub async fn info_portal_search_history_json(&mut self) -> Result<String, SdkErrorDto> {
         let value = self.inner.info_portal().portal_search_history().await?;
@@ -7987,41 +7945,6 @@ impl ClientHandle {
             .news_banner(lmid.as_deref())
             .await?;
         serialize_portal_json(&value)
-    }
-
-    /// Loads recent INFO news page (`o_type`, `page`, `page_size`) as JSON.
-    pub async fn info_recent_news_json(
-        &mut self,
-        o_type: String,
-        page: u32,
-        page_size: u32,
-    ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
-            .info_portal()
-            .recent_news(&o_type, page, page_size)
-            .await?;
-        let items: Vec<serde_json::Value> = value
-            .items
-            .iter()
-            .map(|item| {
-                serde_json::json!({
-                    "id": item.id,
-                    "title": item.title,
-                    "link": item.link.as_str(),
-                    "published_at": item.published_at,
-                    "source": item.source,
-                    "topped": item.topped,
-                    "channel": item.channel.as_str(),
-                    "favorited": item.favorited,
-                })
-            })
-            .collect();
-        let payload = serde_json::json!({
-            "feed": format!("{:?}", value.feed),
-            "items": items,
-        });
-        serialize_portal_json(&payload)
     }
 
     /// Loads batch INFO news image/video media metadata for `xxids` as JSON.
@@ -8115,15 +8038,6 @@ impl ClientHandle {
     ) -> Result<String, SdkErrorDto> {
         let value = self.inner.info_portal().dept_hot_apps(&dwnm).await?;
         serialize_portal_json(&value)
-    }
-
-    /// Loads the authenticated user's liked INFO portal app IDs.
-    pub async fn info_self_liked_apps(&mut self) -> Result<Vec<String>, SdkErrorDto> {
-        self.inner
-            .info_portal()
-            .self_liked_apps()
-            .await
-            .map_err(Into::into)
     }
 
     /// Records a portal search history keyword and returns the write result as JSON.
@@ -8680,29 +8594,6 @@ impl ClientHandle {
         serialize_portal_json(&value)
     }
 
-    /// Loads read-only INFO meeting rooms list as JSON.
-    pub async fn info_meeting_rooms_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.info_portal().info_meeting_rooms().await?;
-        serialize_portal_json(&value)
-    }
-
-    /// Loads read-only INFO meeting rooms list with query key-value pairs as JSON.
-    pub async fn info_meeting_rooms_with_query_json(
-        &mut self,
-        query: Vec<(String, String)>,
-    ) -> Result<String, SdkErrorDto> {
-        let refs: Vec<(&str, &str)> = query
-            .iter()
-            .map(|(k, v)| (k.as_str(), v.as_str()))
-            .collect();
-        let value = self
-            .inner
-            .info_portal()
-            .info_meeting_rooms_with_query(&refs)
-            .await?;
-        serialize_portal_json(&value)
-    }
-
     /// Loads the graduate personal study plan (`个人培养计划`) as JSON.
     pub async fn info_graduate_personal_plan_json(&mut self) -> Result<String, SdkErrorDto> {
         let value = self
@@ -8973,12 +8864,6 @@ impl ClientHandle {
         serialize_portal_json(&value)
     }
 
-    /// Loads today's office notices (`今日办公通知`) as JSON.
-    pub async fn info_today_office_notices_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.info_portal().today_office_notices().await?;
-        serialize_portal_json(&value)
-    }
-
     /// Submits feedback on an INFO AI translation and returns the write outcome (`accepted`/`refused`/`login_required`/`unrecognized`).
     pub async fn info_submit_ai_translate_feedback(
         &mut self,
@@ -9085,174 +8970,6 @@ impl ClientHandle {
             .inner
             .info_portal()
             .search_all_sum_size(&query)
-            .await?;
-        serialize_portal_json(&value)
-    }
-
-    /// Loads unified search facet buckets for campus news (`XNZX`) types as JSON.
-    pub async fn info_search_facets_xnzx_types_json(
-        &mut self,
-        keyword: String,
-        match_exact: bool,
-        search_type: Option<String>,
-        sort_by_time: bool,
-        department_name: Option<String>,
-        department_code: Option<String>,
-        current_page: u32,
-    ) -> Result<String, SdkErrorDto> {
-        let query = build_info_search_query(
-            keyword,
-            match_exact,
-            search_type,
-            sort_by_time,
-            department_name,
-            department_code,
-            current_page,
-        );
-        let value = self
-            .inner
-            .info_portal()
-            .search_facets_xnzx_types(&query)
-            .await?;
-        serialize_portal_json(&value)
-    }
-
-    /// Loads unified search facet buckets for campus news (`XNZX`) departments as JSON.
-    pub async fn info_search_facets_xnzx_departments_json(
-        &mut self,
-        keyword: String,
-        match_exact: bool,
-        search_type: Option<String>,
-        sort_by_time: bool,
-        department_name: Option<String>,
-        department_code: Option<String>,
-        current_page: u32,
-    ) -> Result<String, SdkErrorDto> {
-        let query = build_info_search_query(
-            keyword,
-            match_exact,
-            search_type,
-            sort_by_time,
-            department_name,
-            department_code,
-            current_page,
-        );
-        let value = self
-            .inner
-            .info_portal()
-            .search_facets_xnzx_departments(&query)
-            .await?;
-        serialize_portal_json(&value)
-    }
-
-    /// Loads unified search facet buckets for campus events (`HDRC`) types as JSON.
-    pub async fn info_search_facets_hdrc_types_json(
-        &mut self,
-        keyword: String,
-        match_exact: bool,
-        search_type: Option<String>,
-        sort_by_time: bool,
-        department_name: Option<String>,
-        department_code: Option<String>,
-        current_page: u32,
-    ) -> Result<String, SdkErrorDto> {
-        let query = build_info_search_query(
-            keyword,
-            match_exact,
-            search_type,
-            sort_by_time,
-            department_name,
-            department_code,
-            current_page,
-        );
-        let value = self
-            .inner
-            .info_portal()
-            .search_facets_hdrc_types(&query)
-            .await?;
-        serialize_portal_json(&value)
-    }
-
-    /// Loads unified search facet buckets for campus events (`HDRC`) departments as JSON.
-    pub async fn info_search_facets_hdrc_departments_json(
-        &mut self,
-        keyword: String,
-        match_exact: bool,
-        search_type: Option<String>,
-        sort_by_time: bool,
-        department_name: Option<String>,
-        department_code: Option<String>,
-        current_page: u32,
-    ) -> Result<String, SdkErrorDto> {
-        let query = build_info_search_query(
-            keyword,
-            match_exact,
-            search_type,
-            sort_by_time,
-            department_name,
-            department_code,
-            current_page,
-        );
-        let value = self
-            .inner
-            .info_portal()
-            .search_facets_hdrc_departments(&query)
-            .await?;
-        serialize_portal_json(&value)
-    }
-
-    /// Loads unified search facet buckets for portal apps (`YYFW`) types as JSON.
-    pub async fn info_search_facets_yyfw_types_json(
-        &mut self,
-        keyword: String,
-        match_exact: bool,
-        search_type: Option<String>,
-        sort_by_time: bool,
-        department_name: Option<String>,
-        department_code: Option<String>,
-        current_page: u32,
-    ) -> Result<String, SdkErrorDto> {
-        let query = build_info_search_query(
-            keyword,
-            match_exact,
-            search_type,
-            sort_by_time,
-            department_name,
-            department_code,
-            current_page,
-        );
-        let value = self
-            .inner
-            .info_portal()
-            .search_facets_yyfw_types(&query)
-            .await?;
-        serialize_portal_json(&value)
-    }
-
-    /// Loads unified search facet buckets for portal apps (`YYFW`) departments as JSON.
-    pub async fn info_search_facets_yyfw_departments_json(
-        &mut self,
-        keyword: String,
-        match_exact: bool,
-        search_type: Option<String>,
-        sort_by_time: bool,
-        department_name: Option<String>,
-        department_code: Option<String>,
-        current_page: u32,
-    ) -> Result<String, SdkErrorDto> {
-        let query = build_info_search_query(
-            keyword,
-            match_exact,
-            search_type,
-            sort_by_time,
-            department_name,
-            department_code,
-            current_page,
-        );
-        let value = self
-            .inner
-            .info_portal()
-            .search_facets_yyfw_departments(&query)
             .await?;
         serialize_portal_json(&value)
     }
@@ -9469,6 +9186,34 @@ impl ClientHandle {
     }
 
     /// Loads graduate income summary (`研究生收入汇总`) as JSON.
+    /// Returns the current student's identity classification snapshot as JSON
+    /// without issuing any network requests.
+    pub fn student_identity_snapshot_json(&self) -> String {
+        let snapshot = self.inner.student_identity_snapshot();
+        serde_json::to_string(&snapshot).unwrap_or_else(|_| "{}".to_owned())
+    }
+
+    /// Resolves the student's identity classification (fetching INFO profile
+    /// once if currently `Unknown`) and returns the snapshot as JSON.
+    pub async fn resolve_student_identity_json(&mut self) -> Result<String, SdkErrorDto> {
+        let snapshot = self.inner.resolve_student_identity().await?;
+        serialize_sdk_json("info", &snapshot)
+    }
+
+    /// Lists API and WebView flow capabilities evaluated against the current
+    /// student identity as JSON, optionally filtered by `domain`.
+    pub fn api_capabilities_json(&self, domain: Option<String>) -> String {
+        let items = self.inner.api_capabilities(domain.as_deref());
+        serde_json::to_string(&items).unwrap_or_else(|_| "[]".to_owned())
+    }
+
+    /// Checks availability of a single capability ID for the current student
+    /// identity and returns the status as JSON.
+    pub fn check_api_availability_json(&self, api_id: String) -> String {
+        let status = self.inner.check_api_availability(&api_id);
+        serde_json::to_string(&status).unwrap_or_else(|_| "{}".to_owned())
+    }
+
     pub async fn bank_graduate_income_summary_json(&mut self) -> Result<String, SdkErrorDto> {
         let value = self.inner.bank().graduate_income_summary().await?;
         serialize_sdk_json("bank", &value)
