@@ -2253,16 +2253,6 @@ class InfoPortalClient {
     return _decodeJsonMap(jsonDecode(raw));
   }
 
-  /// Loads the student's ID photo bytes and content type from `zhjw`.
-  Future<InfoDownloadedFile> studentPhotoBytes() async {
-    final dto = await _sdkCall(() => _handle.infoStudentPhotoBytes());
-    return InfoDownloadedFile(
-      filename: dto.filename,
-      contentType: dto.contentType,
-      bytes: dto.bytes,
-    );
-  }
-
   /// Loads teacher open office hours (`师生开放交流时间`) from `zhjw`.
   Future<Map<String, dynamic>> openOfficeHours() async {
     final raw = await _sdkCall(() => _handle.infoOpenOfficeHoursJson());
@@ -2275,46 +2265,12 @@ class InfoPortalClient {
     return _decodeJsonMap(jsonDecode(raw));
   }
 
-  /// Loads major training plan (`专业培养方案`) from `zhjw`.
-  Future<Map<String, dynamic>> majorTrainingPlan() async {
-    final raw = await _sdkCall(() => _handle.infoMajorTrainingPlanJson());
-    return _decodeJsonMap(jsonDecode(raw));
-  }
-
-  /// Loads thesis blind/peer review status (`论文评阅状态`) from `zhjw`.
-  Future<Map<String, dynamic>> thesisReviewStatus() async {
-    final raw = await _sdkCall(() => _handle.infoThesisReviewStatusJson());
-    return _decodeJsonMap(jsonDecode(raw));
-  }
-
-  /// Loads thesis defense schedule & committee info (`论文答辩信息`) from `zhjw`.
-  Future<Map<String, dynamic>> thesisDefenseInfo() async {
-    final raw = await _sdkCall(() => _handle.infoThesisDefenseInfoJson());
-    return _decodeJsonMap(jsonDecode(raw));
-  }
-
-  /// Loads graduation pre-application status (`毕业预申请状态`) from `zhjw`.
-  Future<Map<String, dynamic>> graduationPreApplyStatus() async {
-    final raw = await _sdkCall(
-      () => _handle.infoGraduationPreApplyStatusJson(),
-    );
-    return _decodeJsonMap(jsonDecode(raw));
-  }
-
   /// Loads graduation clearance checklist status (`离校手续状态`) from `zhjw`.
   Future<Map<String, dynamic>> graduationClearanceStatus() async {
     final raw = await _sdkCall(
       () => _handle.infoGraduationClearanceStatusJson(),
     );
     return _decodeJsonMap(jsonDecode(raw));
-  }
-
-  /// Loads read-only degree application checklist (`学位申报检查单`) from `zhjw`.
-  Future<DegreeApplicationChecklist> degreeApplicationChecklist() async {
-    final raw = await _sdkCall(
-      () => _handle.infoDegreeApplicationChecklistJson(),
-    );
-    return DegreeApplicationChecklist.fromJson(_decodeJsonMap(jsonDecode(raw)));
   }
 
   // -------------------------------------------------------------------------
@@ -2559,12 +2515,6 @@ class InfoPortalClient {
       () => _handle.infoSearchXjgServicesJson(condition: condition),
     );
     return XjgServiceSearchResult.fromJson(_decodeJsonMap(jsonDecode(raw)));
-  }
-
-  /// Loads the graduate personal study plan (`个人培养计划`).
-  Future<GraduatePersonalPlan> graduatePersonalPlan() async {
-    final raw = await _sdkCall(() => _handle.infoGraduatePersonalPlanJson());
-    return GraduatePersonalPlan.fromJson(_decodeJsonMap(jsonDecode(raw)));
   }
 
   /// Loads the official INFO school calendar article & notices.

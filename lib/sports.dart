@@ -4,7 +4,6 @@ library;
 export 'thukit.dart'
     show
         ReadResult,
-        SportsCaptcha,
         SportsClient,
         SportsReservationRecord,
         SportsReservationReference,

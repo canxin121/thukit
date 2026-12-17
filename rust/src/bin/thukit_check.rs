@@ -2760,16 +2760,6 @@ async fn sdk_smoke_sports_finance_life_public(
             .map_err(|e| e.to_string())
             .map(|res| format!("records={}", res.data.records.len())),
     );
-    match handle.sports_captcha().await {
-        Ok(c) if !c.bytes.is_empty() => {
-            runner.record("sports_captcha", SmokeOutcome::Pass(format!("bytes={}", c.bytes.len())));
-        }
-        Ok(_) => runner.record("sports_captcha", SmokeOutcome::Fail("sports_captcha_empty".into())),
-        Err(e) if e.to_string().contains("service_unavailable") => {
-            runner.skip("sports_captcha", "sports_legacy_captcha_off_campus");
-        }
-        Err(e) => runner.record("sports_captcha", SmokeOutcome::Fail(e.to_string())),
-    }
     runner.record(
         "sports_venue_user_credit_json",
         check_safe_json_result(
@@ -4614,16 +4604,6 @@ async fn sdk_smoke_info_portal_part4_search_student(
     );
 
     // 8. Student / Graduate academic info & photos
-    match handle.info_student_photo_bytes().await {
-        Ok(f) => runner.record(
-            "info_student_photo_bytes",
-            SmokeOutcome::Pass(format!("bytes={}", f.bytes.len())),
-        ),
-        Err(e) if is_expected_info_restricted_sdk_error(&e, false) => {
-            runner.skip("info_student_photo_bytes", format!("unavailable({e})"));
-        }
-        Err(e) => runner.record("info_student_photo_bytes", SmokeOutcome::Fail(e.to_string())),
-    }
     match handle.info_ic_card_picture_bytes().await {
         Ok(f) => runner.record(
             "info_ic_card_picture_bytes",
@@ -4655,69 +4635,9 @@ async fn sdk_smoke_info_portal_part4_search_student(
         ),
     );
     runner.record(
-        "info_major_training_plan_json",
-        check_safe_json_result(
-            handle.info_major_training_plan_json().await,
-            &[],
-            true,
-            true,
-            "undergraduate_only_or_restricted",
-        ),
-    );
-    runner.record(
-        "info_graduate_personal_plan_json",
-        check_safe_json_result(
-            handle.info_graduate_personal_plan_json().await,
-            &[],
-            true,
-            true,
-            "graduate_only_or_restricted",
-        ),
-    );
-    runner.record(
-        "info_thesis_review_status_json",
-        check_safe_json_result(
-            handle.info_thesis_review_status_json().await,
-            &[],
-            true,
-            true,
-            "graduation_stage_restricted",
-        ),
-    );
-    runner.record(
-        "info_thesis_defense_info_json",
-        check_safe_json_result(
-            handle.info_thesis_defense_info_json().await,
-            &[],
-            true,
-            true,
-            "graduation_stage_restricted",
-        ),
-    );
-    runner.record(
-        "info_graduation_pre_apply_status_json",
-        check_safe_json_result(
-            handle.info_graduation_pre_apply_status_json().await,
-            &[],
-            true,
-            true,
-            "graduation_stage_restricted",
-        ),
-    );
-    runner.record(
         "info_graduation_clearance_status_json",
         check_safe_json_result(
             handle.info_graduation_clearance_status_json().await,
-            &[],
-            true,
-            true,
-            "graduation_stage_restricted",
-        ),
-    );
-    runner.record(
-        "info_degree_application_checklist_json",
-        check_safe_json_result(
-            handle.info_degree_application_checklist_json().await,
             &[],
             true,
             true,

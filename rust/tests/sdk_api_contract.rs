@@ -1032,10 +1032,6 @@ async fn offline_contract_sports() {
         Box::pin(handle.sports_records_result()).await.unwrap_err(),
     ));
     checks.push((
-        "sports_captcha",
-        Box::pin(handle.sports_captcha()).await.unwrap_err(),
-    ));
-    checks.push((
         "sports_cancel_reservation",
         Box::pin(handle.sports_cancel_reservation("bad-res-ref".to_owned()))
             .await
@@ -1914,12 +1910,6 @@ async fn offline_contract_info_portal_part4_zhjw_and_prefs() {
             .unwrap_err(),
     ));
     checks.push((
-        "info_student_photo_bytes",
-        Box::pin(handle.info_student_photo_bytes())
-            .await
-            .unwrap_err(),
-    ));
-    checks.push((
         "info_open_office_hours_json",
         Box::pin(handle.info_open_office_hours_json())
             .await
@@ -1928,30 +1918,6 @@ async fn offline_contract_info_portal_part4_zhjw_and_prefs() {
     checks.push((
         "info_cet_ticket_info_json",
         Box::pin(handle.info_cet_ticket_info_json())
-            .await
-            .unwrap_err(),
-    ));
-    checks.push((
-        "info_major_training_plan_json",
-        Box::pin(handle.info_major_training_plan_json())
-            .await
-            .unwrap_err(),
-    ));
-    checks.push((
-        "info_thesis_review_status_json",
-        Box::pin(handle.info_thesis_review_status_json())
-            .await
-            .unwrap_err(),
-    ));
-    checks.push((
-        "info_thesis_defense_info_json",
-        Box::pin(handle.info_thesis_defense_info_json())
-            .await
-            .unwrap_err(),
-    ));
-    checks.push((
-        "info_graduation_pre_apply_status_json",
-        Box::pin(handle.info_graduation_pre_apply_status_json())
             .await
             .unwrap_err(),
     ));
@@ -2332,12 +2298,6 @@ async fn offline_contract_info_portal_part7_dept_and_service_hall() {
             .unwrap_err(),
     ));
     checks.push((
-        "info_degree_application_checklist_json",
-        Box::pin(handle.info_degree_application_checklist_json())
-            .await
-            .unwrap_err(),
-    ));
-    checks.push((
         "info_service_hall_detail_json",
         Box::pin(handle.info_service_hall_detail_json("sx-1".to_owned()))
             .await
@@ -2507,12 +2467,6 @@ async fn offline_contract_info_portal_part9_xjg_and_portal_apps() {
     checks.push((
         "info_search_xjg_services_json",
         Box::pin(handle.info_search_xjg_services_json("test".to_owned()))
-            .await
-            .unwrap_err(),
-    ));
-    checks.push((
-        "info_graduate_personal_plan_json",
-        Box::pin(handle.info_graduate_personal_plan_json())
             .await
             .unwrap_err(),
     ));

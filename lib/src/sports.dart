@@ -169,22 +169,6 @@ class SportsReservationRecord {
   final SportsReservationReference? withdrawable;
 }
 
-/// The booking form's own image challenge, as the venue rendered it.
-///
-/// The bytes are the venue's own rendering; Rust verified the declared type is
-/// a bounded raster image before returning them, so a login page or an error
-/// document answered with HTTP 200 is an error rather than an image.
-class SportsCaptcha {
-  SportsCaptcha({required this.contentType, required Uint8List bytes})
-      : bytes = Uint8List.fromList(bytes);
-
-  /// The venue's declared image type, when it declared one.
-  final String? contentType;
-
-  /// A caller-owned copy of the validated image bytes.
-  final Uint8List bytes;
-}
-
 /// Sports-venue availability, reservation records, and the venue's own state
 /// changes (`体育场馆`).
 ///
@@ -241,15 +225,6 @@ class SportsClient {
   Future<ReadResult<List<SportsReservationRecord>>> records() => _sdkCall(
         () async => _sportsRecords(await _handle.sportsRecordsResult()),
       );
-
-  /// Reads the booking form's own image challenge.
-  ///
-  /// It is an ordinary read on the already-proved venue session, so it may be
-  /// repeated: a person whose first image was unreadable asks for another.
-  Future<SportsCaptcha> captcha() => _sdkCall(() async {
-        final value = await _handle.sportsCaptcha();
-        return SportsCaptcha(contentType: value.contentType, bytes: value.bytes);
-      });
 
   /// Places one order for a slot from this Client's latest [resources] read.
   ///

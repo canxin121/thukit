@@ -2988,28 +2988,6 @@ pub struct SportsRecordsResultDto {
     pub metadata: ReadMetadataDto,
 }
 
-/// The booking form's own image challenge.
-///
-/// The bytes are the venue's own rendering, verified in Rust to be a bounded
-/// raster image before they reach a caller.  The `Debug` form prints the
-/// declared type and a length: an image is opaque payload, and its content is
-/// never logged.
-#[derive(Clone, PartialEq, Eq)]
-pub struct SportsCaptchaDto {
-    pub content_type: Option<String>,
-    pub bytes: Vec<u8>,
-}
-
-impl fmt::Debug for SportsCaptchaDto {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("SportsCaptchaDto")
-            .field("content_type", &self.content_type)
-            .field("byte_len", &self.bytes.len())
-            .finish()
-    }
-}
-
 /// One slot handle held by this Client.
 ///
 /// It carries the Runtime's own opaque selector for one row of the latest slot
@@ -6320,22 +6298,6 @@ impl ClientHandle {
         Ok(sports_records_result(result))
     }
 
-    /// Reads the booking form's own image challenge.
-    ///
-    /// The image is a read on the already-proved venue session and may be
-    /// repeated — a person whose first image was unreadable asks for another.
-    /// The bytes are the venue's own rendering and the content type is verified
-    /// in Rust to be a bounded raster image, so a login page or an error
-    /// document arriving with HTTP 200 is a failure rather than an image shown
-    /// to the user.
-    pub async fn sports_captcha(&mut self) -> Result<SportsCaptchaDto, SdkErrorDto> {
-        let captcha = self.inner.sports().captcha().await?;
-        Ok(SportsCaptchaDto {
-            content_type: captcha.content_type,
-            bytes: captcha.bytes,
-        })
-    }
-
     /// Places one booking of a slot from this Client's latest slot read.
     ///
     /// `slot_reference_id` is the `selector` of a [`SportsResourceDto`] returned
@@ -7874,16 +7836,6 @@ impl ClientHandle {
         serialize_portal_json(&value)
     }
 
-    /// Loads the student's ID photo bytes and content type from `zhjw`.
-    pub async fn info_student_photo_bytes(&mut self) -> Result<InfoDownloadedFileDto, SdkErrorDto> {
-        let photo = self.inner.info_portal().student_photo_bytes().await?;
-        Ok(InfoDownloadedFileDto {
-            filename: None,
-            content_type: Some(photo.content_type),
-            bytes: photo.bytes,
-        })
-    }
-
     /// Loads teacher open office hours (`师生开放交流时间`) from `zhjw` as JSON.
     pub async fn info_open_office_hours_json(&mut self) -> Result<String, SdkErrorDto> {
         let value = self.inner.info_portal().open_office_hours().await?;
@@ -7896,50 +7848,12 @@ impl ClientHandle {
         serialize_portal_json(&value)
     }
 
-    /// Loads major training plan (`专业培养方案`) from `zhjw` as JSON.
-    pub async fn info_major_training_plan_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.info_portal().major_training_plan().await?;
-        serialize_portal_json(&value)
-    }
-
-    /// Loads thesis blind/peer review status (`论文评阅状态`) from `zhjw` as JSON.
-    pub async fn info_thesis_review_status_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.info_portal().thesis_review_status().await?;
-        serialize_portal_json(&value)
-    }
-
-    /// Loads thesis defense schedule & committee info (`论文答辩信息`) from `zhjw` as JSON.
-    pub async fn info_thesis_defense_info_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.info_portal().thesis_defense_info().await?;
-        serialize_portal_json(&value)
-    }
-
-    /// Loads graduation pre-application status (`毕业预申请状态`) from `zhjw` as JSON.
-    pub async fn info_graduation_pre_apply_status_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
-            .info_portal()
-            .graduation_pre_apply_status()
-            .await?;
-        serialize_portal_json(&value)
-    }
-
     /// Loads graduation clearance checklist status (`离校手续状态`) from `zhjw` as JSON.
     pub async fn info_graduation_clearance_status_json(&mut self) -> Result<String, SdkErrorDto> {
         let value = self
             .inner
             .info_portal()
             .graduation_clearance_status()
-            .await?;
-        serialize_portal_json(&value)
-    }
-
-    /// Loads read-only degree application checklist (`学位申报检查单`) from `zhjw` as JSON.
-    pub async fn info_degree_application_checklist_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
-            .info_portal()
-            .degree_application_checklist()
             .await?;
         serialize_portal_json(&value)
     }
@@ -8272,16 +8186,6 @@ impl ClientHandle {
             .inner
             .info_portal()
             .search_xjg_services(&condition)
-            .await?;
-        serialize_portal_json(&value)
-    }
-
-    /// Loads the graduate personal study plan (`个人培养计划`) as JSON.
-    pub async fn info_graduate_personal_plan_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
-            .info_portal()
-            .graduate_personal_plan()
             .await?;
         serialize_portal_json(&value)
     }
