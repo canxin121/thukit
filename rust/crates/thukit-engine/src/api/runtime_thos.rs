@@ -3,7 +3,10 @@
 
 use super::*;
 use crate::{
-    api::thos::{ThosCourseScoreDto, ThosPhaseStepsDto, ThosServicesDto, ThosTaskListDto},
+    api::thos::{
+        ThosCollectedServicesDto, ThosCourseScoreDto, ThosFilterMetadataDto, ThosPhaseStepsDto,
+        ThosServiceReminderDto, ThosServicesDto, ThosTaskHistoryDto, ThosTaskListDto,
+    },
     auth::AccountAuthState,
     error::{Error, ErrorCode, Service},
     read::{CacheFreshness, ReadMetadata, ReadResult, ReadSource},
@@ -769,4 +772,193 @@ pub(super) async fn read_course_score(
         source: "live".into(),
         status: "ready".into(),
     })
+}
+
+async fn ensure_thos_client(runtime: &mut CampusRuntime) -> Result<(UserIdentity, ThosClient), Error> {
+    let user = runtime
+        .coordinator
+        .registry()
+        .snapshot_for(ServiceId::Identity)
+        .user
+        .filter(|_| runtime.service_session_is_proven(ServiceId::Identity))
+        .ok_or_else(|| service_hall_error(ErrorCode::SessionExpired))?;
+    runtime
+        .ensure_info_reader_session(&user)
+        .await
+        .map_err(|_| service_hall_error(ErrorCode::SessionExpired))?;
+    let info = runtime
+        .info_adapter
+        .as_ref()
+        .ok_or_else(|| service_hall_error(ErrorCode::SessionExpired))?;
+    let transport = runtime.identity.transport().clone();
+    if !Arc::ptr_eq(info.transport().cookie_jar(), transport.cookie_jar()) {
+        return Err(service_hall_error(ErrorCode::ContextMismatch));
+    }
+    runtime.thos.bind(&user, &transport);
+    let webvpn_base_url = info.config().webvpn_base_url.clone();
+    let client = ThosClient::new(&webvpn_base_url, transport).map_err(map_thos_error)?;
+    Ok((user, client))
+}
+
+async fn re_roam_thos_session(runtime: &mut CampusRuntime, user: &UserIdentity) -> Result<(), Error> {
+    let first_roam = if let Some(info) = runtime.info_adapter.as_ref() {
+        info.additional_roaming(crate::thos::ROAM_ID).await.is_ok()
+    } else {
+        false
+    };
+    if first_roam {
+        return Ok(());
+    }
+    runtime.invalidate_service_session(ServiceId::Info);
+    runtime
+        .ensure_info_reader_session(user)
+        .await
+        .map_err(|_| service_hall_error(ErrorCode::SessionExpired))?;
+    let info = runtime
+        .info_adapter
+        .as_ref()
+        .ok_or_else(|| service_hall_error(ErrorCode::SessionExpired))?;
+    info.additional_roaming(crate::thos::ROAM_ID)
+        .await
+        .map_err(|_| service_hall_error(ErrorCode::SessionExpired))?;
+    Ok(())
+}
+
+async fn run_thos_op<T, F, Fut>(
+    runtime: &mut CampusRuntime,
+    invalidate_on_success: bool,
+    op: F,
+) -> Result<T, Error>
+where
+    F: Fn(ThosClient) -> Fut,
+    Fut: std::future::Future<Output = Result<T, ThosError>>,
+{
+    runtime
+        .allow_live_operation()
+        .map_err(|_| service_hall_error(ErrorCode::ContextMismatch))?;
+    let (user, client) = ensure_thos_client(runtime).await?;
+    let result = match op(client.clone()).await {
+        Ok(value) => value,
+        Err(ThosError::Session) => {
+            runtime.thos.handoff_attempted = true;
+            re_roam_thos_session(runtime, &user).await?;
+            op(client).await.map_err(map_thos_error)?
+        }
+        Err(error) => return Err(map_thos_error(error)),
+    };
+    if invalidate_on_success {
+        runtime.thos.invalidate_snapshot();
+    }
+    runtime.persist_resume_state_after_live_read(&user, "info");
+    Ok(result)
+}
+
+pub(super) async fn task_history(
+    runtime: &mut CampusRuntime,
+    proc_inst_id: String,
+) -> Result<ThosTaskHistoryDto, Error> {
+    run_thos_op(runtime, false, move |client| {
+        let id = proc_inst_id.clone();
+        async move { client.task_history(&id).await }
+    })
+    .await
+}
+
+pub(super) async fn collected_services(
+    runtime: &mut CampusRuntime,
+) -> Result<ThosCollectedServicesDto, Error> {
+    run_thos_op(runtime, false, |client| async move {
+        client.collected_services().await
+    })
+    .await
+}
+
+pub(super) async fn filter_metadata(
+    runtime: &mut CampusRuntime,
+) -> Result<ThosFilterMetadataDto, Error> {
+    run_thos_op(runtime, false, |client| async move {
+        client.filter_metadata().await
+    })
+    .await
+}
+
+pub(super) async fn service_reminder(
+    runtime: &mut CampusRuntime,
+    service_id: String,
+) -> Result<ThosServiceReminderDto, Error> {
+    run_thos_op(runtime, false, move |client| {
+        let id = service_id.clone();
+        async move { client.service_reminder(&id).await }
+    })
+    .await
+}
+
+pub(super) async fn set_service_collected(
+    runtime: &mut CampusRuntime,
+    service_id: String,
+    collected: bool,
+) -> Result<(), Error> {
+    run_thos_op(runtime, true, move |client| {
+        let id = service_id.clone();
+        async move { client.set_service_collected(&id, collected).await }
+    })
+    .await
+}
+
+pub(super) async fn abort_task(
+    runtime: &mut CampusRuntime,
+    proc_inst_id: String,
+) -> Result<(), Error> {
+    run_thos_op(runtime, true, move |client| {
+        let id = proc_inst_id.clone();
+        async move { client.abort_task(&id).await }
+    })
+    .await
+}
+
+pub(super) async fn delete_draft(
+    runtime: &mut CampusRuntime,
+    proc_inst_id: String,
+) -> Result<(), Error> {
+    run_thos_op(runtime, true, move |client| {
+        let id = proc_inst_id.clone();
+        async move { client.delete_draft(&id).await }
+    })
+    .await
+}
+
+pub(super) async fn mark_unread_read(
+    runtime: &mut CampusRuntime,
+    proc_inst_id: String,
+    workitem_id: String,
+) -> Result<(), Error> {
+    run_thos_op(runtime, true, move |client| {
+        let pid = proc_inst_id.clone();
+        let wid = workitem_id.clone();
+        async move { client.mark_unread_read(&pid, &wid).await }
+    })
+    .await
+}
+
+pub(super) async fn mark_all_unread_read(runtime: &mut CampusRuntime) -> Result<(), Error> {
+    run_thos_op(runtime, true, |client| async move {
+        client.mark_all_unread_read().await
+    })
+    .await
+}
+
+pub(super) async fn submit_service_comment(
+    runtime: &mut CampusRuntime,
+    service_id: String,
+    proc_inst_id: String,
+    score: u32,
+    content: String,
+) -> Result<(), Error> {
+    run_thos_op(runtime, true, move |client| {
+        let sid = service_id.clone();
+        let pid = proc_inst_id.clone();
+        let body = content.clone();
+        async move { client.submit_service_comment(&sid, &pid, score, &body).await }
+    })
+    .await
 }

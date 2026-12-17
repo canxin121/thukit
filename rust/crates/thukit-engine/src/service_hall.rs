@@ -103,6 +103,11 @@ pub struct WorkflowTask {
     step: String,
     application_time: String,
     progress_percent: Option<u32>,
+    proc_inst_id: Option<String>,
+    service_id: Option<String>,
+    workitem_id: Option<String>,
+    star_rating: Option<u32>,
+    summary: Option<String>,
 }
 
 impl WorkflowTask {
@@ -121,7 +126,48 @@ impl WorkflowTask {
             step,
             application_time,
             progress_percent,
+            proc_inst_id: None,
+            service_id: None,
+            workitem_id: None,
+            star_rating: None,
+            summary: None,
         }
+    }
+
+    pub(crate) fn with_details(
+        mut self,
+        proc_inst_id: Option<String>,
+        service_id: Option<String>,
+        workitem_id: Option<String>,
+        star_rating: Option<u32>,
+        summary: Option<String>,
+    ) -> Self {
+        self.proc_inst_id = proc_inst_id;
+        self.service_id = service_id;
+        self.workitem_id = workitem_id;
+        self.star_rating = star_rating;
+        self.summary = summary;
+        self
+    }
+
+    pub fn proc_inst_id(&self) -> Option<&str> {
+        self.proc_inst_id.as_deref()
+    }
+
+    pub fn service_id(&self) -> Option<&str> {
+        self.service_id.as_deref()
+    }
+
+    pub fn workitem_id(&self) -> Option<&str> {
+        self.workitem_id.as_deref()
+    }
+
+    pub fn star_rating(&self) -> Option<u32> {
+        self.star_rating
+    }
+
+    pub fn summary(&self) -> Option<&str> {
+        self.summary.as_deref()
     }
 
     /// Returns an opaque detail reference when this item came from a complete
@@ -231,6 +277,7 @@ impl fmt::Debug for WorkflowTaskList {
 /// A read-only service shown in the online service-hall catalogue.
 #[derive(Clone, PartialEq, Eq)]
 pub struct ServiceEntry {
+    id: String,
     name: String,
     department: String,
     kind: Option<String>,
@@ -240,6 +287,7 @@ pub struct ServiceEntry {
 impl fmt::Debug for ServiceEntry {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ServiceEntry")
+            .field("id_present", &!self.id.is_empty())
             .field("name_present", &!self.name.is_empty())
             .field("department_present", &!self.department.is_empty())
             .field("kind_present", &self.kind.is_some())
@@ -250,17 +298,24 @@ impl fmt::Debug for ServiceEntry {
 
 impl ServiceEntry {
     pub(crate) fn new(
+        id: String,
         name: String,
         department: String,
         kind: Option<String>,
         in_open_period: Option<bool>,
     ) -> Self {
         Self {
+            id,
             name,
             department,
             kind,
             in_open_period,
         }
+    }
+
+    /// Returns the service identifier when supplied by the source.
+    pub fn id(&self) -> &str {
+        &self.id
     }
 
     /// Returns the displayed service name.
@@ -506,6 +561,11 @@ pub struct Task {
     /// The service's displayed application/start time. This is not a deadline.
     application_time: String,
     progress_percent: Option<u32>,
+    proc_inst_id: Option<String>,
+    service_id: Option<String>,
+    workitem_id: Option<String>,
+    star_rating: Option<u32>,
+    summary: Option<String>,
 }
 
 impl Task {
@@ -524,7 +584,48 @@ impl Task {
             step,
             application_time,
             progress_percent,
+            proc_inst_id: None,
+            service_id: None,
+            workitem_id: None,
+            star_rating: None,
+            summary: None,
         }
+    }
+
+    pub(crate) fn with_details(
+        mut self,
+        proc_inst_id: Option<String>,
+        service_id: Option<String>,
+        workitem_id: Option<String>,
+        star_rating: Option<u32>,
+        summary: Option<String>,
+    ) -> Self {
+        self.proc_inst_id = proc_inst_id;
+        self.service_id = service_id;
+        self.workitem_id = workitem_id;
+        self.star_rating = star_rating;
+        self.summary = summary;
+        self
+    }
+
+    pub fn proc_inst_id(&self) -> Option<&str> {
+        self.proc_inst_id.as_deref()
+    }
+
+    pub fn service_id(&self) -> Option<&str> {
+        self.service_id.as_deref()
+    }
+
+    pub fn workitem_id(&self) -> Option<&str> {
+        self.workitem_id.as_deref()
+    }
+
+    pub fn star_rating(&self) -> Option<u32> {
+        self.star_rating
+    }
+
+    pub fn summary(&self) -> Option<&str> {
+        self.summary.as_deref()
     }
 
     #[cfg(feature = "ffi-compat")]

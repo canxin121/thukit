@@ -2972,26 +2972,91 @@ async fn sdk_smoke_sports_finance_life_public(
             .map_err(|e| e.to_string())
             .map(|r| format!("pending={}", r.data.tasks.len())),
     );
-    runner.check(
-        "service_hall_services",
-        handle
-            .service_hall_services(ServiceHallReadPolicyDto::Refresh)
-            .await
-            .map_err(|e| e.to_string())
-            .map(|r| format!("services={}", r.data.services.len())),
-    );
+    let mut sample_service_id: Option<String> = None;
+    match handle
+        .service_hall_services(ServiceHallReadPolicyDto::Refresh)
+        .await
+    {
+        Ok(r) => {
+            sample_service_id = r.data.services.iter().find_map(|s| s.id.clone());
+            runner.record(
+                "service_hall_services",
+                SmokeOutcome::Pass(format!("services={}", r.data.services.len())),
+            );
+        }
+        Err(e) => runner.record("service_hall_services", SmokeOutcome::Fail(e.to_string())),
+    }
     let mut phase_ref: Option<String> = None;
+    let mut sample_proc_inst_id: Option<String> = None;
     match handle
         .service_hall_tasks(ServiceHallTaskViewDto::Completed, ServiceHallReadPolicyDto::Refresh)
         .await
     {
         Ok(r) => {
+            sample_proc_inst_id = r.data.tasks.iter().find_map(|t| t.proc_inst_id.clone());
             runner.record(
                 "service_hall_tasks",
                 SmokeOutcome::Pass(format!("tasks={}", r.data.tasks.len())),
             );
         }
         Err(e) => runner.record("service_hall_tasks", SmokeOutcome::Fail(e.to_string())),
+    }
+    if let Some(pid) = sample_proc_inst_id {
+        runner.check(
+            "service_hall_task_history_json",
+            handle
+                .service_hall_task_history_json(pid)
+                .await
+                .map_err(|e| e.to_string())
+                .and_then(|raw| {
+                    let v: serde_json::Value = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
+                    let items = v.get("items").and_then(|x| x.as_array()).ok_or("history_items_missing")?;
+                    Ok(format!("entries={}", items.len()))
+                }),
+        );
+    } else {
+        runner.skip("service_hall_task_history_json", "no_proc_inst_id");
+    }
+    runner.check(
+        "service_hall_collected_services_json",
+        handle
+            .service_hall_collected_services_json()
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|raw| {
+                let v: serde_json::Value = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
+                let items = v.get("items").and_then(|x| x.as_array()).ok_or("collected_items_missing")?;
+                Ok(format!("collected={}", items.len()))
+            }),
+    );
+    runner.check(
+        "service_hall_filter_metadata_json",
+        handle
+            .service_hall_filter_metadata_json()
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|raw| {
+                let v: serde_json::Value = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
+                let units = v.get("units").and_then(|x| x.as_array()).ok_or("units_missing")?;
+                let cats = v.get("categories").and_then(|x| x.as_array()).ok_or("categories_missing")?;
+                Ok(format!("units={} categories={}", units.len(), cats.len()))
+            }),
+    );
+    if let Some(sid) = sample_service_id {
+        runner.check(
+            "service_hall_service_reminder_json",
+            handle
+                .service_hall_service_reminder_json(sid)
+                .await
+                .map_err(|e| e.to_string())
+                .and_then(|raw| {
+                    let v: serde_json::Value = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
+                    let enabled = v.get("enabled").and_then(|x| x.as_bool()).unwrap_or(false);
+                    Ok(format!("enabled={enabled}"))
+                }),
+        );
+    } else {
+        runner.skip("service_hall_service_reminder_json", "no_service_id");
     }
     if let Ok(r) = handle
         .service_hall_tasks(ServiceHallTaskViewDto::Phases, ServiceHallReadPolicyDto::Refresh)

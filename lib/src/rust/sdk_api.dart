@@ -1447,6 +1447,25 @@ abstract class ClientHandle implements RustOpaqueInterface {
   Future<AuthStatusDto> sendServiceSecondFactorCode(
       {required SecondFactorMethodDto method});
 
+  /// Aborts (withdraws) an active THOS application.
+  Future<void> serviceHallAbortTask({required String procInstId});
+
+  /// Reads the authenticated user's collected (favorited) THOS services.
+  Future<String> serviceHallCollectedServicesJson();
+
+  /// Deletes a THOS draft.
+  Future<void> serviceHallDeleteDraft({required String procInstId});
+
+  /// Reads THOS service directory filter metadata (units, categories, scenes, recent searches).
+  Future<String> serviceHallFilterMetadataJson();
+
+  /// Marks all THOS unread copy items as read.
+  Future<void> serviceHallMarkAllUnreadRead();
+
+  /// Marks one THOS unread copy item as read.
+  Future<void> serviceHallMarkUnreadRead(
+      {required String procInstId, required String workitemId});
+
   /// Reads online service-hall pending tasks through this Client's shared
   /// Runtime and with an explicit cache policy.
   Future<ServiceHallPendingResultDto> serviceHallPending(
@@ -1457,10 +1476,27 @@ abstract class ClientHandle implements RustOpaqueInterface {
   Future<ServiceHallPhaseDetailsResultDto> serviceHallPhaseDetails(
       {required String referenceId, required ServiceHallReadPolicyDto policy});
 
+  /// Reads the pre-application reminder info for one THOS service.
+  Future<String> serviceHallServiceReminderJson({required String serviceId});
+
   /// Reads the complete online service-hall catalogue through the same
   /// Client and with an explicit cache policy.
   Future<ServiceHallDirectoryResultDto> serviceHallServices(
       {required ServiceHallReadPolicyDto policy});
+
+  /// Collects or uncollects a THOS service.
+  Future<void> serviceHallSetServiceCollected(
+      {required String serviceId, required bool collected});
+
+  /// Submits a service evaluation (1..=5 stars; content required when score <= 3).
+  Future<void> serviceHallSubmitServiceComment(
+      {required String serviceId,
+      required String procInstId,
+      required int score,
+      required String content});
+
+  /// Reads the approval history timeline for one THOS task (`proc_inst_id`).
+  Future<String> serviceHallTaskHistoryJson({required String procInstId});
 
   /// Reads one fixed service-hall task view. Phase references remain
   /// opaque, short-lived, and bound to this ClientHandle.
@@ -7162,12 +7198,14 @@ enum ServiceHallReadPolicyDto {
 
 /// A read-only catalogue entry from the online service hall.
 class ServiceHallServiceDto {
+  final String? id;
   final String name;
   final String department;
   final String? kind;
   final bool? inOpenPeriod;
 
   const ServiceHallServiceDto({
+    this.id,
     required this.name,
     required this.department,
     this.kind,
@@ -7176,6 +7214,7 @@ class ServiceHallServiceDto {
 
   @override
   int get hashCode =>
+      id.hashCode ^
       name.hashCode ^
       department.hashCode ^
       kind.hashCode ^
@@ -7186,6 +7225,7 @@ class ServiceHallServiceDto {
       identical(this, other) ||
       other is ServiceHallServiceDto &&
           runtimeType == other.runtimeType &&
+          id == other.id &&
           name == other.name &&
           department == other.department &&
           kind == other.kind &&
@@ -7199,6 +7239,11 @@ class ServiceHallTaskDto {
   final String step;
   final String applicationTime;
   final int? progressPercent;
+  final String? procInstId;
+  final String? serviceId;
+  final String? workitemId;
+  final int? starRating;
+  final String? summary;
 
   const ServiceHallTaskDto({
     required this.title,
@@ -7206,6 +7251,11 @@ class ServiceHallTaskDto {
     required this.step,
     required this.applicationTime,
     this.progressPercent,
+    this.procInstId,
+    this.serviceId,
+    this.workitemId,
+    this.starRating,
+    this.summary,
   });
 
   @override
@@ -7214,7 +7264,12 @@ class ServiceHallTaskDto {
       status.hashCode ^
       step.hashCode ^
       applicationTime.hashCode ^
-      progressPercent.hashCode;
+      progressPercent.hashCode ^
+      procInstId.hashCode ^
+      serviceId.hashCode ^
+      workitemId.hashCode ^
+      starRating.hashCode ^
+      summary.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -7225,7 +7280,12 @@ class ServiceHallTaskDto {
           status == other.status &&
           step == other.step &&
           applicationTime == other.applicationTime &&
-          progressPercent == other.progressPercent;
+          progressPercent == other.progressPercent &&
+          procInstId == other.procInstId &&
+          serviceId == other.serviceId &&
+          workitemId == other.workitemId &&
+          starRating == other.starRating &&
+          summary == other.summary;
 }
 
 /// One completed, draft, copied, or phased workflow view.
@@ -7301,6 +7361,11 @@ class ServiceHallWorkflowTaskDto {
   final String applicationTime;
   final int? progressPercent;
   final String? phaseReferenceId;
+  final String? procInstId;
+  final String? serviceId;
+  final String? workitemId;
+  final int? starRating;
+  final String? summary;
 
   const ServiceHallWorkflowTaskDto({
     required this.title,
@@ -7309,6 +7374,11 @@ class ServiceHallWorkflowTaskDto {
     required this.applicationTime,
     this.progressPercent,
     this.phaseReferenceId,
+    this.procInstId,
+    this.serviceId,
+    this.workitemId,
+    this.starRating,
+    this.summary,
   });
 
   @override
@@ -7318,7 +7388,12 @@ class ServiceHallWorkflowTaskDto {
       step.hashCode ^
       applicationTime.hashCode ^
       progressPercent.hashCode ^
-      phaseReferenceId.hashCode;
+      phaseReferenceId.hashCode ^
+      procInstId.hashCode ^
+      serviceId.hashCode ^
+      workitemId.hashCode ^
+      starRating.hashCode ^
+      summary.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -7330,7 +7405,12 @@ class ServiceHallWorkflowTaskDto {
           step == other.step &&
           applicationTime == other.applicationTime &&
           progressPercent == other.progressPercent &&
-          phaseReferenceId == other.phaseReferenceId;
+          phaseReferenceId == other.phaseReferenceId &&
+          procInstId == other.procInstId &&
+          serviceId == other.serviceId &&
+          workitemId == other.workitemId &&
+          starRating == other.starRating &&
+          summary == other.summary;
 }
 
 class SportsRecordsDataDto {

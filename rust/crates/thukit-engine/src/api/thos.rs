@@ -17,6 +17,11 @@ pub struct ThosTaskDto {
     /// Upstream application/start time, not an assignment deadline.
     pub date: String,
     pub progress: Option<u32>,
+    pub proc_inst_id: Option<String>,
+    pub service_id: Option<String>,
+    pub workitem_id: Option<String>,
+    pub star_rating: Option<u32>,
+    pub summary: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -147,6 +152,11 @@ pub(crate) fn pending_dto(result: ReadResult<PendingTasks>) -> ThosPendingDto {
             node: task.step().to_owned(),
             date: task.application_time().to_owned(),
             progress: task.progress_percent(),
+            proc_inst_id: task.proc_inst_id().map(str::to_owned),
+            service_id: task.service_id().map(str::to_owned),
+            workitem_id: task.workitem_id().map(str::to_owned),
+            star_rating: task.star_rating(),
+            summary: task.summary().map(str::to_owned),
         })
         .collect();
     let source = match metadata.source() {
@@ -164,4 +174,66 @@ pub(crate) fn pending_dto(result: ReadResult<PendingTasks>) -> ThosPendingDto {
         status: if complete { "ready" } else { "partial" }.into(),
         error: (!complete).then(|| "待办列表尚未完整读取或查询期间发生变化，请刷新核对".into()),
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ThosHistoryEntryDto {
+    pub node_name: String,
+    pub approver: String,
+    pub time: String,
+    pub opinion: String,
+    pub result: String,
+    pub state: String,
+    pub task_id: String,
+    pub has_attachment: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ThosTaskHistoryDto {
+    pub proc_inst_id: String,
+    pub items: Vec<ThosHistoryEntryDto>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ThosCollectedServiceItemDto {
+    pub id: String,
+    pub name: String,
+    pub department: String,
+    pub kind: Option<String>,
+    pub in_open_period: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ThosCollectedServicesDto {
+    pub items: Vec<ThosCollectedServiceItemDto>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ThosFilterOptionDto {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ThosFilterSceneDto {
+    pub id: String,
+    pub name: String,
+    pub category_id: String,
+    pub category_name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ThosFilterMetadataDto {
+    pub units: Vec<ThosFilterOptionDto>,
+    pub categories: Vec<ThosFilterOptionDto>,
+    pub scenes: Vec<ThosFilterSceneDto>,
+    pub recent_searches: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ThosServiceReminderDto {
+    pub service_id: String,
+    pub title: String,
+    pub content: String,
+    pub enabled: bool,
 }

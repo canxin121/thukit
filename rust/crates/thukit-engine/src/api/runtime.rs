@@ -7128,6 +7128,73 @@ impl CampusRuntime {
         .await
     }
 
+    pub async fn load_thos_task_history(
+        &mut self,
+        proc_inst_id: String,
+    ) -> Result<super::thos::ThosTaskHistoryDto, crate::error::Error> {
+        thos_runtime::task_history(self, proc_inst_id).await
+    }
+
+    pub async fn load_thos_collected_services(
+        &mut self,
+    ) -> Result<super::thos::ThosCollectedServicesDto, crate::error::Error> {
+        thos_runtime::collected_services(self).await
+    }
+
+    pub async fn load_thos_filter_metadata(
+        &mut self,
+    ) -> Result<super::thos::ThosFilterMetadataDto, crate::error::Error> {
+        thos_runtime::filter_metadata(self).await
+    }
+
+    pub async fn load_thos_service_reminder(
+        &mut self,
+        service_id: String,
+    ) -> Result<super::thos::ThosServiceReminderDto, crate::error::Error> {
+        thos_runtime::service_reminder(self, service_id).await
+    }
+
+    pub async fn set_thos_service_collected(
+        &mut self,
+        service_id: String,
+        collected: bool,
+    ) -> Result<(), crate::error::Error> {
+        thos_runtime::set_service_collected(self, service_id, collected).await
+    }
+
+    pub async fn abort_thos_task(&mut self, proc_inst_id: String) -> Result<(), crate::error::Error> {
+        thos_runtime::abort_task(self, proc_inst_id).await
+    }
+
+    pub async fn delete_thos_draft(
+        &mut self,
+        proc_inst_id: String,
+    ) -> Result<(), crate::error::Error> {
+        thos_runtime::delete_draft(self, proc_inst_id).await
+    }
+
+    pub async fn mark_thos_unread_read(
+        &mut self,
+        proc_inst_id: String,
+        workitem_id: String,
+    ) -> Result<(), crate::error::Error> {
+        thos_runtime::mark_unread_read(self, proc_inst_id, workitem_id).await
+    }
+
+    pub async fn mark_all_thos_unread_read(&mut self) -> Result<(), crate::error::Error> {
+        thos_runtime::mark_all_unread_read(self).await
+    }
+
+    pub async fn submit_thos_service_comment(
+        &mut self,
+        service_id: String,
+        proc_inst_id: String,
+        score: u32,
+        content: String,
+    ) -> Result<(), crate::error::Error> {
+        thos_runtime::submit_service_comment(self, service_id, proc_inst_id, score, content).await
+    }
+
     /// Completed items, drafts, unread copies and phased workflows from THOS.
     /// The selector is closed over these four read-only views in Rust.
     pub async fn load_thos_task_list(

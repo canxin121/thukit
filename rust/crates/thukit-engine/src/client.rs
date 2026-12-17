@@ -1348,6 +1348,76 @@ impl ServiceHallClient<'_> {
         };
         map_service_hall_phase_details(dto, reference)
     }
+
+    pub async fn task_history(
+        &mut self,
+        proc_inst_id: String,
+    ) -> Result<crate::api::thos::ThosTaskHistoryDto, Error> {
+        self.runtime.load_thos_task_history(proc_inst_id).await
+    }
+
+    pub async fn collected_services(
+        &mut self,
+    ) -> Result<crate::api::thos::ThosCollectedServicesDto, Error> {
+        self.runtime.load_thos_collected_services().await
+    }
+
+    pub async fn filter_metadata(
+        &mut self,
+    ) -> Result<crate::api::thos::ThosFilterMetadataDto, Error> {
+        self.runtime.load_thos_filter_metadata().await
+    }
+
+    pub async fn service_reminder(
+        &mut self,
+        service_id: String,
+    ) -> Result<crate::api::thos::ThosServiceReminderDto, Error> {
+        self.runtime.load_thos_service_reminder(service_id).await
+    }
+
+    pub async fn set_service_collected(
+        &mut self,
+        service_id: String,
+        collected: bool,
+    ) -> Result<(), Error> {
+        self.runtime
+            .set_thos_service_collected(service_id, collected)
+            .await
+    }
+
+    pub async fn abort_task(&mut self, proc_inst_id: String) -> Result<(), Error> {
+        self.runtime.abort_thos_task(proc_inst_id).await
+    }
+
+    pub async fn delete_draft(&mut self, proc_inst_id: String) -> Result<(), Error> {
+        self.runtime.delete_thos_draft(proc_inst_id).await
+    }
+
+    pub async fn mark_unread_read(
+        &mut self,
+        proc_inst_id: String,
+        workitem_id: String,
+    ) -> Result<(), Error> {
+        self.runtime
+            .mark_thos_unread_read(proc_inst_id, workitem_id)
+            .await
+    }
+
+    pub async fn mark_all_unread_read(&mut self) -> Result<(), Error> {
+        self.runtime.mark_all_thos_unread_read().await
+    }
+
+    pub async fn submit_service_comment(
+        &mut self,
+        service_id: String,
+        proc_inst_id: String,
+        score: u32,
+        content: String,
+    ) -> Result<(), Error> {
+        self.runtime
+            .submit_thos_service_comment(service_id, proc_inst_id, score, content)
+            .await
+    }
 }
 
 /// Read-only per-course score lookup.
@@ -3595,6 +3665,7 @@ fn map_service_hall_directory(dto: ThosServicesDto) -> Result<ReadResult<Service
                 return Err(invalid_service_hall_response());
             }
             Ok(ServiceEntry::new(
+                item.id,
                 item.name,
                 item.department,
                 item.kind,
@@ -3643,6 +3714,13 @@ fn map_service_hall_tasks(
                 item.node,
                 item.date,
                 item.progress,
+            )
+            .with_details(
+                item.proc_inst_id,
+                item.service_id,
+                item.workitem_id,
+                item.star_rating,
+                item.summary,
             ))
         })
         .collect::<Result<Vec<_>, _>>()?;

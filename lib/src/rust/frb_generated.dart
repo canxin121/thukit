@@ -68,7 +68,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -384994131;
+  int get rustContentHash => -474321432;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -1346,6 +1346,26 @@ abstract class RustLibApi extends BaseApi {
   Future<AuthStatusDto> crateSdkApiClientHandleSendServiceSecondFactorCode(
       {required ClientHandle that, required SecondFactorMethodDto method});
 
+  Future<void> crateSdkApiClientHandleServiceHallAbortTask(
+      {required ClientHandle that, required String procInstId});
+
+  Future<String> crateSdkApiClientHandleServiceHallCollectedServicesJson(
+      {required ClientHandle that});
+
+  Future<void> crateSdkApiClientHandleServiceHallDeleteDraft(
+      {required ClientHandle that, required String procInstId});
+
+  Future<String> crateSdkApiClientHandleServiceHallFilterMetadataJson(
+      {required ClientHandle that});
+
+  Future<void> crateSdkApiClientHandleServiceHallMarkAllUnreadRead(
+      {required ClientHandle that});
+
+  Future<void> crateSdkApiClientHandleServiceHallMarkUnreadRead(
+      {required ClientHandle that,
+      required String procInstId,
+      required String workitemId});
+
   Future<ServiceHallPendingResultDto> crateSdkApiClientHandleServiceHallPending(
       {required ClientHandle that, required ServiceHallReadPolicyDto policy});
 
@@ -1355,10 +1375,28 @@ abstract class RustLibApi extends BaseApi {
           required String referenceId,
           required ServiceHallReadPolicyDto policy});
 
+  Future<String> crateSdkApiClientHandleServiceHallServiceReminderJson(
+      {required ClientHandle that, required String serviceId});
+
   Future<ServiceHallDirectoryResultDto>
       crateSdkApiClientHandleServiceHallServices(
           {required ClientHandle that,
           required ServiceHallReadPolicyDto policy});
+
+  Future<void> crateSdkApiClientHandleServiceHallSetServiceCollected(
+      {required ClientHandle that,
+      required String serviceId,
+      required bool collected});
+
+  Future<void> crateSdkApiClientHandleServiceHallSubmitServiceComment(
+      {required ClientHandle that,
+      required String serviceId,
+      required String procInstId,
+      required int score,
+      required String content});
+
+  Future<String> crateSdkApiClientHandleServiceHallTaskHistoryJson(
+      {required ClientHandle that, required String procInstId});
 
   Future<ServiceHallTaskListResultDto> crateSdkApiClientHandleServiceHallTasks(
       {required ClientHandle that,
@@ -11229,6 +11267,179 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
 
   @override
+  Future<void> crateSdkApiClientHandleServiceHallAbortTask(
+      {required ClientHandle that, required String procInstId}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(procInstId, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 306, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_unit,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleServiceHallAbortTaskConstMeta,
+      argValues: [that, procInstId],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateSdkApiClientHandleServiceHallAbortTaskConstMeta =>
+      const TaskConstMeta(
+        debugName: "ClientHandle_service_hall_abort_task",
+        argNames: ["that", "procInstId"],
+      );
+
+  @override
+  Future<String> crateSdkApiClientHandleServiceHallCollectedServicesJson(
+      {required ClientHandle that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 307, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta:
+          kCrateSdkApiClientHandleServiceHallCollectedServicesJsonConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleServiceHallCollectedServicesJsonConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_service_hall_collected_services_json",
+            argNames: ["that"],
+          );
+
+  @override
+  Future<void> crateSdkApiClientHandleServiceHallDeleteDraft(
+      {required ClientHandle that, required String procInstId}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(procInstId, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 308, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_unit,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleServiceHallDeleteDraftConstMeta,
+      argValues: [that, procInstId],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateSdkApiClientHandleServiceHallDeleteDraftConstMeta =>
+      const TaskConstMeta(
+        debugName: "ClientHandle_service_hall_delete_draft",
+        argNames: ["that", "procInstId"],
+      );
+
+  @override
+  Future<String> crateSdkApiClientHandleServiceHallFilterMetadataJson(
+      {required ClientHandle that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 309, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleServiceHallFilterMetadataJsonConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleServiceHallFilterMetadataJsonConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_service_hall_filter_metadata_json",
+            argNames: ["that"],
+          );
+
+  @override
+  Future<void> crateSdkApiClientHandleServiceHallMarkAllUnreadRead(
+      {required ClientHandle that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 310, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_unit,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleServiceHallMarkAllUnreadReadConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleServiceHallMarkAllUnreadReadConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_service_hall_mark_all_unread_read",
+            argNames: ["that"],
+          );
+
+  @override
+  Future<void> crateSdkApiClientHandleServiceHallMarkUnreadRead(
+      {required ClientHandle that,
+      required String procInstId,
+      required String workitemId}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(procInstId, serializer);
+        sse_encode_String(workitemId, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 311, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_unit,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleServiceHallMarkUnreadReadConstMeta,
+      argValues: [that, procInstId, workitemId],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleServiceHallMarkUnreadReadConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_service_hall_mark_unread_read",
+            argNames: ["that", "procInstId", "workitemId"],
+          );
+
+  @override
   Future<ServiceHallPendingResultDto> crateSdkApiClientHandleServiceHallPending(
       {required ClientHandle that, required ServiceHallReadPolicyDto policy}) {
     return handler.executeNormal(NormalTask(
@@ -11238,7 +11449,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_service_hall_read_policy_dto(policy, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 306, port: port_);
+            funcId: 312, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_service_hall_pending_result_dto,
@@ -11270,7 +11481,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(referenceId, serializer);
         sse_encode_service_hall_read_policy_dto(policy, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 307, port: port_);
+            funcId: 313, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_service_hall_phase_details_result_dto,
@@ -11289,6 +11500,36 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<String> crateSdkApiClientHandleServiceHallServiceReminderJson(
+      {required ClientHandle that, required String serviceId}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(serviceId, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 314, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta:
+          kCrateSdkApiClientHandleServiceHallServiceReminderJsonConstMeta,
+      argValues: [that, serviceId],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleServiceHallServiceReminderJsonConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_service_hall_service_reminder_json",
+            argNames: ["that", "serviceId"],
+          );
+
+  @override
   Future<ServiceHallDirectoryResultDto>
       crateSdkApiClientHandleServiceHallServices(
           {required ClientHandle that,
@@ -11300,7 +11541,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_service_hall_read_policy_dto(policy, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 308, port: port_);
+            funcId: 315, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_service_hall_directory_result_dto,
@@ -11319,6 +11560,105 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<void> crateSdkApiClientHandleServiceHallSetServiceCollected(
+      {required ClientHandle that,
+      required String serviceId,
+      required bool collected}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(serviceId, serializer);
+        sse_encode_bool(collected, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 316, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_unit,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta:
+          kCrateSdkApiClientHandleServiceHallSetServiceCollectedConstMeta,
+      argValues: [that, serviceId, collected],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleServiceHallSetServiceCollectedConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_service_hall_set_service_collected",
+            argNames: ["that", "serviceId", "collected"],
+          );
+
+  @override
+  Future<void> crateSdkApiClientHandleServiceHallSubmitServiceComment(
+      {required ClientHandle that,
+      required String serviceId,
+      required String procInstId,
+      required int score,
+      required String content}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(serviceId, serializer);
+        sse_encode_String(procInstId, serializer);
+        sse_encode_u_32(score, serializer);
+        sse_encode_String(content, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 317, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_unit,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta:
+          kCrateSdkApiClientHandleServiceHallSubmitServiceCommentConstMeta,
+      argValues: [that, serviceId, procInstId, score, content],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleServiceHallSubmitServiceCommentConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_service_hall_submit_service_comment",
+            argNames: ["that", "serviceId", "procInstId", "score", "content"],
+          );
+
+  @override
+  Future<String> crateSdkApiClientHandleServiceHallTaskHistoryJson(
+      {required ClientHandle that, required String procInstId}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+            that, serializer);
+        sse_encode_String(procInstId, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 318, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiClientHandleServiceHallTaskHistoryJsonConstMeta,
+      argValues: [that, procInstId],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateSdkApiClientHandleServiceHallTaskHistoryJsonConstMeta =>
+          const TaskConstMeta(
+            debugName: "ClientHandle_service_hall_task_history_json",
+            argNames: ["that", "procInstId"],
+          );
+
+  @override
   Future<ServiceHallTaskListResultDto> crateSdkApiClientHandleServiceHallTasks(
       {required ClientHandle that,
       required ServiceHallTaskViewDto view,
@@ -11331,7 +11671,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_service_hall_task_view_dto(view, serializer);
         sse_encode_service_hall_read_policy_dto(policy, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 309, port: port_);
+            funcId: 319, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_service_hall_task_list_result_dto,
@@ -11359,7 +11699,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_academic_stage_dto(stage, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 310, port: port_);
+            funcId: 320, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_academic_stage_dto,
@@ -11390,7 +11730,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(eventId, serializer);
         sse_encode_bool(favorited, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 311, port: port_);
+            funcId: 321, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -11421,7 +11761,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(eventId, serializer);
         sse_encode_bool(liked, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 312, port: port_);
+            funcId: 322, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -11450,7 +11790,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(xxid, serializer);
         sse_encode_bool(liked, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 313, port: port_);
+            funcId: 323, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -11481,7 +11821,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(yyfwId, serializer);
         sse_encode_bool(favorited, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 314, port: port_);
+            funcId: 324, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -11509,7 +11849,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(semester, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 315, port: port_);
+            funcId: 325, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -11537,7 +11877,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(reservationReferenceId, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 316, port: port_);
+            funcId: 326, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -11568,7 +11908,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(slotReferenceId, serializer);
         sse_encode_String(captcha, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 317, port: port_);
+            funcId: 327, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -11595,7 +11935,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 318, port: port_);
+            funcId: 328, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_sports_records_result_dto,
@@ -11628,7 +11968,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(itemId, serializer);
         sse_encode_String(date, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 319, port: port_);
+            funcId: 329, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_sports_resources_result_dto,
@@ -11680,7 +12020,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_opt_box_autoadd_u_32(ignoreError, serializer);
         sse_encode_opt_String(captcha, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 320, port: port_);
+            funcId: 330, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_venue_add_reserve_receipt_dto,
@@ -11737,7 +12077,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(resvUuid, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 321, port: port_);
+            funcId: 331, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_venue_cancel_reserve_receipt_dto,
@@ -11774,7 +12114,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_u_32(pageNum, serializer);
         sse_encode_u_32(pageSize, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 322, port: port_);
+            funcId: 332, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -11823,7 +12163,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(startTime, serializer);
         sse_encode_String(endTime, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 323, port: port_);
+            funcId: 333, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -11871,7 +12211,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(date, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 324, port: port_);
+            funcId: 334, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -11903,7 +12243,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_u_32(pageNum, serializer);
         sse_encode_u_32(pageSize, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 325, port: port_);
+            funcId: 335, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -11933,7 +12273,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(username, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 326, port: port_);
+            funcId: 336, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_self_service_captcha_dto,
@@ -11967,7 +12307,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(password, serializer);
         sse_encode_bool(rememberCredentials, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 327, port: port_);
+            funcId: 337, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_self_service_captcha_dto,
@@ -11994,7 +12334,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 328, port: port_);
+            funcId: 338, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -12022,7 +12362,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 329, port: port_);
+            funcId: 339, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -12053,7 +12393,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_second_factor_method_dto(method, serializer);
         sse_encode_String(code, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 330, port: port_);
+            funcId: 340, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_identity_login_result_dto,
@@ -12085,7 +12425,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(answer, serializer);
         sse_encode_opt_String(smsCode, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 331, port: port_);
+            funcId: 341, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_self_service_login_result_dto,
@@ -12128,7 +12468,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_list_String(memberIds, serializer);
         sse_encode_opt_String(remark, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 332, port: port_);
+            funcId: 342, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -12185,7 +12525,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_u_32(pageNum, serializer);
         sse_encode_u_32(pageSize, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 333, port: port_);
+            funcId: 343, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -12218,7 +12558,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(reserveUuid, serializer);
         sse_encode_opt_String(reason, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 334, port: port_);
+            funcId: 344, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -12248,7 +12588,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(sceneUuid, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 335, port: port_);
+            funcId: 345, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -12288,7 +12628,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_u_32(pageNum, serializer);
         sse_encode_u_32(pageSize, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 336, port: port_);
+            funcId: 346, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -12329,7 +12669,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_u_32(pageNum, serializer);
         sse_encode_u_32(pageSize, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 337, port: port_);
+            funcId: 347, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -12358,7 +12698,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 338, port: port_);
+            funcId: 348, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -12387,7 +12727,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_list_String(scids, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 339, port: port_);
+            funcId: 349, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -12426,7 +12766,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_network_access_method_dto(method, serializer);
         sse_encode_opt_String(password, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 340, port: port_);
+            funcId: 350, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_network_profile_dto,
@@ -12453,7 +12793,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 341, port: port_);
+            funcId: 351, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_list_laundry_option_dto,
@@ -12481,7 +12821,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(deliveryId, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 342, port: port_);
+            funcId: 352, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_water_user_dto,
@@ -12512,7 +12852,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_u_64(classroomId, serializer);
         sse_encode_u_64(cardId, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 343, port: port_);
+            funcId: 353, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -12539,7 +12879,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 344, port: port_);
+            funcId: 354, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -12572,7 +12912,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_u_32(page, serializer);
         sse_encode_u_32(offset, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 345, port: port_);
+            funcId: 355, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -12600,7 +12940,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_u_64(presentationId, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 346, port: port_);
+            funcId: 356, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -12628,7 +12968,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_u_64(lessonId, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 347, port: port_);
+            funcId: 357, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -12655,7 +12995,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 348, port: port_);
+            funcId: 358, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -12682,7 +13022,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNetworkProfilePasswordHandle(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 349, port: port_);
+            funcId: 359, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -12710,7 +13050,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPreparedNetworkProfile(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 350, port: port_);
+            funcId: 360, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_network_profile_fill_dto,
@@ -12734,7 +13074,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 351, port: port_);
+            funcId: 361, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_list_campus_web_view_entry_dto,
@@ -12759,7 +13099,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(flowKey, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 352, port: port_);
+            funcId: 362, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_opt_String,
@@ -12784,7 +13124,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(sxid, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 353, port: port_);
+            funcId: 363, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -12808,7 +13148,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 354, port: port_);
+            funcId: 364, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_list_laundry_option_dto,
@@ -12832,7 +13172,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 355, port: port_);
+            funcId: 365, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_list_laundry_option_dto,
@@ -12857,7 +13197,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(username, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 356, port: port_);
+            funcId: 366, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_opt_box_autoadd_login_stage_dto,
@@ -12882,7 +13222,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(serviceId, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 357, port: port_);
+            funcId: 367, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -12906,7 +13246,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 358, port: port_);
+            funcId: 368, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_list_laundry_option_dto,
@@ -16398,13 +16738,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ServiceHallServiceDto dco_decode_service_hall_service_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 4)
-      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
     return ServiceHallServiceDto(
-      name: dco_decode_String(arr[0]),
-      department: dco_decode_String(arr[1]),
-      kind: dco_decode_opt_String(arr[2]),
-      inOpenPeriod: dco_decode_opt_box_autoadd_bool(arr[3]),
+      id: dco_decode_opt_String(arr[0]),
+      name: dco_decode_String(arr[1]),
+      department: dco_decode_String(arr[2]),
+      kind: dco_decode_opt_String(arr[3]),
+      inOpenPeriod: dco_decode_opt_box_autoadd_bool(arr[4]),
     );
   }
 
@@ -16412,14 +16753,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ServiceHallTaskDto dco_decode_service_hall_task_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 5)
-      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    if (arr.length != 10)
+      throw Exception('unexpected arr length: expect 10 but see ${arr.length}');
     return ServiceHallTaskDto(
       title: dco_decode_String(arr[0]),
       status: dco_decode_String(arr[1]),
       step: dco_decode_String(arr[2]),
       applicationTime: dco_decode_String(arr[3]),
       progressPercent: dco_decode_opt_box_autoadd_u_32(arr[4]),
+      procInstId: dco_decode_opt_String(arr[5]),
+      serviceId: dco_decode_opt_String(arr[6]),
+      workitemId: dco_decode_opt_String(arr[7]),
+      starRating: dco_decode_opt_box_autoadd_u_32(arr[8]),
+      summary: dco_decode_opt_String(arr[9]),
     );
   }
 
@@ -16461,8 +16807,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 6)
-      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    if (arr.length != 11)
+      throw Exception('unexpected arr length: expect 11 but see ${arr.length}');
     return ServiceHallWorkflowTaskDto(
       title: dco_decode_String(arr[0]),
       status: dco_decode_String(arr[1]),
@@ -16470,6 +16816,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       applicationTime: dco_decode_String(arr[3]),
       progressPercent: dco_decode_opt_box_autoadd_u_32(arr[4]),
       phaseReferenceId: dco_decode_opt_String(arr[5]),
+      procInstId: dco_decode_opt_String(arr[6]),
+      serviceId: dco_decode_opt_String(arr[7]),
+      workitemId: dco_decode_opt_String(arr[8]),
+      starRating: dco_decode_opt_box_autoadd_u_32(arr[9]),
+      summary: dco_decode_opt_String(arr[10]),
     );
   }
 
@@ -20387,11 +20738,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ServiceHallServiceDto sse_decode_service_hall_service_dto(
       SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_opt_String(deserializer);
     var var_name = sse_decode_String(deserializer);
     var var_department = sse_decode_String(deserializer);
     var var_kind = sse_decode_opt_String(deserializer);
     var var_inOpenPeriod = sse_decode_opt_box_autoadd_bool(deserializer);
     return ServiceHallServiceDto(
+        id: var_id,
         name: var_name,
         department: var_department,
         kind: var_kind,
@@ -20407,12 +20760,22 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_step = sse_decode_String(deserializer);
     var var_applicationTime = sse_decode_String(deserializer);
     var var_progressPercent = sse_decode_opt_box_autoadd_u_32(deserializer);
+    var var_procInstId = sse_decode_opt_String(deserializer);
+    var var_serviceId = sse_decode_opt_String(deserializer);
+    var var_workitemId = sse_decode_opt_String(deserializer);
+    var var_starRating = sse_decode_opt_box_autoadd_u_32(deserializer);
+    var var_summary = sse_decode_opt_String(deserializer);
     return ServiceHallTaskDto(
         title: var_title,
         status: var_status,
         step: var_step,
         applicationTime: var_applicationTime,
-        progressPercent: var_progressPercent);
+        progressPercent: var_progressPercent,
+        procInstId: var_procInstId,
+        serviceId: var_serviceId,
+        workitemId: var_workitemId,
+        starRating: var_starRating,
+        summary: var_summary);
   }
 
   @protected
@@ -20458,13 +20821,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_applicationTime = sse_decode_String(deserializer);
     var var_progressPercent = sse_decode_opt_box_autoadd_u_32(deserializer);
     var var_phaseReferenceId = sse_decode_opt_String(deserializer);
+    var var_procInstId = sse_decode_opt_String(deserializer);
+    var var_serviceId = sse_decode_opt_String(deserializer);
+    var var_workitemId = sse_decode_opt_String(deserializer);
+    var var_starRating = sse_decode_opt_box_autoadd_u_32(deserializer);
+    var var_summary = sse_decode_opt_String(deserializer);
     return ServiceHallWorkflowTaskDto(
         title: var_title,
         status: var_status,
         step: var_step,
         applicationTime: var_applicationTime,
         progressPercent: var_progressPercent,
-        phaseReferenceId: var_phaseReferenceId);
+        phaseReferenceId: var_phaseReferenceId,
+        procInstId: var_procInstId,
+        serviceId: var_serviceId,
+        workitemId: var_workitemId,
+        starRating: var_starRating,
+        summary: var_summary);
   }
 
   @protected
@@ -23568,6 +23941,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   void sse_encode_service_hall_service_dto(
       ServiceHallServiceDto self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_opt_String(self.id, serializer);
     sse_encode_String(self.name, serializer);
     sse_encode_String(self.department, serializer);
     sse_encode_opt_String(self.kind, serializer);
@@ -23583,6 +23957,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.step, serializer);
     sse_encode_String(self.applicationTime, serializer);
     sse_encode_opt_box_autoadd_u_32(self.progressPercent, serializer);
+    sse_encode_opt_String(self.procInstId, serializer);
+    sse_encode_opt_String(self.serviceId, serializer);
+    sse_encode_opt_String(self.workitemId, serializer);
+    sse_encode_opt_box_autoadd_u_32(self.starRating, serializer);
+    sse_encode_opt_String(self.summary, serializer);
   }
 
   @protected
@@ -23620,6 +23999,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.applicationTime, serializer);
     sse_encode_opt_box_autoadd_u_32(self.progressPercent, serializer);
     sse_encode_opt_String(self.phaseReferenceId, serializer);
+    sse_encode_opt_String(self.procInstId, serializer);
+    sse_encode_opt_String(self.serviceId, serializer);
+    sse_encode_opt_String(self.workitemId, serializer);
+    sse_encode_opt_box_autoadd_u_32(self.starRating, serializer);
+    sse_encode_opt_String(self.summary, serializer);
   }
 
   @protected
@@ -26137,6 +26521,40 @@ class ClientHandleImpl extends RustOpaque implements ClientHandle {
       RustLib.instance.api.crateSdkApiClientHandleSendServiceSecondFactorCode(
           that: this, method: method);
 
+  /// Aborts (withdraws) an active THOS application.
+  Future<void> serviceHallAbortTask({required String procInstId}) =>
+      RustLib.instance.api.crateSdkApiClientHandleServiceHallAbortTask(
+          that: this, procInstId: procInstId);
+
+  /// Reads the authenticated user's collected (favorited) THOS services.
+  Future<String> serviceHallCollectedServicesJson() => RustLib.instance.api
+          .crateSdkApiClientHandleServiceHallCollectedServicesJson(
+        that: this,
+      );
+
+  /// Deletes a THOS draft.
+  Future<void> serviceHallDeleteDraft({required String procInstId}) =>
+      RustLib.instance.api.crateSdkApiClientHandleServiceHallDeleteDraft(
+          that: this, procInstId: procInstId);
+
+  /// Reads THOS service directory filter metadata (units, categories, scenes, recent searches).
+  Future<String> serviceHallFilterMetadataJson() =>
+      RustLib.instance.api.crateSdkApiClientHandleServiceHallFilterMetadataJson(
+        that: this,
+      );
+
+  /// Marks all THOS unread copy items as read.
+  Future<void> serviceHallMarkAllUnreadRead() =>
+      RustLib.instance.api.crateSdkApiClientHandleServiceHallMarkAllUnreadRead(
+        that: this,
+      );
+
+  /// Marks one THOS unread copy item as read.
+  Future<void> serviceHallMarkUnreadRead(
+          {required String procInstId, required String workitemId}) =>
+      RustLib.instance.api.crateSdkApiClientHandleServiceHallMarkUnreadRead(
+          that: this, procInstId: procInstId, workitemId: workitemId);
+
   /// Reads online service-hall pending tasks through this Client's shared
   /// Runtime and with an explicit cache policy.
   Future<ServiceHallPendingResultDto> serviceHallPending(
@@ -26152,12 +26570,44 @@ class ClientHandleImpl extends RustOpaque implements ClientHandle {
       RustLib.instance.api.crateSdkApiClientHandleServiceHallPhaseDetails(
           that: this, referenceId: referenceId, policy: policy);
 
+  /// Reads the pre-application reminder info for one THOS service.
+  Future<String> serviceHallServiceReminderJson({required String serviceId}) =>
+      RustLib.instance.api
+          .crateSdkApiClientHandleServiceHallServiceReminderJson(
+              that: this, serviceId: serviceId);
+
   /// Reads the complete online service-hall catalogue through the same
   /// Client and with an explicit cache policy.
   Future<ServiceHallDirectoryResultDto> serviceHallServices(
           {required ServiceHallReadPolicyDto policy}) =>
       RustLib.instance.api.crateSdkApiClientHandleServiceHallServices(
           that: this, policy: policy);
+
+  /// Collects or uncollects a THOS service.
+  Future<void> serviceHallSetServiceCollected(
+          {required String serviceId, required bool collected}) =>
+      RustLib.instance.api
+          .crateSdkApiClientHandleServiceHallSetServiceCollected(
+              that: this, serviceId: serviceId, collected: collected);
+
+  /// Submits a service evaluation (1..=5 stars; content required when score <= 3).
+  Future<void> serviceHallSubmitServiceComment(
+          {required String serviceId,
+          required String procInstId,
+          required int score,
+          required String content}) =>
+      RustLib.instance.api
+          .crateSdkApiClientHandleServiceHallSubmitServiceComment(
+              that: this,
+              serviceId: serviceId,
+              procInstId: procInstId,
+              score: score,
+              content: content);
+
+  /// Reads the approval history timeline for one THOS task (`proc_inst_id`).
+  Future<String> serviceHallTaskHistoryJson({required String procInstId}) =>
+      RustLib.instance.api.crateSdkApiClientHandleServiceHallTaskHistoryJson(
+          that: this, procInstId: procInstId);
 
   /// Reads one fixed service-hall task view. Phase references remain
   /// opaque, short-lived, and bound to this ClientHandle.

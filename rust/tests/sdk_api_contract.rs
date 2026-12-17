@@ -1540,6 +1540,71 @@ async fn offline_contract_service_hall_and_news() {
         .unwrap_err(),
     ));
     checks.push((
+        "service_hall_task_history_json",
+        Box::pin(handle.service_hall_task_history_json("proc-1".to_owned()))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "service_hall_collected_services_json",
+        Box::pin(handle.service_hall_collected_services_json())
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "service_hall_filter_metadata_json",
+        Box::pin(handle.service_hall_filter_metadata_json())
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "service_hall_service_reminder_json",
+        Box::pin(handle.service_hall_service_reminder_json("srv-1".to_owned()))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "service_hall_set_service_collected",
+        Box::pin(handle.service_hall_set_service_collected("srv-1".to_owned(), true))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "service_hall_abort_task",
+        Box::pin(handle.service_hall_abort_task("proc-1".to_owned()))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "service_hall_delete_draft",
+        Box::pin(handle.service_hall_delete_draft("proc-1".to_owned()))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "service_hall_mark_unread_read",
+        Box::pin(handle.service_hall_mark_unread_read("proc-1".to_owned(), "wi-1".to_owned()))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "service_hall_mark_all_unread_read",
+        Box::pin(handle.service_hall_mark_all_unread_read())
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "service_hall_submit_service_comment",
+        Box::pin(handle.service_hall_submit_service_comment(
+            "srv-1".to_owned(),
+            "proc-1".to_owned(),
+            5,
+            "ok".to_owned(),
+        ))
+        .await
+        .unwrap_err(),
+    ));
+    checks.push((
         "news_articles",
         Box::pin(handle.news_articles(1, 10, None, None, ReadPolicyDto::CacheOnly))
             .await

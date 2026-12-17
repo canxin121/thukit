@@ -4234,6 +4234,11 @@ pub struct ServiceHallTaskDto {
     pub step: String,
     pub application_time: String,
     pub progress_percent: Option<u32>,
+    pub proc_inst_id: Option<String>,
+    pub service_id: Option<String>,
+    pub workitem_id: Option<String>,
+    pub star_rating: Option<u32>,
+    pub summary: Option<String>,
 }
 
 impl fmt::Debug for ServiceHallTaskDto {
@@ -4292,6 +4297,11 @@ fn service_hall_pending_result(value: ReadResult<PendingTasks>) -> ServiceHallPe
                     step: task.step().to_owned(),
                     application_time: task.application_time().to_owned(),
                     progress_percent: task.progress_percent(),
+                    proc_inst_id: task.proc_inst_id().map(str::to_owned),
+                    service_id: task.service_id().map(str::to_owned),
+                    workitem_id: task.workitem_id().map(str::to_owned),
+                    star_rating: task.star_rating(),
+                    summary: task.summary().map(str::to_owned),
                 })
                 .collect(),
             reported_pending_count: data.reported_pending_count(),
@@ -4340,6 +4350,7 @@ impl From<TaskView> for ServiceHallTaskViewDto {
 /// A read-only catalogue entry from the online service hall.
 #[derive(Clone, PartialEq, Eq)]
 pub struct ServiceHallServiceDto {
+    pub id: Option<String>,
     pub name: String,
     pub department: String,
     pub kind: Option<String>,
@@ -4394,6 +4405,7 @@ fn service_hall_directory_result(
                 .items()
                 .iter()
                 .map(|service| ServiceHallServiceDto {
+                    id: (!service.id().is_empty()).then(|| service.id().to_owned()),
                     name: service.name().to_owned(),
                     department: service.department().to_owned(),
                     kind: service.kind().map(str::to_owned),
@@ -4417,6 +4429,11 @@ pub struct ServiceHallWorkflowTaskDto {
     pub application_time: String,
     pub progress_percent: Option<u32>,
     pub phase_reference_id: Option<String>,
+    pub proc_inst_id: Option<String>,
+    pub service_id: Option<String>,
+    pub workitem_id: Option<String>,
+    pub star_rating: Option<u32>,
+    pub summary: Option<String>,
 }
 
 impl fmt::Debug for ServiceHallWorkflowTaskDto {
@@ -4501,6 +4518,11 @@ fn service_hall_task_list_result(
                 application_time: task.application_time().to_owned(),
                 progress_percent: task.progress_percent(),
                 phase_reference_id,
+                proc_inst_id: task.proc_inst_id().map(str::to_owned),
+                service_id: task.service_id().map(str::to_owned),
+                workitem_id: task.workitem_id().map(str::to_owned),
+                star_rating: task.star_rating(),
+                summary: task.summary().map(str::to_owned),
             }
         })
         .collect();
@@ -5522,6 +5544,109 @@ impl ClientHandle {
             .phase_details(&reference, policy.into())
             .await?;
         Ok(service_hall_phase_details_result(result))
+    }
+
+    /// Reads the approval history timeline for one THOS task (`proc_inst_id`).
+    pub async fn service_hall_task_history_json(
+        &mut self,
+        proc_inst_id: String,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .service_hall()
+            .task_history(proc_inst_id)
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Reads the authenticated user's collected (favorited) THOS services.
+    pub async fn service_hall_collected_services_json(&mut self) -> Result<String, SdkErrorDto> {
+        let value = self.inner.service_hall().collected_services().await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Reads THOS service directory filter metadata (units, categories, scenes, recent searches).
+    pub async fn service_hall_filter_metadata_json(&mut self) -> Result<String, SdkErrorDto> {
+        let value = self.inner.service_hall().filter_metadata().await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Reads the pre-application reminder info for one THOS service.
+    pub async fn service_hall_service_reminder_json(
+        &mut self,
+        service_id: String,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .service_hall()
+            .service_reminder(service_id)
+            .await?;
+        serialize_portal_json(&value)
+    }
+
+    /// Collects or uncollects a THOS service.
+    pub async fn service_hall_set_service_collected(
+        &mut self,
+        service_id: String,
+        collected: bool,
+    ) -> Result<(), SdkErrorDto> {
+        self.inner
+            .service_hall()
+            .set_service_collected(service_id, collected)
+            .await?;
+        Ok(())
+    }
+
+    /// Aborts (withdraws) an active THOS application.
+    pub async fn service_hall_abort_task(
+        &mut self,
+        proc_inst_id: String,
+    ) -> Result<(), SdkErrorDto> {
+        self.inner.service_hall().abort_task(proc_inst_id).await?;
+        Ok(())
+    }
+
+    /// Deletes a THOS draft.
+    pub async fn service_hall_delete_draft(
+        &mut self,
+        proc_inst_id: String,
+    ) -> Result<(), SdkErrorDto> {
+        self.inner.service_hall().delete_draft(proc_inst_id).await?;
+        Ok(())
+    }
+
+    /// Marks one THOS unread copy item as read.
+    pub async fn service_hall_mark_unread_read(
+        &mut self,
+        proc_inst_id: String,
+        workitem_id: String,
+    ) -> Result<(), SdkErrorDto> {
+        self.inner
+            .service_hall()
+            .mark_unread_read(proc_inst_id, workitem_id)
+            .await?;
+        Ok(())
+    }
+
+    /// Marks all THOS unread copy items as read.
+    pub async fn service_hall_mark_all_unread_read(&mut self) -> Result<(), SdkErrorDto> {
+        self.inner.service_hall().mark_all_unread_read().await?;
+        Ok(())
+    }
+
+    /// Submits a service evaluation (1..=5 stars; content required when score <= 3).
+    pub async fn service_hall_submit_service_comment(
+        &mut self,
+        service_id: String,
+        proc_inst_id: String,
+        score: u32,
+        content: String,
+    ) -> Result<(), SdkErrorDto> {
+        self.inner
+            .service_hall()
+            .submit_service_comment(service_id, proc_inst_id, score, content)
+            .await?;
+        Ok(())
     }
 
     /// Reads the current INFO source and channel directory. Returned selectors

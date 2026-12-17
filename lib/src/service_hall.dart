@@ -14,6 +14,11 @@ class ServiceHallTask {
     required this.step,
     required this.applicationTime,
     this.progressPercent,
+    this.procInstId,
+    this.serviceId,
+    this.workitemId,
+    this.starRating,
+    this.summary,
   });
 
   final String title;
@@ -24,6 +29,11 @@ class ServiceHallTask {
   final String applicationTime;
 
   final int? progressPercent;
+  final String? procInstId;
+  final String? serviceId;
+  final String? workitemId;
+  final int? starRating;
+  final String? summary;
 }
 
 /// Pending service-hall tasks and the homepage's separately reported count.
@@ -45,12 +55,14 @@ class ServiceHallPending {
 /// One display-only entry in the online service catalogue.
 class ServiceHallService {
   const ServiceHallService({
+    this.id,
     required this.name,
     required this.department,
     required this.kind,
     required this.inOpenPeriod,
   });
 
+  final String? id;
   final String name;
   final String department;
   final String? kind;
@@ -89,6 +101,11 @@ class ServiceHallWorkflowTask {
     required this.applicationTime,
     required this.progressPercent,
     this.phaseReference,
+    this.procInstId,
+    this.serviceId,
+    this.workitemId,
+    this.starRating,
+    this.summary,
   });
 
   final String title;
@@ -100,6 +117,11 @@ class ServiceHallWorkflowTask {
 
   final int? progressPercent;
   final ServiceHallPhaseReference? phaseReference;
+  final String? procInstId;
+  final String? serviceId;
+  final String? workitemId;
+  final int? starRating;
+  final String? summary;
 }
 
 /// One read-only service-hall task view and its reported total.
@@ -146,6 +168,166 @@ class ServiceHallPhaseDetails {
       : steps = List.unmodifiable(steps);
 
   final List<ServiceHallPhaseStep> steps;
+}
+
+/// One approval step in a THOS task's processing history timeline.
+class ServiceHallHistoryEntry {
+  const ServiceHallHistoryEntry({
+    required this.nodeName,
+    required this.approver,
+    required this.time,
+    required this.opinion,
+    required this.result,
+    required this.state,
+    required this.taskId,
+    required this.hasAttachment,
+  });
+
+  final String nodeName;
+  final String approver;
+  final String time;
+  final String opinion;
+  final String result;
+  final String state;
+  final String taskId;
+  final bool hasAttachment;
+
+  factory ServiceHallHistoryEntry.fromJson(Map<String, dynamic> json) =>
+      ServiceHallHistoryEntry(
+        nodeName: (json['node_name'] as String?) ?? '',
+        approver: (json['approver'] as String?) ?? '',
+        time: (json['time'] as String?) ?? '',
+        opinion: (json['opinion'] as String?) ?? '',
+        result: (json['result'] as String?) ?? '',
+        state: (json['state'] as String?) ?? '',
+        taskId: (json['task_id'] as String?) ?? '',
+        hasAttachment: (json['has_attachment'] as bool?) ?? false,
+      );
+}
+
+/// Processing history timeline for one THOS task.
+class ServiceHallTaskHistory {
+  ServiceHallTaskHistory({
+    required this.procInstId,
+    required List<ServiceHallHistoryEntry> items,
+  }) : items = List.unmodifiable(items);
+
+  final String procInstId;
+  final List<ServiceHallHistoryEntry> items;
+
+  factory ServiceHallTaskHistory.fromJson(Map<String, dynamic> json) =>
+      ServiceHallTaskHistory(
+        procInstId: (json['proc_inst_id'] as String?) ?? '',
+        items: ((json['items'] as List?) ?? const [])
+            .whereType<Map>()
+            .map((e) => ServiceHallHistoryEntry.fromJson(
+                  Map<String, dynamic>.from(e),
+                ))
+            .toList(growable: false),
+      );
+}
+
+/// One department/unit or category filter option in THOS.
+class ServiceHallFilterOption {
+  const ServiceHallFilterOption({required this.id, required this.name});
+
+  final String id;
+  final String name;
+
+  factory ServiceHallFilterOption.fromJson(Map<String, dynamic> json) =>
+      ServiceHallFilterOption(
+        id: (json['id'] as String?) ?? '',
+        name: (json['name'] as String?) ?? '',
+      );
+}
+
+/// One scene filter option in THOS.
+class ServiceHallFilterScene {
+  const ServiceHallFilterScene({
+    required this.id,
+    required this.name,
+    required this.categoryId,
+    required this.categoryName,
+  });
+
+  final String id;
+  final String name;
+  final String categoryId;
+  final String categoryName;
+
+  factory ServiceHallFilterScene.fromJson(Map<String, dynamic> json) =>
+      ServiceHallFilterScene(
+        id: (json['id'] as String?) ?? '',
+        name: (json['name'] as String?) ?? '',
+        categoryId: (json['category_id'] as String?) ?? '',
+        categoryName: (json['category_name'] as String?) ?? '',
+      );
+}
+
+/// Directory filter metadata (units, categories, scenes, recent searches).
+class ServiceHallFilterMetadata {
+  ServiceHallFilterMetadata({
+    required List<ServiceHallFilterOption> units,
+    required List<ServiceHallFilterOption> categories,
+    required List<ServiceHallFilterScene> scenes,
+    required List<String> recentSearches,
+  })  : units = List.unmodifiable(units),
+        categories = List.unmodifiable(categories),
+        scenes = List.unmodifiable(scenes),
+        recentSearches = List.unmodifiable(recentSearches);
+
+  final List<ServiceHallFilterOption> units;
+  final List<ServiceHallFilterOption> categories;
+  final List<ServiceHallFilterScene> scenes;
+  final List<String> recentSearches;
+
+  factory ServiceHallFilterMetadata.fromJson(Map<String, dynamic> json) =>
+      ServiceHallFilterMetadata(
+        units: ((json['units'] as List?) ?? const [])
+            .whereType<Map>()
+            .map((e) => ServiceHallFilterOption.fromJson(
+                  Map<String, dynamic>.from(e),
+                ))
+            .toList(growable: false),
+        categories: ((json['categories'] as List?) ?? const [])
+            .whereType<Map>()
+            .map((e) => ServiceHallFilterOption.fromJson(
+                  Map<String, dynamic>.from(e),
+                ))
+            .toList(growable: false),
+        scenes: ((json['scenes'] as List?) ?? const [])
+            .whereType<Map>()
+            .map((e) => ServiceHallFilterScene.fromJson(
+                  Map<String, dynamic>.from(e),
+                ))
+            .toList(growable: false),
+        recentSearches: ((json['recent_searches'] as List?) ?? const [])
+            .whereType<String>()
+            .toList(growable: false),
+      );
+}
+
+/// Pre-application reminder info for one THOS service.
+class ServiceHallServiceReminder {
+  const ServiceHallServiceReminder({
+    required this.serviceId,
+    required this.title,
+    required this.content,
+    required this.enabled,
+  });
+
+  final String serviceId;
+  final String title;
+  final String content;
+  final bool enabled;
+
+  factory ServiceHallServiceReminder.fromJson(Map<String, dynamic> json) =>
+      ServiceHallServiceReminder(
+        serviceId: (json['service_id'] as String?) ?? '',
+        title: (json['title'] as String?) ?? '',
+        content: (json['content'] as String?) ?? '',
+        enabled: (json['enabled'] as bool?) ?? false,
+      );
 }
 
 /// Read-only online service-hall operations backed by this Client's Runtime.
@@ -229,6 +411,110 @@ class ServiceHallClient {
         ),
       );
 
+  /// Reads the approval history timeline for one THOS task.
+  Future<ServiceHallTaskHistory> taskHistory({required String procInstId}) =>
+      _sdkCall(() async {
+        final raw = await _handle.serviceHallTaskHistoryJson(
+          procInstId: procInstId,
+        );
+        return ServiceHallTaskHistory.fromJson(
+          Map<String, dynamic>.from(jsonDecode(raw) as Map),
+        );
+      });
+
+  /// Reads the user's collected (favorited) THOS services.
+  Future<List<ServiceHallService>> collectedServices() => _sdkCall(() async {
+        final raw = await _handle.serviceHallCollectedServicesJson();
+        final decoded = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+        final rows = (decoded['items'] as List?) ?? const [];
+        return rows
+            .whereType<Map>()
+            .map((rawItem) {
+              final m = Map<String, dynamic>.from(rawItem);
+              return ServiceHallService(
+                id: m['id'] as String?,
+                name: (m['name'] as String?) ?? '',
+                department: (m['department'] as String?) ?? '',
+                kind: m['kind'] as String?,
+                inOpenPeriod: m['in_open_period'] as bool?,
+              );
+            })
+            .toList(growable: false);
+      });
+
+  /// Reads THOS service directory filter metadata (units, categories, scenes, recent searches).
+  Future<ServiceHallFilterMetadata> filterMetadata() => _sdkCall(() async {
+        final raw = await _handle.serviceHallFilterMetadataJson();
+        return ServiceHallFilterMetadata.fromJson(
+          Map<String, dynamic>.from(jsonDecode(raw) as Map),
+        );
+      });
+
+  /// Reads the pre-application reminder for one THOS service.
+  Future<ServiceHallServiceReminder> serviceReminder({
+    required String serviceId,
+  }) =>
+      _sdkCall(() async {
+        final raw = await _handle.serviceHallServiceReminderJson(
+          serviceId: serviceId,
+        );
+        return ServiceHallServiceReminder.fromJson(
+          Map<String, dynamic>.from(jsonDecode(raw) as Map),
+        );
+      });
+
+  /// Collects or uncollects a THOS service.
+  Future<void> setServiceCollected({
+    required String serviceId,
+    required bool collected,
+  }) =>
+      _sdkCall(
+        () => _handle.serviceHallSetServiceCollected(
+          serviceId: serviceId,
+          collected: collected,
+        ),
+      );
+
+  /// Aborts (withdraws) an active THOS application.
+  Future<void> abortTask({required String procInstId}) =>
+      _sdkCall(() => _handle.serviceHallAbortTask(procInstId: procInstId));
+
+  /// Deletes a THOS draft.
+  Future<void> deleteDraft({required String procInstId}) =>
+      _sdkCall(() => _handle.serviceHallDeleteDraft(procInstId: procInstId));
+
+  /// Marks one THOS unread copy as read.
+  Future<void> markUnreadRead({
+    required String procInstId,
+    required String workitemId,
+  }) =>
+      _sdkCall(
+        () => _handle.serviceHallMarkUnreadRead(
+          procInstId: procInstId,
+          workitemId: workitemId,
+        ),
+      );
+
+  /// Marks all THOS unread copies as read.
+  Future<void> markAllUnreadRead() =>
+      _sdkCall(() => _handle.serviceHallMarkAllUnreadRead());
+
+  /// Submits a service evaluation (score 1..5; content required when score <= 3).
+  Future<void> submitServiceComment({
+    required String serviceId,
+    required String procInstId,
+    required int score,
+    String content = '',
+  }) =>
+      _sdkCall(
+        () => _handle.serviceHallSubmitServiceComment(
+          serviceId: serviceId,
+          procInstId: procInstId,
+          score: score,
+          content: content,
+        ),
+      );
+
   /// Builds the validated canonical THOS WebView URL for one service ID.
   static Future<String> serviceWebViewUrl(String serviceId) async {
     await ThuKit.initialize();
@@ -284,6 +570,11 @@ ReadResult<ServiceHallPending> _pendingResult(
                 step: task.step,
                 applicationTime: task.applicationTime,
                 progressPercent: task.progressPercent,
+                procInstId: task.procInstId,
+                serviceId: task.serviceId,
+                workitemId: task.workitemId,
+                starRating: task.starRating,
+                summary: task.summary,
               ),
             )
             .toList(growable: false),
@@ -307,6 +598,7 @@ ReadResult<ServiceHallDirectory> _serviceHallDirectoryResult(
         services: value.data.services
             .map(
               (service) => ServiceHallService(
+                id: service.id,
                 name: service.name,
                 department: service.department,
                 kind: service.kind,
@@ -337,6 +629,11 @@ ReadResult<ServiceHallTaskList> _serviceHallTaskListResult(
                 phaseReference: task.phaseReferenceId == null
                     ? null
                     : ServiceHallPhaseReference._(task.phaseReferenceId!),
+                procInstId: task.procInstId,
+                serviceId: task.serviceId,
+                workitemId: task.workitemId,
+                starRating: task.starRating,
+                summary: task.summary,
               ),
             )
             .toList(growable: false),

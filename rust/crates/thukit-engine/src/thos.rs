@@ -8,8 +8,10 @@ use serde_json::{Map, Value, json};
 
 use crate::{
     api::thos::{
-        ThosPhaseStepDto, ThosPhaseStepItemDto, ThosServiceDto, ThosServicesDto, ThosTaskDto,
-        ThosTaskListDto,
+        ThosCollectedServiceItemDto, ThosCollectedServicesDto, ThosFilterMetadataDto,
+        ThosFilterOptionDto, ThosFilterSceneDto, ThosHistoryEntryDto, ThosPhaseStepDto,
+        ThosPhaseStepItemDto, ThosServiceDto, ThosServiceReminderDto, ThosServicesDto,
+        ThosTaskDto, ThosTaskHistoryDto, ThosTaskListDto,
     },
     read::{IncompleteReason, ReadCoverage},
     service_hall::{PendingTasks, Task as ServiceHallTask},
@@ -29,6 +31,20 @@ const UNREAD: &str = "/fp/fp/carboncopy/getDYSXList";
 const PHASES: &str = "/fp/fp/aggregation/getAggItemList";
 const PHASE_STEPS: &str = "/fp/fp/aggregation/getActWork";
 const SELECT_ONE: &str = "/fp/fp/Uniformcommon/selectOnePresetData";
+const TASK_HISTORY: &str = "/fp/fp/taskcenter/getPageHistoryList";
+const COLLECTED_SERVICES: &str = "/fp/fp/svscenter/openMyCollectService";
+const COLLECT_SERVICE: &str = "/fp/fp/formHome/collectService";
+const DECOLLECT_SERVICE: &str = "/fp/fp/formHome/deCollectService";
+const FILTER_UNITS: &str = "/fp/fp/category/getServiceUnitName";
+const FILTER_CATEGORIES: &str = "/fp/fp/category/getTypeList";
+const FILTER_SCENES: &str = "/fp/fp/category/getDataList";
+const RECENT_SEARCHES: &str = "/fp/fp/formHome/getRecentSearchTerms";
+const SERVICE_REMINDER: &str = "/fp/fp/formHome/getReminderInfo";
+const ABORT_TASK: &str = "/fp/fp/myserviceapply/doAbort";
+const DELETE_DRAFT: &str = "/fp/fp/serveapply/cleanTempData";
+const MARK_UNREAD_READ: &str = "/fp/fp/carboncopy/addRead";
+const MARK_ALL_UNREAD_READ: &str = "/fp/fp/carboncopy/allRead";
+const SUBMIT_COMMENT: &str = "/fp/fp/svscomment/star";
 /// The service's own identifier for the "one course result" preset.  It is a
 /// preset name, not a credential, and it is a body parameter rather than part
 /// of any URL.
@@ -162,6 +178,13 @@ fn service_hall_task(task: ThosTaskDto) -> ServiceHallTask {
         task.date,
         task.progress,
     )
+    .with_details(
+        task.proc_inst_id,
+        task.service_id,
+        task.workitem_id,
+        task.star_rating,
+        task.summary,
+    )
 }
 
 impl ThosClient {
@@ -194,6 +217,20 @@ impl ThosClient {
             PHASES,
             PHASE_STEPS,
             SELECT_ONE,
+            TASK_HISTORY,
+            COLLECTED_SERVICES,
+            COLLECT_SERVICE,
+            DECOLLECT_SERVICE,
+            FILTER_UNITS,
+            FILTER_CATEGORIES,
+            FILTER_SCENES,
+            RECENT_SEARCHES,
+            SERVICE_REMINDER,
+            ABORT_TASK,
+            DELETE_DRAFT,
+            MARK_UNREAD_READ,
+            MARK_ALL_UNREAD_READ,
+            SUBMIT_COMMENT,
         ]
         .contains(&path)
         {
@@ -234,6 +271,11 @@ impl ThosClient {
     }
 
     async fn read(&self, path: &str, params: Value) -> Result<Value, ThosError> {
+        let body = self.read_text(path, params).await?;
+        parse_body(&body)
+    }
+
+    async fn read_text(&self, path: &str, params: Value) -> Result<String, ThosError> {
         let url = self.endpoint(path)?;
         let request = self
             .transport
@@ -306,7 +348,12 @@ impl ThosClient {
             }
             bytes.extend_from_slice(&chunk);
         }
-        parse_body(std::str::from_utf8(&bytes).map_err(|_| ThosError::Response)?)
+        let body = std::str::from_utf8(&bytes).map_err(|_| ThosError::Response)?;
+        let trimmed = body.trim();
+        if trimmed.starts_with('<') || trimmed.contains("loginForm") {
+            return Err(ThosError::Session);
+        }
+        Ok(body.to_owned())
     }
 
     async fn pages(&self, todo: bool) -> Result<PageSet, ThosError> {
@@ -502,6 +549,144 @@ impl ThosClient {
             .read(PHASE_STEPS, json!({ "agg_proc_id": aggregate_id }))
             .await?;
         parse_phase_steps(&value)
+    }
+
+    pub(crate) async fn task_history(
+        &self,
+        proc_inst_id: &str,
+    ) -> Result<ThosTaskHistoryDto, ThosError> {
+        let proc_inst_id = validate_thos_id(proc_inst_id)?;
+        let value = self
+            .read(TASK_HISTORY, json!({ "procinst_id": proc_inst_id }))
+            .await?;
+        parse_task_history(proc_inst_id, &value)
+    }
+
+    pub(crate) async fn collected_services(&self) -> Result<ThosCollectedServicesDto, ThosError> {
+        let value = self
+            .read(
+                COLLECTED_SERVICES,
+                json!({ "pageNum": 1, "pageSize": 200 }),
+            )
+            .await?;
+        parse_collected_services(&value)
+    }
+
+    pub(crate) async fn filter_metadata(&self) -> Result<ThosFilterMetadataDto, ThosError> {
+        let units_val = self.read(FILTER_UNITS, json!({})).await?;
+        let categories_val = self.read(FILTER_CATEGORIES, json!({})).await?;
+        let scenes_val = self.read(FILTER_SCENES, json!({})).await?;
+        let recent_val = self
+            .read(RECENT_SEARCHES, json!({}))
+            .await
+            .unwrap_or(Value::Array(vec![]));
+        parse_filter_metadata(&units_val, &categories_val, &scenes_val, &recent_val)
+    }
+
+    pub(crate) async fn service_reminder(
+        &self,
+        service_id: &str,
+    ) -> Result<ThosServiceReminderDto, ThosError> {
+        let service_id = validate_thos_id(service_id)?;
+        let value = self
+            .read(SERVICE_REMINDER, json!({ "id": service_id }))
+            .await?;
+        parse_service_reminder(service_id, &value)
+    }
+
+    pub(crate) async fn set_service_collected(
+        &self,
+        service_id: &str,
+        collected: bool,
+    ) -> Result<(), ThosError> {
+        let service_id = validate_thos_id(service_id)?;
+        let path = if collected {
+            COLLECT_SERVICE
+        } else {
+            DECOLLECT_SERVICE
+        };
+        let raw = self
+            .read_text(path, json!({ "service_id": service_id }))
+            .await?;
+        check_write_ack(&raw)
+    }
+
+    pub(crate) async fn abort_task(&self, proc_inst_id: &str) -> Result<(), ThosError> {
+        let proc_inst_id = validate_thos_id(proc_inst_id)?;
+        let raw = self
+            .read_text(ABORT_TASK, json!({ "procinst_id": proc_inst_id }))
+            .await?;
+        check_write_ack(&raw)
+    }
+
+    pub(crate) async fn delete_draft(&self, proc_inst_id: &str) -> Result<(), ThosError> {
+        let proc_inst_id = validate_thos_id(proc_inst_id)?;
+        let raw = self
+            .read_text(DELETE_DRAFT, json!({ "fk_id": proc_inst_id }))
+            .await?;
+        check_write_ack(&raw)
+    }
+
+    pub(crate) async fn mark_unread_read(
+        &self,
+        proc_inst_id: &str,
+        workitem_id: &str,
+    ) -> Result<(), ThosError> {
+        let proc_inst_id = validate_thos_id(proc_inst_id)?;
+        let workitem_id = validate_thos_id(workitem_id)?;
+        let raw = self
+            .read_text(
+                MARK_UNREAD_READ,
+                json!({
+                    "proc_inst_id": proc_inst_id,
+                    "workitem_ins_id": workitem_id,
+                    "send_type": 0
+                }),
+            )
+            .await?;
+        check_write_ack(&raw)
+    }
+
+    pub(crate) async fn mark_all_unread_read(&self) -> Result<(), ThosError> {
+        let raw = self.read_text(MARK_ALL_UNREAD_READ, json!({})).await?;
+        check_write_ack(&raw)
+    }
+
+    pub(crate) async fn submit_service_comment(
+        &self,
+        service_id: &str,
+        proc_inst_id: &str,
+        score: u32,
+        content: &str,
+    ) -> Result<(), ThosError> {
+        let service_id = validate_thos_id(service_id)?;
+        let proc_inst_id = validate_thos_id(proc_inst_id)?;
+        if !(1..=5).contains(&score) {
+            return Err(ThosError::InvalidInput);
+        }
+        let content = content.trim();
+        if content.len() > 2000
+            || content
+                .chars()
+                .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+        {
+            return Err(ThosError::InvalidInput);
+        }
+        if score <= 3 && content.is_empty() {
+            return Err(ThosError::InvalidInput);
+        }
+        let raw = self
+            .read_text(
+                SUBMIT_COMMENT,
+                json!({
+                    "service_id": service_id,
+                    "task_id": proc_inst_id,
+                    "score": score,
+                    "content": content,
+                }),
+            )
+            .await?;
+        check_write_ack(&raw)
     }
 }
 
@@ -1000,6 +1185,9 @@ fn parse_task(value: &Value, todo: bool) -> Result<Task, ThosError> {
             .filter(|n| n.is_finite() && (0.0..=100.0).contains(n))
             .map(|n| n.floor() as u32)
     };
+    let service_id = non_empty(text(object, &["service_id", "SERVICE_ID"])?);
+    let workitem_id = non_empty(task);
+    let summary = non_empty(text(object, &["summary", "SUMMARY"])?);
     Ok(Task {
         dto: ThosTaskDto {
             id: crate::learn_todos::stable_uuid("thos-task", &key).to_string(),
@@ -1018,6 +1206,11 @@ fn parse_task(value: &Value, todo: bool) -> Result<Task, ThosError> {
                 &["complete_time", "apply_time", "start_time", "START_TIME"],
             )?,
             progress,
+            proc_inst_id: non_empty(process.clone()),
+            service_id,
+            workitem_id,
+            star_rating: None,
+            summary,
         },
         process,
         key,
@@ -1112,6 +1305,10 @@ fn parse_list_task(value: &Value, kind: ThosListKind) -> Result<Task, ThosError>
     let key = serde_json::to_string(&(process.as_str(), task_id.as_str()))
         .map_err(|_| ThosError::Response)?;
     let stable_key = format!("{}:{key}", kind.key());
+    let service_id = non_empty(text(object, &["service_id", "SERVICE_ID"])?);
+    let workitem_id = non_empty(task_id);
+    let star_rating = parse_star_rating(&text(object, &["STAR", "star"])?);
+    let summary = non_empty(text(object, &["summary", "SUMMARY"])?);
     Ok(Task {
         dto: ThosTaskDto {
             id: crate::learn_todos::stable_uuid("thos-task", &stable_key).to_string(),
@@ -1120,6 +1317,11 @@ fn parse_list_task(value: &Value, kind: ThosListKind) -> Result<Task, ThosError>
             node,
             date,
             progress,
+            proc_inst_id: non_empty(process.clone()),
+            service_id,
+            workitem_id,
+            star_rating,
+            summary,
         },
         process,
         key,
@@ -1483,6 +1685,289 @@ pub fn thos_service_webview_url(service_id: &str) -> Result<Url, String> {
     .map_err(|_| "THOS 服务链接构造失败".to_owned())
 }
 
+
+fn non_empty(value: String) -> Option<String> {
+    if value.is_empty() {
+        None
+    } else {
+        Some(value)
+    }
+}
+
+fn parse_star_rating(raw: &str) -> Option<u32> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    trimmed.parse::<u32>().ok().filter(|&n| (1..=5).contains(&n))
+}
+
+fn validate_thos_id(raw: &str) -> Result<&str, ThosError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 256 || trimmed.chars().any(char::is_control) {
+        return Err(ThosError::InvalidInput);
+    }
+    Ok(trimmed)
+}
+
+fn check_write_ack(raw: &str) -> Result<(), ThosError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(());
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if matches!(
+        lower.as_str(),
+        "true" | "success" | "ok" | "\"success\"" | "\"true\"" | "1"
+    ) {
+        return Ok(());
+    }
+    if matches!(lower.as_str(), "false" | "fail" | "error" | "\"false\"") {
+        return Err(ThosError::Business);
+    }
+    if let Ok(value) = serde_json::from_str::<Value>(trimmed) {
+        if let Some(b) = value.as_bool() {
+            return if b { Ok(()) } else { Err(ThosError::Business) };
+        }
+        if let Some(obj) = value.as_object() {
+            if let Some(res) = obj.get("result").and_then(Value::as_bool) {
+                if !res {
+                    return Err(ThosError::Business);
+                }
+            }
+            if let Some(status) = obj.get("errorStatus").and_then(Value::as_str) {
+                if status != "0" && !status.is_empty() {
+                    return Err(ThosError::Business);
+                }
+            }
+            if let Some(code) = obj.get("code").and_then(Value::as_i64) {
+                if code != 0 && code != 200 {
+                    return Err(ThosError::Business);
+                }
+            }
+            if let Some(ok) = obj.get("success").and_then(Value::as_bool) {
+                if !ok {
+                    return Err(ThosError::Business);
+                }
+            }
+            return Ok(());
+        }
+    }
+    Ok(())
+}
+
+fn loose_text(object: &Map<String, Value>, keys: &[&str]) -> String {
+    for key in keys {
+        match object.get(*key) {
+            Some(Value::String(s)) => {
+                let t = s.trim();
+                if !t.is_empty() {
+                    return t.to_owned();
+                }
+            }
+            Some(Value::Number(n)) => return n.to_string(),
+            Some(Value::Bool(b)) => return b.to_string(),
+            _ => {}
+        }
+    }
+    String::new()
+}
+
+pub(crate) fn parse_task_history(
+    proc_inst_id: &str,
+    value: &Value,
+) -> Result<ThosTaskHistoryDto, ThosError> {
+    let rows = if let Some(arr) = value.as_array() {
+        arr.as_slice()
+    } else if let Some(arr) = value
+        .as_object()
+        .and_then(|o| o.get("rows").or_else(|| o.get("list")).or_else(|| o.get("data")))
+        .and_then(Value::as_array)
+    {
+        arr.as_slice()
+    } else {
+        return Err(ThosError::Response);
+    };
+    let mut items = Vec::with_capacity(rows.len());
+    for raw in rows {
+        let obj = raw.as_object().ok_or(ThosError::Response)?;
+        let node_name = loose_text(
+            obj,
+            &["approve_name", "approving_name", "actName", "ACT_NAME"],
+        );
+        let approver = loose_text(obj, &["approve_person", "APPROVE_PERSON", "assignee"]);
+        let time = loose_text(obj, &["approve_date_hm", "approve_date", "approve_date_easy"]);
+        let opinion = loose_text(obj, &["approve_opinion", "APPROVE_OPINION"]);
+        let result = loose_text(obj, &["approve_result", "APPROVE_RESULT"]);
+        let state = loose_text(obj, &["current_state", "CURRENT_STATE"]);
+        let task_id = loose_text(obj, &["task_id", "TASK_ID"]);
+        let has_attachment = match obj.get("isuploadFile") {
+            Some(Value::Bool(b)) => *b,
+            Some(Value::String(s)) => s.trim() == "1" || s.trim().eq_ignore_ascii_case("true"),
+            Some(Value::Number(n)) => n.as_i64() == Some(1),
+            _ => false,
+        };
+        items.push(ThosHistoryEntryDto {
+            node_name,
+            approver,
+            time,
+            opinion,
+            result,
+            state,
+            task_id,
+            has_attachment,
+        });
+    }
+    Ok(ThosTaskHistoryDto {
+        proc_inst_id: proc_inst_id.to_owned(),
+        items,
+    })
+}
+
+pub(crate) fn parse_collected_services(value: &Value) -> Result<ThosCollectedServicesDto, ThosError> {
+    let rows = if let Some(arr) = value.as_array() {
+        arr.as_slice()
+    } else if let Some(arr) = value
+        .as_object()
+        .and_then(|o| o.get("rows").or_else(|| o.get("list")).or_else(|| o.get("data")))
+        .and_then(Value::as_array)
+    {
+        arr.as_slice()
+    } else {
+        return Err(ThosError::Response);
+    };
+    let mut items = Vec::with_capacity(rows.len());
+    for raw in rows {
+        let obj = raw.as_object().ok_or(ThosError::Response)?;
+        let id = loose_text(obj, &["ID", "SERVICE_ID", "service_id", "id"]);
+        let name = loose_text(obj, &["NAME", "SERVICE_NAME", "service_name", "name"]);
+        if id.is_empty() || name.is_empty() {
+            continue;
+        }
+        let department = loose_text(obj, &["UNIT_NAME", "UNIT_SHORT_NAME", "unit_name"]);
+        let kind = match loose_text(obj, &["UW_TYPE", "TYPE", "type"]).as_str() {
+            "0" => Some("form".to_owned()),
+            "1" => Some("guide".to_owned()),
+            "2" => Some("integration".to_owned()),
+            "3" | "6" => Some("group".to_owned()),
+            _ => None,
+        };
+        let in_open_period = match loose_text(obj, &["IS_TIME_VALID", "is_time_valid"]).as_str() {
+            "1" => Some(true),
+            "0" => Some(false),
+            _ => None,
+        };
+        items.push(ThosCollectedServiceItemDto {
+            id,
+            name,
+            department,
+            kind,
+            in_open_period,
+        });
+    }
+    Ok(ThosCollectedServicesDto { items })
+}
+
+pub(crate) fn parse_filter_metadata(
+    units_val: &Value,
+    categories_val: &Value,
+    scenes_val: &Value,
+    recent_val: &Value,
+) -> Result<ThosFilterMetadataDto, ThosError> {
+    fn extract_arr(v: &Value) -> &[Value] {
+        v.as_array()
+            .map(Vec::as_slice)
+            .or_else(|| {
+                v.as_object()
+                    .and_then(|o| o.get("rows").or_else(|| o.get("list")).or_else(|| o.get("data")))
+                    .and_then(Value::as_array)
+                    .map(Vec::as_slice)
+            })
+            .unwrap_or(&[])
+    }
+
+    let mut units = Vec::new();
+    for raw in extract_arr(units_val) {
+        if let Some(obj) = raw.as_object() {
+            let id = loose_text(obj, &["UNIT_ID", "unit_id", "id"]);
+            let name = loose_text(obj, &["UNIT_NAME", "unit_name", "name"]);
+            if !id.is_empty() && !name.is_empty() {
+                units.push(ThosFilterOptionDto { id, name });
+            }
+        }
+    }
+
+    let mut categories = Vec::new();
+    for raw in extract_arr(categories_val) {
+        if let Some(obj) = raw.as_object() {
+            let id = loose_text(obj, &["CATEGORY_ID", "category_id", "id"]);
+            let name = loose_text(obj, &["CATEGORY_NAME", "category_name", "name"]);
+            if !id.is_empty() && !name.is_empty() {
+                categories.push(ThosFilterOptionDto { id, name });
+            }
+        }
+    }
+
+    let mut scenes = Vec::new();
+    for raw in extract_arr(scenes_val) {
+        if let Some(obj) = raw.as_object() {
+            let id = loose_text(obj, &["RESOURCE_ID", "resource_id", "id"]);
+            let name = loose_text(obj, &["NAME", "name"]);
+            let category_id = loose_text(obj, &["CATEGORY_ID", "category_id"]);
+            let category_name = loose_text(obj, &["CATEGORY_NAME", "category_name"]);
+            if !id.is_empty() && !name.is_empty() {
+                scenes.push(ThosFilterSceneDto {
+                    id,
+                    name,
+                    category_id,
+                    category_name,
+                });
+            }
+        }
+    }
+
+    let mut recent_searches = Vec::new();
+    for raw in extract_arr(recent_val) {
+        if let Some(s) = raw.as_str() {
+            let t = s.trim();
+            if !t.is_empty() {
+                recent_searches.push(t.to_owned());
+            }
+        } else if let Some(obj) = raw.as_object() {
+            let term = loose_text(obj, &["SERVICE_NAME", "serviceName", "SEARCH_TERM", "name"]);
+            if !term.is_empty() {
+                recent_searches.push(term);
+            }
+        }
+    }
+
+    Ok(ThosFilterMetadataDto {
+        units,
+        categories,
+        scenes,
+        recent_searches,
+    })
+}
+
+pub(crate) fn parse_service_reminder(
+    service_id: &str,
+    value: &Value,
+) -> Result<ThosServiceReminderDto, ThosError> {
+    let obj = value.as_object().ok_or(ThosError::Response)?;
+    let title = loose_text(obj, &["REMINDER_TITLE", "reminder_title", "title"]);
+    let content = loose_text(obj, &["reminder", "REMINDER", "content"]);
+    let status = loose_text(obj, &["REMINDER_STATUS", "reminder_status", "status"]);
+    let enabled = status == "1"
+        || status.eq_ignore_ascii_case("true")
+        || (!content.is_empty() && status != "0");
+    Ok(ThosServiceReminderDto {
+        service_id: service_id.to_owned(),
+        title,
+        content,
+        enabled,
+    })
+}
+
 #[cfg(test)]
 mod thos_filter_and_webview_tests {
     use super::*;
@@ -1593,5 +2078,67 @@ cat")
         assert!(thos_service_webview_url("").is_err());
         assert!(thos_service_webview_url("bad&id=1").is_err());
         assert!(thos_service_webview_url("../evil").is_err());
+    }
+
+    #[test]
+    fn parses_task_history_and_write_acks() {
+        let hist = parse_task_history(
+            "proc-1",
+            &json!([
+                {
+                    "approve_name": "院系审核",
+                    "approve_person": "张老师",
+                    "approve_date_hm": "2026-09-01 10:00",
+                    "approve_opinion": "同意",
+                    "approve_result": "通过",
+                    "current_state": "4",
+                    "task_id": "t-1",
+                    "isuploadFile": "1"
+                }
+            ]),
+        )
+        .unwrap();
+        assert_eq!(hist.proc_inst_id, "proc-1");
+        assert_eq!(hist.items.len(), 1);
+        assert_eq!(hist.items[0].node_name, "院系审核");
+        assert!(hist.items[0].has_attachment);
+
+        assert!(check_write_ack("success").is_ok());
+        assert!(check_write_ack("true").is_ok());
+        assert!(check_write_ack(r#"{"errorStatus":"0","result":true}"#).is_ok());
+        assert!(check_write_ack(r#"{"errorStatus":"1","result":false}"#).is_err());
+        assert!(check_write_ack("false").is_err());
+    }
+
+    #[test]
+    fn parses_collected_filter_metadata_and_reminder() {
+        let collected = parse_collected_services(&json!([
+            {"SERVICE_ID": "s1", "SERVICE_NAME": "在读证明", "UNIT_NAME": "教务处", "UW_TYPE": "0", "IS_TIME_VALID": "1"}
+        ]))
+        .unwrap();
+        assert_eq!(collected.items.len(), 1);
+        assert_eq!(collected.items[0].id, "s1");
+
+        let meta = parse_filter_metadata(
+            &json!([{"UNIT_ID": "u1", "UNIT_NAME": "研究生院"}]),
+            &json!([{"CATEGORY_ID": "c1", "CATEGORY_NAME": "学籍"}]),
+            &json!([{"RESOURCE_ID": "r1", "NAME": "在学", "CATEGORY_ID": "c1", "CATEGORY_NAME": "学籍"}]),
+            &json!(["成绩单"]),
+        )
+        .unwrap();
+        assert_eq!(meta.units.len(), 1);
+        assert_eq!(meta.categories.len(), 1);
+        assert_eq!(meta.scenes.len(), 1);
+        assert_eq!(meta.recent_searches, vec!["成绩单"]);
+
+        let rem = parse_service_reminder(
+            "s1",
+            &json!({"REMINDER_TITLE": "办理须知", "reminder": "请提前准备材料", "REMINDER_STATUS": "1"}),
+        )
+        .unwrap();
+        assert!(rem.enabled);
+        assert_eq!(rem.title, "办理须知");
+        assert_eq!(parse_star_rating("5"), Some(5));
+        assert_eq!(parse_star_rating("0"), None);
     }
 }
