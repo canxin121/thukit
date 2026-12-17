@@ -5,13 +5,6 @@
 #![allow(unknown_lints)]
 #![recursion_limit = "256"]
 
-// The migration bridge compiles these exact modules as its own FFI artifact.
-// The SDK/checker engine does not contain a second generated bridge table.
-#[cfg(all(feature = "app-bridge", not(frb_expand)))]
-#[path = "../../thukit-app-bridge/src/frb_generated.rs"]
-#[rustfmt::skip]
-mod frb_generated;
-
 pub mod api;
 pub mod assessment_read;
 pub mod auth;

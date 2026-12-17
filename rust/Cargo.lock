@@ -2271,40 +2271,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "thukit_app_bridge"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "base64",
- "chrono",
- "cookie_store",
- "flutter_rust_bridge",
- "fs2",
- "hmac",
- "libc",
- "md-5 0.11.0",
- "reqwest",
- "ring",
- "rpassword",
- "rsa",
- "rustls",
- "scraper",
- "serde",
- "serde_json",
- "sha1",
- "sm2",
- "sm3",
- "thiserror",
- "tokio",
- "tracing",
- "tracing-appender",
- "tracing-subscriber",
- "uuid",
- "webpki-roots",
- "zeroize",
-]
-
-[[package]]
 name = "thukit_engine"
 version = "0.1.0"
 dependencies = [

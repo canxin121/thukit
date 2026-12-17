@@ -15,7 +15,7 @@ path = "src/lib.rs"
 crate-type = ["cdylib", "staticlib", "rlib"]
 
 [workspace]
-members = ["crates/thukit", "crates/thukit-engine", "crates/thukit-app-bridge"]
+members = ["crates/thukit", "crates/thukit-engine"]
 resolver = "3"
 
 [dependencies]

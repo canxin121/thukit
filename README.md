@@ -100,7 +100,6 @@ cargo doc --manifest-path rust/Cargo.toml -p thukit --no-deps --open
 
 - `rust/crates/thukit/` — 面向外部调用者的公开 Rust SDK
 - `rust/crates/thukit-engine/` — 核心协议适配、会话与缓存引擎
-- `rust/crates/thukit-app-bridge/` — 应用桥接支撑 crate
 - `rust/`（`thukit_ffi`） — `flutter_rust_bridge` FFI 桥接层与终端验收工具 `thukit-check`
 - `lib/` — Flutter Dart 公共封装与 `CampusWebViewCatalog`
 - `android/`、`ios/`、`macos/`、`windows/`、`linux/` — Flutter 五端插件胶水代码

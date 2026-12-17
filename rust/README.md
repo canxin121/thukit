@@ -1,6 +1,6 @@
 # ThuKit Rust workspace
 
-This directory is a Cargo workspace with four packages that have different
+This directory is a Cargo workspace with three packages that have different
 consumers:
 
 - `thukit` in `crates/thukit` is the Flutter-independent public Rust SDK.
@@ -21,8 +21,6 @@ consumers:
   sessions, parsers, service adapters, and canonical WebView catalog
   (`service_catalog::CANONICAL_WEBVIEW_ENTRIES`). It is an implementation
   dependency, not the supported external API.
-- `thukit-app-bridge` in `crates/thukit-app-bridge` holds shared app-bridge
-  support code.
 - `thukit_ffi` (workspace root `rust/`) is the `flutter_rust_bridge` FFI and
   compatibility package (plus the `thukit-check` terminal verification binary).
   Its Cargo package name differs from its native library name: Cargokit and
