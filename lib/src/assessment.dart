@@ -208,18 +208,6 @@ class AssessmentClient {
         ),
       );
 
-  /// Stores one filled-in questionnaire.
-  ///
-  /// This is a one-shot write: it is dispatched exactly once, and an
-  /// unconfirmed outcome is reported as an `outcome_unconfirmed` failure
-  /// rather than being retried. Reading [list] again is the only way to learn
-  /// what the service holds.
-  Future<void> submit({required AssessmentAnswers answers}) => _sdkCall(
-        () async => _handle.assessmentSubmit(
-          answers: _assessmentAnswersDto(answers),
-        ),
-      );
-
   /// Reads historical completed teaching evaluations (`历史评估查询`).
   Future<Map<String, dynamic>> historyEvaluations() async {
     final raw = await _sdkCall(() => _handle.assessmentHistoryEvaluationsJson());
@@ -270,29 +258,3 @@ AssessmentPerson _assessmentPerson(native.AssessmentPersonDto value) =>
           .toList(growable: false),
     );
 
-native.AssessmentAnswersDto _assessmentAnswersDto(AssessmentAnswers answers) =>
-    native.AssessmentAnswersDto(
-      referenceId: answers.referenceId,
-      score: answers.score,
-      comment: answers.comment,
-      teachers: answers.teachers
-          .map(_assessmentPersonAnswersDto)
-          .toList(growable: false),
-      assistants: answers.assistants
-          .map(_assessmentPersonAnswersDto)
-          .toList(growable: false),
-    );
-
-native.AssessmentPersonAnswersDto _assessmentPersonAnswersDto(
-  AssessmentPersonAnswers answers,
-) =>
-    native.AssessmentPersonAnswersDto(
-      questions: answers.questions
-          .map(
-            (question) => native.AssessmentQuestionAnswerDto(
-              score: question.score,
-              comment: question.comment,
-            ),
-          )
-          .toList(growable: false),
-    );

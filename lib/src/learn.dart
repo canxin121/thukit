@@ -428,40 +428,6 @@ class LearnClient {
         ),
       );
 
-  /// Creates a new Learn course discussion post.
-  Future<LearnWriteReceipt> createDiscussionPost({
-    required String courseId,
-    String? boardId,
-    required String title,
-    required String content,
-  }) =>
-      _sdkCall(() async {
-        final dto = await _handle.learnCreateDiscussionPost(
-          courseId: courseId,
-          boardId: boardId,
-          title: title,
-          content: content,
-        );
-        return LearnWriteReceipt(objectId: dto.objectId);
-      });
-
-  /// Replies to an existing Learn course discussion topic.
-  Future<LearnWriteReceipt> replyDiscussion({
-    required String courseId,
-    required String topicId,
-    String? parentReplyId,
-    required String content,
-  }) =>
-      _sdkCall(() async {
-        final dto = await _handle.learnReplyDiscussion(
-          courseId: courseId,
-          topicId: topicId,
-          parentReplyId: parentReplyId,
-          content: content,
-        );
-        return LearnWriteReceipt(objectId: dto.objectId);
-      });
-
   /// Builds an RFC 5545 `.ics` calendar from Learn event inputs.
   Future<String> buildIcsCalendar({
     required String calendarName,

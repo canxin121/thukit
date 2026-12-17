@@ -286,10 +286,6 @@ class SportsClient {
         ),
       );
 
-  /// Updates the contact phone number on the 50.tsinghua.edu.cn sports account.
-  Future<void> updatePhone(String phone) =>
-      _sdkCall(() => _handle.sportsUpdatePhone(phone: phone));
-
   /// Reads sports venue period availability slots.
   Future<List<VenuePeriodSlot>> readVenuePeriodAvailability({
     required String sceneUuid,

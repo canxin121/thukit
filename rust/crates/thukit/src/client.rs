@@ -983,20 +983,6 @@ impl AssessmentClient<'_> {
         self.inner.form(reference).await
     }
 
-    /// Stores one filled-in questionnaire.
-    ///
-    /// The answers are applied to the questionnaire this runtime read, so the
-    /// caller supplies scores and comments only — never a body, a route, or the
-    /// transaction state the submission carries.
-    ///
-    /// This is a one-shot write: an unconfirmed outcome is reported as
-    /// [`ErrorCode::OutcomeUnconfirmed`](crate::error::ErrorCode::OutcomeUnconfirmed)
-    /// and is never replayed, and the same row cannot be submitted twice until
-    /// a fresh list read replaces it.
-    pub async fn submit(&mut self, answers: &EngineAssessmentAnswers) -> Result<(), Error> {
-        self.inner.submit(answers).await
-    }
-
     /// Reads historical completed teaching evaluations (`历史评估查询`).
     pub async fn history_evaluations(
         &mut self,
@@ -1230,16 +1216,6 @@ impl SportsClient<'_> {
     /// refusal, and an unconfirmed outcome is never replayed.
     pub async fn unsubscribe(&mut self, selector: &str) -> Result<(), Error> {
         self.inner.unsubscribe(selector).await
-    }
-
-    /// Updates the account's registered sports-venue contact phone number.
-    ///
-    /// The phone number must be a valid mainland China mobile number. Because
-    /// the legacy sports backend discards the response body on this route, a
-    /// non-login response is reported as `outcome_unconfirmed` and is never
-    /// automatically replayed.
-    pub async fn update_phone(&mut self, phone: &str) -> Result<(), Error> {
-        self.inner.update_phone(phone).await
     }
 
     /// Reads sports-venue v2 (`/venue/site`) period availability
@@ -1680,22 +1656,6 @@ impl LearnClient<'_> {
         self.inner
             .set_announcement_favorite(announcement_id, favorited)
             .await
-    }
-
-    /// Creates a new discussion topic in a Web Learning course.
-    pub async fn create_discussion_post(
-        &mut self,
-        post: &thukit_engine::learn_write::LearnCreateDiscussionRequest,
-    ) -> Result<thukit_engine::learn_write::LearnWriteReceipt, Error> {
-        self.inner.create_discussion_post(post).await
-    }
-
-    /// Replies to an existing Web Learning course discussion topic.
-    pub async fn reply_discussion(
-        &mut self,
-        reply: &thukit_engine::learn_write::LearnReplyDiscussionRequest,
-    ) -> Result<thukit_engine::learn_write::LearnWriteReceipt, Error> {
-        self.inner.reply_discussion(reply).await
     }
 
     /// Submits a student homework assignment (text and/or file attachment) to
@@ -2841,17 +2801,6 @@ impl InfoPortalClient<'_> {
         ywlbm: &str,
     ) -> Result<Vec<crate::info_portal_apps::PortalAppCategoryGroup>, Error> {
         self.inner.common_apps_by_category(ywlbm).await
-    }
-
-    pub async fn submit_service_hall_feedback(
-        &mut self,
-        sxid: &str,
-        rating: crate::info_service_hall::ServiceHallFeedbackRating,
-        comment: Option<&str>,
-    ) -> Result<(), Error> {
-        self.inner
-            .submit_service_hall_feedback(sxid, rating, comment)
-            .await
     }
 
     pub async fn record_service_hall_detail_log(

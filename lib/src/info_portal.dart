@@ -2689,20 +2689,6 @@ class InfoPortalClient {
     return _decodeList(jsonDecode(raw), PortalAppCategoryGroup.fromJson);
   }
 
-  /// Submits service hall guide feedback (`good`, `okay`, `complex`, `improve`, `other`).
-  Future<void> submitServiceHallFeedback(
-    String sxid, {
-    required String rating,
-    String? comment,
-  }) =>
-      _sdkCall(
-        () => _handle.infoServiceHallSubmitFeedback(
-          sxid: sxid,
-          rating: rating,
-          comment: comment,
-        ),
-      );
-
   /// Records a service hall detail view log entry.
   Future<void> recordServiceHallDetailLog(
     String sxid, {

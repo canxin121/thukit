@@ -6508,49 +6508,6 @@ impl ClientHandle {
         Ok(assessment_form_dto(view, reference_id))
     }
 
-    /// Stores one filled-in questionnaire.
-    ///
-    /// The answers are applied inside Rust to the questionnaire this handle
-    /// read, so only scores and comments cross the bridge: no body, no route,
-    /// and no transaction state is ever supplied by the caller.
-    ///
-    /// This is a one-shot write.  The selection is consumed before dispatch, so
-    /// an unconfirmed outcome — reported as `outcome_unconfirmed` — cannot be
-    /// submitted again through this handle, and the service's own success is
-    /// the only accepted completion.
-    pub async fn assessment_submit(
-        &mut self,
-        answers: AssessmentAnswersDto,
-    ) -> Result<(), SdkErrorDto> {
-        let Some(reference) = self.assessment_references.remove(&answers.reference_id) else {
-            return Err(context_mismatch("assessment"));
-        };
-        let mut translated = AssessmentAnswers::new(reference, answers.score)
-            .map_err(|_| invalid_input("assessment"))?;
-        if let Some(comment) = answers.comment {
-            translated
-                .set_suggestion(&comment)
-                .map_err(|_| invalid_input("assessment"))?;
-        }
-        translated.set_people(
-            answers
-                .teachers
-                .into_iter()
-                .map(person_answers)
-                .collect::<Result<Vec<_>, _>>()?,
-            answers
-                .assistants
-                .into_iter()
-                .map(person_answers)
-                .collect::<Result<Vec<_>, _>>()?,
-        );
-        self.inner
-            .assessment()
-            .submit(&translated)
-            .await
-            .map_err(SdkErrorDto::from)
-    }
-
     /// Looks up one course result by the caller's course number.
     ///
     /// The account's own student id, which the service's query also needs, is
@@ -8481,35 +8438,6 @@ impl ClientHandle {
         serialize_portal_json(&value)
     }
 
-    /// Submits service hall guide feedback (`good`, `okay`, `complex`, `improve`, `other`).
-    pub async fn info_service_hall_submit_feedback(
-        &mut self,
-        sxid: String,
-        rating: String,
-        comment: Option<String>,
-    ) -> Result<(), SdkErrorDto> {
-        let parsed = match rating.trim().to_ascii_lowercase().as_str() {
-            "good" => thukit_sdk::info_service_hall::ServiceHallFeedbackRating::Good,
-            "okay" => thukit_sdk::info_service_hall::ServiceHallFeedbackRating::Okay,
-            "complex" => thukit_sdk::info_service_hall::ServiceHallFeedbackRating::Complex,
-            "improve" => thukit_sdk::info_service_hall::ServiceHallFeedbackRating::Improve,
-            "other" => thukit_sdk::info_service_hall::ServiceHallFeedbackRating::Other,
-            _ => {
-                return Err(SdkErrorDto {
-                    service: "info_portal".to_owned(),
-                    code: "invalid_input".to_owned(),
-                    retry_after_ms: None,
-                    diagnostic_id: uuid::Uuid::new_v4().to_string(),
-                });
-            }
-        };
-        self.inner
-            .info_portal()
-            .submit_service_hall_feedback(&sxid, parsed, comment.as_deref())
-            .await
-            .map_err(Into::into)
-    }
-
     /// Records a service hall detail view log entry.
     pub async fn info_service_hall_record_detail_log(
         &mut self,
@@ -9475,46 +9403,6 @@ impl ClientHandle {
             .map_err(Into::into)
     }
 
-    /// Creates a new Learn course discussion post.
-    pub async fn learn_create_discussion_post(
-        &mut self,
-        course_id: String,
-        board_id: Option<String>,
-        title: String,
-        content: String,
-    ) -> Result<LearnWriteReceiptDto, SdkErrorDto> {
-        let post = thukit_engine::learn_write::LearnCreateDiscussionRequest {
-            course_id,
-            board_id,
-            title,
-            content,
-        };
-        let receipt = self.inner.learn().create_discussion_post(&post).await?;
-        Ok(LearnWriteReceiptDto {
-            object_id: receipt.object_id,
-        })
-    }
-
-    /// Replies to an existing Learn course discussion topic.
-    pub async fn learn_reply_discussion(
-        &mut self,
-        course_id: String,
-        topic_id: String,
-        parent_reply_id: Option<String>,
-        content: String,
-    ) -> Result<LearnWriteReceiptDto, SdkErrorDto> {
-        let reply = thukit_engine::learn_write::LearnReplyDiscussionRequest {
-            course_id,
-            topic_id,
-            parent_reply_id,
-            content,
-        };
-        let receipt = self.inner.learn().reply_discussion(&reply).await?;
-        Ok(LearnWriteReceiptDto {
-            object_id: receipt.object_id,
-        })
-    }
-
     /// Builds an RFC 5545 `.ics` calendar from a JSON array of Learn event inputs.
     pub fn learn_build_ics_calendar(
         &mut self,
@@ -9532,15 +9420,6 @@ impl ClientHandle {
     // -----------------------------------------------------------------------
     // Sports Phone & Venue Sub-Gaps
     // -----------------------------------------------------------------------
-
-    /// Updates the contact phone number on the 50.tsinghua.edu.cn sports account.
-    pub async fn sports_update_phone(&mut self, phone: String) -> Result<(), SdkErrorDto> {
-        self.inner
-            .sports()
-            .update_phone(&phone)
-            .await
-            .map_err(Into::into)
-    }
 
     /// Reads sports venue period availability slots as JSON.
     #[allow(clippy::too_many_arguments)]

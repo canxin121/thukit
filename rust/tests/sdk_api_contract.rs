@@ -514,18 +514,6 @@ async fn write_and_high_risk_sdk_methods_fail_closed_offline() {
         .expect_err("sports_make_order without valid ref/session must fail closed");
     assert!(!err.code.is_empty());
 
-    let err = handle
-        .sports_update_phone("not-a-phone".to_owned())
-        .await
-        .expect_err("sports_update_phone with invalid phone must fail closed");
-    assert!(
-        matches!(
-            err.code.as_str(),
-            "invalid_input" | "auth_required" | "session_required"
-        ),
-        "unexpected sports_update_phone code: {}",
-        err.code
-    );
 }
 
 
@@ -629,28 +617,6 @@ async fn offline_contract_academic_learn() {
             .await
             .unwrap_err(),
     ));
-    checks.push((
-        "learn_create_discussion_post",
-        Box::pin(handle.learn_create_discussion_post(
-            "c1".to_owned(),
-            None,
-            "title".to_owned(),
-            "body".to_owned(),
-        ))
-        .await
-        .unwrap_err(),
-    ));
-    checks.push((
-        "learn_reply_discussion",
-        Box::pin(handle.learn_reply_discussion(
-            "c1".to_owned(),
-            "t1".to_owned(),
-            None,
-            "reply".to_owned(),
-        ))
-        .await
-        .unwrap_err(),
-    ));
 
     for (name, err) in &checks {
         assert_sdk_error_well_formed(name, err);
@@ -696,18 +662,6 @@ async fn offline_contract_registrar_assessment_graduate_yuketang() {
         Box::pin(handle.assessment_form_result("bad-form-ref".to_owned()))
             .await
             .unwrap_err(),
-    ));
-    checks.push((
-        "assessment_submit",
-        Box::pin(handle.assessment_submit(AssessmentAnswersDto {
-            reference_id: "bad-form-ref".to_owned(),
-            score: 5,
-            comment: None,
-            teachers: vec![],
-            assistants: vec![],
-        }))
-        .await
-        .unwrap_err(),
     ));
     checks.push((
         "assessment_history_evaluations_json",
@@ -2667,16 +2621,6 @@ async fn offline_contract_info_portal_part9_xjg_and_portal_apps() {
         Box::pin(handle.info_common_apps_by_category_json("cat-1".to_owned()))
             .await
             .unwrap_err(),
-    ));
-    checks.push((
-        "info_service_hall_submit_feedback",
-        Box::pin(handle.info_service_hall_submit_feedback(
-            "sx-1".to_owned(),
-            "5".to_owned(),
-            None,
-        ))
-        .await
-        .unwrap_err(),
     ));
     checks.push((
         "info_service_hall_record_detail_log",
