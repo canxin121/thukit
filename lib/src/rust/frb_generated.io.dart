@@ -337,6 +337,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   InvoiceDocumentDataDto dco_decode_invoice_document_data_dto(dynamic raw);
 
   @protected
+  InvoiceDocumentDownloadDto dco_decode_invoice_document_download_dto(
+      dynamic raw);
+
+  @protected
   InvoiceDocumentResultDto dco_decode_invoice_document_result_dto(dynamic raw);
 
   @protected
@@ -382,6 +386,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   LearnAnnouncementsResultDto dco_decode_learn_announcements_result_dto(
+      dynamic raw);
+
+  @protected
+  LearnAttachmentDownloadDto dco_decode_learn_attachment_download_dto(
       dynamic raw);
 
   @protected
@@ -1503,6 +1511,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  InvoiceDocumentDownloadDto sse_decode_invoice_document_download_dto(
+      SseDeserializer deserializer);
+
+  @protected
   InvoiceDocumentResultDto sse_decode_invoice_document_result_dto(
       SseDeserializer deserializer);
 
@@ -1557,6 +1569,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   LearnAnnouncementsResultDto sse_decode_learn_announcements_result_dto(
+      SseDeserializer deserializer);
+
+  @protected
+  LearnAttachmentDownloadDto sse_decode_learn_attachment_download_dto(
       SseDeserializer deserializer);
 
   @protected
@@ -2812,6 +2828,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       InvoiceDocumentDataDto self, SseSerializer serializer);
 
   @protected
+  void sse_encode_invoice_document_download_dto(
+      InvoiceDocumentDownloadDto self, SseSerializer serializer);
+
+  @protected
   void sse_encode_invoice_document_result_dto(
       InvoiceDocumentResultDto self, SseSerializer serializer);
 
@@ -2870,6 +2890,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_learn_announcements_result_dto(
       LearnAnnouncementsResultDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_learn_attachment_download_dto(
+      LearnAttachmentDownloadDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_learn_course_catalog_dto(

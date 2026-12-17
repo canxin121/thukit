@@ -428,6 +428,49 @@ class LearnClient {
         ),
       );
 
+  /// Loads structured Learn announcement detail (parsed blocks, inline image
+  /// selectors, attachment metadata, read state).
+  Future<Map<String, dynamic>> announcementDetail({
+    required String courseId,
+    required String announcementId,
+    String? fallbackBodyHtml,
+    String? fallbackAttachmentName,
+  }) async {
+    final raw = await _sdkCall(
+      () => _handle.learnAnnouncementDetailJson(
+        courseId: courseId,
+        announcementId: announcementId,
+        fallbackBodyHtml: fallbackBodyHtml,
+        fallbackAttachmentName: fallbackAttachmentName,
+      ),
+    );
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  /// Resolves and downloads a Learn announcement's attachment to [savePath].
+  Future<LearnAttachmentDownload> downloadAnnouncementAttachment({
+    required String courseId,
+    required String announcementId,
+    required String savePath,
+  }) =>
+      _sdkCall(() async {
+        final dto = await _handle.learnDownloadAnnouncementAttachment(
+          courseId: courseId,
+          announcementId: announcementId,
+          savePath: savePath,
+        );
+        return LearnAttachmentDownload(
+          courseId: dto.courseId,
+          announcementId: dto.announcementId,
+          fileName: dto.fileName,
+          savePath: dto.savePath,
+          bytesWritten: dto.bytesWritten,
+          generatedAt: dto.generatedAt,
+          source: dto.source,
+          status: dto.status,
+        );
+      });
+
   /// Builds an RFC 5545 `.ics` calendar from Learn event inputs.
   Future<String> buildIcsCalendar({
     required String calendarName,
@@ -439,6 +482,29 @@ class LearnClient {
           eventsJson: jsonEncode(events.map((e) => e.toJson()).toList()),
         ),
       );
+}
+
+/// Result of downloading a verified Learn announcement attachment to disk.
+class LearnAttachmentDownload {
+  const LearnAttachmentDownload({
+    required this.courseId,
+    required this.announcementId,
+    required this.fileName,
+    required this.savePath,
+    required this.bytesWritten,
+    required this.generatedAt,
+    required this.source,
+    required this.status,
+  });
+
+  final String courseId;
+  final String announcementId;
+  final String fileName;
+  final String savePath;
+  final BigInt bytesWritten;
+  final String generatedAt;
+  final String source;
+  final String status;
 }
 
 /// Confirmed receipt for marking a Learn announcement read.

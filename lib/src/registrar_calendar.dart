@@ -254,6 +254,58 @@ class RegistrarClient {
           ),
         ),
       );
+
+  /// Loads the editable semester schedule workspace (schedule, courses,
+  /// course links, removed events, and conflict IDs).
+  Future<Map<String, dynamic>> scheduleWorkspace() async {
+    final raw = await _sdkCall(() => _handle.scheduleWorkspaceJson());
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  /// Creates or updates a local schedule event and returns the updated
+  /// schedule workspace.
+  Future<Map<String, dynamic>> saveScheduleEvent(
+    Map<String, dynamic> edit,
+  ) async {
+    final raw = await _sdkCall(
+      () => _handle.scheduleSaveEventJson(editJson: jsonEncode(edit)),
+    );
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  /// Applies a lifecycle action (`remove` / `restore`) to a schedule event
+  /// and returns the updated schedule workspace.
+  Future<Map<String, dynamic>> changeScheduleEvent({
+    required String eventId,
+    required String scope,
+    required String action,
+  }) async {
+    final raw = await _sdkCall(
+      () => _handle.scheduleChangeEventJson(
+        eventId: eventId,
+        scope: scope,
+        action: action,
+      ),
+    );
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  /// Links or unlinks a schedule event to a verified Learn course and returns
+  /// the updated schedule workspace.
+  Future<Map<String, dynamic>> linkScheduleCourse({
+    required String eventId,
+    String? courseId,
+    bool automatic = false,
+  }) async {
+    final raw = await _sdkCall(
+      () => _handle.scheduleLinkCourseJson(
+        eventId: eventId,
+        courseId: courseId,
+        automatic: automatic,
+      ),
+    );
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
 }
 
 /// Learn academic terms and published school-calendar images on this Client.
@@ -463,6 +515,13 @@ native.SchoolCalendarSemesterDto _schoolCalendarSemesterDto(
       SchoolCalendarSemester.spring => native.SchoolCalendarSemesterDto.spring,
       SchoolCalendarSemester.unknown =>
         native.SchoolCalendarSemesterDto.unknown,
+    };
+
+native.AcademicStageDto _academicStageDto(AcademicStage value) =>
+    switch (value) {
+      AcademicStage.undergraduate => native.AcademicStageDto.undergraduate,
+      AcademicStage.graduate => native.AcademicStageDto.graduate,
+      AcademicStage.unknown => native.AcademicStageDto.unknown,
     };
 
 native.SchoolCalendarLanguageDto _schoolCalendarLanguageDto(

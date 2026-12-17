@@ -385,9 +385,24 @@ class ThuKitClient {
         courseSelection = CourseSelectionClient._(handle),
         yuketang = YuketangClient._(handle),
         cloud = CloudClient._(handle),
-        mail = MailClient._(handle);
+        mail = MailClient._(handle),
+        webview = WebViewClient._(handle);
 
   final native.ClientHandle _handle;
+
+  /// Sets the active academic semester (e.g. `"auto"` or `"2025-2026-2"`)
+  /// on this client's runtime and returns the normalized semester value.
+  Future<String> setSemester(String semester) => _sdkCall(
+        () => _handle.setSemester(semester: semester),
+      );
+
+  /// Explicitly sets the active academic stage (`undergraduate` or `graduate`)
+  /// on this client's runtime.
+  Future<AcademicStage> setAcademicStage(AcademicStage stage) => _sdkCall(
+        () async => _academicStage(
+          await _handle.setAcademicStage(stage: _academicStageDto(stage)),
+        ),
+      );
 
   /// Returns the current student's identity classification without issuing
   /// network requests.
@@ -475,6 +490,7 @@ class ThuKitClient {
   /// Tsinghua Student Mail (Coremail XT5) folder, message, compose, and batch
   /// mutation client (`mails.tsinghua.edu.cn`).
   final MailClient mail;
+  final WebViewClient webview;
 
   /// Academic schedule, grades, and examination reads.
   final RegistrarClient registrar;
@@ -661,6 +677,32 @@ class IdentityAuthClient {
           await _handle.submitIdentityCode(
             method: secondFactorMethodToBridge(method),
             code: code,
+          ),
+        ),
+      );
+
+  /// Sends a service-level second-factor verification code for the pending
+  /// target-service challenge.
+  Future<AuthStatus> sendServiceSecondFactorCode(SecondFactorMethod method) =>
+      _sdkCall(
+        () async => _authStatus(
+          await _handle.sendServiceSecondFactorCode(
+            method: secondFactorMethodToBridge(method),
+          ),
+        ),
+      );
+
+  /// Completes a pending service-level second-factor challenge with the
+  /// user-entered verification code.
+  Future<AuthStatus> completeServiceSecondFactor({
+    SecondFactorMethod method = SecondFactorMethod.wechat,
+    required String verificationCode,
+  }) =>
+      _sdkCall(
+        () async => _authStatus(
+          await _handle.completeServiceSecondFactor(
+            method: secondFactorMethodToBridge(method),
+            verificationCode: verificationCode,
           ),
         ),
       );

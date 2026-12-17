@@ -968,6 +968,13 @@ impl Client {
 
     /// Borrows an account-bound daily overview from the shared Rust runtime.
     /// Cache-only reads never create a service session or send a request.
+    /// Direct runtime access for the `ffi-compat` bridge (`ClientHandle`).
+    #[cfg(feature = "ffi-compat")]
+    #[doc(hidden)]
+    pub fn runtime_mut(&mut self) -> &mut CampusRuntime {
+        &mut self.runtime
+    }
+
     /// Borrows authentication state and account-specific login flows.
     pub fn auth(&mut self) -> crate::auth_client::AuthClient<'_> {
         crate::auth_client::AuthClient::new(self)

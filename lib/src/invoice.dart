@@ -196,6 +196,46 @@ class InvoiceClient {
           await _handle.invoiceDocumentResult(referenceId: referenceId),
         ),
       );
+
+  /// Downloads one verified e-invoice PDF document addressed by [referenceId]
+  /// to [savePath].
+  Future<InvoiceDocumentDownload> downloadDocument({
+    required String referenceId,
+    required String savePath,
+  }) =>
+      _sdkCall(() async {
+        final dto = await _handle.invoiceDownloadDocument(
+          referenceId: referenceId,
+          savePath: savePath,
+        );
+        return InvoiceDocumentDownload(
+          fileName: dto.fileName,
+          savePath: dto.savePath,
+          bytesWritten: dto.bytesWritten,
+          generatedAt: dto.generatedAt,
+          source: dto.source,
+          status: dto.status,
+        );
+      });
+}
+
+/// Result of downloading a verified e-invoice PDF document to disk.
+class InvoiceDocumentDownload {
+  const InvoiceDocumentDownload({
+    required this.fileName,
+    required this.savePath,
+    required this.bytesWritten,
+    required this.generatedAt,
+    required this.source,
+    required this.status,
+  });
+
+  final String fileName;
+  final String savePath;
+  final BigInt bytesWritten;
+  final String generatedAt;
+  final String source;
+  final String status;
 }
 
 ReadResult<InvoicePage> _invoicePage(native.InvoiceListResultDto value) =>

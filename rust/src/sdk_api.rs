@@ -10449,6 +10449,294 @@ impl ClientHandle {
             .await?;
         serialize_sdk_json("teaching_study_room", &value)
     }
+
+    /// Prepares a domain-allowlisted WebView session handoff (normalized
+    /// `targetUrl`, `authenticated`, `cookies`, `note`) as camelCase JSON.
+    pub async fn prepare_webview_session_json(
+        &mut self,
+        target_url: String,
+    ) -> Result<String, SdkErrorDto> {
+        let handoff = self
+            .inner
+            .runtime_mut()
+            .prepare_webview_session(target_url)
+            .await
+            .map_err(|msg| runtime_string_error("webview", &msg))?;
+        serialize_sdk_json("webview", &handoff)
+    }
+
+    /// Loads the editable semester schedule workspace (schedule, courses,
+    /// course links, removed events, and conflict IDs) as JSON.
+    pub async fn schedule_workspace_json(&mut self) -> Result<String, SdkErrorDto> {
+        let workspace = self
+            .inner
+            .runtime_mut()
+            .load_schedule_workspace()
+            .await
+            .map_err(|msg| runtime_string_error("registrar", &msg))?;
+        serialize_sdk_json("registrar", &workspace)
+    }
+
+    /// Creates or edits a local schedule event from a `ScheduleEditDto` JSON
+    /// payload and returns the updated `ScheduleWorkspaceDto` as JSON.
+    pub fn schedule_save_event_json(&mut self, edit_json: String) -> Result<String, SdkErrorDto> {
+        let edit: thukit_engine::api::schedule::ScheduleEditDto =
+            serde_json::from_str(&edit_json).map_err(|_| SdkErrorDto {
+                service: "registrar".to_owned(),
+                code: "invalid_input".to_owned(),
+                retry_after_ms: None,
+                diagnostic_id: uuid::Uuid::new_v4().to_string(),
+            })?;
+        let workspace = self
+            .inner
+            .runtime_mut()
+            .save_schedule_event(edit)
+            .map_err(|msg| runtime_string_error("registrar", &msg))?;
+        serialize_sdk_json("registrar", &workspace)
+    }
+
+    /// Applies a schedule event lifecycle action (`remove` / `restore`) and
+    /// returns the updated `ScheduleWorkspaceDto` as JSON.
+    pub fn schedule_change_event_json(
+        &mut self,
+        event_id: String,
+        scope: String,
+        action: String,
+    ) -> Result<String, SdkErrorDto> {
+        let workspace = self
+            .inner
+            .runtime_mut()
+            .change_schedule_event(event_id, scope, action)
+            .map_err(|msg| runtime_string_error("registrar", &msg))?;
+        serialize_sdk_json("registrar", &workspace)
+    }
+
+    /// Links or unlinks a schedule event to a verified Learn course and
+    /// returns the updated `ScheduleWorkspaceDto` as JSON.
+    pub fn schedule_link_course_json(
+        &mut self,
+        event_id: String,
+        course_id: Option<String>,
+        automatic: bool,
+    ) -> Result<String, SdkErrorDto> {
+        let workspace = self
+            .inner
+            .runtime_mut()
+            .link_schedule_course(event_id, course_id, automatic)
+            .map_err(|msg| runtime_string_error("registrar", &msg))?;
+        serialize_sdk_json("registrar", &workspace)
+    }
+
+    /// Sets the active academic semester (e.g. `"auto"` or `"2025-2026-2"`)
+    /// on the underlying runtime and returns the normalized semester value.
+    pub async fn set_semester(&mut self, semester: String) -> Result<String, SdkErrorDto> {
+        let normalized = self
+            .inner
+            .runtime_mut()
+            .set_semester(semester)
+            .await
+            .map_err(|msg| runtime_string_error("registrar", &msg))?;
+        self.learn_course_references.clear();
+        self.learn_homework_references.clear();
+        self.learn_course_file_references.clear();
+        Ok(normalized)
+    }
+
+    /// Explicitly sets the active academic stage (`Undergraduate` or
+    /// `Graduate`) on the underlying runtime.
+    pub async fn set_academic_stage(
+        &mut self,
+        stage: AcademicStageDto,
+    ) -> Result<AcademicStageDto, SdkErrorDto> {
+        let engine_stage = match stage {
+            AcademicStageDto::Undergraduate => thukit_engine::protocol::AcademicStage::Undergraduate,
+            AcademicStageDto::Graduate => thukit_engine::protocol::AcademicStage::Graduate,
+            AcademicStageDto::Unknown => {
+                return Err(SdkErrorDto {
+                    service: "registrar".to_owned(),
+                    code: "invalid_input".to_owned(),
+                    retry_after_ms: None,
+                    diagnostic_id: uuid::Uuid::new_v4().to_string(),
+                });
+            }
+        };
+        let updated = self
+            .inner
+            .runtime_mut()
+            .set_academic_stage(engine_stage)
+            .await
+            .map_err(|msg| runtime_string_error("registrar", &msg))?;
+        self.learn_course_references.clear();
+        self.learn_homework_references.clear();
+        self.learn_course_file_references.clear();
+        Ok(match updated {
+            thukit_engine::protocol::AcademicStage::Undergraduate => {
+                AcademicStageDto::Undergraduate
+            }
+            thukit_engine::protocol::AcademicStage::Graduate => AcademicStageDto::Graduate,
+        })
+    }
+
+    /// Sends a service-level second-factor verification code for the pending
+    /// target-service challenge.
+    pub async fn send_service_second_factor_code(
+        &mut self,
+        method: SecondFactorMethodDto,
+    ) -> Result<AuthStatusDto, SdkErrorDto> {
+        let wire = second_factor_method_wire(method);
+        self.inner
+            .runtime_mut()
+            .send_service_second_factor_code(wire.to_owned())
+            .await
+            .map_err(|msg| runtime_string_error("identity", &msg))?;
+        Ok(self.auth_status())
+    }
+
+    /// Completes a pending service-level second-factor challenge with the
+    /// user-entered verification code.
+    pub async fn complete_service_second_factor(
+        &mut self,
+        method: SecondFactorMethodDto,
+        verification_code: String,
+    ) -> Result<AuthStatusDto, SdkErrorDto> {
+        let wire = second_factor_method_wire(method);
+        let engine_method = thukit_engine::identity::SecondAuthMethod::from_wire(wire);
+        self.inner
+            .runtime_mut()
+            .complete_service_second_factor_with_method(engine_method, verification_code)
+            .await
+            .map_err(|msg| runtime_string_error("identity", &msg))?;
+        Ok(self.auth_status())
+    }
+
+    /// Renews selected Discover Library (`discover.lib.tsinghua.edu.cn`) loans
+    /// and returns `DiscoverLibRenewResultDto` as JSON.
+    pub async fn discover_lib_renew_loans_json(
+        &mut self,
+        loan_ids: Vec<String>,
+    ) -> Result<String, SdkErrorDto> {
+        let result = self
+            .inner
+            .runtime_mut()
+            .renew_discover_lib_loans(loan_ids)
+            .await
+            .map_err(|msg| runtime_string_error("discover_lib", &msg))?;
+        serialize_sdk_json("discover_lib", &result)
+    }
+
+    /// Cancels an active Discover Library hold / reservation request and
+    /// returns `DiscoverCancelHoldResultDto` as JSON.
+    pub async fn discover_lib_cancel_hold_json(
+        &mut self,
+        request_id: String,
+    ) -> Result<String, SdkErrorDto> {
+        let result = self
+            .inner
+            .runtime_mut()
+            .cancel_discover_hold(request_id)
+            .await
+            .map_err(|msg| runtime_string_error("discover_lib", &msg))?;
+        serialize_sdk_json("discover_lib", &result)
+    }
+
+    /// Loads structured Learn announcement detail (parsed blocks, inline image
+    /// selectors, attachment metadata, read state) as JSON.
+    pub async fn learn_announcement_detail_json(
+        &mut self,
+        course_id: String,
+        announcement_id: String,
+        fallback_body_html: Option<String>,
+        fallback_attachment_name: Option<String>,
+    ) -> Result<String, SdkErrorDto> {
+        let detail = self
+            .inner
+            .runtime_mut()
+            .load_learn_announcement_detail(
+                course_id,
+                announcement_id,
+                fallback_body_html,
+                fallback_attachment_name,
+            )
+            .await
+            .map_err(|msg| runtime_string_error("learn", &msg))?;
+        serialize_sdk_json("learn", &detail)
+    }
+
+    /// Resolves and downloads a Learn announcement's attachment by
+    /// `(course_id, announcement_id)` to `save_path`.
+    pub async fn learn_download_announcement_attachment(
+        &mut self,
+        course_id: String,
+        announcement_id: String,
+        save_path: String,
+    ) -> Result<LearnAttachmentDownloadDto, SdkErrorDto> {
+        let saved = self
+            .inner
+            .runtime_mut()
+            .download_learn_announcement_attachment_by_id(course_id, announcement_id, save_path)
+            .await
+            .map_err(|msg| runtime_string_error("learn", &msg))?;
+        Ok(LearnAttachmentDownloadDto {
+            course_id: saved.course_id,
+            announcement_id: saved.announcement_id,
+            file_name: saved.file_name,
+            save_path: saved.save_path,
+            bytes_written: saved.bytes_written,
+            generated_at: saved.generated_at,
+            source: saved.source,
+            status: saved.status,
+        })
+    }
+
+    /// Downloads one verified e-invoice PDF document addressed by a
+    /// `reference_id` from the latest invoice list call to `save_path`.
+    pub async fn invoice_download_document(
+        &mut self,
+        reference_id: String,
+        save_path: String,
+    ) -> Result<InvoiceDocumentDownloadDto, SdkErrorDto> {
+        let Some(reference) = self.invoice_references.get(&reference_id).cloned() else {
+            return Err(context_mismatch("invoice"));
+        };
+        let saved = self
+            .inner
+            .runtime_mut()
+            .download_invoice_document(&reference, save_path)
+            .await
+            .map_err(|msg| runtime_string_error("invoice", &msg))?;
+        Ok(InvoiceDocumentDownloadDto {
+            file_name: saved.file_name,
+            save_path: saved.save_path,
+            bytes_written: saved.bytes_written,
+            generated_at: saved.generated_at,
+            source: saved.source,
+            status: saved.status,
+        })
+    }
+}
+
+/// Result of downloading a verified Learn announcement attachment to disk.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LearnAttachmentDownloadDto {
+    pub course_id: String,
+    pub announcement_id: String,
+    pub file_name: String,
+    pub save_path: String,
+    pub bytes_written: u64,
+    pub generated_at: String,
+    pub source: String,
+    pub status: String,
+}
+
+/// Result of downloading a verified e-invoice PDF document to disk.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InvoiceDocumentDownloadDto {
+    pub file_name: String,
+    pub save_path: String,
+    pub bytes_written: u64,
+    pub generated_at: String,
+    pub source: String,
+    pub status: String,
 }
 
 /// Binary file payload downloaded from INFO portal.
@@ -10597,6 +10885,46 @@ fn parse_cloud_auth(
             .map(|token| thukit_sdk::cloud::CloudAuth::Bearer(token.to_owned()))
             .ok_or_else(|| invalid_input("cloud")),
         Some(_) => Err(invalid_input("cloud")),
+    }
+}
+
+fn second_factor_method_wire(method: SecondFactorMethodDto) -> &'static str {
+    match method {
+        SecondFactorMethodDto::Sms => "sms",
+        SecondFactorMethodDto::Wechat => "wechat",
+        SecondFactorMethodDto::Mobile => "mobile",
+        SecondFactorMethodDto::Totp => "totp",
+    }
+}
+
+fn runtime_string_error(service: &str, message: &str) -> SdkErrorDto {
+    let code = if message.contains("二次认证") {
+        "interaction_required"
+    } else if message.contains("未登录")
+        || message.contains("请先登录")
+        || message.contains("登录已失效")
+        || message.contains("会话")
+    {
+        "session_required"
+    } else if message.contains("无效")
+        || message.contains("不能为空")
+        || message.contains("格式")
+        || message.contains("请至少选择")
+        || message.contains("请输入")
+        || message.contains("已存在")
+        || message.contains("无法写入")
+        || message.contains("缺少父目录")
+        || message.contains("不包含可下载附件")
+    {
+        "invalid_input"
+    } else {
+        "service_unavailable"
+    };
+    SdkErrorDto {
+        service: service.to_owned(),
+        code: code.to_owned(),
+        retry_after_ms: None,
+        diagnostic_id: uuid::Uuid::new_v4().to_string(),
     }
 }
 

@@ -3143,3 +3143,177 @@ async fn sdk_api_student_capabilities_contract() {
     assert_eq!(status["available"], true);
     assert_eq!(status["reason"], "student_kind_unknown");
 }
+
+
+#[tokio::test]
+async fn offline_contract_runtime_parity_methods() {
+    use thukit::sdk_api::{AcademicStageDto, SecondFactorMethodDto};
+
+    let mut handle = memory_handle();
+    let mut checks: Vec<(&str, thukit::sdk_api::SdkErrorDto)> = Vec::new();
+
+    // 1. WebView session handoff: valid Tsinghua URL succeeds offline (authenticated=false, camelCase JSON)
+    let handoff_raw = Box::pin(handle.prepare_webview_session_json(
+        "https://learn.tsinghua.edu.cn/".to_owned(),
+    ))
+    .await
+    .expect("prepare_webview_session_json should succeed offline for allowlisted URL");
+    let handoff: serde_json::Value =
+        serde_json::from_str(&handoff_raw).expect("valid prepare_webview_session_json");
+    assert!(
+        handoff["targetUrl"]
+            .as_str()
+            .is_some_and(|u| u.starts_with("https://learn.tsinghua.edu.cn")),
+        "expected camelCase targetUrl, got: {handoff}"
+    );
+    assert_eq!(handoff["authenticated"], false);
+    assert!(handoff["cookies"].is_array());
+
+    // Disallowed host must fail with sanitized error
+    checks.push((
+        "prepare_webview_session_json_disallowed",
+        Box::pin(handle.prepare_webview_session_json("https://example.com/".to_owned()))
+            .await
+            .unwrap_err(),
+    ));
+
+    // 2. Schedule workspace CRUD (signed-out / invalid JSON)
+    checks.push((
+        "schedule_workspace_json",
+        Box::pin(handle.schedule_workspace_json())
+            .await
+            .unwrap_err(),
+    ));
+    let invalid_edit_err = handle
+        .schedule_save_event_json("{not valid json".to_owned())
+        .unwrap_err();
+    assert_eq!(invalid_edit_err.code, "invalid_input");
+    checks.push(("schedule_save_event_json_invalid", invalid_edit_err));
+    checks.push((
+        "schedule_save_event_json_signed_out",
+        handle
+            .schedule_save_event_json(
+                r#"{"scope":"single","title":"Test","starts_at":"2026-09-01T08:00:00+08:00","ends_at":"2026-09-01T09:35:00+08:00"}"#
+                    .to_owned(),
+            )
+            .unwrap_err(),
+    ));
+    checks.push((
+        "schedule_change_event_json",
+        handle
+            .schedule_change_event_json(
+                "evt-1".to_owned(),
+                "single".to_owned(),
+                "remove".to_owned(),
+            )
+            .unwrap_err(),
+    ));
+    checks.push((
+        "schedule_link_course_json",
+        handle
+            .schedule_link_course_json("evt-1".to_owned(), Some("course-1".to_owned()), false)
+            .unwrap_err(),
+    ));
+
+    // 3. Runtime stage/semester & service-level 2FA
+    assert_eq!(
+        Box::pin(handle.set_semester("2025-2026-2".to_owned()))
+            .await
+            .expect("valid semester"),
+        "2025-2026-2"
+    );
+    assert_eq!(
+        Box::pin(handle.set_semester("AUTO".to_owned()))
+            .await
+            .expect("auto semester"),
+        "auto"
+    );
+    let empty_sem_err = Box::pin(handle.set_semester("   ".to_owned()))
+        .await
+        .unwrap_err();
+    assert_eq!(empty_sem_err.code, "invalid_input");
+    checks.push(("set_semester_empty", empty_sem_err));
+
+    assert_eq!(
+        Box::pin(handle.set_academic_stage(AcademicStageDto::Graduate))
+            .await
+            .expect("graduate stage"),
+        AcademicStageDto::Graduate
+    );
+    assert_eq!(
+        Box::pin(handle.set_academic_stage(AcademicStageDto::Undergraduate))
+            .await
+            .expect("undergraduate stage"),
+        AcademicStageDto::Undergraduate
+    );
+    let unknown_stage_err = Box::pin(handle.set_academic_stage(AcademicStageDto::Unknown))
+        .await
+        .unwrap_err();
+    assert_eq!(unknown_stage_err.code, "invalid_input");
+    checks.push(("set_academic_stage_unknown", unknown_stage_err));
+
+    checks.push((
+        "send_service_second_factor_code",
+        Box::pin(handle.send_service_second_factor_code(SecondFactorMethodDto::Wechat))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "complete_service_second_factor",
+        Box::pin(handle.complete_service_second_factor(
+            SecondFactorMethodDto::Wechat,
+            "123456".to_owned(),
+        ))
+        .await
+        .unwrap_err(),
+    ));
+
+    // 4. Discover Library actions
+    checks.push((
+        "discover_lib_renew_loans_json",
+        Box::pin(handle.discover_lib_renew_loans_json(vec!["loan-1".to_owned()]))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
+        "discover_lib_cancel_hold_json",
+        Box::pin(handle.discover_lib_cancel_hold_json("req-1".to_owned()))
+            .await
+            .unwrap_err(),
+    ));
+
+    // 5. Learn announcement detail/attachment & Invoice download helpers
+    checks.push((
+        "learn_announcement_detail_json",
+        Box::pin(handle.learn_announcement_detail_json(
+            "course-1".to_owned(),
+            "ann-1".to_owned(),
+            None,
+            None,
+        ))
+        .await
+        .unwrap_err(),
+    ));
+    checks.push((
+        "learn_download_announcement_attachment",
+        Box::pin(handle.learn_download_announcement_attachment(
+            "course-1".to_owned(),
+            "ann-1".to_owned(),
+            "/tmp/nonexistent-thukit-ann-attachment.bin".to_owned(),
+        ))
+        .await
+        .unwrap_err(),
+    ));
+    let inv_err = Box::pin(handle.invoice_download_document(
+        "bad-invoice-ref".to_owned(),
+        "/tmp/nonexistent-thukit-invoice.pdf".to_owned(),
+    ))
+    .await
+    .unwrap_err();
+    assert_eq!(inv_err.code, "context_mismatch");
+    checks.push(("invoice_download_document", inv_err));
+
+    for (name, err) in &checks {
+        assert_sdk_error_sanitized(name, err);
+    }
+}

@@ -31,6 +31,7 @@ const HOSPITAL_CHECKUP_LEGACY_PATH_PREFIX: &str = "/pdfReport/";
 
 /// One non-expired HTTP cookie handed off to a domain-allowlisted WebView.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct WebViewCookieDto {
     pub name: String,
     pub value: String,
@@ -57,6 +58,7 @@ impl fmt::Debug for WebViewCookieDto {
 
 /// Result of preparing a domain-allowlisted WebView session handoff.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct WebViewSessionHandoffDto {
     pub target_url: String,
     pub cookies: Vec<WebViewCookieDto>,

@@ -42,3 +42,21 @@ abstract final class CampusWebViewCatalog {
     return native.canonicalWebviewUrl(flowKey: flowKey);
   }
 }
+
+/// Domain-allowlisted WebView session handoff backed by a [ThuKitClient].
+class WebViewClient {
+  WebViewClient._(this._handle);
+
+  final native.ClientHandle _handle;
+
+  /// Prepares a WebView session handoff for `targetUrl`, returning a decoded
+  /// camelCase JSON map (`targetUrl`, `authenticated`, `cookies`, `note`).
+  Future<Map<String, dynamic>> prepareSession({
+    required String targetUrl,
+  }) async {
+    final raw = await _sdkCall(
+      () => _handle.prepareWebviewSessionJson(targetUrl: targetUrl),
+    );
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
+}

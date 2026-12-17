@@ -279,6 +279,22 @@ class DiscoverLibClient {
     final raw = await _sdkCall(() => _handle.discoverLibFinesJson());
     return _decodeJsonMapList(jsonDecode(raw));
   }
+
+  /// Renews the selected library loan IDs and returns the renewal result.
+  Future<Map<String, dynamic>> renewLoans(List<String> loanIds) async {
+    final raw = await _sdkCall(
+      () => _handle.discoverLibRenewLoansJson(loanIds: loanIds),
+    );
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  /// Cancels an active library hold / reservation request by `requestId`.
+  Future<Map<String, dynamic>> cancelHold(String requestId) async {
+    final raw = await _sdkCall(
+      () => _handle.discoverLibCancelHoldJson(requestId: requestId),
+    );
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
 }
 
 /// Course selection and catalog reader (`zhjwxk` / `yjsy`).

@@ -1490,7 +1490,7 @@ pub struct DiscoverLibLoansResultDto {
 }
 
 /// Outcome for one loan inside a My Library renewal batch.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DiscoverLibRenewItemDto {
     pub loan_id: String,
     pub renewed: bool,
@@ -1499,7 +1499,7 @@ pub struct DiscoverLibRenewItemDto {
 }
 
 /// Result of renewing selected My Library loans.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DiscoverLibRenewResultDto {
     pub items: Vec<DiscoverLibRenewItemDto>,
     pub renewed_count: usize,
@@ -2673,7 +2673,7 @@ pub struct LearnAnnouncementDto {
 }
 
 /// One inline text or safe link span inside a parsed Learn announcement block.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LearnAnnouncementSpanDto {
     /// `"text"` or `"link"`.
     pub kind: String,
@@ -2682,7 +2682,7 @@ pub struct LearnAnnouncementSpanDto {
 }
 
 /// One structured block inside a parsed Learn announcement body.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LearnAnnouncementBlockDto {
     /// `"paragraph"`, `"list_item"`, or `"image"`.
     pub kind: String,
@@ -2692,7 +2692,7 @@ pub struct LearnAnnouncementBlockDto {
 }
 
 /// Verified attachment metadata with a short-lived opaque download selector.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LearnAnnouncementAttachmentDto {
     pub selector: String,
     pub name: String,
@@ -2710,7 +2710,7 @@ pub struct LearnAnnouncementImageDto {
 /// Structured Learn announcement detail returned after fetching `beforeViewXs`
 /// / `beforeViewJs`, including parsed body blocks, inline image selectors,
 /// optional attachment metadata, and server read confirmation.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LearnAnnouncementDetailDto {
     pub course_id: String,
     pub announcement_id: String,
@@ -6700,7 +6700,7 @@ impl CampusRuntime {
         .await
     }
 
-    async fn complete_service_second_factor_with_method(
+    pub async fn complete_service_second_factor_with_method(
         &mut self,
         method: SecondAuthMethod,
         verification_code: String,

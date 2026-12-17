@@ -2,4 +2,9 @@
 library;
 
 export 'thukit.dart'
-    show CampusWebViewCatalog, CampusWebViewEntry, ThuKit;
+    show
+        CampusWebViewCatalog,
+        CampusWebViewEntry,
+        ThuKit,
+        ThuKitClient,
+        WebViewClient;

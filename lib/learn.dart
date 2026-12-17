@@ -5,6 +5,7 @@ export 'thukit.dart'
     show
         LearnAnnouncement,
         LearnAnnouncementReadReceipt,
+        LearnAttachmentDownload,
         LearnAnnouncements,
         LearnClient,
         LearnCourse,

@@ -5,6 +5,7 @@ export 'thukit.dart'
     show
         InvoiceClient,
         InvoiceDocument,
+        InvoiceDocumentDownload,
         InvoicePage,
         InvoiceRecord,
         ReadResult,

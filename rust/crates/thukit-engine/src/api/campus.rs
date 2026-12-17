@@ -61,7 +61,7 @@ pub struct CampusOverviewDto {
 /// The Rust runtime fetches the entire semester through the authenticated
 /// Registrar session and Flutter only filters/layouts these already-proven
 /// occurrences for the selected week.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CampusSemesterScheduleDto {
     pub semester: String,
     pub stage: String,
