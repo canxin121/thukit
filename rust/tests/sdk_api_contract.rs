@@ -229,7 +229,7 @@ async fn sdk_api_parameter_boundary_validation() {
     let mut handle = memory_handle();
 
     let err = handle
-        .info_event_attachment_url_json("   ".to_owned())
+        .info_event_attachment_url_json("   ".to_owned(), None)
         .await
         .expect_err("blank wjid must be rejected");
     assert!(
@@ -684,18 +684,6 @@ async fn offline_contract_registrar_assessment_graduate_yuketang() {
     checks.push((
         "graduate_english_transcript_json",
         Box::pin(handle.graduate_english_transcript_json())
-            .await
-            .unwrap_err(),
-    ));
-    checks.push((
-        "self_print_applications_json",
-        Box::pin(handle.self_print_applications_json("transcript".to_owned()))
-            .await
-            .unwrap_err(),
-    ));
-    checks.push((
-        "download_self_print_transcript_pdf",
-        Box::pin(handle.download_self_print_transcript_pdf("sq-bad".to_owned()))
             .await
             .unwrap_err(),
     ));

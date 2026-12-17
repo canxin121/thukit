@@ -423,6 +423,7 @@ struct SmokeSamples {
     dept_dwh: Option<String>,
     xxid: Option<String>,
     lmid: Option<String>,
+    news_attachment_id: Option<String>,
     event_id: Option<String>,
     event_json: Option<String>,
     news_article_ref: Option<String>,
@@ -2146,43 +2147,6 @@ async fn sdk_smoke_academic_and_yuketang(
         Err(e) => runner.record("graduate_income_result", SmokeOutcome::Fail(e.to_string())),
     }
 
-    let mut self_print_sqid: Option<String> = None;
-    match handle.self_print_applications_json("transcript".to_owned()).await {
-        Ok(raw) => match parse_safe_json(&raw) {
-            Ok(v) => {
-                self_print_sqid = extract_first_str_in_array_or_nested(&v, &["sqid", "id"]);
-                runner.record(
-                    "self_print_applications_json",
-                    SmokeOutcome::Pass(json_summary(&v)),
-                );
-            }
-            Err(e) => runner.record("self_print_applications_json", SmokeOutcome::Fail(e)),
-        },
-        Err(e) if is_expected_info_restricted_sdk_error(&e, false) => {
-            runner.skip("self_print_applications_json", format!("restricted({e})"));
-        }
-        Err(e) => runner.record(
-            "self_print_applications_json",
-            SmokeOutcome::Fail(e.to_string()),
-        ),
-    }
-    if let Some(sqid) = self_print_sqid {
-        match handle.download_self_print_transcript_pdf(sqid).await {
-            Ok(bytes) => runner.record(
-                "download_self_print_transcript_pdf",
-                SmokeOutcome::Pass(format!("bytes={}", bytes.len())),
-            ),
-            Err(e) if is_expected_info_restricted_sdk_error(&e, false) => {
-                runner.skip("download_self_print_transcript_pdf", format!("unavailable({e})"));
-            }
-            Err(e) => runner.record(
-                "download_self_print_transcript_pdf",
-                SmokeOutcome::Fail(e.to_string()),
-            ),
-        }
-    } else {
-        runner.skip("download_self_print_transcript_pdf", "no_completed_sqid");
-    }
 
     // Yuketang (WeChat QR login restriction -> skip/unverified, never fail on auth/interaction restriction)
     let mut ykt_classroom_id: Option<u64> = None;
@@ -3022,13 +2986,18 @@ async fn sdk_smoke_sports_finance_life_public(
         .await
     {
         Ok(r) => {
-            phase_ref = r.data.tasks.iter().find_map(|t| t.phase_reference_id.clone());
             runner.record(
                 "service_hall_tasks",
                 SmokeOutcome::Pass(format!("tasks={}", r.data.tasks.len())),
             );
         }
         Err(e) => runner.record("service_hall_tasks", SmokeOutcome::Fail(e.to_string())),
+    }
+    if let Ok(r) = handle
+        .service_hall_tasks(ServiceHallTaskViewDto::Phases, ServiceHallReadPolicyDto::Refresh)
+        .await
+    {
+        phase_ref = r.data.tasks.iter().find_map(|t| t.phase_reference_id.clone());
     }
     if let Some(pref) = phase_ref {
         runner.check(
@@ -3076,12 +3045,20 @@ async fn sdk_smoke_sports_finance_life_public(
         }
         Err(e) => runner.record("news_catalog", SmokeOutcome::Fail(e.to_string())),
     }
+    let mut news_article_refs: Vec<String> = Vec::new();
     match handle
         .news_articles(1, 10, None, None, ReadPolicyDto::Refresh)
         .await
     {
         Ok(page) => {
-            samples.news_article_ref = page.data.articles.first().map(|a| a.reference_id.clone());
+            news_article_refs = page
+                .data
+                .articles
+                .iter()
+                .take(8)
+                .map(|a| a.reference_id.clone())
+                .collect();
+            samples.news_article_ref = news_article_refs.first().cloned();
             runner.record(
                 "news_articles",
                 SmokeOutcome::Pass(format!("articles={}", page.data.articles.len())),
@@ -3090,14 +3067,38 @@ async fn sdk_smoke_sports_finance_life_public(
         Err(e) => runner.record("news_articles", SmokeOutcome::Fail(e.to_string())),
     }
     if let Some(aref) = samples.news_article_ref.clone() {
-        runner.check(
-            "news_article",
-            handle
-                .news_article(aref, ReadPolicyDto::Refresh)
-                .await
-                .map_err(|e| e.to_string())
-                .map(|d| format!("title_len={}", d.data.title.len())),
-        );
+        match handle.news_article(aref, ReadPolicyDto::Refresh).await {
+            Ok(d) => {
+                samples.news_attachment_id = d
+                    .data
+                    .attachments
+                    .iter()
+                    .find_map(|a| a.id.clone().filter(|s| !s.trim().is_empty()));
+                runner.record(
+                    "news_article",
+                    SmokeOutcome::Pass(format!("title_len={}", d.data.title.len())),
+                );
+            }
+            Err(e) => runner.record("news_article", SmokeOutcome::Fail(e.to_string())),
+        }
+        if samples.news_attachment_id.is_none() {
+            for extra_ref in news_article_refs.iter().skip(1) {
+                if let Ok(d) = handle
+                    .news_article(extra_ref.clone(), ReadPolicyDto::Refresh)
+                    .await
+                {
+                    if let Some(fid) = d
+                        .data
+                        .attachments
+                        .iter()
+                        .find_map(|a| a.id.clone().filter(|s| !s.trim().is_empty()))
+                    {
+                        samples.news_attachment_id = Some(fid);
+                        break;
+                    }
+                }
+            }
+        }
     } else {
         runner.skip("news_article", "no_news_article_ref");
     }
@@ -3515,6 +3516,13 @@ async fn sdk_smoke_info_portal_part1_workbench_news(
         },
         Err(e) => runner.record("info_portal_messages_json", SmokeOutcome::Fail(e.to_string())),
     }
+    if first_msg_id.is_none() {
+        if let Ok(raw) = handle.info_portal_messages_json(true, 1).await {
+            if let Ok(v) = parse_safe_json(&raw) {
+                first_msg_id = extract_first_str_in_array_or_nested(&v, &["id", "msg_id", "xxid"]);
+            }
+        }
+    }
     if let Some(mid) = first_msg_id {
         runner.record(
             "info_portal_message_detail_json",
@@ -3610,10 +3618,28 @@ async fn sdk_smoke_info_portal_part1_workbench_news(
 
     // 2. News channels, home news, recent news, banners, summaries, media, AI translate
     let mut first_lmid: Option<String> = None;
+    let mut all_lmids: Vec<String> = Vec::new();
     match handle.student_news_channels_json().await {
         Ok(raw) => match parse_safe_json(&raw) {
             Ok(v) => {
-                first_lmid = extract_first_str_in_array_or_nested(&v, &["lmid", "id", "channel_id"]);
+                if let Some(arr) = v.as_array() {
+                    for item in arr {
+                        if let Some(id) = item
+                            .get("lmid")
+                            .or_else(|| item.get("id"))
+                            .or_else(|| item.get("channel_id"))
+                            .and_then(|x| x.as_str())
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                        {
+                            all_lmids.push(id.to_owned());
+                        }
+                    }
+                }
+                first_lmid = all_lmids
+                    .first()
+                    .cloned()
+                    .or_else(|| extract_first_str_in_array_or_nested(&v, &["lmid", "id", "channel_id"]));
                 samples.lmid = first_lmid.clone();
                 runner.record("student_news_channels_json", SmokeOutcome::Pass(json_summary(&v)));
             }
@@ -3673,6 +3699,20 @@ async fn sdk_smoke_info_portal_part1_workbench_news(
             runner.skip("info_news_subcategories_json", format!("restricted({e})"));
         }
         Err(e) => runner.record("info_news_subcategories_json", SmokeOutcome::Fail(e.to_string())),
+    }
+    if first_subcat_id.is_none() {
+        for cand_lmid in all_lmids.iter().skip(1) {
+            if let Ok(raw) = handle.info_news_subcategories_json(cand_lmid.clone()).await {
+                if let Ok(v) = parse_safe_json(&raw) {
+                    if let Some(sub_id) =
+                        extract_first_str_in_array_or_nested(&v, &["id", "xxflid", "code"])
+                    {
+                        first_subcat_id = Some(sub_id);
+                        break;
+                    }
+                }
+            }
+        }
     }
     if let Some(sub_id) = first_subcat_id {
         runner.record(
@@ -3802,7 +3842,7 @@ async fn sdk_smoke_info_portal_part1_workbench_news(
         runner.skip("info_department_sidebar_links_json", "no_xxid_sample");
     }
 
-    if let Some(fid) = first_news_file_id {
+    if let Some(fid) = first_news_file_id.or_else(|| samples.news_attachment_id.clone()) {
         match handle.download_info_news_attachment(fid).await {
             Ok(f) => runner.record(
                 "download_info_news_attachment",
@@ -3829,11 +3869,36 @@ async fn sdk_smoke_info_portal_part2_events_apps(
     // 3. Events (hdrc)
     let mut first_event_id: Option<String> = None;
     let mut first_event_json: Option<String> = None;
-    let mut first_event_wjid: Option<String> = None;
+    let mut first_event_wjid: Option<(String, Option<String>)> = None;
     match handle.info_events_json(None, None, 1).await {
         Ok(raw) => match parse_safe_json(&raw) {
             Ok(v) => {
                 first_event_id = extract_first_str_in_array_or_nested(&v, &["id", "hdrc_id", "event_id"]);
+                if let Some(groups) = v.get("groups").and_then(|g| g.as_array()) {
+                    'outer_ev: for g in groups {
+                        if let Some(events) = g.get("events").and_then(|e| e.as_array()) {
+                            for ev in events {
+                                if let Some(wjid) = ev
+                                    .get("cover_file_id")
+                                    .or_else(|| ev.get("btwjid"))
+                                    .or_else(|| ev.get("wjid"))
+                                    .and_then(|x| x.as_str())
+                                    .map(str::trim)
+                                    .filter(|s| !s.is_empty())
+                                {
+                                    let eid = ev
+                                        .get("id")
+                                        .or_else(|| ev.get("hdrc_id"))
+                                        .and_then(|x| x.as_str())
+                                        .map(|s| s.trim().to_owned())
+                                        .filter(|s| !s.is_empty());
+                                    first_event_wjid = Some((wjid.to_owned(), eid));
+                                    break 'outer_ev;
+                                }
+                            }
+                        }
+                    }
+                }
                 if let Some(first_ev) = v
                     .get("groups")
                     .and_then(|g| g.as_array())
@@ -3982,7 +4047,11 @@ async fn sdk_smoke_info_portal_part2_events_apps(
         match handle.info_event_detail_json(ev_id.clone()).await {
             Ok(raw) => match parse_safe_json(&raw) {
                 Ok(v) => {
-                    first_event_wjid = extract_first_str_in_array_or_nested(&v, &["wjid", "file_id"]);
+                    if first_event_wjid.is_none() {
+                        if let Some(wjid) = extract_first_str_in_array_or_nested(&v, &["wjid", "file_id", "cover_file_id"]) {
+                            first_event_wjid = Some((wjid, Some(ev_id.clone())));
+                        }
+                    }
                     if first_event_json.is_none() {
                         if let Some(ev) = v.get("event") {
                             first_event_json = serde_json::to_string(ev).ok();
@@ -4040,11 +4109,11 @@ async fn sdk_smoke_info_portal_part2_events_apps(
         runner.skip("info_event_media_json", "no_event_id_sample");
     }
 
-    if let Some(wjid) = first_event_wjid {
+    if let Some((wjid, wjid_event_id)) = first_event_wjid {
         runner.record(
             "info_event_attachment_url_json",
             check_safe_json_result(
-                handle.info_event_attachment_url_json(wjid).await,
+                handle.info_event_attachment_url_json(wjid, wjid_event_id).await,
                 &[],
                 true,
                 false,

@@ -606,12 +606,22 @@ impl NewsPage {
 /// A cleaned attachment without a server URL or session token.
 #[derive(Clone, PartialEq, Eq)]
 pub struct NewsAttachment {
+    id: Option<String>,
     name: String,
 }
 
 impl NewsAttachment {
     pub(crate) fn new(name: String) -> Self {
-        Self { name }
+        Self { id: None, name }
+    }
+
+    pub(crate) fn with_id(name: String, id: Option<String>) -> Self {
+        let id = id.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
+        Self { id, name }
+    }
+
+    pub fn id(&self) -> Option<&str> {
+        self.id.as_deref()
     }
 
     pub fn name(&self) -> &str {

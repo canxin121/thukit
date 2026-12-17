@@ -4593,7 +4593,7 @@ impl NewsClient<'_> {
             dto.summary,
             dto.attachments
                 .into_iter()
-                .map(|attachment| NewsAttachment::new(attachment.name))
+                .map(|attachment| NewsAttachment::with_id(attachment.name, Some(attachment.id)))
                 .collect(),
         );
         Ok(ReadResult::new(detail, metadata))
@@ -6517,9 +6517,10 @@ impl InfoPortalClient<'_> {
     pub async fn event_attachment_url(
         &mut self,
         wjid: &str,
+        event_id: Option<&str>,
     ) -> Result<crate::info_events::InfoEventAttachmentUrl, Error> {
         self.runtime
-            .load_info_event_attachment_url(wjid)
+            .load_info_event_attachment_url(wjid, event_id)
             .await
             .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
     }

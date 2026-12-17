@@ -938,6 +938,7 @@ pub struct NewsFavoritesResultDto {
 /// One cleaned attachment name without an upstream URL.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewsAttachmentDto {
+    pub id: Option<String>,
     pub name: String,
 }
 
@@ -1109,6 +1110,7 @@ fn article_detail_result(value: ReadResult<ArticleDetail>) -> ArticleDetailResul
                 .attachments()
                 .iter()
                 .map(|attachment| NewsAttachmentDto {
+                    id: attachment.id().map(ToOwned::to_owned),
                     name: attachment.name().to_owned(),
                 })
                 .collect(),
@@ -7230,18 +7232,6 @@ impl ClientHandle {
         serialize_portal_json(&value)
     }
 
-    /// Loads graduate self-print applications (`"transcript"` or `"enrollment"`) as JSON.
-    pub async fn self_print_applications_json(
-        &mut self,
-        kind: String,
-    ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
-            .info_portal()
-            .self_print_applications(&kind)
-            .await?;
-        serialize_portal_json(&value)
-    }
 
     /// Loads additional pending workbench todo groups as JSON.
     pub async fn info_workbench_todos_more_json(&mut self) -> Result<String, SdkErrorDto> {
@@ -7490,17 +7480,6 @@ impl ClientHandle {
         })
     }
 
-    /// Downloads a graduate self-print transcript PDF as raw bytes.
-    pub async fn download_self_print_transcript_pdf(
-        &mut self,
-        sqid: String,
-    ) -> Result<Vec<u8>, SdkErrorDto> {
-        self.inner
-            .info_portal()
-            .download_self_print_transcript_pdf(&sqid)
-            .await
-            .map_err(Into::into)
-    }
 
     /// Loads the graduate English transcript (`zhjw`) as JSON.
     pub async fn graduate_english_transcript_json(&mut self) -> Result<String, SdkErrorDto> {
@@ -7663,11 +7642,12 @@ impl ClientHandle {
     pub async fn info_event_attachment_url_json(
         &mut self,
         wjid: String,
+        event_id: Option<String>,
     ) -> Result<String, SdkErrorDto> {
         let value = self
             .inner
             .info_portal()
-            .event_attachment_url(&wjid)
+            .event_attachment_url(&wjid, event_id.as_deref())
             .await?;
         serialize_portal_json(&value)
     }

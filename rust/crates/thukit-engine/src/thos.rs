@@ -27,7 +27,7 @@ const COMPLETED: &str = "/fp/fp/myserviceapply/getBJSXList";
 const DRAFTS: &str = "/fp/fp/draft/pageDraft";
 const UNREAD: &str = "/fp/fp/carboncopy/getDYSXList";
 const PHASES: &str = "/fp/fp/aggregation/getAggItemList";
-const PHASE_STEPS: &str = "/fp/aggregation/getActWork";
+const PHASE_STEPS: &str = "/fp/fp/aggregation/getActWork";
 const SELECT_ONE: &str = "/fp/fp/Uniformcommon/selectOnePresetData";
 /// The service's own identifier for the "one course result" preset.  It is a
 /// preset name, not a credential, and it is a body parameter rather than part

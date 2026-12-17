@@ -871,36 +871,6 @@ class InfoStudentNewsChannel {
   final String channelType;
 }
 
-class SelfPrintApplication {
-  const SelfPrintApplication({
-    required this.id,
-    required this.kind,
-    required this.titleOrType,
-    required this.status,
-    required this.createdAt,
-    required this.copies,
-    this.downloadPath,
-  });
-
-  factory SelfPrintApplication.fromJson(Map<String, dynamic> json) =>
-      SelfPrintApplication(
-        id: json['id'] as String? ?? '',
-        kind: json['kind'] as String? ?? '',
-        titleOrType: json['title_or_type'] as String? ?? '',
-        status: json['status'] as String? ?? '',
-        createdAt: json['created_at'] as String? ?? '',
-        copies: (json['copies'] as num?)?.toInt() ?? 0,
-        downloadPath: json['download_path'] as String?,
-      );
-
-  final String id;
-  final String kind;
-  final String titleOrType;
-  final String status;
-  final String createdAt;
-  final int copies;
-  final String? downloadPath;
-}
 
 class GraduateProgressSection {
   GraduateProgressSection({
@@ -1784,13 +1754,6 @@ class InfoPortalClient {
     );
   }
 
-  /// Loads graduate self-print applications (`'transcript'` or `'enrollment'`).
-  Future<List<SelfPrintApplication>> selfPrintApplications(String kind) async {
-    final raw = await _sdkCall(
-      () => _handle.selfPrintApplicationsJson(kind: kind),
-    );
-    return _decodeList(jsonDecode(raw), SelfPrintApplication.fromJson);
-  }
 
   /// Loads additional pending workbench todo groups.
   Future<List<InfoWorkbenchTodoGroup>> workbenchTodosMore() async {
@@ -1982,10 +1945,6 @@ class InfoPortalClient {
         );
       });
 
-  /// Downloads a graduate self-print transcript PDF as raw bytes.
-  Future<Uint8List> downloadSelfPrintTranscriptPdf(String sqid) => _sdkCall(
-        () => _handle.downloadSelfPrintTranscriptPdf(sqid: sqid),
-      );
 
   /// Loads the graduate English transcript (`zhjw`).
   Future<GraduateEnglishTranscript> graduateEnglishTranscript() async {
@@ -2131,9 +2090,12 @@ class InfoPortalClient {
   }
 
   /// Resolves an INFO event attachment download URL (`wjid`).
-  Future<Map<String, dynamic>> eventAttachmentUrl(String wjid) async {
+  Future<Map<String, dynamic>> eventAttachmentUrl(
+    String wjid, {
+    String? eventId,
+  }) async {
     final raw = await _sdkCall(
-      () => _handle.infoEventAttachmentUrlJson(wjid: wjid),
+      () => _handle.infoEventAttachmentUrlJson(wjid: wjid, eventId: eventId),
     );
     return _decodeJsonMap(jsonDecode(raw));
   }

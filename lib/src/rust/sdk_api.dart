@@ -416,9 +416,6 @@ abstract class ClientHandle implements RustOpaqueInterface {
   Future<InfoDownloadedFileDto> downloadInfoNewsAttachment(
       {required String fileId});
 
-  /// Downloads a graduate self-print transcript PDF as raw bytes.
-  Future<Uint8List> downloadSelfPrintTranscriptPdf({required String sqid});
-
   /// Loads usage count metadata for one Tsinghua Library ecollection database as JSON.
   Future<String> ecollectionDatabaseCountJson({required String mmsid});
 
@@ -563,7 +560,8 @@ abstract class ClientHandle implements RustOpaqueInterface {
   Future<String> infoEventAiTranslate({required String eventId});
 
   /// Resolves an INFO event attachment download URL (`wjid`) as JSON.
-  Future<String> infoEventAttachmentUrlJson({required String wjid});
+  Future<String> infoEventAttachmentUrlJson(
+      {required String wjid, String? eventId});
 
   /// Loads one campus event detail page as JSON.
   Future<String> infoEventDetailJson({required String eventId});
@@ -1425,9 +1423,6 @@ abstract class ClientHandle implements RustOpaqueInterface {
       String? kind,
       required bool openOnly,
       required bool forceRefresh});
-
-  /// Loads graduate self-print applications (`"transcript"` or `"enrollment"`) as JSON.
-  Future<String> selfPrintApplicationsJson({required String kind});
 
   /// Reads the account profile belonging only to the SelfService account.
   Future<SelfServiceAccountResultDto> selfServiceAccount();
@@ -5482,20 +5477,23 @@ class NewsArticleDto {
 
 /// One cleaned attachment name without an upstream URL.
 class NewsAttachmentDto {
+  final String? id;
   final String name;
 
   const NewsAttachmentDto({
+    this.id,
     required this.name,
   });
 
   @override
-  int get hashCode => name.hashCode;
+  int get hashCode => id.hashCode ^ name.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is NewsAttachmentDto &&
           runtimeType == other.runtimeType &&
+          id == other.id &&
           name == other.name;
 }
 

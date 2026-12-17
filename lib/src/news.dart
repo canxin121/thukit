@@ -129,8 +129,9 @@ class NewsFavorites {
 
 /// One attachment name without an upstream URL.
 class NewsAttachment {
-  const NewsAttachment({required this.name});
+  const NewsAttachment({this.id, required this.name});
 
+  final String? id;
   final String name;
 }
 
@@ -351,7 +352,7 @@ ReadResult<NewsArticleDetail> _newsArticleDetailResult(
         contentHtml: value.data.contentHtml,
         summary: value.data.summary,
         attachments: value.data.attachments
-            .map((attachment) => NewsAttachment(name: attachment.name))
+            .map((attachment) => NewsAttachment(id: attachment.id, name: attachment.name))
             .toList(growable: false),
       ),
       metadata: _readMetadata(value.metadata),

@@ -1875,12 +1875,18 @@ impl CampusRuntime {
     pub async fn load_info_event_attachment_url(
         &mut self,
         wjid: &str,
+        event_id: Option<&str>,
     ) -> Result<crate::info_events::InfoEventAttachmentUrl, String> {
         self.ensure_info_portal_session().await?;
         let Some(adapter) = self.info_adapter.as_ref() else {
             return Err(self.record_error("INFO 服务会话尚未建立"));
         };
-        crate::info_events::fetch_event_attachment_url(adapter, &self.coordinator, wjid)
+        crate::info_events::fetch_event_attachment_url_with_id(
+            adapter,
+            &self.coordinator,
+            wjid,
+            event_id,
+        )
             .await
             .map_err(|err| self.record_error(format!("info event attachment url: {err}")))
     }

@@ -96,7 +96,6 @@ export 'thukit.dart'
         PortalUnifiedSearchCounts,
         PortalUnifiedSearchItem,
         PortalUnifiedSearchPage,
-        SelfPrintApplication,
         ServiceHallWindowBadge,
         ThuKitClient,
         XjgDepartmentDetail,
