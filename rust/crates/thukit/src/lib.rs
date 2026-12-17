@@ -856,13 +856,7 @@ pub mod ecollection {
     pub use thukit_engine::ecollection_read::*;
 }
 
-/// 93001 Logistics Comprehensive Service (`93001.tsinghua.edu.cn`) read-only types,
-/// parsers, and WebView constants.
-pub mod logistics {
-    pub use thukit_engine::logistics_read::*;
-}
-
-/// Public & logistics campus client facade.
+/// Public campus client facade.
 pub mod public_campus {
     pub use crate::client::PublicCampusClient;
 }

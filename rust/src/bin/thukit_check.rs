@@ -59,7 +59,6 @@ fn usage() {
            THUKIT_USEREG_USERNAME   网络自助账号\n  \
            THUKIT_USEREG_PASSWORD   网络自助密码\n  \
            THUKIT_WATER_DELIVERY_NO 订水送水号（可选，用于实测 water_user）\n  \
-           THUKIT_LOGISTICS_TOKEN   后勤综合服务 Token（可选，或配合 THUKIT_LOGISTICS_PHONE/PASSWORD）\n\n\
          覆盖率与未覆盖原因清单详见：docs/testing-coverage.md\n\n\
          用法：./backend-check.command [选项]\n  \
            --case NAME              仅测试指定项（可重复，自动包含依赖）\n  \

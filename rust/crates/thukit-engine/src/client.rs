@@ -1131,9 +1131,7 @@ impl Client {
         }
     }
 
-    /// Borrows the public & logistics campus read-only facade (93001 phonebook,
     /// hospital medicine search, library electronic resources navigation, and
-    /// 93001 logistics portal/repairs/dining/hotels).
     pub fn public_campus(&self) -> PublicCampusClient<'_> {
         PublicCampusClient {
             runtime: &self.runtime,
@@ -7608,13 +7606,12 @@ impl InfoPortalClient<'_> {
     }
 }
 
-/// Public & logistics campus read-only client facade.
+/// Public campus read-only client facade.
 ///
 /// Covers:
 /// - 93001 campus phonebook (`phonebook_*`)
 /// - Tsinghua Hospital medicine search (`hospital_*`)
 /// - Tsinghua Library electronic resources navigation (`ecollection_*`)
-/// - 93001 logistics portal, repairs, dining, and guest rooms (`logistics_*`)
 pub struct PublicCampusClient<'client> {
     runtime: &'client CampusRuntime,
 }
@@ -7662,20 +7659,6 @@ fn map_ecollection_error(error: crate::ecollection_read::EcollectionAdapterError
         | crate::ecollection_read::EcollectionAdapterError::Parse(_) => ErrorCode::InvalidResponse,
     };
     Error::new(Service::Library, code)
-}
-
-fn map_logistics_error(error: crate::logistics_read::LogisticsAdapterError) -> Error {
-    let code = match error {
-        crate::logistics_read::LogisticsAdapterError::InvalidInput(_) => ErrorCode::InvalidInput,
-        crate::logistics_read::LogisticsAdapterError::AuthFailed(_) => {
-            ErrorCode::AuthenticationRejected
-        }
-        crate::logistics_read::LogisticsAdapterError::Transport(_) => ErrorCode::NetworkUnavailable,
-        crate::logistics_read::LogisticsAdapterError::Json(_)
-        | crate::logistics_read::LogisticsAdapterError::ApiError { .. }
-        | crate::logistics_read::LogisticsAdapterError::Parse(_) => ErrorCode::InvalidResponse,
-    };
-    Error::new(Service::ServiceHall, code)
 }
 
 impl PublicCampusClient<'_> {
@@ -7824,127 +7807,5 @@ impl PublicCampusClient<'_> {
             .map_err(map_ecollection_error)
     }
 
-    // -- 93001 Logistics Comprehensive Service --
 
-    pub async fn logistics_portal_urls(
-        &self,
-    ) -> Result<Vec<crate::logistics_read::LogisticsPortalLink>, Error> {
-        self.runtime
-            .logistics_portal_urls()
-            .await
-            .map_err(map_logistics_error)
-    }
-
-    pub async fn logistics_portal_notices(
-        &self,
-    ) -> Result<Vec<crate::logistics_read::LogisticsNotice>, Error> {
-        self.runtime
-            .logistics_portal_notices()
-            .await
-            .map_err(map_logistics_error)
-    }
-
-    pub async fn logistics_login(
-        &self,
-        phone: &str,
-        password: &str,
-    ) -> Result<crate::logistics_read::LogisticsAuthSession, Error> {
-        self.runtime
-            .logistics_login(phone, password)
-            .await
-            .map_err(map_logistics_error)
-    }
-
-    pub async fn logistics_repairs(
-        &self,
-        token: &str,
-        page_num: Option<u32>,
-        page_size: Option<u32>,
-    ) -> Result<crate::logistics_read::LogisticsRepairPage, Error> {
-        self.runtime
-            .logistics_repairs(token, page_num, page_size)
-            .await
-            .map_err(map_logistics_error)
-    }
-
-    pub async fn logistics_repair_orders(
-        &self,
-        token: &str,
-    ) -> Result<Vec<crate::logistics_read::LogisticsRepairOrder>, Error> {
-        self.runtime
-            .logistics_repair_orders(token)
-            .await
-            .map_err(map_logistics_error)
-    }
-
-    pub async fn logistics_repair_detail(
-        &self,
-        token: &str,
-        repair_id: &str,
-    ) -> Result<crate::logistics_read::LogisticsRepairDetail, Error> {
-        self.runtime
-            .logistics_repair_detail(token, repair_id)
-            .await
-            .map_err(map_logistics_error)
-    }
-
-    pub async fn logistics_restaurants(
-        &self,
-        token: &str,
-    ) -> Result<Vec<crate::logistics_read::LogisticsRestaurant>, Error> {
-        self.runtime
-            .logistics_restaurants(token)
-            .await
-            .map_err(map_logistics_error)
-    }
-
-    pub async fn logistics_dining_rules(
-        &self,
-        token: &str,
-    ) -> Result<Vec<crate::logistics_read::LogisticsDiningRule>, Error> {
-        self.runtime
-            .logistics_dining_rules(token)
-            .await
-            .map_err(map_logistics_error)
-    }
-
-    pub async fn logistics_dining_order_num(
-        &self,
-        token: &str,
-    ) -> Result<crate::logistics_read::LogisticsDiningOrderCount, Error> {
-        self.runtime
-            .logistics_dining_order_num(token)
-            .await
-            .map_err(map_logistics_error)
-    }
-
-    pub async fn logistics_dining_orders(
-        &self,
-        token: &str,
-    ) -> Result<Vec<crate::logistics_read::LogisticsDiningOrder>, Error> {
-        self.runtime
-            .logistics_dining_orders(token)
-            .await
-            .map_err(map_logistics_error)
-    }
-
-    pub async fn logistics_hotels(
-        &self,
-        token: &str,
-    ) -> Result<Vec<crate::logistics_read::LogisticsHotelInfo>, Error> {
-        self.runtime
-            .logistics_hotels(token)
-            .await
-            .map_err(map_logistics_error)
-    }
-
-    pub async fn logistics_hotel_orders(
-        &self,
-        token: &str,
-    ) -> Result<Vec<crate::logistics_read::LogisticsHotelOrder>, Error> {
-        self.runtime
-            .logistics_hotel_orders(token)
-            .await
-            .map_err(map_logistics_error)
-    }
 }

@@ -49,12 +49,6 @@ pub const EXTENDED_CHECKS: &[CheckSpec] = &[
         dependencies: &[],
     },
     CheckSpec {
-        id: "logistics_portal",
-        service: "campus",
-        label: "后勤综合服务门户链接与公告（公开只读）",
-        dependencies: &[],
-    },
-    CheckSpec {
         id: "campus_extras_eresources",
         service: "campus",
         label: "校外电子资源访问指南（公开只读）",
@@ -344,7 +338,6 @@ pub(super) async fn run_extended_case(
         "hospital_medicines" => Some(run_hospital_medicines(runtime).await),
         "ecollection_journals" => Some(run_ecollection_journals(runtime).await),
         "ecollection_databases" => Some(run_ecollection_databases(runtime).await),
-        "logistics_portal" => Some(run_logistics_portal(runtime).await),
         "campus_extras_eresources" => Some(run_campus_extras_eresources(runtime).await),
         "campus_extras_regulations" => Some(run_campus_extras_regulations(runtime).await),
         "campus_extras_buildings" => Some(run_campus_extras_buildings(runtime).await),
@@ -472,20 +465,6 @@ async fn run_ecollection_databases(runtime: &CampusRuntime) -> Result<Outcome, S
         return Err("ecollection_databases_empty".into());
     }
     Ok(Outcome::Passed(Some(page.items.len())))
-}
-
-async fn run_logistics_portal(runtime: &CampusRuntime) -> Result<Outcome, String> {
-    let links = runtime
-        .logistics_portal_urls()
-        .await
-        .map_err(|_| "logistics_portal_urls_failed".to_owned())?;
-    let notices = runtime
-        .logistics_portal_notices()
-        .await
-        .map_err(|e| {
-            "logistics_portal_notices_failed".to_owned()
-        })?;
-    Ok(Outcome::Passed(Some(links.len() + notices.len())))
 }
 
 async fn run_campus_extras_eresources(runtime: &CampusRuntime) -> Result<Outcome, String> {

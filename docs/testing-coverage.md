@@ -43,7 +43,6 @@
 | `yuketang_* (荷塘雨课堂)` | 需独立微信扫码登录态（`yuketang_session_not_present` 时优雅 Skip） | Rust `cargo test` 离线覆盖 |
 | `discover_lib_personal_* (水木搜索个人借阅/预约/欠费)` | 需独立水木搜索用户 JWT（`discover_lib_user_jwt_not_present` 时优雅 Skip） | Rust `cargo test` 离线覆盖 |
 | `water_user_info / water_order_*` | 需真实送水号 `THUKIT_WATER_DELIVERY_NO`；下单涉及真实配送与计费 | Rust `cargo test` 离线覆盖 |
-| `logistics_authenticated_* / logistics_repair_submit` | 认证接口需后勤独立凭据/Token；报修提交属不可逆后勤工单写入 | Rust `cargo test` 离线覆盖 |
 | `physical_exam_result / open_office_hours / cet_ticket_info / course_selection_wish_list` | 本科生专属教务服务，研究生账号自动识别并优雅 Skip (`undergraduate_only_service`) | Rust `cargo test` 离线覆盖 |
 | `info_service_hall_submit_feedback / info_department_feedback` | 向校内职能部门提交公开反馈/工单，禁止自动化写入 | Rust `cargo test` 离线覆盖 |
 | `info_events_search / info_portal_apps_search / info_recent_news (teacher 路由)` | INFO 门户 `/teacher/` 路由在学生账号下返回服务端业务拒绝，已由离线单元测试覆盖解析器与请求构造 | Rust `cargo test` 离线覆盖 |

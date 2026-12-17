@@ -1183,45 +1183,6 @@ abstract class ClientHandle implements RustOpaqueInterface {
       required bool trustDevice,
       required bool rememberCredentials});
 
-  /// Loads 93001 logistics dining order count summary as JSON.
-  Future<String> logisticsDiningOrderNumJson({required String token});
-
-  /// Lists 93001 logistics dining rules as JSON.
-  Future<String> logisticsDiningRulesJson({required String token});
-
-  /// Lists 93001 logistics dining orders as JSON.
-  Future<String> logisticsListDiningOrdersJson({required String token});
-
-  /// Lists 93001 logistics hotel orders as JSON.
-  Future<String> logisticsListHotelOrdersJson({required String token});
-
-  /// Lists 93001 logistics hotels as JSON.
-  Future<String> logisticsListHotelsJson({required String token});
-
-  /// Lists 93001 logistics repair orders as JSON.
-  Future<String> logisticsListRepairOrdersJson({required String token});
-
-  /// Lists paginated 93001 logistics repairs as JSON.
-  Future<String> logisticsListRepairsJson(
-      {required String token, int? pageNum, int? pageSize});
-
-  /// Lists 93001 logistics restaurants as JSON.
-  Future<String> logisticsListRestaurantsJson({required String token});
-
-  /// Logs into 93001 logistics portal and returns session metadata as JSON.
-  Future<String> logisticsLoginJson(
-      {required String phone, required String password});
-
-  /// Lists 93001 logistics portal notices as JSON.
-  Future<String> logisticsPortalNoticesJson();
-
-  /// Lists 93001 logistics portal links as JSON.
-  Future<String> logisticsPortalUrlsJson();
-
-  /// Loads one 93001 logistics repair detail as JSON.
-  Future<String> logisticsRepairDetailJson(
-      {required String token, required String repairId});
-
   /// Explicitly logs out both account domains. Local connection profiles
   /// are not affected.
   Future<AuthStatusDto> logoutAll();

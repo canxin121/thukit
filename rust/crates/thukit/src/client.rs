@@ -257,10 +257,9 @@ impl Client {
         }
     }
 
-    /// Borrows the public & logistics campus read-only facade (93001 phonebook,
+    /// Borrows the public campus read-only facade (93001 phonebook,
     /// hospital medicine search, library electronic resources navigation, and
-    /// 93001 logistics portal/repairs/dining/hotels).
-    pub fn public_campus(&self) -> PublicCampusClient<'_> {
+        pub fn public_campus(&self) -> PublicCampusClient<'_> {
         PublicCampusClient {
             inner: self.inner.public_campus(),
         }
@@ -3011,13 +3010,12 @@ impl InfoPortalClient<'_> {
     }
 }
 
-/// Public & logistics campus read-only client facade.
+/// Public campus read-only client facade.
 ///
 /// Provides native read access to:
 /// - 93001 Campus Phonebook (`phonebook_*`)
 /// - Tsinghua Hospital medicine search (`hospital_*`)
 /// - Tsinghua Library electronic resources navigation (`ecollection_*`)
-/// - 93001 Logistics portal, repairs, dining, and guest rooms (`logistics_*`)
 pub struct PublicCampusClient<'a> {
     inner: EnginePublicCampusClient<'a>,
 }
@@ -3140,101 +3138,4 @@ impl PublicCampusClient<'_> {
         self.inner.ecollection_database_count(mmsid).await
     }
 
-    /// Fetches public 93001 logistics portal links (unauthenticated).
-    pub async fn logistics_portal_urls(
-        &self,
-    ) -> Result<Vec<crate::logistics::LogisticsPortalLink>, Error> {
-        self.inner.logistics_portal_urls().await
-    }
-
-    /// Fetches public 93001 logistics portal notices (unauthenticated).
-    pub async fn logistics_portal_notices(
-        &self,
-    ) -> Result<Vec<crate::logistics::LogisticsNotice>, Error> {
-        self.inner.logistics_portal_notices().await
-    }
-
-    /// Authenticates with 93001 logistics using phone + password (`POST /logistics/loginWz`).
-    pub async fn logistics_login(
-        &self,
-        phone: &str,
-        password: &str,
-    ) -> Result<crate::logistics::LogisticsAuthSession, Error> {
-        self.inner.logistics_login(phone, password).await
-    }
-
-    /// Lists authenticated repair records (`GET /logistics/repair/app/list`).
-    pub async fn logistics_repairs(
-        &self,
-        token: &str,
-        page_num: Option<u32>,
-        page_size: Option<u32>,
-    ) -> Result<crate::logistics::LogisticsRepairPage, Error> {
-        self.inner.logistics_repairs(token, page_num, page_size).await
-    }
-
-    /// Lists authenticated user repair orders (`GET /logistics/repair/app/order`).
-    pub async fn logistics_repair_orders(
-        &self,
-        token: &str,
-    ) -> Result<Vec<crate::logistics::LogisticsRepairOrder>, Error> {
-        self.inner.logistics_repair_orders(token).await
-    }
-
-    /// Fetches detail for one repair record (`GET /logistics/repair/app/info/{id}`).
-    pub async fn logistics_repair_detail(
-        &self,
-        token: &str,
-        repair_id: &str,
-    ) -> Result<crate::logistics::LogisticsRepairDetail, Error> {
-        self.inner.logistics_repair_detail(token, repair_id).await
-    }
-
-    /// Lists dining restaurants (`GET /logistics/restaurant/app/list`).
-    pub async fn logistics_restaurants(
-        &self,
-        token: &str,
-    ) -> Result<Vec<crate::logistics::LogisticsRestaurant>, Error> {
-        self.inner.logistics_restaurants(token).await
-    }
-
-    /// Lists dining booking rules (`GET /logistics/restaurant/app/ruleList`).
-    pub async fn logistics_dining_rules(
-        &self,
-        token: &str,
-    ) -> Result<Vec<crate::logistics::LogisticsDiningRule>, Error> {
-        self.inner.logistics_dining_rules(token).await
-    }
-
-    /// Fetches dining order counts (`GET /logistics/restaurant/app/orderNum`).
-    pub async fn logistics_dining_order_num(
-        &self,
-        token: &str,
-    ) -> Result<crate::logistics::LogisticsDiningOrderCount, Error> {
-        self.inner.logistics_dining_order_num(token).await
-    }
-
-    /// Lists user dining/venue orders (`GET /logistics/place/app/orderList`).
-    pub async fn logistics_dining_orders(
-        &self,
-        token: &str,
-    ) -> Result<Vec<crate::logistics::LogisticsDiningOrder>, Error> {
-        self.inner.logistics_dining_orders(token).await
-    }
-
-    /// Lists campus guest rooms/hotels (`GET /logistics/roomapp/app/queryHotelInfoListApp`).
-    pub async fn logistics_hotels(
-        &self,
-        token: &str,
-    ) -> Result<Vec<crate::logistics::LogisticsHotelInfo>, Error> {
-        self.inner.logistics_hotels(token).await
-    }
-
-    /// Lists user guest-room orders (`GET /logistics/roomOrders/queryOrdersMasterListUser`).
-    pub async fn logistics_hotel_orders(
-        &self,
-        token: &str,
-    ) -> Result<Vec<crate::logistics::LogisticsHotelOrder>, Error> {
-        self.inner.logistics_hotel_orders(token).await
-    }
 }

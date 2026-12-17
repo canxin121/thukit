@@ -1,5 +1,5 @@
 //! Expanded read-only live validation cases covering public campus adapters,
-//! authenticated logistics reads, full INFO portal read-only surfaces,
+//! full INFO portal read-only surfaces,
 //! academic/finance extensions, and core business gap-fillers.
 //!
 //! Included as a sibling submodule of `cli_validation.rs`.
@@ -46,15 +46,6 @@ pub const EXPANDED_READ_CHECKS: &[CheckSpec] = &[
         id: "campus_bus_snapshots",
         service: "campus",
         label: "校园班车在线回退快照与内置时刻表（公开只读）",
-        dependencies: &[],
-    },
-    // -----------------------------------------------------------------------
-    // 2. Logistics Authenticated Reads (optional independent credentials)
-    // -----------------------------------------------------------------------
-    CheckSpec {
-        id: "logistics_authenticated_reads",
-        service: "campus",
-        label: "后勤综合服务登录与餐饮/招待所/报修只读全集",
         dependencies: &[],
     },
     // -----------------------------------------------------------------------
@@ -247,7 +238,6 @@ pub(super) async fn run_expanded_read_case(
         "career_today_and_job_detail" => Some(run_career_today_and_job_detail(runtime).await),
         "library_traffic_details" => Some(run_library_traffic_details(runtime).await),
         "campus_bus_snapshots" => Some(run_campus_bus_snapshots(runtime).await),
-        "logistics_authenticated_reads" => Some(run_logistics_authenticated_reads(runtime).await),
         "info_workbench_extended" => Some(run_info_workbench_extended(runtime).await),
         "info_events_extended" => Some(run_info_events_extended(runtime).await),
         "info_portal_apps_extended" => Some(run_info_portal_apps_extended(runtime).await),
@@ -502,93 +492,6 @@ async fn run_campus_bus_snapshots(runtime: &CampusRuntime) -> Result<Outcome, St
         return Err("campus_bus_builtin_empty".into());
     }
     Ok(Outcome::Passed(Some(live_or_fb.routes.len())))
-}
-
-// ===========================================================================
-// 2. Logistics Authenticated Reads (optional independent credentials)
-// ===========================================================================
-
-async fn run_logistics_authenticated_reads(runtime: &CampusRuntime) -> Result<Outcome, String> {
-    let token = if let Ok(tok) = std::env::var("THUKIT_LOGISTICS_TOKEN") {
-        let trimmed = tok.trim().to_owned();
-        if trimmed.is_empty() {
-            None
-        } else {
-            Some(trimmed)
-        }
-    } else if let (Ok(phone), Ok(password)) = (
-        std::env::var("THUKIT_LOGISTICS_PHONE"),
-        std::env::var("THUKIT_LOGISTICS_PASSWORD"),
-    ) {
-        if phone.trim().is_empty() || password.is_empty() {
-            None
-        } else {
-            let session = runtime
-                .logistics_login(phone.trim(), &password)
-                .await
-                .map_err(|e| format!("logistics_login_failed: {e}"))?;
-            Some(session.token)
-        }
-    } else {
-        None
-    };
-
-    let Some(token) = token else {
-        return Ok(Outcome::Skipped("logistics_credentials_unavailable"));
-    };
-
-    let restaurants = runtime
-        .logistics_restaurants(&token)
-        .await
-        .map_err(|e| format!("logistics_restaurants_failed: {e}"))?;
-    let rules = runtime
-        .logistics_dining_rules(&token)
-        .await
-        .map_err(|e| format!("logistics_dining_rules_failed: {e}"))?;
-    let _order_num = runtime
-        .logistics_dining_order_num(&token)
-        .await
-        .map_err(|e| format!("logistics_dining_order_num_failed: {e}"))?;
-    let dining_orders = runtime
-        .logistics_dining_orders(&token)
-        .await
-        .map_err(|e| format!("logistics_dining_orders_failed: {e}"))?;
-    let hotels = runtime
-        .logistics_hotels(&token)
-        .await
-        .map_err(|e| format!("logistics_hotels_failed: {e}"))?;
-    let hotel_orders = runtime
-        .logistics_hotel_orders(&token)
-        .await
-        .map_err(|e| format!("logistics_hotel_orders_failed: {e}"))?;
-    let repairs = runtime
-        .logistics_repairs(&token, Some(1), Some(10))
-        .await
-        .map_err(|e| format!("logistics_repairs_failed: {e}"))?;
-    let repair_orders = runtime
-        .logistics_repair_orders(&token)
-        .await
-        .map_err(|e| format!("logistics_repair_orders_failed: {e}"))?;
-    let mut detail_ok = 0usize;
-    if let Some(first) = repairs.items.first() {
-        if !first.id.trim().is_empty() {
-            let _detail = runtime
-                .logistics_repair_detail(&token, &first.id)
-                .await
-                .map_err(|e| format!("logistics_repair_detail_failed: {e}"))?;
-            detail_ok = 1;
-        }
-    }
-    Ok(Outcome::Passed(Some(
-        restaurants.len()
-            + rules.len()
-            + dining_orders.len()
-            + hotels.len()
-            + hotel_orders.len()
-            + repairs.items.len()
-            + repair_orders.len()
-            + detail_ok,
-    )))
 }
 
 // ===========================================================================

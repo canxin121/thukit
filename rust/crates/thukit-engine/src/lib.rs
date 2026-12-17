@@ -31,7 +31,6 @@ pub mod discover_lib_read;
 pub mod ecollection_read;
 pub mod hall_read;
 pub mod hospital_medicine_read;
-pub mod logistics_read;
 pub mod phonebook_read;
 pub mod learn_write;
 pub mod library_room_write;

@@ -440,8 +440,8 @@ class ThuKitClient {
   /// news enhancements, and graduate `zhjw` read-only APIs.
   final InfoPortalClient infoPortal;
 
-  /// Public campus & 93001 logistics services (phonebook, hospital medicines,
-  /// library ecollection, and 93001 logistics).
+  /// Public campus services (phonebook, hospital medicines,
+  /// and library ecollection).
   final PublicCampusClient publicCampus;
 
   /// Campus shuttle timetable and surrounding transit reader.
