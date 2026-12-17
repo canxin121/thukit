@@ -6156,46 +6156,6 @@ impl ClientHandle {
             .map_err(SdkErrorDto::from)
     }
 
-    /// Turns on or off the power socket of a seat from this Client's latest
-    /// socket read.
-    ///
-    /// Both handles must come from the same Client's own reads: the availability
-    /// result names the section and the seat handle names one seat of it, and the
-    /// Runtime re-checks the seat against the inventory it read.
-    ///
-    /// Unlike [`Self::library_reserve`], the seat handle is **not** consumed.
-    /// That is deliberate: the socket state is read back through
-    /// [`Self::library_sockets`], which is keyed by this very seat handle, so
-    /// spending it would leave the caller unable to learn what happened after an
-    /// outcome reported as `outcome_unconfirmed`. The write itself is still
-    /// dispatched at most once by the Runtime.
-    pub async fn library_set_socket_state(
-        &mut self,
-        availability_reference_id: String,
-        seat_reference_id: String,
-        is_available: bool,
-    ) -> Result<(), SdkErrorDto> {
-        let Some(availability) = self
-            .library_availability_references
-            .get(&availability_reference_id)
-            .cloned()
-        else {
-            return Err(context_mismatch("library"));
-        };
-        let Some(seat) = self
-            .library_seat_reference_ids
-            .iter()
-            .find_map(|(seat, id)| (*id == seat_reference_id).then(|| seat.clone()))
-        else {
-            return Err(context_mismatch("library"));
-        };
-        self.inner
-            .library()
-            .set_socket_state(&availability, &seat, is_available)
-            .await
-            .map_err(SdkErrorDto::from)
-    }
-
     /// Reads the classroom building directory and replaces its references.
     pub async fn classroom_buildings(
         &mut self,
@@ -6280,118 +6240,6 @@ impl ClientHandle {
         self.inner.campus_card().cancel_password_challenge()
     }
 
-    /// Reports the card lost, so the card service blocks it.
-    ///
-    /// The card's own transaction password is required by the service for this.
-    /// It is the card service's secret, not the account password and not the
-    /// card-SSO password [`Self::campus_card_submit_password`] carries; Rust
-    /// keeps it in a zeroizing wrapper, logs it nowhere, and drops it after the
-    /// one request it belongs to.
-    ///
-    /// The change is dispatched **exactly once**, on this Client's existing
-    /// card session.  An answer reported as `outcome_unconfirmed` was sent but
-    /// its effect is unknown: it is **not** sent again by this call or by any
-    /// retry, and this call does not re-authenticate and resend.  Read
-    /// [`Self::campus_card_account`] to learn the card's state instead.
-    /// `authentication_rejected` is the service's own refusal, so nothing was
-    /// applied and the input was wrong.
-    pub async fn campus_card_report_loss(
-        &mut self,
-        transaction_password: String,
-    ) -> Result<(), SdkErrorDto> {
-        self.inner
-            .campus_card()
-            .apply_write(CampusCardWriteRequest::report_loss(transaction_password)?)
-            .await?;
-        Ok(())
-    }
-
-    /// Reverses a loss report, making the card spendable again.
-    ///
-    /// This is the one card change whose success makes a blocked card usable
-    /// again, so it is built from nothing but the caller's own transaction
-    /// password: there is no cached "this card is blocked" state a caller could
-    /// rely on.  It obeys the same single-dispatch rule as
-    /// [`Self::campus_card_report_loss`].
-    pub async fn campus_card_cancel_loss(
-        &mut self,
-        transaction_password: String,
-    ) -> Result<(), SdkErrorDto> {
-        self.inner
-            .campus_card()
-            .apply_write(CampusCardWriteRequest::cancel_loss(transaction_password)?)
-            .await?;
-        Ok(())
-    }
-
-    /// Replaces the card's transaction password.
-    ///
-    /// Both secrets are zeroized after the one request; neither is stored or
-    /// logged.  The same single-dispatch rule applies: an unconfirmed outcome is
-    /// never re-sent, and a new password that may already be in effect is not
-    /// the old one, so a caller must not retry this with the old value.
-    pub async fn campus_card_change_transaction_password(
-        &mut self,
-        old_password: String,
-        new_password: String,
-    ) -> Result<(), SdkErrorDto> {
-        self.inner
-            .campus_card()
-            .apply_write(CampusCardWriteRequest::change_transaction_password(
-                old_password,
-                new_password,
-            )?)
-            .await?;
-        Ok(())
-    }
-
-    /// Changes the card's two spending limits, in fen.
-    ///
-    /// The two parameters are named after the wire fields they fill, not after a
-    /// meaning.  The card service's own client pairs `maxconsamt` and
-    /// `maxconstolamt` the opposite way round in its read and write halves and
-    /// there is no evidence available here that says which pairing was
-    /// transposed, so this surface refuses to guess: a caller sets the two
-    /// fields deliberately.  Both are bounded before any request exists.
-    pub async fn campus_card_modify_spending_limit(
-        &mut self,
-        transaction_password: String,
-        maxconsamt_cents: i64,
-        maxconstolamt_cents: i64,
-    ) -> Result<(), SdkErrorDto> {
-        self.inner
-            .campus_card()
-            .apply_write(CampusCardWriteRequest::modify_spending_limit(
-                transaction_password,
-                maxconsamt_cents,
-                maxconstolamt_cents,
-            )?)
-            .await?;
-        Ok(())
-    }
-
-    /// Moves money from the card's own bound bank account onto the card, in fen.
-    ///
-    /// This is the one top-up form the card service carries out itself: it needs
-    /// no payment link and no pay code, so nothing it returns is a payment
-    /// credential.  The card's other top-up entry answers with a payment URL and
-    /// is not implemented at all at any layer, so there is no call here that
-    /// could produce a pay code.
-    ///
-    /// The amount is bounded before any request exists.  The same
-    /// single-dispatch rule applies: a transfer reported as unconfirmed is never
-    /// sent again, because a second send may move the money twice.
-    pub async fn campus_card_top_up_from_bank(
-        &mut self,
-        amount_cents: i64,
-    ) -> Result<(), SdkErrorDto> {
-        self.inner
-            .campus_card()
-            .apply_write(CampusCardWriteRequest::top_up_from_bank(amount_cents)?)
-            .await?;
-        Ok(())
-    }
-
     /// Reads the current dorm-electricity remainder.
     pub async fn electricity_remainder(
         &mut self,
@@ -6406,30 +6254,6 @@ impl ClientHandle {
     ) -> Result<ElectricityPaymentHistoryResultDto, SdkErrorDto> {
         let result = self.inner.electricity().payment_history().await?;
         Ok(electricity_payment_history_result(result))
-    }
-
-    /// Replaces the dormitory service account's own password.
-    ///
-    /// The dormitory application is reached through the same proven session as
-    /// the electricity reads, so this never establishes a second one.  Rust
-    /// validates and holds the value in a zeroizing wrapper, copies it into
-    /// exactly one request body, and logs it nowhere; it is not a DTO field.
-    ///
-    /// The reset is dispatched **exactly once** and is never retried.  When the
-    /// service's answer carries no affirmative acceptance — the ordinary outcome
-    /// for this route, because the service's own client discards the reply — this
-    /// returns `outcome_unconfirmed`.  That means the change may already be in
-    /// effect, so it must not be resolved by calling this again; signing in with
-    /// the new password is how a caller finds out what happened.
-    pub async fn electricity_reset_home_password(
-        &mut self,
-        new_password: String,
-    ) -> Result<(), SdkErrorDto> {
-        self.inner
-            .electricity()
-            .reset_home_password(&new_password)
-            .await?;
-        Ok(())
     }
 
     /// Reads the validated physical-education test report.  The service's own
@@ -6887,24 +6711,6 @@ impl ClientHandle {
     pub async fn self_service_usage(&mut self) -> Result<SelfServiceUsageResultDto, SdkErrorDto> {
         let result = self.inner.self_service().usage().await?;
         Ok(self_service_usage_result(result))
-    }
-
-    /// Disconnects one explicitly selected current SelfService device.
-    /// The opaque selection is consumed before dispatch, so ambiguous
-    /// one-shot outcomes cannot be submitted again through this handle.
-    pub async fn self_service_disconnect_device(
-        &mut self,
-        reference_id: String,
-    ) -> Result<(), SdkErrorDto> {
-        let Some(reference) = self.self_service_device_references.remove(&reference_id) else {
-            return Err(context_mismatch("self_service"));
-        };
-        self.self_service_device_references.clear();
-        self.inner
-            .self_service()
-            .disconnect_device(&reference)
-            .await?;
-        Ok(())
     }
 
     /// Replaces the slot handles with the ones the read just minted.
@@ -10648,39 +10454,6 @@ impl ClientHandle {
     /// Fetches Coremail user mailbox attributes as JSON.
     pub async fn mail_user_attrs_json(&mut self, sid: String) -> Result<String, SdkErrorDto> {
         let value = self.inner.mail().with_sid(sid).user_attrs().await?;
-        serialize_sdk_json("mail", &value)
-    }
-
-    /// Composes and sends an email via Coremail and returns the compose result as JSON.
-    #[allow(clippy::too_many_arguments)]
-    pub async fn mail_compose_and_send_json(
-        &mut self,
-        sid: String,
-        account: Option<String>,
-        to: Vec<String>,
-        cc: Vec<String>,
-        bcc: Vec<String>,
-        subject: String,
-        content: String,
-        is_html: bool,
-        draft_id: Option<String>,
-    ) -> Result<String, SdkErrorDto> {
-        let req = thukit_sdk::mail::MailComposeRequest {
-            account,
-            to,
-            cc,
-            bcc,
-            subject,
-            content,
-            is_html,
-            draft_id,
-        };
-        let value = self
-            .inner
-            .mail()
-            .with_sid(sid)
-            .compose_and_send(&req)
-            .await?;
         serialize_sdk_json("mail", &value)
     }
 

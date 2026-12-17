@@ -86,27 +86,6 @@ class MailClient {
     return jsonDecode(raw) as Map<String, dynamic>;
   }
 
-  /// Composes and sends a new email message (`mbox:compose` with `deliver`).
-  Future<Map<String, dynamic>> composeAndSend(
-    MailComposeRequest request, {
-    String? sid,
-  }) async {
-    final raw = await _sdkCall(
-      () => _handle.mailComposeAndSendJson(
-        sid: _resolveSid(sid),
-        account: request.account,
-        to: request.to,
-        cc: request.cc,
-        bcc: request.bcc,
-        subject: request.subject,
-        content: request.content,
-        isHtml: request.isHtml,
-        draftId: request.draftId,
-      ),
-    );
-    return jsonDecode(raw) as Map<String, dynamic>;
-  }
-
   /// Saves a composed email as a draft (`mbox:compose` with `save`).
   Future<Map<String, dynamic>> saveDraft(
     MailComposeRequest request, {

@@ -24,17 +24,6 @@ class SelfServiceClient {
         ),
       );
 
-  /// Disconnects a device selected from this Client's latest device list.
-  /// The reference is consumed before Rust sends the one-shot operation.
-  Future<void> disconnectDevice({
-    required SelfServiceDeviceReference device,
-  }) =>
-      _sdkCall(
-        () => _handle.selfServiceDisconnectDevice(
-          referenceId: device._id,
-        ),
-      );
-
   /// Reads the service-formatted usage, balance, and settlement values.
   Future<ReadResult<SelfServiceUsage>> usage() => _sdkCall(
         () async => _selfServiceUsageResult(await _handle.selfServiceUsage()),

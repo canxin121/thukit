@@ -509,19 +509,6 @@ async fn write_and_high_risk_sdk_methods_fail_closed_offline() {
     let mut handle = memory_handle();
 
     let err = handle
-        .library_set_socket_state("bad-avail-ref".to_owned(), "bad-seat-ref".to_owned(), true)
-        .await
-        .expect_err("library_set_socket_state without valid ref/session must fail closed");
-    assert!(
-        matches!(
-            err.code.as_str(),
-            "context_mismatch" | "invalid_input" | "auth_required" | "session_required"
-        ),
-        "unexpected library_set_socket_state code: {}",
-        err.code
-    );
-
-    let err = handle
         .sports_make_order("bad-slot-ref".to_owned(), "1234".to_owned())
         .await
         .expect_err("sports_make_order without valid ref/session must fail closed");
@@ -1191,46 +1178,8 @@ async fn offline_contract_finance_card_electricity_invoice_cloud_mail() {
             .unwrap_err(),
     ));
     checks.push((
-        "campus_card_report_loss",
-        Box::pin(handle.campus_card_report_loss("000000".to_owned()))
-            .await
-            .unwrap_err(),
-    ));
-    checks.push((
-        "campus_card_cancel_loss",
-        Box::pin(handle.campus_card_cancel_loss("000000".to_owned()))
-            .await
-            .unwrap_err(),
-    ));
-    checks.push((
-        "campus_card_change_transaction_password",
-        Box::pin(
-            handle.campus_card_change_transaction_password("000000".to_owned(), "111111".to_owned()),
-        )
-        .await
-        .unwrap_err(),
-    ));
-    checks.push((
-        "campus_card_modify_spending_limit",
-        Box::pin(handle.campus_card_modify_spending_limit("000000".to_owned(), 5000, 10000))
-            .await
-            .unwrap_err(),
-    ));
-    checks.push((
-        "campus_card_top_up_from_bank",
-        Box::pin(handle.campus_card_top_up_from_bank(1000))
-            .await
-            .unwrap_err(),
-    ));
-    checks.push((
         "electricity_payment_history",
         Box::pin(handle.electricity_payment_history())
-            .await
-            .unwrap_err(),
-    ));
-    checks.push((
-        "electricity_reset_home_password",
-        Box::pin(handle.electricity_reset_home_password("123456".to_owned()))
             .await
             .unwrap_err(),
     ));
@@ -1528,22 +1477,6 @@ async fn offline_contract_mail() {
             .unwrap_err(),
     ));
     checks.push((
-        "mail_compose_and_send_json",
-        Box::pin(handle.mail_compose_and_send_json(
-            String::new(),
-            None,
-            vec!["a@example.com".to_owned()],
-            vec![],
-            vec![],
-            "subj".to_owned(),
-            "body".to_owned(),
-            false,
-            None,
-        ))
-        .await
-        .unwrap_err(),
-    ));
-    checks.push((
         "mail_save_draft_json",
         Box::pin(handle.mail_save_draft_json(
             String::new(),
@@ -1626,12 +1559,6 @@ async fn offline_contract_auth_and_self_service() {
     checks.push((
         "self_service_usage",
         Box::pin(handle.self_service_usage()).await.unwrap_err(),
-    ));
-    checks.push((
-        "self_service_disconnect_device",
-        Box::pin(handle.self_service_disconnect_device("bad-dev-ref".to_owned()))
-            .await
-            .unwrap_err(),
     ));
     checks.push((
         "start_saved_self_service_login",

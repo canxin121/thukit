@@ -144,76 +144,15 @@ abstract class ClientHandle implements RustOpaqueInterface {
   /// Reads the current campus-card account through the shared Runtime.
   Future<CampusCardAccountResultDto> campusCardAccount();
 
-  /// Reverses a loss report, making the card spendable again.
-  ///
-  /// This is the one card change whose success makes a blocked card usable
-  /// again, so it is built from nothing but the caller's own transaction
-  /// password: there is no cached "this card is blocked" state a caller could
-  /// rely on.  It obeys the same single-dispatch rule as
-  /// [`Self::campus_card_report_loss`].
-  Future<void> campusCardCancelLoss({required String transactionPassword});
-
   /// Cancels the pending card password prompt without sending a request.
   Future<bool> campusCardCancelPasswordChallenge();
-
-  /// Replaces the card's transaction password.
-  ///
-  /// Both secrets are zeroized after the one request; neither is stored or
-  /// logged.  The same single-dispatch rule applies: an unconfirmed outcome is
-  /// never re-sent, and a new password that may already be in effect is not
-  /// the old one, so a caller must not retry this with the old value.
-  Future<void> campusCardChangeTransactionPassword(
-      {required String oldPassword, required String newPassword});
-
-  /// Changes the card's two spending limits, in fen.
-  ///
-  /// The two parameters are named after the wire fields they fill, not after a
-  /// meaning.  The card service's own client pairs `maxconsamt` and
-  /// `maxconstolamt` the opposite way round in its read and write halves and
-  /// there is no evidence available here that says which pairing was
-  /// transposed, so this surface refuses to guess: a caller sets the two
-  /// fields deliberately.  Both are bounded before any request exists.
-  Future<void> campusCardModifySpendingLimit(
-      {required String transactionPassword,
-      required PlatformInt64 maxconsamtCents,
-      required PlatformInt64 maxconstolamtCents});
 
   /// Returns a one-shot campus-card interaction requested by a prior read.
   Future<CampusCardInteractionDto?> campusCardPendingInteraction();
 
-  /// Reports the card lost, so the card service blocks it.
-  ///
-  /// The card's own transaction password is required by the service for this.
-  /// It is the card service's secret, not the account password and not the
-  /// card-SSO password [`Self::campus_card_submit_password`] carries; Rust
-  /// keeps it in a zeroizing wrapper, logs it nowhere, and drops it after the
-  /// one request it belongs to.
-  ///
-  /// The change is dispatched **exactly once**, on this Client's existing
-  /// card session.  An answer reported as `outcome_unconfirmed` was sent but
-  /// its effect is unknown: it is **not** sent again by this call or by any
-  /// retry, and this call does not re-authenticate and resend.  Read
-  /// [`Self::campus_card_account`] to learn the card's state instead.
-  /// `authentication_rejected` is the service's own refusal, so nothing was
-  /// applied and the input was wrong.
-  Future<void> campusCardReportLoss({required String transactionPassword});
-
   /// Submits the target-specific campus-card password requested by the
   /// current Client. Rust consumes and zeroizes the one-shot input.
   Future<void> campusCardSubmitPassword({required String password});
-
-  /// Moves money from the card's own bound bank account onto the card, in fen.
-  ///
-  /// This is the one top-up form the card service carries out itself: it needs
-  /// no payment link and no pay code, so nothing it returns is a payment
-  /// credential.  The card's other top-up entry answers with a payment URL and
-  /// is not implemented at all at any layer, so there is no call here that
-  /// could produce a pay code.
-  ///
-  /// The amount is bounded before any request exists.  The same
-  /// single-dispatch rule applies: a transfer reported as unconfirmed is never
-  /// sent again, because a second send may move the money twice.
-  Future<void> campusCardTopUpFromBank({required PlatformInt64 amountCents});
 
   /// Reads a complete transaction range of at most 31 campus days.
   Future<CampusCardTransactionsResultDto> campusCardTransactions(
@@ -527,21 +466,6 @@ abstract class ClientHandle implements RustOpaqueInterface {
 
   /// Reads the current dorm-electricity remainder.
   Future<ElectricityRemainderResultDto> electricityRemainder();
-
-  /// Replaces the dormitory service account's own password.
-  ///
-  /// The dormitory application is reached through the same proven session as
-  /// the electricity reads, so this never establishes a second one.  Rust
-  /// validates and holds the value in a zeroizing wrapper, copies it into
-  /// exactly one request body, and logs it nowhere; it is not a DTO field.
-  ///
-  /// The reset is dispatched **exactly once** and is never retried.  When the
-  /// service's answer carries no affirmative acceptance — the ordinary outcome
-  /// for this route, because the service's own client discards the reply — this
-  /// returns `outcome_unconfirmed`.  That means the change may already be in
-  /// effect, so it must not be resolved by calling this again; signing in with
-  /// the new password is how a caller finds out what happened.
-  Future<void> electricityResetHomePassword({required String newPassword});
 
   /// Pure RFC 5545 `.ics` export for an `InfoEventItem` supplied as JSON.
   Future<String> exportInfoEventIcs({required String eventJson});
@@ -1259,24 +1183,6 @@ abstract class ClientHandle implements RustOpaqueInterface {
   Future<LibrarySectionsResultDto> librarySections(
       {required String floorReferenceId, required LibraryDayDto day});
 
-  /// Turns on or off the power socket of a seat from this Client's latest
-  /// socket read.
-  ///
-  /// Both handles must come from the same Client's own reads: the availability
-  /// result names the section and the seat handle names one seat of it, and the
-  /// Runtime re-checks the seat against the inventory it read.
-  ///
-  /// Unlike [`Self::library_reserve`], the seat handle is **not** consumed.
-  /// That is deliberate: the socket state is read back through
-  /// [`Self::library_sockets`], which is keyed by this very seat handle, so
-  /// spending it would leave the caller unable to learn what happened after an
-  /// outcome reported as `outcome_unconfirmed`. The write itself is still
-  /// dispatched at most once by the Runtime.
-  Future<void> librarySetSocketState(
-      {required String availabilityReferenceId,
-      required String seatReferenceId,
-      required bool isAvailable});
-
   /// Reads socket states for the seats in a prior availability result.
   Future<LibrarySocketsResultDto> librarySockets(
       {required String availabilityReferenceId});
@@ -1356,18 +1262,6 @@ abstract class ClientHandle implements RustOpaqueInterface {
 
   /// Logs out SelfService without changing Identity or local network data.
   Future<AuthStatusDto> logoutSelfService();
-
-  /// Composes and sends an email via Coremail and returns the compose result as JSON.
-  Future<String> mailComposeAndSendJson(
-      {required String sid,
-      String? account,
-      required List<String> to,
-      required List<String> cc,
-      required List<String> bcc,
-      required String subject,
-      required String content,
-      required bool isHtml,
-      String? draftId});
 
   /// Deletes one or more Coremail messages and returns the mutation result as JSON.
   Future<String> mailDeleteMessagesJson(
@@ -1652,11 +1546,6 @@ abstract class ClientHandle implements RustOpaqueInterface {
 
   /// Reads the account profile belonging only to the SelfService account.
   Future<SelfServiceAccountResultDto> selfServiceAccount();
-
-  /// Disconnects one explicitly selected current SelfService device.
-  /// The opaque selection is consumed before dispatch, so ambiguous
-  /// one-shot outcomes cannot be submitted again through this handle.
-  Future<void> selfServiceDisconnectDevice({required String referenceId});
 
   /// Returns the current local captcha phase without making a request.
   Future<SelfServiceLoginPhaseDto> selfServiceLoginPhase();

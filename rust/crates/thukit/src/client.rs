@@ -926,25 +926,6 @@ impl ElectricityClient<'_> {
         self.inner.payment_history().await
     }
 
-    /// Replaces the dormitory service account's own password.
-    ///
-    /// The dormitory application is the one the electricity reads already reach,
-    /// so this uses that proven session; a caller with no proven session is
-    /// refused rather than handed a second authentication path.
-    ///
-    /// The password is copied into exactly one request body, zeroized when that
-    /// body is dropped, and is never a result field, a log field or a recorded
-    /// failure code.
-    ///
-    /// The reset is dispatched **exactly once** and is never retried.  An answer
-    /// that does not carry affirmative acceptance — which is this route's ordinary
-    /// outcome, because the service's own client discards the reply — is reported
-    /// as [`crate::error::ErrorCode::OutcomeUnconfirmed`] and must not be resolved by calling
-    /// this again: the change may already be in effect.  Sign in with the new
-    /// password to find out what happened.
-    pub async fn reset_home_password(&mut self, new_password: &str) -> Result<(), Error> {
-        self.inner.reset_home_password(new_password).await
-    }
 }
 
 /// Read-only physical-education test results through this Client's shared
@@ -1579,28 +1560,6 @@ impl LibraryClient<'_> {
         self.inner.cancel(reference).await
     }
 
-    /// Turns the power socket of one seat on or off.
-    ///
-    /// The seat must belong to one of this client's latest [`Self::seats`]
-    /// results for the same section, which is re-checked against the Runtime's
-    /// own inventory before the request is built.
-    ///
-    /// This route leaves the seat-inventory mapping: it is a JSON POST to the
-    /// campus app origin and carries no library booking token. The write is
-    /// dispatched at most once and an outcome the service does not confirm is
-    /// reported as `outcome_unconfirmed` rather than replayed; the seat
-    /// reference is deliberately not spent, so [`Self::sockets`] stays usable
-    /// for re-reading the state this write changed.
-    pub async fn set_socket_state(
-        &mut self,
-        availability: &LibraryAvailability,
-        seat: &SeatRef,
-        is_available: bool,
-    ) -> Result<(), Error> {
-        self.inner
-            .set_socket_state(availability, seat, is_available)
-            .await
-    }
 }
 
 impl ClassroomsClient<'_> {
@@ -1860,13 +1819,6 @@ impl SelfServiceClient<'_> {
     /// Reads the complete currently online-device list.
     pub async fn online_devices(&mut self) -> Result<ReadResult<Vec<OnlineDevice>>, Error> {
         self.inner.online_devices().await
-    }
-
-    /// Explicitly disconnects a device selected from this client's latest
-    /// `online_devices` result. References from another client or an older
-    /// list snapshot are rejected before the service request.
-    pub async fn disconnect_device(&mut self, reference: &DeviceRef) -> Result<(), Error> {
-        self.inner.disconnect_device(reference).await
     }
 
     /// Reads usage and balance values supplied by the service.
