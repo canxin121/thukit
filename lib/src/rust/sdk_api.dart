@@ -3845,6 +3845,8 @@ class LaundryRoomsDto {
 
 /// One announcement associated with a Learn course.
 class LearnAnnouncementDto {
+  final String courseId;
+  final String announcementId;
   final String title;
   final String? publisher;
   final String? content;
@@ -3853,9 +3855,12 @@ class LearnAnnouncementDto {
   final bool? read;
   final bool? important;
   final bool? favorited;
+  final String? attachmentName;
   final bool expired;
 
   const LearnAnnouncementDto({
+    required this.courseId,
+    required this.announcementId,
     required this.title,
     this.publisher,
     this.content,
@@ -3864,11 +3869,14 @@ class LearnAnnouncementDto {
     this.read,
     this.important,
     this.favorited,
+    this.attachmentName,
     required this.expired,
   });
 
   @override
   int get hashCode =>
+      courseId.hashCode ^
+      announcementId.hashCode ^
       title.hashCode ^
       publisher.hashCode ^
       content.hashCode ^
@@ -3877,6 +3885,7 @@ class LearnAnnouncementDto {
       read.hashCode ^
       important.hashCode ^
       favorited.hashCode ^
+      attachmentName.hashCode ^
       expired.hashCode;
 
   @override
@@ -3884,6 +3893,8 @@ class LearnAnnouncementDto {
       identical(this, other) ||
       other is LearnAnnouncementDto &&
           runtimeType == other.runtimeType &&
+          courseId == other.courseId &&
+          announcementId == other.announcementId &&
           title == other.title &&
           publisher == other.publisher &&
           content == other.content &&
@@ -3892,6 +3903,7 @@ class LearnAnnouncementDto {
           read == other.read &&
           important == other.important &&
           favorited == other.favorited &&
+          attachmentName == other.attachmentName &&
           expired == other.expired;
 }
 

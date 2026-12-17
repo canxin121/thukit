@@ -1937,6 +1937,8 @@ fn learn_announcements_result(
                 .items()
                 .iter()
                 .map(|announcement| LearnAnnouncementDto {
+                    course_id: announcement.course_id().to_owned(),
+                    announcement_id: announcement.announcement_id().to_owned(),
                     title: announcement.title().to_owned(),
                     publisher: announcement.publisher().map(str::to_owned),
                     content: announcement.content().map(str::to_owned),
@@ -1949,6 +1951,7 @@ fn learn_announcements_result(
                     read: announcement.is_read(),
                     important: announcement.is_important(),
                     favorited: announcement.is_favorited(),
+                    attachment_name: announcement.attachment_name().map(str::to_owned),
                     expired: announcement.is_expired(),
                 })
                 .collect(),
@@ -2214,6 +2217,8 @@ pub struct LearnCourseCatalogResultDto {
 /// One announcement associated with a Learn course.
 #[derive(Clone, PartialEq, Eq)]
 pub struct LearnAnnouncementDto {
+    pub course_id: String,
+    pub announcement_id: String,
     pub title: String,
     pub publisher: Option<String>,
     pub content: Option<String>,
@@ -2222,6 +2227,7 @@ pub struct LearnAnnouncementDto {
     pub read: Option<bool>,
     pub important: Option<bool>,
     pub favorited: Option<bool>,
+    pub attachment_name: Option<String>,
     pub expired: bool,
 }
 
@@ -2229,6 +2235,8 @@ impl fmt::Debug for LearnAnnouncementDto {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("LearnAnnouncementDto")
+            .field("course_id_present", &!self.course_id.is_empty())
+            .field("announcement_id_present", &!self.announcement_id.is_empty())
             .field("title_present", &!self.title.is_empty())
             .field("publisher_present", &self.publisher.is_some())
             .field("content_present", &self.content.is_some())
@@ -2237,6 +2245,7 @@ impl fmt::Debug for LearnAnnouncementDto {
             .field("read", &self.read)
             .field("important", &self.important)
             .field("favorited", &self.favorited)
+            .field("attachment_name_present", &self.attachment_name.is_some())
             .field("expired", &self.expired)
             .finish()
     }

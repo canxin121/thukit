@@ -24069,6 +24069,8 @@ impl SseDecode for crate::sdk_api::LaundryRoomsDto {
 impl SseDecode for crate::sdk_api::LearnAnnouncementDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_courseId = <String>::sse_decode(deserializer);
+        let mut var_announcementId = <String>::sse_decode(deserializer);
         let mut var_title = <String>::sse_decode(deserializer);
         let mut var_publisher = <Option<String>>::sse_decode(deserializer);
         let mut var_content = <Option<String>>::sse_decode(deserializer);
@@ -24077,8 +24079,11 @@ impl SseDecode for crate::sdk_api::LearnAnnouncementDto {
         let mut var_read = <Option<bool>>::sse_decode(deserializer);
         let mut var_important = <Option<bool>>::sse_decode(deserializer);
         let mut var_favorited = <Option<bool>>::sse_decode(deserializer);
+        let mut var_attachmentName = <Option<String>>::sse_decode(deserializer);
         let mut var_expired = <bool>::sse_decode(deserializer);
         return crate::sdk_api::LearnAnnouncementDto {
+            course_id: var_courseId,
+            announcement_id: var_announcementId,
             title: var_title,
             publisher: var_publisher,
             content: var_content,
@@ -24087,6 +24092,7 @@ impl SseDecode for crate::sdk_api::LearnAnnouncementDto {
             read: var_read,
             important: var_important,
             favorited: var_favorited,
+            attachment_name: var_attachmentName,
             expired: var_expired,
         };
     }
@@ -29451,6 +29457,8 @@ impl flutter_rust_bridge::IntoIntoDart<crate::sdk_api::LaundryRoomsDto>
 impl flutter_rust_bridge::IntoDart for crate::sdk_api::LearnAnnouncementDto {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
+            self.course_id.into_into_dart().into_dart(),
+            self.announcement_id.into_into_dart().into_dart(),
             self.title.into_into_dart().into_dart(),
             self.publisher.into_into_dart().into_dart(),
             self.content.into_into_dart().into_dart(),
@@ -29459,6 +29467,7 @@ impl flutter_rust_bridge::IntoDart for crate::sdk_api::LearnAnnouncementDto {
             self.read.into_into_dart().into_dart(),
             self.important.into_into_dart().into_dart(),
             self.favorited.into_into_dart().into_dart(),
+            self.attachment_name.into_into_dart().into_dart(),
             self.expired.into_into_dart().into_dart(),
         ]
         .into_dart()
@@ -33662,6 +33671,8 @@ impl SseEncode for crate::sdk_api::LaundryRoomsDto {
 impl SseEncode for crate::sdk_api::LearnAnnouncementDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.course_id, serializer);
+        <String>::sse_encode(self.announcement_id, serializer);
         <String>::sse_encode(self.title, serializer);
         <Option<String>>::sse_encode(self.publisher, serializer);
         <Option<String>>::sse_encode(self.content, serializer);
@@ -33670,6 +33681,7 @@ impl SseEncode for crate::sdk_api::LearnAnnouncementDto {
         <Option<bool>>::sse_encode(self.read, serializer);
         <Option<bool>>::sse_encode(self.important, serializer);
         <Option<bool>>::sse_encode(self.favorited, serializer);
+        <Option<String>>::sse_encode(self.attachment_name, serializer);
         <bool>::sse_encode(self.expired, serializer);
     }
 }

@@ -15,6 +15,7 @@ struct Options {
     off_campus: bool,
     run_reads: bool,
     run_writes: bool,
+    parity_only: bool,
 }
 
 fn usage() {
@@ -28,6 +29,7 @@ fn usage() {
          用法：thukit-check [选项]\n  \
            --sdk-smoke / --read-only       执行 ClientHandle 全量安全只读冒烟校验（默认）\n  \
            --sdk-smoke-writes / --writes   执行 100% 隔离可逆的 ClientHandle 安全写闭环校验\n  \
+           --parity-only                   仅执行新增的 runtime parity 线上校验（只读 + 安全写）\n  \
            --graduate                      学号无法判断时优先按研究生处理\n  \
            --off-campus                    校外网络模式（跳过校园网出口检查）\n  \
            --log FILTER                    日志过滤（默认 info）\n  \
@@ -46,6 +48,7 @@ fn parse() -> Result<Option<Options>, &'static str> {
         off_campus: false,
         run_reads: false,
         run_writes: false,
+        parity_only: false,
     };
     let mut explicit_reads = false;
     let mut explicit_writes = false;
@@ -58,6 +61,7 @@ fn parse() -> Result<Option<Options>, &'static str> {
             }
             "--sdk-smoke" | "--read-only" => explicit_reads = true,
             "--sdk-smoke-writes" | "--writes" => explicit_writes = true,
+            "--parity-only" => o.parity_only = true,
             "--graduate" => o.graduate = true,
             "--off-campus" => o.off_campus = true,
             "--output" => o.output = PathBuf::from(args.next().ok_or("missing_output")?),
@@ -67,6 +71,9 @@ fn parse() -> Result<Option<Options>, &'static str> {
     }
     if !explicit_reads && !explicit_writes {
         o.run_reads = true;
+        if o.parity_only {
+            o.run_writes = true;
+        }
     } else {
         o.run_reads = explicit_reads;
         o.run_writes = explicit_writes;
@@ -536,6 +543,14 @@ fn run_sdk_smoke(opts: &Options) -> Result<u8, String> {
         let year_start = format!("{cur_year}-01-01");
 
         let year_month = format!("{cur_year}-{cur_month:02}");
+        if opts.parity_only {
+            if run_reads {
+                Box::pin(sdk_smoke_parity_reads(&mut handle, &mut runner)).await;
+            }
+            if run_writes {
+                Box::pin(sdk_smoke_safe_writes_parity(&mut handle, &mut runner, &today)).await;
+            }
+        } else {
         if run_reads {
         let ov_res = handle
             .overview_day(today.clone(), ReadPolicyDto::Refresh)
@@ -1632,10 +1647,12 @@ fn run_sdk_smoke(opts: &Options) -> Result<u8, String> {
         Box::pin(sdk_smoke_cloud_and_mail(&mut handle, &mut runner, &mut samples)).await;
         Box::pin(sdk_smoke_info_portal_all(&mut handle, &mut runner, &mut samples, &today, &year_month)).await;
         Box::pin(sdk_smoke_discover_lib_personal(&mut handle, &mut runner)).await;
+        Box::pin(sdk_smoke_parity_reads(&mut handle, &mut runner)).await;
         }
 
         if run_writes {
-            Box::pin(sdk_smoke_safe_writes(&mut handle, &mut runner, &mut samples)).await;
+            Box::pin(sdk_smoke_safe_writes(&mut handle, &mut runner, &mut samples, &today)).await;
+        }
         }
     });
 
@@ -4869,6 +4886,7 @@ async fn sdk_smoke_safe_writes(
     handle: &mut thukit::sdk_api::ClientHandle,
     runner: &mut SdkSmokeRunner,
     samples: &mut SmokeSamples,
+    today: &str,
 ) {
     println!("\n=== ClientHandle 隔离可逆安全写闭环 (--sdk-smoke-writes) ===");
     let run_tag = uuid::Uuid::new_v4().simple().to_string();
@@ -4879,6 +4897,7 @@ async fn sdk_smoke_safe_writes(
     Box::pin(sdk_smoke_safe_writes_portal_and_learn(handle, runner, samples)).await;
     Box::pin(sdk_smoke_safe_writes_cloud_and_mail(handle, runner, samples, &short_tag)).await;
     Box::pin(sdk_smoke_safe_writes_reservations(handle, runner)).await;
+    Box::pin(sdk_smoke_safe_writes_parity(handle, runner, today)).await;
 }
 
 async fn sdk_smoke_safe_writes_warmup(
@@ -7102,4 +7121,459 @@ async fn sdk_smoke_safe_writes_reservations(
             ),
         }
     }
+}
+
+
+async fn sdk_smoke_parity_reads(
+    handle: &mut thukit::sdk_api::ClientHandle,
+    runner: &mut SdkSmokeRunner,
+) {
+    println!("\n=== ClientHandle Runtime Parity 只读与下载校验 ===");
+
+    // 1. prepare_webview_session_json (never print cookies/tokens)
+    let webview_res = handle
+        .prepare_webview_session_json("https://learn.tsinghua.edu.cn".to_owned())
+        .await
+        .map_err(|e| e.to_string())
+        .and_then(|raw| {
+            let v: serde_json::Value =
+                serde_json::from_str(&raw).map_err(|_| "invalid_json".to_owned())?;
+            let obj = v.as_object().ok_or("expected_json_object")?;
+            let target_url = obj
+                .get("targetUrl")
+                .and_then(|x| x.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or("missing_or_empty_targetUrl")?;
+            let authenticated = obj
+                .get("authenticated")
+                .and_then(|x| x.as_bool())
+                .unwrap_or(false);
+            if !authenticated {
+                return Err("webview_session_not_authenticated".into());
+            }
+            let cookies = obj
+                .get("cookies")
+                .and_then(|x| x.as_array())
+                .ok_or("missing_cookies_array")?;
+            Ok(format!(
+                "targetUrl={target_url}, authenticated=true, cookies={}",
+                cookies.len()
+            ))
+        });
+    runner.check("prepare_webview_session_json", webview_res);
+
+    // 2. schedule_workspace_json
+    let ws_res = handle
+        .schedule_workspace_json()
+        .await
+        .map_err(|e| e.to_string())
+        .and_then(|raw| {
+            let v = parse_safe_json_allowing(&raw, &[])?;
+            let obj = v.as_object().ok_or("expected_json_object")?;
+            let schedule = obj
+                .get("schedule")
+                .and_then(|x| x.as_object())
+                .ok_or("missing_schedule_object")?;
+            let semester = schedule
+                .get("semester")
+                .and_then(|x| x.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or("missing_schedule_semester")?;
+            let events = schedule
+                .get("events")
+                .and_then(|x| x.as_array())
+                .ok_or("missing_schedule_events")?;
+            let courses = obj
+                .get("courses")
+                .and_then(|x| x.as_array())
+                .ok_or("missing_workspace_courses")?;
+            Ok(format!(
+                "semester={semester}, events={}, courses={}",
+                events.len(),
+                courses.len()
+            ))
+        });
+    runner.check("schedule_workspace_json", ws_res);
+
+    // 3. learn_announcement_detail_json + 4. learn_download_announcement_attachment
+    let mut first_ann: Option<thukit::sdk_api::LearnAnnouncementDto> = None;
+    let mut attach_ann: Option<thukit::sdk_api::LearnAnnouncementDto> = None;
+    match handle.learn_courses().await {
+        Ok(courses_res) => {
+            for course in &courses_res.data.courses {
+                if let Ok(ann_res) = handle.learn_announcements(course.reference_id.clone()).await {
+                    for item in ann_res.data.items {
+                        if first_ann.is_none()
+                            && !item.course_id.trim().is_empty()
+                            && !item.announcement_id.trim().is_empty()
+                        {
+                            first_ann = Some(item.clone());
+                        }
+                        if attach_ann.is_none()
+                            && !item.course_id.trim().is_empty()
+                            && !item.announcement_id.trim().is_empty()
+                            && item
+                                .attachment_name
+                                .as_deref()
+                                .is_some_and(|n| !n.trim().is_empty())
+                        {
+                            attach_ann = Some(item);
+                        }
+                        if first_ann.is_some() && attach_ann.is_some() {
+                            break;
+                        }
+                    }
+                }
+                if first_ann.is_some() && attach_ann.is_some() {
+                    break;
+                }
+            }
+
+            if let Some(ann) = first_ann {
+                let title_non_empty = !ann.title.trim().is_empty();
+                let content_non_empty = ann
+                    .content
+                    .as_deref()
+                    .is_some_and(|c| !c.trim().is_empty());
+                let detail_res = handle
+                    .learn_announcement_detail_json(
+                        ann.course_id.clone(),
+                        ann.announcement_id.clone(),
+                        ann.content.clone(),
+                        ann.attachment_name.clone(),
+                    )
+                    .await
+                    .map_err(|e| e.to_string())
+                    .and_then(|raw| {
+                        let v = parse_safe_json_allowing(&raw, &[])?;
+                        let obj = v.as_object().ok_or("expected_json_object")?;
+                        if !non_empty_str_field(obj, "course_id")
+                            || !non_empty_str_field(obj, "announcement_id")
+                        {
+                            return Err("missing_course_or_announcement_id".into());
+                        }
+                        let blocks = obj
+                            .get("blocks")
+                            .and_then(|x| x.as_array())
+                            .ok_or("missing_blocks_array")?;
+                        if !title_non_empty {
+                            return Err("announcement_title_empty".into());
+                        }
+                        if blocks.is_empty() && !content_non_empty {
+                            return Err("announcement_body_and_blocks_empty".into());
+                        }
+                        let has_att = obj.get("attachment").is_some_and(|a| !a.is_null());
+                        Ok(format!("blocks={}, has_attachment={has_att}", blocks.len()))
+                    });
+                runner.check("learn_announcement_detail_json", detail_res);
+            } else {
+                runner.skip(
+                    "learn_announcement_detail_json",
+                    "no_learn_announcements_in_current_term",
+                );
+            }
+
+            if let Some(ann) = attach_ann {
+                let tmp_path = std::env::temp_dir().join(format!(
+                    "thukit_check_ann_attach_{}.bin",
+                    uuid::Uuid::new_v4().simple()
+                ));
+                let tmp_str = tmp_path.to_string_lossy().into_owned();
+                let dl_res = handle
+                    .learn_download_announcement_attachment(
+                        ann.course_id.clone(),
+                        ann.announcement_id.clone(),
+                        tmp_str,
+                    )
+                    .await
+                    .map_err(|e| e.to_string())
+                    .and_then(|saved| {
+                        let meta = std::fs::metadata(&tmp_path)
+                            .map_err(|_| "downloaded_file_missing".to_owned())?;
+                        if meta.len() == 0 || saved.bytes_written == 0 {
+                            return Err("downloaded_file_empty".into());
+                        }
+                        let bytes = std::fs::read(&tmp_path)
+                            .map_err(|_| "downloaded_file_unreadable".to_owned())?;
+                        let head_len = bytes.len().min(512);
+                        let head_lower = String::from_utf8_lossy(&bytes[..head_len])
+                            .trim_start()
+                            .to_ascii_lowercase();
+                        if head_lower.starts_with("<!doctype html")
+                            || head_lower.starts_with("<html")
+                            || head_lower.contains("id.tsinghua.edu.cn/do/off/ui/auth/login")
+                        {
+                            return Err("downloaded_attachment_looks_like_html_login_page".into());
+                        }
+                        Ok(format!(
+                            "bytes={}, status={}",
+                            saved.bytes_written, saved.status
+                        ))
+                    });
+                let _ = std::fs::remove_file(&tmp_path);
+                runner.check("learn_download_announcement_attachment", dl_res);
+            } else {
+                runner.skip(
+                    "learn_download_announcement_attachment",
+                    "no_announcement_with_attachment_in_current_term",
+                );
+            }
+        }
+        Err(err) => {
+            runner.check("learn_announcement_detail_json", Err(err.to_string()));
+            runner.check(
+                "learn_download_announcement_attachment",
+                Err(err.to_string()),
+            );
+        }
+    }
+
+    // 5. invoice_download_document
+    match handle.invoice_list_result(1).await {
+        Ok(res) => {
+            if let Some(doc_ref) = res.data.records.iter().find_map(|r| r.reference_id.clone()) {
+                let tmp_path = std::env::temp_dir().join(format!(
+                    "thukit_check_invoice_{}.pdf",
+                    uuid::Uuid::new_v4().simple()
+                ));
+                let tmp_str = tmp_path.to_string_lossy().into_owned();
+                let dl_res = handle
+                    .invoice_download_document(doc_ref, tmp_str)
+                    .await
+                    .map_err(|e| e.to_string())
+                    .and_then(|saved| {
+                        let meta = std::fs::metadata(&tmp_path)
+                            .map_err(|_| "downloaded_invoice_missing".to_owned())?;
+                        if meta.len() == 0 || saved.bytes_written == 0 {
+                            return Err("downloaded_invoice_empty".into());
+                        }
+                        Ok(format!(
+                            "bytes={}, status={}",
+                            saved.bytes_written, saved.status
+                        ))
+                    });
+                let _ = std::fs::remove_file(&tmp_path);
+                runner.check("invoice_download_document", dl_res);
+            } else {
+                runner.skip("invoice_download_document", "no_invoice_doc_ref");
+            }
+        }
+        Err(err) => {
+            runner.check("invoice_download_document", Err(err.to_string()));
+        }
+    }
+}
+
+async fn sdk_smoke_safe_writes_parity(
+    handle: &mut thukit::sdk_api::ClientHandle,
+    runner: &mut SdkSmokeRunner,
+    today: &str,
+) {
+    use thukit::sdk_api::AcademicStageDto;
+
+    println!("\n=== ClientHandle Runtime Parity 可逆安全写闭环 ===");
+
+    // 1. set_semester (set to explicit semester, verify, then restore to "auto")
+    let set_sem_res = async {
+        let updated = handle
+            .set_semester("2025-2026-1".to_owned())
+            .await
+            .map_err(|e| e.to_string())?;
+        if updated != "2025-2026-1" {
+            return Err(format!("unexpected_semester({updated})"));
+        }
+        let restored = handle
+            .set_semester("auto".to_owned())
+            .await
+            .map_err(|e| e.to_string())?;
+        if restored != "auto" {
+            return Err(format!("unexpected_restored_semester({restored})"));
+        }
+        Ok("set=2025-2026-1, restored=auto".to_owned())
+    }
+    .await;
+    runner.check("set_semester", set_sem_res);
+
+    // 2. set_academic_stage (read current, toggle, verify, and restore original cleanly)
+    let orig_stage = match serde_json::from_str::<serde_json::Value>(
+        &handle.student_identity_snapshot_json(),
+    )
+    .ok()
+        .and_then(|v| v.get("kind").and_then(|k| k.as_str()).map(str::to_owned))
+        .as_deref()
+    {
+        Some("graduate") => AcademicStageDto::Graduate,
+        _ => AcademicStageDto::Undergraduate,
+    };
+    let toggled_stage = match orig_stage {
+        AcademicStageDto::Graduate => AcademicStageDto::Undergraduate,
+        _ => AcademicStageDto::Graduate,
+    };
+    let set_stage_res = async {
+        let updated = handle
+            .set_academic_stage(toggled_stage)
+            .await
+            .map_err(|e| e.to_string())?;
+        if updated != toggled_stage {
+            let _ = handle.set_academic_stage(orig_stage).await;
+            return Err(format!("unexpected_stage({updated:?})"));
+        }
+        let restored = handle
+            .set_academic_stage(orig_stage)
+            .await
+            .map_err(|e| e.to_string())?;
+        if restored != orig_stage {
+            return Err(format!("unexpected_restored_stage({restored:?})"));
+        }
+        Ok(format!("toggled={toggled_stage:?}, restored={orig_stage:?}"))
+    }
+    .await;
+    runner.check("set_academic_stage", set_stage_res);
+
+    // 3. schedule_save_event_json + schedule_link_course_json + schedule_change_event_json
+    const SMOKE_TITLE: &str = "__thukit_check_smoke__";
+    let ws_init = match handle.schedule_workspace_json().await {
+        Ok(raw) => serde_json::from_str::<serde_json::Value>(&raw).ok(),
+        Err(err) => {
+            runner.check("schedule_save_event_json", Err(err.to_string()));
+            runner.skip("schedule_link_course_json", "workspace_load_failed");
+            runner.skip("schedule_change_event_json", "workspace_load_failed");
+            return;
+        }
+    };
+    let event_date = ws_init
+        .as_ref()
+        .and_then(|v| v.pointer("/schedule/first_day"))
+        .and_then(|x| x.as_str())
+        .map(str::trim)
+        .filter(|s| s.len() == 10)
+        .unwrap_or(today)
+        .to_owned();
+    let sample_course_id = ws_init
+        .as_ref()
+        .and_then(|v| v.get("courses"))
+        .and_then(|x| x.as_array())
+        .and_then(|arr| {
+            arr.iter()
+                .find_map(|c| c.get("course_id").and_then(|id| id.as_str()))
+        })
+        .map(str::to_owned);
+
+    let edit_payload = serde_json::json!({
+        "scope": "single",
+        "title": SMOKE_TITLE,
+        "starts_at": format!("{event_date}T08:00:00+08:00"),
+        "ends_at": format!("{event_date}T09:35:00+08:00"),
+        "location": "Smoke Test Room",
+        "description": "temporary thukit-check smoke event"
+    });
+
+    let mut created_event_id: Option<String> = None;
+    let save_res = handle
+        .schedule_save_event_json(edit_payload.to_string())
+        .map_err(|e| e.to_string())
+        .and_then(|raw| {
+            let v = parse_safe_json_allowing(&raw, &[])?;
+            let events = v
+                .pointer("/schedule/events")
+                .and_then(|x| x.as_array())
+                .ok_or("missing_schedule_events")?;
+            let found_id = events
+                .iter()
+                .find(|ev| ev.get("title").and_then(|t| t.as_str()) == Some(SMOKE_TITLE))
+                .and_then(|ev| ev.get("id").and_then(|id| id.as_str()))
+                .map(str::to_owned)
+                .ok_or("created_smoke_event_not_found")?;
+            created_event_id = Some(found_id.clone());
+            Ok(format!("created_id={found_id}"))
+        });
+    runner.check("schedule_save_event_json", save_res);
+
+    let Some(event_id) = created_event_id else {
+        runner.skip("schedule_link_course_json", "event_creation_failed");
+        runner.skip("schedule_change_event_json", "event_creation_failed");
+        return;
+    };
+
+    // Link / unlink course on the temporary event
+    let link_res = (|| -> Result<String, String> {
+        let linked_raw = handle
+            .schedule_link_course_json(event_id.clone(), sample_course_id.clone(), false)
+            .map_err(|e| e.to_string())?;
+        let linked_v = parse_safe_json_allowing(&linked_raw, &[])?;
+        let links = linked_v
+            .get("links")
+            .and_then(|x| x.as_array())
+            .ok_or("missing_links_array")?;
+        let entry = links
+            .iter()
+            .find(|l| l.get("event_id").and_then(|id| id.as_str()) == Some(event_id.as_str()))
+            .ok_or("linked_event_entry_not_found")?;
+        if let Some(ref cid) = sample_course_id {
+            if entry.get("course_id").and_then(|c| c.as_str()) != Some(cid.as_str()) {
+                return Err("linked_course_id_mismatch".into());
+            }
+        }
+        // Unlink back to automatic so no stale link remains
+        let unlinked_raw = handle
+            .schedule_link_course_json(event_id.clone(), None, true)
+            .map_err(|e| e.to_string())?;
+        let _ = parse_safe_json_allowing(&unlinked_raw, &[])?;
+        Ok(format!(
+            "linked_course={}, unlinked=true",
+            sample_course_id.as_deref().unwrap_or("none")
+        ))
+    })();
+    runner.check("schedule_link_course_json", link_res);
+
+    // Delete via action="delete", then reset to purge removed_events cleanly
+    let change_res = (|| -> Result<String, String> {
+        let del_raw = handle
+            .schedule_change_event_json(event_id.clone(), "single".to_owned(), "delete".to_owned())
+            .map_err(|e| e.to_string())?;
+        let del_v = parse_safe_json_allowing(&del_raw, &[])?;
+        let active_after_del = del_v
+            .pointer("/schedule/events")
+            .and_then(|x| x.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter(|ev| ev.get("title").and_then(|t| t.as_str()) == Some(SMOKE_TITLE))
+                    .count()
+            })
+            .unwrap_or(0);
+        if active_after_del != 0 {
+            return Err(format!("residual_active_events_after_delete({active_after_del})"));
+        }
+        let reset_raw = handle
+            .schedule_change_event_json(event_id.clone(), "single".to_owned(), "reset".to_owned())
+            .map_err(|e| e.to_string())?;
+        let reset_v = parse_safe_json_allowing(&reset_raw, &[])?;
+        let residual_active = reset_v
+            .pointer("/schedule/events")
+            .and_then(|x| x.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter(|ev| ev.get("title").and_then(|t| t.as_str()) == Some(SMOKE_TITLE))
+                    .count()
+            })
+            .unwrap_or(0);
+        let residual_removed = reset_v
+            .get("removed_events")
+            .and_then(|x| x.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter(|ev| ev.get("title").and_then(|t| t.as_str()) == Some(SMOKE_TITLE))
+                    .count()
+            })
+            .unwrap_or(0);
+        if residual_active != 0 || residual_removed != 0 {
+            return Err(format!(
+                "residual_events_after_cleanup(active={residual_active}, removed={residual_removed})"
+            ));
+        }
+        Ok("deleted=true, residual_active=0, residual_removed=0".to_owned())
+    })();
+    runner.check("schedule_change_event_json", change_res);
 }

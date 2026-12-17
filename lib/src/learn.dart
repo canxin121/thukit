@@ -40,14 +40,19 @@ class LearnAnnouncement {
     required this.title,
     required this.publishedAt,
     required this.expired,
+    this.courseId,
+    this.announcementId,
     this.publisher,
     this.content,
     this.expiresAt,
     this.isRead,
     this.isImportant,
     this.isFavorited,
+    this.attachmentName,
   });
 
+  final String? courseId;
+  final String? announcementId;
   final String title;
   final String? publisher;
   final String? content;
@@ -61,6 +66,7 @@ class LearnAnnouncement {
   final bool? isRead;
   final bool? isImportant;
   final bool? isFavorited;
+  final String? attachmentName;
   final bool expired;
 }
 
@@ -586,6 +592,8 @@ ReadResult<LearnAnnouncements> _learnAnnouncementsResult(
         items: value.data.items
             .map(
               (announcement) => LearnAnnouncement(
+                courseId: announcement.courseId,
+                announcementId: announcement.announcementId,
                 title: announcement.title,
                 publisher: announcement.publisher,
                 content: announcement.content,
@@ -596,6 +604,7 @@ ReadResult<LearnAnnouncements> _learnAnnouncementsResult(
                 isRead: announcement.read,
                 isImportant: announcement.important,
                 isFavorited: announcement.favorited,
+                attachmentName: announcement.attachmentName,
                 expired: announcement.expired,
               ),
             )

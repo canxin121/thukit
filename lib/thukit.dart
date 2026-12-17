@@ -8,6 +8,8 @@ library;
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart' show Uint64List;
 import 'src/rust/frb_generated.dart' show RustLib;
 import 'src/second_factor_method.dart'
@@ -346,6 +348,10 @@ final class JsonDirectoryNetworkProfilePersistence
 
 /// One Rust Client shared by both Auth domains and all local profile methods.
 class ThuKitClient {
+  @visibleForTesting
+  factory ThuKitClient.forTesting(native.ClientHandle handle) =>
+      ThuKitClient._(handle);
+
   ThuKitClient._(native.ClientHandle handle)
       : _handle = handle,
         auth = AuthClient._(handle),

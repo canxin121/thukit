@@ -5270,6 +5270,8 @@ fn map_course_announcement(
         return Err(Error::new(Service::Learn, ErrorCode::InvalidResponse));
     }
     Ok(CourseAnnouncement::new(
+        announcement.course_id,
+        announcement.announcement_id,
         announcement.title,
         announcement.publisher,
         announcement.content,
@@ -5278,6 +5280,7 @@ fn map_course_announcement(
         announcement.read,
         announcement.important,
         announcement.favorited,
+        announcement.attachment_name,
         announcement.expired,
     ))
 }

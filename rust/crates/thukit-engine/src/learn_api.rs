@@ -139,6 +139,8 @@ impl CourseCatalog {
 /// One announcement associated with a Learn course.
 #[derive(Clone, PartialEq, Eq)]
 pub struct CourseAnnouncement {
+    course_id: String,
+    announcement_id: String,
     title: String,
     publisher: Option<String>,
     content: Option<String>,
@@ -147,12 +149,15 @@ pub struct CourseAnnouncement {
     read: Option<bool>,
     important: Option<bool>,
     favorited: Option<bool>,
+    attachment_name: Option<String>,
     expired: bool,
 }
 
 impl CourseAnnouncement {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
+        course_id: String,
+        announcement_id: String,
         title: String,
         publisher: Option<String>,
         content: Option<String>,
@@ -161,9 +166,12 @@ impl CourseAnnouncement {
         read: Option<bool>,
         important: Option<bool>,
         favorited: Option<bool>,
+        attachment_name: Option<String>,
         expired: bool,
     ) -> Self {
         Self {
+            course_id,
+            announcement_id,
             title,
             publisher,
             content,
@@ -172,8 +180,24 @@ impl CourseAnnouncement {
             read,
             important,
             favorited,
+            attachment_name,
             expired,
         }
+    }
+
+    /// Returns the owning Learn course ID.
+    pub fn course_id(&self) -> &str {
+        &self.course_id
+    }
+
+    /// Returns the Learn announcement ID.
+    pub fn announcement_id(&self) -> &str {
+        &self.announcement_id
+    }
+
+    /// Returns the attachment display name when the announcement has an attachment.
+    pub fn attachment_name(&self) -> Option<&str> {
+        self.attachment_name.as_deref()
     }
 
     /// Returns the announcement title.

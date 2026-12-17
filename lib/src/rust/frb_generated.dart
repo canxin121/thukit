@@ -15131,18 +15131,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   LearnAnnouncementDto dco_decode_learn_announcement_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 9)
-      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
+    if (arr.length != 12)
+      throw Exception('unexpected arr length: expect 12 but see ${arr.length}');
     return LearnAnnouncementDto(
-      title: dco_decode_String(arr[0]),
-      publisher: dco_decode_opt_String(arr[1]),
-      content: dco_decode_opt_String(arr[2]),
-      publishedAtUtc: dco_decode_String(arr[3]),
-      expiresAtUtc: dco_decode_opt_String(arr[4]),
-      read: dco_decode_opt_box_autoadd_bool(arr[5]),
-      important: dco_decode_opt_box_autoadd_bool(arr[6]),
-      favorited: dco_decode_opt_box_autoadd_bool(arr[7]),
-      expired: dco_decode_bool(arr[8]),
+      courseId: dco_decode_String(arr[0]),
+      announcementId: dco_decode_String(arr[1]),
+      title: dco_decode_String(arr[2]),
+      publisher: dco_decode_opt_String(arr[3]),
+      content: dco_decode_opt_String(arr[4]),
+      publishedAtUtc: dco_decode_String(arr[5]),
+      expiresAtUtc: dco_decode_opt_String(arr[6]),
+      read: dco_decode_opt_box_autoadd_bool(arr[7]),
+      important: dco_decode_opt_box_autoadd_bool(arr[8]),
+      favorited: dco_decode_opt_box_autoadd_bool(arr[9]),
+      attachmentName: dco_decode_opt_String(arr[10]),
+      expired: dco_decode_bool(arr[11]),
     );
   }
 
@@ -18813,6 +18816,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   LearnAnnouncementDto sse_decode_learn_announcement_dto(
       SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_courseId = sse_decode_String(deserializer);
+    var var_announcementId = sse_decode_String(deserializer);
     var var_title = sse_decode_String(deserializer);
     var var_publisher = sse_decode_opt_String(deserializer);
     var var_content = sse_decode_opt_String(deserializer);
@@ -18821,8 +18826,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_read = sse_decode_opt_box_autoadd_bool(deserializer);
     var var_important = sse_decode_opt_box_autoadd_bool(deserializer);
     var var_favorited = sse_decode_opt_box_autoadd_bool(deserializer);
+    var var_attachmentName = sse_decode_opt_String(deserializer);
     var var_expired = sse_decode_bool(deserializer);
     return LearnAnnouncementDto(
+        courseId: var_courseId,
+        announcementId: var_announcementId,
         title: var_title,
         publisher: var_publisher,
         content: var_content,
@@ -18831,6 +18839,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         read: var_read,
         important: var_important,
         favorited: var_favorited,
+        attachmentName: var_attachmentName,
         expired: var_expired);
   }
 
@@ -22589,6 +22598,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   void sse_encode_learn_announcement_dto(
       LearnAnnouncementDto self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.courseId, serializer);
+    sse_encode_String(self.announcementId, serializer);
     sse_encode_String(self.title, serializer);
     sse_encode_opt_String(self.publisher, serializer);
     sse_encode_opt_String(self.content, serializer);
@@ -22597,6 +22608,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_box_autoadd_bool(self.read, serializer);
     sse_encode_opt_box_autoadd_bool(self.important, serializer);
     sse_encode_opt_box_autoadd_bool(self.favorited, serializer);
+    sse_encode_opt_String(self.attachmentName, serializer);
     sse_encode_bool(self.expired, serializer);
   }
 
