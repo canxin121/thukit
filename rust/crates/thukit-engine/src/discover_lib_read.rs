@@ -81,10 +81,15 @@ pub const DISCOVER_FINES_PATH: &str = "/tsinghuasearch/primo/fines";
 
 /// Header carrying the Primo Explore JWT (`Bearer <token>`).
 pub const PRIMO_AUTHORIZATION_HEADER: &str = "PrimoAuthorization";
+/// SAML SP login entry path on `discover.lib.tsinghua.edu.cn`.
+pub const DISCOVER_SAML_LOGIN_PATH: &str = "/samlsp/redirectLogin";
+/// SAML ticket-to-JWT exchange endpoint (`GET`, query `ticket=...`).
+pub const DISCOVER_SAML_TICKET_PATH: &str = "/tsinghuasearch/primo/samlTicket";
+/// Legacy PDS handle-to-JWT exchange endpoint (`POST`, form `pds_handle=...`).
+pub const DISCOVER_PDS_HANDLE_PATH: &str = "/tsinghuasearch/primo/pds_handle";
 /// Candidate SSO login entry paths on `discover.lib.tsinghua.edu.cn`.
 pub const DISCOVER_LIB_SSO_ENTRY_PATHS: &[&str] = &[
-    "/tsinghuasearch/primo/login",
-    "/tsinghuasearch/login",
+    "/samlsp/redirectLogin?service=https%3A%2F%2Fdiscover.lib.tsinghua.edu.cn%2Ftransition%3FtargetUrl%3Dhttps%253A%252F%252Fdiscover.lib.tsinghua.edu.cn%252Ftsinghua%252F",
 ];
 
 /// Default combined search scope (print + electronic / Primo Central).
@@ -457,15 +462,29 @@ impl DiscoverLibAdapter {
         &self,
         lang: &str,
     ) -> Result<LibraryAccountCounters, DiscoverLibError> {
-        let token = self.require_jwt()?;
+        let had_cached_jwt = self.jwt().is_some();
+        let token = self.require_user_jwt().await?;
         let lang = if lang.trim().is_empty() { "zh_CN" } else { lang.trim() };
         let url = self.endpoint(DISCOVER_COUNTERS_PATH)?;
         let request = self
-            .attach_jwt(self.transport.client().get(url), &token)?
+            .attach_jwt(self.transport.client().get(url.clone()), &token)?
             .header(ACCEPT, "application/json")
             .query(&[("lang", lang)]);
-        let body = self.send_and_read(request).await?;
-        parse_account_counters(&body)
+        let first_attempt = match self.send_and_read(request).await {
+            Ok(body) => parse_account_counters(&body),
+            Err(err) => Err(err),
+        };
+        if had_cached_jwt && matches!(&first_attempt, Err(err) if err.is_session_expired()) {
+            self.clear_user_jwt_cookie();
+            let fresh_token = self.authenticate_via_saml().await?;
+            let retry_request = self
+                .attach_jwt(self.transport.client().get(url), &fresh_token)?
+                .header(ACCEPT, "application/json")
+                .query(&[("lang", lang)]);
+            let retry_body = self.send_and_read(retry_request).await?;
+            return parse_account_counters(&retry_body);
+        }
+        first_attempt
     }
 
     /// Fetches currently active loans (`POST /tsinghuasearch/primo/loans`, `type=active`).
@@ -494,10 +513,11 @@ impl DiscoverLibAdapter {
         offset: u32,
         bulk: u32,
     ) -> Result<LibraryLoanPage, DiscoverLibError> {
-        let token = self.require_jwt()?;
         if bulk == 0 || bulk > 100 {
             return Err(DiscoverLibError::InvalidInput("bulk must be between 1 and 100"));
         }
+        let had_cached_jwt = self.jwt().is_some();
+        let token = self.require_user_jwt().await?;
         let effective_offset = offset.max(1);
         let form = [
             ("lang", "zh_CN".to_owned()),
@@ -507,11 +527,24 @@ impl DiscoverLibAdapter {
         ];
         let url = self.endpoint(DISCOVER_LOANS_PATH)?;
         let request = self
-            .attach_jwt(self.transport.client().post(url), &token)?
+            .attach_jwt(self.transport.client().post(url.clone()), &token)?
             .header(ACCEPT, "application/json")
             .form(&form);
-        let body = self.send_and_read(request).await?;
-        parse_loans_page(&body, effective_offset, bulk)
+        let first_attempt = match self.send_and_read(request).await {
+            Ok(body) => parse_loans_page(&body, effective_offset, bulk),
+            Err(err) => Err(err),
+        };
+        if had_cached_jwt && matches!(&first_attempt, Err(err) if err.is_session_expired()) {
+            self.clear_user_jwt_cookie();
+            let fresh_token = self.authenticate_via_saml().await?;
+            let retry_request = self
+                .attach_jwt(self.transport.client().post(url), &fresh_token)?
+                .header(ACCEPT, "application/json")
+                .form(&form);
+            let retry_body = self.send_and_read(retry_request).await?;
+            return parse_loans_page(&retry_body, effective_offset, bulk);
+        }
+        first_attempt
     }
 
     /// Renews the specified loan IDs (`POST /tsinghuasearch/primo/renew_selected_loans`).
@@ -535,7 +568,6 @@ impl DiscoverLibAdapter {
         path: &str,
         loan_ids: &[String],
     ) -> Result<LibraryRenewResult, DiscoverLibError> {
-        let token = self.require_jwt()?;
         let mut payload = Map::new();
         for loan_id in loan_ids {
             let trimmed = loan_id.trim();
@@ -546,6 +578,7 @@ impl DiscoverLibAdapter {
         if payload.is_empty() {
             return Err(DiscoverLibError::InvalidInput("at least one loan_id is required"));
         }
+        let token = self.require_user_jwt().await?;
         let url = self.endpoint(path)?;
         let request = self
             .attach_jwt(self.transport.client().post(url), &token)?
@@ -558,23 +591,37 @@ impl DiscoverLibAdapter {
 
     /// Lists active holds / reservation requests (`POST /tsinghuasearch/primo/requests`).
     pub async fn holds(&self) -> Result<Vec<LibraryHoldRecord>, DiscoverLibError> {
-        let token = self.require_jwt()?;
+        let had_cached_jwt = self.jwt().is_some();
+        let token = self.require_user_jwt().await?;
         let url = self.endpoint(DISCOVER_REQUESTS_PATH)?;
         let request = self
-            .attach_jwt(self.transport.client().post(url), &token)?
+            .attach_jwt(self.transport.client().post(url.clone()), &token)?
             .header(ACCEPT, "application/json")
             .form(&[("lang", "zh_CN")]);
-        let body = self.send_and_read(request).await?;
-        parse_holds(&body)
+        let first_attempt = match self.send_and_read(request).await {
+            Ok(body) => parse_holds(&body),
+            Err(err) => Err(err),
+        };
+        if had_cached_jwt && matches!(&first_attempt, Err(err) if err.is_session_expired()) {
+            self.clear_user_jwt_cookie();
+            let fresh_token = self.authenticate_via_saml().await?;
+            let retry_request = self
+                .attach_jwt(self.transport.client().post(url), &fresh_token)?
+                .header(ACCEPT, "application/json")
+                .form(&[("lang", "zh_CN")]);
+            let retry_body = self.send_and_read(retry_request).await?;
+            return parse_holds(&retry_body);
+        }
+        first_attempt
     }
 
     /// Cancels one active hold request (`POST /tsinghuasearch/primo/cancel_requests`).
     pub async fn cancel_hold(&self, request_id: &str) -> Result<(), DiscoverLibError> {
-        let token = self.require_jwt()?;
         let trimmed = request_id.trim();
         if trimmed.is_empty() {
             return Err(DiscoverLibError::InvalidInput("request_id cannot be empty"));
         }
+        let token = self.require_user_jwt().await?;
         let url = self.endpoint(DISCOVER_CANCEL_REQUESTS_PATH)?;
         let body_json = serde_json::json!({
             "request_id": trimmed,
@@ -591,18 +638,321 @@ impl DiscoverLibAdapter {
 
     /// Lists unpaid fines and fees (`POST /tsinghuasearch/primo/fines`).
     pub async fn fines(&self) -> Result<Vec<LibraryFineRecord>, DiscoverLibError> {
-        let token = self.require_jwt()?;
+        let had_cached_jwt = self.jwt().is_some();
+        let token = self.require_user_jwt().await?;
         let url = self.endpoint(DISCOVER_FINES_PATH)?;
         let request = self
-            .attach_jwt(self.transport.client().post(url), &token)?
+            .attach_jwt(self.transport.client().post(url.clone()), &token)?
             .header(ACCEPT, "application/json")
             .form(&[("lang", "zh_CN")]);
-        let body = self.send_and_read(request).await?;
-        parse_fines(&body)
+        let first_attempt = match self.send_and_read(request).await {
+            Ok(body) => parse_fines(&body),
+            Err(err) => Err(err),
+        };
+        if had_cached_jwt && matches!(&first_attempt, Err(err) if err.is_session_expired()) {
+            self.clear_user_jwt_cookie();
+            let fresh_token = self.authenticate_via_saml().await?;
+            let retry_request = self
+                .attach_jwt(self.transport.client().post(url), &fresh_token)?
+                .header(ACCEPT, "application/json")
+                .form(&[("lang", "zh_CN")]);
+            let retry_body = self.send_and_read(retry_request).await?;
+            return parse_fines(&retry_body);
+        }
+        first_attempt
     }
 
-    fn require_jwt(&self) -> Result<String, DiscoverLibError> {
-        self.jwt().ok_or(DiscoverLibError::SessionExpired)
+    /// Exchanges a SAML login `ticket` from `/transition?ticket=...` for an authenticated
+    /// user Primo Explore JWT via `GET /tsinghuasearch/primo/samlTicket`.
+    pub async fn exchange_saml_ticket(&self, ticket: &str) -> Result<String, DiscoverLibError> {
+        let trimmed = ticket.trim();
+        if trimmed.is_empty() {
+            return Err(DiscoverLibError::SessionExpired);
+        }
+        let url = self.endpoint(DISCOVER_SAML_TICKET_PATH)?;
+        let request = self
+            .transport
+            .client()
+            .get(url)
+            .header(ACCEPT, "application/json")
+            .query(&[("ticket", trimmed)]);
+        let body = self.send_and_read(request).await?;
+        let token = parse_user_auth_jwt(&body)?;
+        self.cache_user_jwt(&token);
+        Ok(token)
+    }
+
+    /// Exchanges a legacy `pds_handle` from `/transition?pds_handle=...` for an authenticated
+    /// user Primo Explore JWT via `POST /tsinghuasearch/primo/pds_handle`.
+    pub async fn exchange_pds_handle(&self, pds_handle: &str) -> Result<String, DiscoverLibError> {
+        let trimmed = pds_handle.trim();
+        if trimmed.is_empty() {
+            return Err(DiscoverLibError::SessionExpired);
+        }
+        let url = self.endpoint(DISCOVER_PDS_HANDLE_PATH)?;
+        let request = self
+            .transport
+            .client()
+            .post(url)
+            .header(ACCEPT, "application/json")
+            .form(&[("pds_handle", trimmed)]);
+        let body = self.send_and_read(request).await?;
+        let token = parse_user_auth_jwt(&body)?;
+        self.cache_user_jwt(&token);
+        Ok(token)
+    }
+
+    /// Executes the live SAML2 HTTP-POST SSO flow on `discover.lib.tsinghua.edu.cn`:
+    /// `/samlsp/redirectLogin?service=.../transition?targetUrl=...` -> `/samlsp/user.html`
+    /// (`SAMLRequest` POST) -> `idp.tsinghua.edu.cn` (Shibboleth LS probe + `id.tsinghua.edu.cn`
+    /// `checkSingle` if needed + `SAMLResponse` POST to `/samlsp/saml/SSO`) ->
+    /// `/transition?ticket=...` -> `GET /tsinghuasearch/primo/samlTicket?ticket=...`.
+    pub async fn authenticate_via_saml(&self) -> Result<String, DiscoverLibError> {
+        let target_url = self.endpoint("/tsinghua/")?;
+        let mut transition_url = self.endpoint("/transition")?;
+        transition_url
+            .query_pairs_mut()
+            .append_pair("targetUrl", target_url.as_str());
+        let mut current_url = self.endpoint(DISCOVER_SAML_LOGIN_PATH)?;
+        current_url
+            .query_pairs_mut()
+            .append_pair("service", transition_url.as_str());
+
+        let mut pending_post: Option<Vec<(String, String)>> = None;
+        let mut submitted_check_single = false;
+
+        for _hop in 0..20 {
+            if let Some(token) = self.try_resolve_jwt_from_url(&current_url).await? {
+                return Ok(token);
+            }
+
+            let sent_post = pending_post.take();
+            let req = if let Some(ref form_pairs) = sent_post {
+                self.transport
+                    .client()
+                    .post(current_url.clone())
+                    .form(form_pairs)
+                    .build()
+            } else {
+                self.transport.client().get(current_url.clone()).build()
+            }
+            .map_err(|err| DiscoverLibError::Transport(TransportError::Request(err)))?;
+
+            let response = match self
+                .transport
+                .execute_once(self.transport.client(), req)
+                .await
+            {
+                Ok(resp) => resp,
+                Err(_) => break,
+            };
+
+            let status = response.status();
+            let resp_url = response.url().clone();
+            if let Some(token) = self.try_resolve_jwt_from_url(&resp_url).await? {
+                return Ok(token);
+            }
+
+            if matches!(status.as_u16(), 301 | 302 | 303 | 307 | 308) {
+                let Some(loc) = response
+                    .headers()
+                    .get(reqwest::header::LOCATION)
+                    .and_then(|v| v.to_str().ok())
+                else {
+                    break;
+                };
+                let Ok(next) = resp_url.join(loc.trim()) else {
+                    break;
+                };
+                if let Some(token) = self.try_resolve_jwt_from_url(&next).await? {
+                    return Ok(token);
+                }
+                if !saml_hop_allowed(&self.base_url, &next) {
+                    break;
+                }
+                if matches!(status.as_u16(), 307 | 308) {
+                    pending_post = sent_post;
+                }
+                current_url = next;
+                continue;
+            }
+
+            if !status.is_success() {
+                break;
+            }
+
+            let Ok(body) = read_response_text(response).await else {
+                break;
+            };
+            if let Some(jwt) = extract_primo_jwt_from_html(&body) {
+                self.cache_user_jwt(&jwt);
+                return Ok(jwt);
+            }
+            if let Some((action_url, form_pairs)) = extract_saml_post_form(&resp_url, &body) {
+                if saml_hop_allowed(&self.base_url, &action_url) {
+                    current_url = action_url;
+                    pending_post = Some(form_pairs);
+                    continue;
+                }
+                break;
+            }
+
+            if resp_url
+                .host_str()
+                .is_some_and(|h| h.eq_ignore_ascii_case("id.tsinghua.edu.cn"))
+            {
+                let id_origin = format!(
+                    "{}://{}",
+                    resp_url.scheme(),
+                    resp_url.host_str().unwrap_or("id.tsinghua.edu.cn")
+                );
+                if let Ok(identity_client) =
+                    crate::identity_client::IdentityClientConfig::new(
+                        &id_origin,
+                        crate::identity::IdentityLoginProfile::new(
+                            "ALL_ZHJW",
+                            "/do/off/ui/auth/login/form/{appId}/0",
+                            crate::identity::LoginFormProfile::new(
+                                "/do/off/ui/auth/login/check",
+                                crate::identity::FormEncoding::UrlEncoded,
+                                crate::identity::LoginFormFields::common(),
+                            ),
+                            crate::identity::SecondAuthProfile::new(
+                                "/b/doubleAuth/login",
+                                "type",
+                                "action",
+                                Vec::new(),
+                                crate::identity::SecondAuthActions::new(None, None, None, None),
+                            ),
+                        ),
+                    )
+                    .and_then(crate::identity_client::IdentityClient::new)
+                {
+                    let idp_origin = Url::parse("https://idp.tsinghua.edu.cn").ok();
+                    if !submitted_check_single {
+                        if let Some(action) =
+                            identity_client.service_check_single_action(&resp_url, &body)
+                        {
+                            submitted_check_single = true;
+                            if let Ok(single_client) = identity_client.with_login_submit_url(&action)
+                            {
+                                let execution =
+                                    crate::identity_execution::IdentityExecutionClient::with_transport(
+                                        single_client,
+                                        self.transport.clone(),
+                                    );
+                                let input = crate::identity_client::LoginFormInput::new(
+                                    "",
+                                    crate::identity_client::PasswordInput::precomputed_wire(""),
+                                )
+                                .with_generated_fingerprint("");
+                                if let Ok(post_resp) =
+                                    execution.submit_check_single_multipart(input).await
+                                {
+                                    let next = post_resp.redirect_location.clone().or_else(|| {
+                                        idp_origin.as_ref().and_then(|idp| {
+                                            identity_client.first_static_redirect_url_for_origin(
+                                                &post_resp.final_url,
+                                                post_resp.body(),
+                                                idp,
+                                            )
+                                        })
+                                    });
+                                    if let Some(next_url) = next {
+                                        if saml_hop_allowed(&self.base_url, &next_url) {
+                                            current_url = next_url;
+                                            continue;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if let Some(idp) = idp_origin.as_ref() {
+                        if let Some(next_url) = identity_client
+                            .first_static_redirect_url_for_origin(&resp_url, &body, idp)
+                        {
+                            if saml_hop_allowed(&self.base_url, &next_url) {
+                                current_url = next_url;
+                                continue;
+                            }
+                        }
+                    }
+                }
+            }
+
+            if let Some(html_next) =
+                crate::webview_session::extract_html_redirect_url(&resp_url, &body)
+            {
+                if html_next != resp_url && saml_hop_allowed(&self.base_url, &html_next) {
+                    current_url = html_next;
+                    continue;
+                }
+            }
+
+            break;
+        }
+
+        if let Some(token) =
+            extract_primo_jwt_from_cookies(self.transport.cookie_jar(), &self.base_url)
+        {
+            self.set_jwt(token.clone());
+            return Ok(token);
+        }
+
+        Err(DiscoverLibError::SessionExpired)
+    }
+
+    async fn try_resolve_jwt_from_url(&self, url: &Url) -> Result<Option<String>, DiscoverLibError> {
+        if let Some(jwt) = extract_primo_jwt_from_url(url) {
+            self.cache_user_jwt(&jwt);
+            return Ok(Some(jwt));
+        }
+        if let Some(ticket) = extract_saml_ticket_from_url(url) {
+            let jwt = self.exchange_saml_ticket(&ticket).await?;
+            return Ok(Some(jwt));
+        }
+        if let Some(handle) = extract_pds_handle_from_url(url) {
+            let jwt = self.exchange_pds_handle(&handle).await?;
+            return Ok(Some(jwt));
+        }
+        Ok(None)
+    }
+
+    fn cache_user_jwt(&self, token: &str) {
+        let cleaned = token.trim().trim_matches('"');
+        if cleaned.is_empty() {
+            return;
+        }
+        self.set_jwt(cleaned.to_owned());
+        let cookie_str = if self.base_url.scheme().eq_ignore_ascii_case("https") {
+            format!("primoExploreJwt={cleaned}; Path=/; Secure")
+        } else {
+            format!("primoExploreJwt={cleaned}; Path=/")
+        };
+        self.transport
+            .cookie_jar()
+            .add_cookie_str(&cookie_str, &self.base_url);
+    }
+
+    fn clear_user_jwt_cookie(&self) {
+        self.clear_jwt();
+        self.transport
+            .cookie_jar()
+            .add_cookie_str("primoExploreJwt=; Path=/; Max-Age=0", &self.base_url);
+    }
+
+    async fn require_user_jwt(&self) -> Result<String, DiscoverLibError> {
+        if let Some(token) = self.jwt() {
+            return Ok(token);
+        }
+        if let Some(token) =
+            extract_primo_jwt_from_cookies(self.transport.cookie_jar(), &self.base_url)
+        {
+            self.set_jwt(token.clone());
+            return Ok(token);
+        }
+        self.authenticate_via_saml().await
     }
 
     fn endpoint(&self, path: &str) -> Result<Url, DiscoverLibError> {
@@ -770,6 +1120,149 @@ pub fn extract_primo_jwt_from_cookies(
     })
     .ok()
     .flatten()
+}
+
+/// Extracts a SAML login `ticket` from a `/transition?ticket=...` (or hash-fragment) URL.
+pub fn extract_saml_ticket_from_url(url: &Url) -> Option<String> {
+    let path = url.path().to_ascii_lowercase();
+    if !path.contains("transition") {
+        return None;
+    }
+    for (k, v) in url.query_pairs() {
+        if k.eq_ignore_ascii_case("ticket") {
+            let cleaned = v.trim();
+            if !cleaned.is_empty() && cleaned.len() <= 512 {
+                return Some(cleaned.to_owned());
+            }
+        }
+    }
+    if let Some(frag) = url.fragment() {
+        if let Some((_, query_part)) = frag.split_once('?') {
+            for pair in query_part.split('&') {
+                if let Some((k, v)) = pair.split_once('=') {
+                    if k.eq_ignore_ascii_case("ticket") {
+                        let cleaned = v.trim();
+                        if !cleaned.is_empty() && cleaned.len() <= 512 {
+                            return Some(cleaned.to_owned());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Extracts a legacy `pds_handle` query parameter from a `/transition?pds_handle=...` URL.
+pub fn extract_pds_handle_from_url(url: &Url) -> Option<String> {
+    for (k, v) in url.query_pairs() {
+        if k.eq_ignore_ascii_case("pds_handle") {
+            let cleaned = v.trim();
+            if !cleaned.is_empty() && cleaned.len() <= 512 {
+                return Some(cleaned.to_owned());
+            }
+        }
+    }
+    if let Some(frag) = url.fragment() {
+        if let Some((_, query_part)) = frag.split_once('?') {
+            for pair in query_part.split('&') {
+                if let Some((k, v)) = pair.split_once('=') {
+                    if k.eq_ignore_ascii_case("pds_handle") {
+                        let cleaned = v.trim();
+                        if !cleaned.is_empty() && cleaned.len() <= 512 {
+                            return Some(cleaned.to_owned());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+fn saml_hop_allowed(base_url: &Url, target: &Url) -> bool {
+    let Some(target_host) = target.host_str().map(|h| h.to_ascii_lowercase()) else {
+        return false;
+    };
+    if target_host == "tsinghua.edu.cn" || target_host.ends_with(".tsinghua.edu.cn") {
+        return true;
+    }
+    base_url
+        .host_str()
+        .is_some_and(|base_host| base_host.eq_ignore_ascii_case(&target_host))
+}
+
+/// Extracts an auto-submitted SAML2 / Shibboleth HTML `<form>` (`SAMLRequest`,
+/// `SAMLResponse`, or `shib_idp_ls_supported`) and its input fields.
+pub fn extract_saml_post_form(base_url: &Url, html: &str) -> Option<(Url, Vec<(String, String)>)> {
+    if !html.contains("SAMLRequest")
+        && !html.contains("SAMLResponse")
+        && !html.contains("shib_idp_ls_supported")
+    {
+        return None;
+    }
+    let doc = scraper::Html::parse_document(html);
+    let form_sel = scraper::Selector::parse("form").ok()?;
+    let input_sel = scraper::Selector::parse("input").ok()?;
+    for form in doc.select(&form_sel) {
+        let mut pairs = Vec::new();
+        let mut has_target = false;
+        for inp in form.select(&input_sel) {
+            if let Some(name) = inp.value().attr("name") {
+                let val = inp.value().attr("value").unwrap_or("").to_owned();
+                if ((name == "SAMLRequest" || name == "SAMLResponse") && !val.is_empty())
+                    || name == "shib_idp_ls_supported"
+                {
+                    has_target = true;
+                }
+                pairs.push((name.to_owned(), val));
+            }
+        }
+        if has_target {
+            let action_raw = form.value().attr("action").unwrap_or("").trim();
+            if action_raw.is_empty() {
+                continue;
+            }
+            let action_url = Url::parse(action_raw)
+                .or_else(|_| base_url.join(action_raw))
+                .ok()?;
+            return Some((action_url, pairs));
+        }
+    }
+    None
+}
+
+/// Parses an authenticated user JWT from `/tsinghuasearch/primo/samlTicket` or
+/// `/tsinghuasearch/primo/pds_handle` (`{"code":200,"data":{"returnflag":true,"jwt":"..."}}`).
+pub fn parse_user_auth_jwt(body: &str) -> Result<String, DiscoverLibError> {
+    let data = parse_envelope_data(body)?;
+    if let Some(raw) = data.as_str() {
+        let cleaned = raw.trim().trim_matches('"').trim();
+        if is_compact_jwt(cleaned) {
+            return Ok(cleaned.to_owned());
+        }
+    }
+    let obj = data.as_object().ok_or_else(|| {
+        DiscoverLibError::Parse("user auth payload data is not an object".to_owned())
+    })?;
+    if obj
+        .get("returnflag")
+        .and_then(Value::as_bool)
+        .is_some_and(|ok| !ok)
+    {
+        return Err(DiscoverLibError::SessionExpired);
+    }
+    let jwt = str_field(obj, "jwt")
+        .or_else(|| str_field(obj, "primoExploreJwt"))
+        .or_else(|| str_field(obj, "token"))
+        .ok_or(DiscoverLibError::SessionExpired)?;
+    let cleaned = jwt.trim().trim_matches('"').trim();
+    if !is_compact_jwt(cleaned) {
+        return Err(DiscoverLibError::Parse(
+            "user auth payload jwt is not a compact three-segment JWT".to_owned(),
+        ));
+    }
+    Ok(cleaned.to_owned())
 }
 
 fn looks_like_discover_login_url(url: &Url) -> bool {
@@ -2030,5 +2523,84 @@ mod tests {
             extract_primo_jwt_from_cookies(transport.cookie_jar(), &base).as_deref(),
             Some(sample_jwt)
         );
+    }
+
+    #[test]
+    fn extracts_saml_ticket_and_pds_handle_from_transition_url() {
+        let transition = Url::parse(
+            "https://discover.lib.tsinghua.edu.cn/transition?targetUrl=https%3A%2F%2Fdiscover.lib.tsinghua.edu.cn%2Ftsinghua%2F&ticket=ST-123456-abcdef",
+        )
+        .unwrap();
+        assert_eq!(
+            extract_saml_ticket_from_url(&transition).as_deref(),
+            Some("ST-123456-abcdef")
+        );
+
+        let non_transition = Url::parse(
+            "https://discover.lib.tsinghua.edu.cn/other?ticket=ST-999",
+        )
+        .unwrap();
+        assert_eq!(extract_saml_ticket_from_url(&non_transition), None);
+
+        let pds_url = Url::parse(
+            "https://discover.lib.tsinghua.edu.cn/transition?pds_handle=PDS-HANDLE-42",
+        )
+        .unwrap();
+        assert_eq!(
+            extract_pds_handle_from_url(&pds_url).as_deref(),
+            Some("PDS-HANDLE-42")
+        );
+    }
+
+    #[test]
+    fn extracts_saml_post_form_with_html_entities_and_shib_ls() {
+        let base = Url::parse("https://discover.lib.tsinghua.edu.cn/samlsp/user.html").unwrap();
+        let saml_req_html = r#"
+            <html><body onload="document.forms[0].submit()">
+            <form action="https&#x3a;&#x2f;&#x2f;idp.tsinghua.edu.cn&#x2f;idp&#x2f;profile&#x2f;SAML2&#x2f;POST&#x2f;SSO" method="post">
+                <input type="hidden" name="SAMLRequest" value="PD94bWw=" />
+            </form></body></html>
+        "#;
+        let (action, pairs) =
+            extract_saml_post_form(&base, saml_req_html).expect("SAMLRequest form should parse");
+        assert_eq!(
+            action.as_str(),
+            "https://idp.tsinghua.edu.cn/idp/profile/SAML2/POST/SSO"
+        );
+        assert_eq!(pairs, vec![("SAMLRequest".to_owned(), "PD94bWw=".to_owned())]);
+
+        let idp_base =
+            Url::parse("https://idp.tsinghua.edu.cn/idp/profile/SAML2/POST/SSO?execution=e1s1")
+                .unwrap();
+        let shib_ls_html = r#"
+            <html><body>
+            <form action="/idp/profile/SAML2/POST/SSO?execution=e1s1" method="post">
+                <input type="hidden" name="shib_idp_ls_supported" value="" />
+                <input type="hidden" name="_eventId_proceed" value="" />
+            </form></body></html>
+        "#;
+        let (ls_action, ls_pairs) =
+            extract_saml_post_form(&idp_base, shib_ls_html).expect("Shib LS form should parse");
+        assert_eq!(
+            ls_action.as_str(),
+            "https://idp.tsinghua.edu.cn/idp/profile/SAML2/POST/SSO?execution=e1s1"
+        );
+        assert_eq!(ls_pairs.len(), 2);
+    }
+
+    #[test]
+    fn parses_user_auth_jwt_from_saml_ticket_envelope() {
+        let sample_jwt = "eyJhbGciOiJIUzI1NiJ9.eyJ1c2VyIjoiMjAyNDAwMDAwMSJ9.c2lnbmF0dXJlMTIz";
+        let ok_body = format!(
+            r#"{{"code":200,"msg":"请求成功","data":{{"returnflag":true,"jwt":"{sample_jwt}","nickname":"Tester"}}}}"#
+        );
+        assert_eq!(
+            parse_user_auth_jwt(&ok_body).expect("user auth jwt should parse"),
+            sample_jwt
+        );
+
+        let failed_body =
+            r#"{"code":200,"msg":"ok","data":{"returnflag":false,"message":"invalid ticket"}}"#;
+        assert!(parse_user_auth_jwt(failed_body).unwrap_err().is_session_expired());
     }
 }

@@ -9350,6 +9350,29 @@ impl ClientHandle {
         serialize_sdk_json("sports", &value)
     }
 
+    /// Reads live sports venue `(scene_uuid, site_uuid, site_type)` samples as JSON.
+    pub async fn sports_venue_scene_samples_json(
+        &mut self,
+        date: String,
+    ) -> Result<String, SdkErrorDto> {
+        let triples = self
+            .inner
+            .sports()
+            .read_venue_scene_samples(&date)
+            .await?;
+        let items: Vec<serde_json::Value> = triples
+            .into_iter()
+            .map(|(scene_uuid, site_uuid, site_type)| {
+                serde_json::json!({
+                    "scene_uuid": scene_uuid,
+                    "site_uuid": site_uuid,
+                    "site_type": site_type,
+                })
+            })
+            .collect();
+        serialize_sdk_json("sports", &items)
+    }
+
     /// Submits a sports venue reservation via the new venue API.
     #[allow(clippy::too_many_arguments)]
     pub async fn sports_venue_add_reserve(

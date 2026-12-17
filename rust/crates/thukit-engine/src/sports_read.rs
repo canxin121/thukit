@@ -1919,6 +1919,12 @@ pub struct VenueHistoryRecord {
     pub title: String,
     pub resv_time: String,
     pub status: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scene_uuid: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub site_uuid: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub site_type: Option<String>,
 }
 
 
@@ -1933,13 +1939,7 @@ fn collect_venue_scene_page_samples(
     if samples.len() >= max_total {
         return;
     }
-    let items_opt = page_json.get("data").and_then(|d| {
-        d.as_array()
-            .or_else(|| d.get("records").and_then(|v| v.as_array()))
-            .or_else(|| d.get("rows").and_then(|v| v.as_array()))
-            .or_else(|| d.get("list").and_then(|v| v.as_array()))
-    });
-    let Some(items) = items_opt else {
+    let Some(items) = extract_venue_data_items(page_json) else {
         return;
     };
     let mut added_for_scene = 0usize;
@@ -1974,6 +1974,9 @@ fn collect_venue_scene_page_samples(
 impl SportsAdapter {
     /// Discovers `(scene_uuid, site_uuid, site_type)` tuples from `/api/site/scene/list`
     /// and `/api/reserve/current/page` for period-availability queries.
+    ///
+    /// If `date` yields no sites (e.g. late evening after today's venues close), falls back
+    /// to `date + 1 day` when `date` is a valid `YYYY-MM-DD` date.
     pub async fn read_venue_scene_samples(
         &self,
         date: &str,
@@ -1991,43 +1994,55 @@ impl SportsAdapter {
         const MAX_SITES_PER_SCENE: usize = 2;
         const MAX_TOTAL_SAMPLES: usize = 16;
 
+        let mut candidate_dates = vec![date.to_owned()];
+        if let Ok(parsed) = chrono::NaiveDate::parse_from_str(date.trim(), "%Y-%m-%d") {
+            if let Some(next_day) = parsed.succ_opt() {
+                candidate_dates.push(next_day.format("%Y-%m-%d").to_string());
+            }
+        }
+
         let mut samples = Vec::new();
-        for scene in scenes.iter().take(MAX_SCENES) {
-            if samples.len() >= MAX_TOTAL_SAMPLES {
+        for query_date in &candidate_dates {
+            for scene in scenes.iter().take(MAX_SCENES) {
+                if samples.len() >= MAX_TOTAL_SAMPLES {
+                    break;
+                }
+                let scene_uuid = scene
+                    .get("sceneUuid")
+                    .or_else(|| scene.get("uuid"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default();
+                if scene_uuid.is_empty() {
+                    continue;
+                }
+                let default_site_type = scene
+                    .get("relatedType")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("DEV");
+                let payload = serde_json::json!({
+                    "sceneUuid": scene_uuid,
+                    "reserveDate": query_date,
+                    "pageSize": 5,
+                    "pageNum": 1,
+                    "resvKind": "CURRENT_RESERVE",
+                });
+                if let Ok(page_json) = self
+                    .venue_api_post("/api/reserve/current/page", token, &payload)
+                    .await
+                {
+                    collect_venue_scene_page_samples(
+                        scene_uuid,
+                        default_site_type,
+                        &page_json,
+                        MAX_SITES_PER_SCENE,
+                        MAX_TOTAL_SAMPLES,
+                        &mut samples,
+                    );
+                }
+            }
+            if !samples.is_empty() {
                 break;
-            }
-            let scene_uuid = scene
-                .get("sceneUuid")
-                .or_else(|| scene.get("uuid"))
-                .and_then(|v| v.as_str())
-                .unwrap_or_default();
-            if scene_uuid.is_empty() {
-                continue;
-            }
-            let default_site_type = scene
-                .get("relatedType")
-                .and_then(|v| v.as_str())
-                .filter(|s| !s.is_empty())
-                .unwrap_or("DEV");
-            let payload = serde_json::json!({
-                "sceneUuid": scene_uuid,
-                "reserveDate": date,
-                "pageSize": 5,
-                "pageNum": 1,
-                "resvKind": "CURRENT_RESERVE",
-            });
-            if let Ok(page_json) = self
-                .venue_api_post("/api/reserve/current/page", token, &payload)
-                .await
-            {
-                collect_venue_scene_page_samples(
-                    scene_uuid,
-                    default_site_type,
-                    &page_json,
-                    MAX_SITES_PER_SCENE,
-                    MAX_TOTAL_SAMPLES,
-                    &mut samples,
-                );
             }
         }
         Ok(samples)
@@ -2427,6 +2442,32 @@ pub(crate) fn parse_venue_history_json(json: &serde_json::Value) -> Vec<VenueHis
             .or_else(|| item.get("resvStatus"))
             .map(|v| v.as_str().map(str::to_owned).unwrap_or_else(|| v.to_string()))
             .unwrap_or_default();
+        let first_site = item
+            .get("siteVoList")
+            .and_then(|v| v.as_array())
+            .and_then(|arr| arr.first());
+        let scene_uuid = item
+            .get("sceneUuid")
+            .or_else(|| first_site.and_then(|s| s.get("sceneUuid")))
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
+        let site_uuid = item
+            .get("siteUuid")
+            .or_else(|| first_site.and_then(|s| s.get("siteUuid").or_else(|| s.get("uuid"))))
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
+        let site_type = item
+            .get("siteType")
+            .or_else(|| first_site.and_then(|s| s.get("siteType")))
+            .or_else(|| item.get("relatedType"))
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
         out.push(VenueHistoryRecord {
             resv_uuid: item
                 .get("resvUuid")
@@ -2447,6 +2488,9 @@ pub(crate) fn parse_venue_history_json(json: &serde_json::Value) -> Vec<VenueHis
                 .to_owned(),
             resv_time: extract_venue_history_time(item),
             status,
+            scene_uuid,
+            site_uuid,
+            site_type,
         });
     }
     out
@@ -3227,5 +3271,30 @@ mod venue_page_parser_tests {
         });
         collect_venue_scene_page_samples("scene-9", "DEV", &extra_json, 2, 16, &mut samples);
         assert_eq!(samples.len(), 16);
+    }
+
+    #[test]
+    fn parses_venue_history_scene_site_identifiers() {
+        let hist_json = serde_json::json!({
+            "code": 0,
+            "data": {
+                "records": [
+                    {
+                        "resvUuid": "h-ids-1",
+                        "sceneUuid": "scene-abc",
+                        "sceneName": "综合体育馆羽毛球场",
+                        "siteVoList": [
+                            { "siteUuid": "site-xyz", "siteName": "2号场", "siteType": "SITE" }
+                        ],
+                        "resvStatusName": "已完成"
+                    }
+                ]
+            }
+        });
+        let hist = parse_venue_history_json(&hist_json);
+        assert_eq!(hist.len(), 1);
+        assert_eq!(hist[0].scene_uuid.as_deref(), Some("scene-abc"));
+        assert_eq!(hist[0].site_uuid.as_deref(), Some("site-xyz"));
+        assert_eq!(hist[0].site_type.as_deref(), Some("SITE"));
     }
 }

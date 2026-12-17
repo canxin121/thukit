@@ -2797,8 +2797,12 @@ impl CampusRuntime {
     pub async fn load_medical_insurance_info(
         &mut self,
     ) -> Result<crate::bank_read::MedicalInsuranceInfo, String> {
-        let (transport, base) = self.ensure_finance_query_transport().await?;
-        let url = Self::rewrite_finance_url(base.as_ref(), crate::bank_read::MEDICAL_INSURANCE_INFO_URL);
+        let base_url = self.ensure_zhjw_base_url().await?;
+        let transport = self.identity.transport().clone();
+        let url = base_url
+            .join("ylbxcicmain.do")
+            .map(|u| u.to_string())
+            .unwrap_or_else(|_| crate::bank_read::MEDICAL_INSURANCE_INFO_URL.to_owned());
         crate::bank_read::fetch_medical_insurance_info_from_url(&transport, &url)
             .await
             .map_err(|err| self.record_error(format!("medical insurance info: {err}")))

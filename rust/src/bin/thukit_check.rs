@@ -2792,6 +2792,21 @@ async fn sdk_smoke_sports_finance_life_public(
                 .unwrap_or_else(|| "1".to_owned());
             Some((scene, site, site_type))
         });
+    let sports_scene_pair = match sports_scene_pair {
+        Some(pair) => Some(pair),
+        None => handle
+            .sports_venue_scene_samples_json(today.to_owned())
+            .await
+            .ok()
+            .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+            .and_then(|v| {
+                let scene = extract_first_str_in_array_or_nested(&v, &["scene_uuid", "sceneUuid"])?;
+                let site = extract_first_str_in_array_or_nested(&v, &["site_uuid", "siteUuid"])?;
+                let site_type = extract_first_str_in_array_or_nested(&v, &["site_type", "siteType"])
+                    .unwrap_or_else(|| "SITE".to_owned());
+                Some((scene, site, site_type))
+            }),
+    };
     if let Some((scene_uuid, site_uuid, site_type)) = sports_scene_pair {
         runner.record(
             "sports_venue_period_availability_json",
@@ -3861,10 +3876,24 @@ async fn sdk_smoke_info_portal_part2_events_apps(
         Ok(raw) => match parse_safe_json(&raw) {
             Ok(v) => {
                 first_event_id = extract_first_str_in_array_or_nested(&v, &["id", "hdrc_id", "event_id"]);
-                if let Some(arr) = v.as_array().or_else(|| v.get("items").and_then(|x| x.as_array())) {
-                    if let Some(first_ev) = arr.first() {
-                        first_event_json = serde_json::to_string(first_ev).ok();
-                    }
+                if let Some(first_ev) = v
+                    .get("groups")
+                    .and_then(|g| g.as_array())
+                    .and_then(|groups| {
+                        groups.iter().find_map(|g| {
+                            g.get("events")
+                                .and_then(|e| e.as_array())
+                                .and_then(|arr| arr.first())
+                        })
+                    })
+                    .or_else(|| {
+                        v.as_array()
+                            .or_else(|| v.get("items").and_then(|x| x.as_array()))
+                            .or_else(|| v.get("events").and_then(|x| x.as_array()))
+                            .and_then(|arr| arr.first())
+                    })
+                {
+                    first_event_json = serde_json::to_string(first_ev).ok();
                 }
                 samples.event_id = first_event_id.clone();
                 samples.event_json = first_event_json.clone();
@@ -3996,6 +4025,11 @@ async fn sdk_smoke_info_portal_part2_events_apps(
             Ok(raw) => match parse_safe_json(&raw) {
                 Ok(v) => {
                     first_event_wjid = extract_first_str_in_array_or_nested(&v, &["wjid", "file_id"]);
+                    if first_event_json.is_none() {
+                        if let Some(ev) = v.get("event") {
+                            first_event_json = serde_json::to_string(ev).ok();
+                        }
+                    }
                     runner.record("info_event_detail_json", SmokeOutcome::Pass(json_summary(&v)));
                 }
                 Err(e) => runner.record("info_event_detail_json", SmokeOutcome::Fail(e)),
@@ -4919,6 +4953,21 @@ async fn sdk_smoke_safe_writes_warmup(
         }
     }
     if samples.xxid.is_none() {
+        let mut lmid = "1".to_owned();
+        if let Ok(raw) = handle.student_news_channels_json().await {
+            if let Ok(v) = parse_safe_json(&raw) {
+                if let Some(found) = extract_first_str_in_array_or_nested(&v, &["lmid", "id", "code"]) {
+                    lmid = found;
+                }
+            }
+        }
+        if let Ok(raw) = handle.info_home_news_json(lmid).await {
+            if let Ok(v) = parse_safe_json(&raw) {
+                samples.xxid = extract_first_str_in_array_or_nested(&v, &["xxid", "id"]);
+            }
+        }
+    }
+    if samples.xxid.is_none() {
         if let Ok(raw) = handle.campus_headlines_json().await {
             if let Ok(v) = parse_safe_json(&raw) {
                 samples.xxid = extract_first_str_in_array_or_nested(&v, &["xxid", "id"]);
@@ -5471,34 +5520,72 @@ async fn sdk_smoke_safe_writes_portal_and_learn(
         runner.check("info_set_portal_language", final_res);
     }
 
-    // 11. Learn announcement favorite & mark read (requires raw announcement_id; LearnAnnouncementDto omits it)
-    if let Some(ann_id) = std::env::var("THUKIT_SDK_SMOKE_LEARN_ANN_ID")
-        .ok()
-        .map(|s| s.trim().to_owned())
-        .filter(|s| !s.is_empty())
-    {
+    // 11. Learn announcement favorite & mark read (auto-discovered via LearnAnnouncementDto)
+    let mut auto_ann: Option<(String, String, bool)> = None;
+    if let Ok(env_ann) = std::env::var("THUKIT_SDK_SMOKE_LEARN_ANN_ID") {
+        let trimmed = env_ann.trim().to_owned();
+        if !trimmed.is_empty() {
+            let env_course = std::env::var("THUKIT_SDK_SMOKE_LEARN_COURSE_ID")
+                .ok()
+                .map(|s| s.trim().to_owned())
+                .unwrap_or_default();
+            auto_ann = Some((env_course, trimmed, false));
+        }
+    }
+    if auto_ann.is_none() {
+        if let Ok(courses) = handle.learn_courses().await {
+            let mut fallback_ann: Option<(String, String, bool)> = None;
+            for course in &courses.data.courses {
+                if let Ok(anns) = handle
+                    .learn_announcements(course.reference_id.clone())
+                    .await
+                {
+                    for ann in &anns.data.items {
+                        if !ann.announcement_id.trim().is_empty() && !ann.course_id.trim().is_empty() {
+                            let candidate = (
+                                ann.course_id.clone(),
+                                ann.announcement_id.clone(),
+                                ann.favorited.unwrap_or(false),
+                            );
+                            if ann.read.unwrap_or(false) {
+                                auto_ann = Some(candidate);
+                                break;
+                            }
+                            if fallback_ann.is_none() {
+                                fallback_ann = Some(candidate);
+                            }
+                        }
+                    }
+                }
+                if auto_ann.is_some() {
+                    break;
+                }
+            }
+            if auto_ann.is_none() {
+                auto_ann = fallback_ann;
+            }
+        }
+    }
+    if let Some((course_id, ann_id, orig_starred)) = auto_ann {
+        let next_starred = !orig_starred;
         let step: Result<String, String> = async {
-            let after_true = handle
-                .learn_set_announcement_favorite(ann_id.clone(), true)
+            let after_toggle = handle
+                .learn_set_announcement_favorite(ann_id.clone(), next_starred)
                 .await
-                .map_err(|e| format!("set_true: {e}"))?;
-            let after_false = handle
-                .learn_set_announcement_favorite(ann_id.clone(), false)
+                .map_err(|e| format!("toggle: {e}"))?;
+            let after_restore = handle
+                .learn_set_announcement_favorite(ann_id.clone(), orig_starred)
                 .await
-                .map_err(|e| format!("restore_false: {e}"))?;
-            Ok(format!("set_true={after_true}, restore_false={after_false}"))
+                .map_err(|e| format!("restore: {e}"))?;
+            Ok(format!("toggled={after_toggle}, restored={after_restore}"))
         }
         .await;
         if step.is_err() {
-            let _ = handle.learn_set_announcement_favorite(ann_id.clone(), false).await;
+            let _ = handle.learn_set_announcement_favorite(ann_id.clone(), orig_starred).await;
         }
         runner.check("learn_set_announcement_favorite", step);
 
-        if let Some(course_id) = std::env::var("THUKIT_SDK_SMOKE_LEARN_COURSE_ID")
-            .ok()
-            .map(|s| s.trim().to_owned())
-            .filter(|s| !s.is_empty())
-        {
+        if !course_id.is_empty() {
             let read_res = handle
                 .learn_mark_announcement_read(course_id, ann_id)
                 .await
@@ -5506,20 +5593,11 @@ async fn sdk_smoke_safe_writes_portal_and_learn(
                 .map(|r| format!("course={}, ann={}", r.course_id, r.announcement_id));
             runner.check("learn_mark_announcement_read", read_res);
         } else {
-            runner.skip(
-                "learn_mark_announcement_read",
-                "set THUKIT_SDK_SMOKE_LEARN_COURSE_ID to run",
-            );
+            runner.skip("learn_mark_announcement_read", "no_learn_course_id");
         }
     } else {
-        runner.skip(
-            "learn_set_announcement_favorite",
-            "learn_announcements_dto_omits_announcement_id(set THUKIT_SDK_SMOKE_LEARN_ANN_ID to run)",
-        );
-        runner.skip(
-            "learn_mark_announcement_read",
-            "learn_announcements_dto_omits_announcement_id(set THUKIT_SDK_SMOKE_LEARN_ANN_ID and THUKIT_SDK_SMOKE_LEARN_COURSE_ID to run)",
-        );
+        runner.skip("learn_set_announcement_favorite", "no_learn_announcement_sample");
+        runner.skip("learn_mark_announcement_read", "no_learn_announcement_sample");
     }
 
     // 11b. INFO benign search history telemetry (tolerates staff-only restriction)
@@ -6671,6 +6749,28 @@ async fn sdk_smoke_safe_writes_reservations(
                                 let triple = (scene, site, stype);
                                 if seen_triples.insert(triple.clone()) {
                                     scene_triples.push(triple);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if scene_triples.is_empty() {
+                let sample_day = target_days.first().cloned().unwrap_or_else(|| now.date_naive().format("%Y-%m-%d").to_string());
+                if let Ok(raw) = handle.sports_venue_scene_samples_json(sample_day).await {
+                    if let Ok(v) = parse_safe_json(&raw) {
+                        if let Some(items) = v.as_array() {
+                            for item in items {
+                                if let (Some(scene), Some(site)) = (
+                                    extract_str_from_val(item, &["scene_uuid", "sceneUuid"]),
+                                    extract_str_from_val(item, &["site_uuid", "siteUuid"]),
+                                ) {
+                                    let stype = extract_str_from_val(item, &["site_type", "siteType"])
+                                        .unwrap_or_else(|| "SITE".to_owned());
+                                    let triple = (scene, site, stype);
+                                    if seen_triples.insert(triple.clone()) {
+                                        scene_triples.push(triple);
+                                    }
                                 }
                             }
                         }

@@ -58,6 +58,13 @@ class SelfServiceDeviceReference {
   const SelfServiceDeviceReference._(this._id);
 
   final String _id;
+
+  @override
+  bool operator ==(Object other) =>
+      other is SelfServiceDeviceReference && other._id == _id;
+
+  @override
+  int get hashCode => _id.hashCode;
 }
 
 /// A currently online SelfService device.

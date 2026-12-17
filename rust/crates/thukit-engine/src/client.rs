@@ -1700,6 +1700,22 @@ impl SportsClient<'_> {
             .map_err(crate::client_extra::map_sports_read_error)
     }
 
+    /// Reads live sports-venue v2 `(scene_uuid, site_uuid, site_type)` samples for `date`.
+    pub async fn read_venue_scene_samples(
+        &mut self,
+        date: &str,
+    ) -> Result<Vec<(String, String, String)>, Error> {
+        self.runtime.ensure_sports_venue_ready().await?;
+        let adapter = self
+            .runtime
+            .sports_adapter()
+            .ok_or_else(|| Error::new(Service::Sports, ErrorCode::SessionRequired))?;
+        adapter
+            .read_venue_scene_samples(date)
+            .await
+            .map_err(crate::client_extra::map_sports_read_error)
+    }
+
     /// Submits a one-shot sports-venue v2 reservation
     /// (`POST /api/reserve/addReserve`).
     pub async fn venue_add_reserve(
