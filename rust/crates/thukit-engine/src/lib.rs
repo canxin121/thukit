@@ -15,6 +15,7 @@ mod frb_generated;
 pub mod api;
 pub mod assessment_read;
 pub mod auth;
+pub mod auth_client;
 pub mod bank_read;
 pub mod cache;
 pub mod calendar_api;

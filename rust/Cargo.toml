@@ -77,4 +77,3 @@ terminal-check = [
 test = false
 name = "thukit-check"
 path = "src/bin/thukit_check.rs"
-required-features = ["terminal-check"]

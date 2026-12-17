@@ -255,9 +255,6 @@ use lifecycle::RecoveryLifecycle;
 #[path = "runtime_reference_recovery.rs"]
 mod reference_recovery;
 
-#[cfg(feature = "terminal-check")]
-#[path = "cli_validation.rs"]
-pub mod cli_validation;
 /// The bridge uses this value to request a live semester lookup after Learn
 /// authentication. It is a mode, never a guessed production semester ID.
 pub(crate) const AUTO_SEMESTER: &str = "auto";

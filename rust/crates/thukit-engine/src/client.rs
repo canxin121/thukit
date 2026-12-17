@@ -26,7 +26,7 @@ use crate::{
         thos::{ThosPhaseStepsDto, ThosServicesDto, ThosTaskListDto},
     },
     assessment_read::{
-        AssessmentAnswers, AssessmentFormView, AssessmentItem, AssessmentList, AssessmentRef,
+        AssessmentFormView, AssessmentItem, AssessmentList, AssessmentRef,
     },
     auth::{
         AccountAuthState, AccountAuthStatus, AuthDomain, AuthStatus, SecondFactorMethod,
@@ -122,11 +122,10 @@ pub enum CredentialStoragePolicy {
 impl fmt::Debug for CredentialStoragePolicy {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::MemoryOnly => formatter.write_str("MemoryOnly"),
-            Self::JsonDirectory { root, namespace } => formatter
-                .debug_tuple("JsonDirectory")
-                .field(root)
-                .field(namespace)
+            Self::MemoryOnly => formatter.write_str("CredentialStoragePolicy::MemoryOnly"),
+            Self::JsonDirectory { .. } => formatter
+                .debug_struct("CredentialStoragePolicy::JsonDirectory")
+                .field("configured", &true)
                 .finish(),
         }
     }
@@ -313,6 +312,7 @@ pub struct Client {
 /// cookies and is therefore authentication material.
 /// Remembered credentials use the separately configured
 /// CredentialStoragePolicy and are never stored in the session snapshot.
+#[derive(Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum IdentitySessionStoragePolicy {
     /// Keep Identity and service cookies only in memory.
@@ -968,6 +968,11 @@ impl Client {
 
     /// Borrows an account-bound daily overview from the shared Rust runtime.
     /// Cache-only reads never create a service session or send a request.
+    /// Borrows authentication state and account-specific login flows.
+    pub fn auth(&mut self) -> crate::auth_client::AuthClient<'_> {
+        crate::auth_client::AuthClient::new(self)
+    }
+
     pub fn overview(&mut self) -> OverviewClient<'_> {
         OverviewClient {
             runtime: &mut self.runtime,
@@ -1623,21 +1628,6 @@ impl SportsClient<'_> {
         Ok(())
     }
 
-    /// Updates the account's registered sports-venue contact phone number.
-    ///
-    /// The phone number must be a valid mainland China mobile number. Because
-    /// the legacy sports backend discards the response body on this route, a
-    /// non-login response is reported as [`ErrorCode::OutcomeUnconfirmed`] and
-    /// is never automatically replayed.
-    pub async fn update_phone(&mut self, phone: &str) -> Result<(), Error> {
-        self.runtime.clear_sports_failure_code();
-        self.runtime
-            .update_sports_phone(phone.to_owned())
-            .await
-            .map_err(|_| sports_failure(self.runtime))?;
-        Ok(())
-    }
-
     /// Reads sports-venue v2 (`/venue/site`) period availability
     /// (`/api/reserve/current/period`).
     #[allow(clippy::too_many_arguments)]
@@ -2056,21 +2046,6 @@ impl AssessmentClient<'_> {
             .await
             .map(|dto| crate::api::runtime::form_view_from_dto(dto))
             .map_err(|_| assessment_failure(self.runtime))
-    }
-
-    /// Stores one filled-in questionnaire.
-    ///
-    /// This is a one-shot write.  It is dispatched exactly once: an answer the
-    /// service did not confirm is reported as
-    /// [`ErrorCode::OutcomeUnconfirmed`] and is never replayed, and a second
-    /// submission of the same row is refused until a fresh list read replaces
-    /// the list generation it belongs to.
-    pub async fn submit(&mut self, answers: &AssessmentAnswers) -> Result<(), Error> {
-        self.runtime
-            .submit_assessment_form(answers)
-            .await
-            .map_err(|_| assessment_failure(self.runtime))?;
-        Ok(())
     }
 
     /// Reads historical completed teaching evaluations (`历史评估查询`).
@@ -2596,40 +2571,6 @@ impl ElectricityClient<'_> {
         })?;
         Ok(ReadResult::new(value, metadata))
     }
-
-    /// Replaces the dormitory service account's own password.
-    ///
-    /// The dormitory application is the one these electricity reads already
-    /// reach, so this uses that proven session rather than establishing a second
-    /// one; a caller with no proven session is refused instead of being handed
-    /// another authentication path.
-    ///
-    /// The password is validated here, then held in a value that zeroizes on drop
-    /// and is copied into exactly one request body.  It never becomes a result
-    /// field, a log field or a recorded failure code, and it is not kept after the
-    /// call.
-    ///
-    /// The reset is dispatched **exactly once**, and the two answers a caller can
-    /// act on are deliberately distinct:
-    ///
-    /// * the service's answer carried affirmative acceptance — the call succeeds;
-    /// * the answer could not be read, or the request left without one —
-    ///   [`ErrorCode::OutcomeUnconfirmed`].
-    ///
-    /// The second case is this route's ordinary outcome: the service's own client
-    /// discards the reply, so an unreadable answer is expected.  It is **never**
-    /// resolved by calling this again.  A caller in that position signs in with
-    /// the new password to learn whether the change took effect.
-    pub async fn reset_home_password(&mut self, new_password: &str) -> Result<(), Error> {
-        let password = crate::dorm_password_write::DormPassword::new(new_password)
-            .map_err(|_| Error::new(Service::Dorm, ErrorCode::InvalidInput))?;
-        self.runtime.clear_dorm_password_failure_code();
-        self.runtime
-            .apply_dorm_password_reset(password)
-            .await
-            .map_err(|_| dorm_password_failure(self.runtime))?;
-        Ok(())
-    }
 }
 
 fn campus_card_failure(runtime: &CampusRuntime) -> Error {
@@ -2667,50 +2608,6 @@ fn electricity_failure(runtime: &CampusRuntime) -> Error {
         AccountAuthState::Authenticated => ErrorCode::ServiceUnavailable,
     };
     Error::new(Service::Electricity, code)
-}
-
-/// Maps a dormitory password reset's own recorded failure code onto a public
-/// error code.
-///
-/// The distinction that matters is between a session that is gone — nothing was
-/// applied and the caller can sign in again — and an answer this Runtime could not
-/// read, which means the change may already be in effect.  Collapsing the two
-/// would tell a caller whose password is already changed to try again, which is
-/// exactly the replay this route must never get.
-fn dorm_password_error_code(diagnostic: &str) -> ErrorCode {
-    match diagnostic {
-        // Dispatched once with no readable answer: the change may already be in
-        // effect, so the outcome is unknown rather than failed.
-        "dorm_write_unconfirmed" => ErrorCode::OutcomeUnconfirmed,
-        "dorm_write_session_expired" => ErrorCode::SessionExpired,
-        "dorm_write_request" => ErrorCode::InvalidInput,
-        "dorm_config" => ErrorCode::Unsupported,
-        "dorm_network" => ErrorCode::NetworkUnavailable,
-        "dorm_write_form_missing"
-        | "dorm_write_template"
-        | "dorm_write_form_unreadable"
-        | "dorm_origin"
-        | "dorm_path"
-        | "dorm_content_type"
-        | "dorm_http" => ErrorCode::InvalidResponse,
-        _ => ErrorCode::ServiceUnavailable,
-    }
-}
-
-fn dorm_password_failure(runtime: &CampusRuntime) -> Error {
-    if let Some(code) = runtime.last_dorm_password_failure_code() {
-        return Error::new(Service::Dorm, dorm_password_error_code(code));
-    }
-    let code = match runtime.auth_status().identity().state() {
-        AccountAuthState::SignedOut | AccountAuthState::RestoredUnverified => {
-            ErrorCode::SessionRequired
-        }
-        AccountAuthState::Expired => ErrorCode::SessionExpired,
-        AccountAuthState::NeedsInteraction => ErrorCode::InteractionRequired,
-        AccountAuthState::Authenticating => ErrorCode::InteractionInProgress,
-        AccountAuthState::Authenticated => ErrorCode::ServiceUnavailable,
-    };
-    Error::new(Service::Dorm, code)
 }
 
 fn physical_exam_failure(runtime: &CampusRuntime) -> Error {
@@ -3510,42 +3407,6 @@ impl LibraryClient<'_> {
             *self.floor_generation,
             *self.section_generation,
         )
-    }
-
-    /// Turns on or off the power socket of one seat of a live availability
-    /// result.
-    ///
-    /// The seat must be one of this client's own latest availability result for
-    /// that window's section, which is the same proof [`Self::reserve`] uses; the
-    /// Runtime re-checks the seat against the inventory it read. The socket
-    /// service is a separate host from the seat inventory, so this write is the
-    /// one library mutation that does not carry the library's own booking token.
-    ///
-    /// The request is dispatched at most once. An outcome the service does not
-    /// confirm is reported as [`ErrorCode::OutcomeUnconfirmed`] and is never
-    /// resolved by sending it again, so the caller learns the socket's state by
-    /// reading [`Self::sockets`] again — which is exactly why the seat reference
-    /// is **not** spent here: the socket read is keyed by that same reference, and
-    /// consuming it would make the recovery path unreachable.
-    pub async fn set_socket_state(
-        &mut self,
-        availability: &LibraryAvailability,
-        seat: &SeatRef,
-        is_available: bool,
-    ) -> Result<(), Error> {
-        if !self.section_is_current(&availability.section)
-            || !seat.belongs_to(&availability.section)
-        {
-            return Err(Error::new(Service::Library, ErrorCode::ContextMismatch));
-        }
-        let section_id = availability.section.id;
-        let seat_id = seat.id;
-        self.runtime.clear_library_failure_code();
-        self.runtime
-            .set_library_socket_state(section_id, seat_id, is_available)
-            .await
-            .map_err(|_| library_failure(self.runtime))?;
-        Ok(())
     }
 }
 
@@ -5350,30 +5211,6 @@ impl LearnClient<'_> {
             .map_err(crate::client_extra::map_learn_write_error)
     }
 
-    /// Creates a new discussion topic in a Web Learning course.
-    pub async fn create_discussion_post(
-        &mut self,
-        post: &crate::learn_write::LearnCreateDiscussionRequest,
-    ) -> Result<crate::learn_write::LearnWriteReceipt, Error> {
-        let (adapter, csrf) = self.resolve_write_context().await?;
-        adapter
-            .create_discussion_post(&csrf, post)
-            .await
-            .map_err(crate::client_extra::map_learn_write_error)
-    }
-
-    /// Replies to an existing Web Learning course discussion topic.
-    pub async fn reply_discussion(
-        &mut self,
-        reply: &crate::learn_write::LearnReplyDiscussionRequest,
-    ) -> Result<crate::learn_write::LearnWriteReceipt, Error> {
-        let (adapter, csrf) = self.resolve_write_context().await?;
-        adapter
-            .reply_discussion(&csrf, reply)
-            .await
-            .map_err(crate::client_extra::map_learn_write_error)
-    }
-
     /// Submits a student homework assignment (text and/or file attachment) to
     /// Web Learning (`learn.tsinghua.edu.cn`).
     ///
@@ -5644,38 +5481,6 @@ impl SelfServiceClient<'_> {
                 })
                 .collect(),
         ))
-    }
-
-    /// Explicitly disconnects one device from the current SelfService account.
-    ///
-    /// The reference must come from this Client's latest `online_devices`
-    /// result. A stale or foreign-client reference is rejected before any
-    /// request is dispatched. An unclear one-shot result is returned as an
-    /// error and is never automatically repeated.
-    pub async fn disconnect_device(&mut self, reference: &DeviceRef) -> Result<(), Error> {
-        if !reference.belongs_to(self.client_id) {
-            return Err(Error::new(Service::SelfService, ErrorCode::ContextMismatch));
-        }
-        require_self_service_session(self.runtime)?;
-        let (generation, index) = reference.selector();
-        if !self
-            .runtime
-            .usereg_device_reference_is_current(generation, index)
-        {
-            return Err(Error::new(Service::SelfService, ErrorCode::ContextMismatch));
-        }
-        self.runtime.clear_usereg_failure_code();
-        self.runtime
-            .disconnect_usereg_device_for_sdk(generation, index)
-            .await
-            .map_err(|_| {
-                usereg_error(
-                    self.runtime,
-                    Service::SelfService,
-                    ErrorCode::OutcomeUnconfirmed,
-                    false,
-                )
-            })
     }
 
     /// Reads the usage and balance table. Values retain the units and text
@@ -7316,18 +7121,6 @@ impl InfoPortalClient<'_> {
     ) -> Result<Vec<crate::info_portal_apps::PortalAppCategoryGroup>, Error> {
         self.runtime
             .load_info_common_apps_by_category(ywlbm)
-            .await
-            .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
-    }
-
-    pub async fn submit_service_hall_feedback(
-        &mut self,
-        sxid: &str,
-        rating: crate::info_service_hall::ServiceHallFeedbackRating,
-        comment: Option<&str>,
-    ) -> Result<(), Error> {
-        self.runtime
-            .submit_info_service_hall_feedback(sxid, rating, comment)
             .await
             .map_err(|_| news_failure(self.runtime, ErrorCode::ServiceUnavailable))
     }

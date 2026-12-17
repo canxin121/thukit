@@ -2268,7 +2268,6 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "thukit_engine",
- "zeroize",
 ]
 
 [[package]]

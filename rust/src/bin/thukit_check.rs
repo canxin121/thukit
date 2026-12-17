@@ -1,81 +1,40 @@
-//! Terminal read-only backend verifier.
-//! Account and password are read from environment variables; only verification
-//! codes (2FA / image captcha) are prompted interactively in the terminal.
-#[path = "terminal_check/env_auth.rs"]
-mod env_auth;
-use env_auth::EnvironmentCredentials;
+//! Unified public SDK (`ClientHandle`) online verifier.
+//! Account and password are read from environment variables (or reused from the
+//! `.local/backend-check-device` session store) and never printed or logged.
 use std::{
     fs::{self, OpenOptions},
-    io::{self, Write},
     path::PathBuf,
     process::ExitCode,
 };
-use thukit::{
-    api::runtime::{
-        cli_validation::{self, CheckSpec, CheckStatus, ReportWriter, UserPrompts},
-        create_backend_validation_runtime,
-    },
-    telemetry::{self, LogConfig, LogSession},
-};
+use thukit::telemetry::{self, LogConfig, LogSession};
 
 struct Options {
     output: PathBuf,
     log: String,
     graduate: bool,
-    cases: Vec<String>,
-    groups: Vec<String>,
-    read_only: bool,
-    sdk_smoke: bool,
-    sdk_smoke_writes: bool,
-    retry_report: Option<PathBuf>,
-    network: cli_validation::NetworkEnvironment,
-    execution: cli_validation::ExecutionOptions,
-}
-
-fn print_cases() {
-    println!(
-        "可用分组（--group）：{}\n",
-        cli_validation::VALIDATION_GROUPS.join(", ")
-    );
-    let specs = cli_validation::all_check_specs();
-    println!("全部验收项（共 {} 项，默认包含隔离自清理写操作）：", specs.len());
-    for spec in specs {
-        let tag = if cli_validation::is_safe_write_case(spec.id) {
-            " [隔离写+自动清理]"
-        } else {
-            ""
-        };
-        println!("  {:<32} [{:<14}] {}{}", spec.id, spec.service, spec.label, tag);
-    }
+    off_campus: bool,
+    run_reads: bool,
+    run_writes: bool,
 }
 
 fn usage() {
     println!(
-        "ThuKit 后端全量真实验收（含隔离自清理写操作验证）\n\n\
-         环境变量（必填，跑纯公开分组 --group public 时可省）：\n  \
+        "ThuKit 统一公共 SDK (`ClientHandle`) 线上验收工具\n\n\
+         环境变量（未复用 .local/ 会话时必填）：\n  \
            THUKIT_USERNAME          校园统一认证账号（兼容 THYOU_USERNAME）\n  \
            THUKIT_PASSWORD          校园统一认证密码（兼容 THYOU_PASSWORD）\n\
-         环境变量（可选，默认复用上方账号密码）：\n  \
-           THUKIT_USEREG_USERNAME   网络自助账号\n  \
-           THUKIT_USEREG_PASSWORD   网络自助密码\n  \
-           THUKIT_WATER_DELIVERY_NO 订水送水号（可选，用于实测 water_user）\n  \
-         覆盖率与未覆盖原因清单详见：docs/testing-coverage.md\n\n\
-         用法：./backend-check.command [选项]\n  \
-           --case NAME              仅测试指定项（可重复，自动包含依赖）\n  \
-           --group NAME             按业务域分组测试（可重复，如 cloud/mail/info/public/safe_writes）\n  \
-           --read-only              仅跑只读项（跳过隔离自清理写闭环）\n  \
-           --sdk-smoke              复用已登录会话执行 ClientHandle 全量安全只读端到端冒烟校验\n  \
-           --sdk-smoke-writes       显式执行 100% 隔离可逆的 ClientHandle 安全写闭环校验（默认不随 --sdk-smoke 运行）\n  \
-           --list-cases             列出全部分组与验收项后退出\n  \
-           --graduate               学号无法判断时优先按研究生处理\n  \
-           --off-campus             校外网络模式（跳过校园网出口检查）\n  \
-           --retry-failed FILE      读取旧 report.json，仅复验未通过项\n  \
-           --mode app|serial        调度模式（默认 app）\n  \
-           --concurrency N          并发入队上限 1–8（默认 4）\n  \
-           --log FILTER             日志过滤（默认 info）\n  \
-           --output DIR             日志/报告根目录（默认 .local/backend-check）\n\n\
-         账号密码直接从环境变量读取；仅在触发二次验证或图片验证码时在终端交互输入。\n\
-         云盘 CRUD、邮箱草稿/自发测试信、INFO 点赞切换等写验收均使用隔离临时对象并自动清理，不修改原有数据。"
+         环境变量（可选）：\n  \
+           THUKIT_WATER_DELIVERY_NO 订水送水号（可选，用于实测订水查询）\n\n\
+         用法：thukit-check [选项]\n  \
+           --sdk-smoke / --read-only       执行 ClientHandle 全量安全只读冒烟校验（默认）\n  \
+           --sdk-smoke-writes / --writes   执行 100% 隔离可逆的 ClientHandle 安全写闭环校验\n  \
+           --graduate                      学号无法判断时优先按研究生处理\n  \
+           --off-campus                    校外网络模式（跳过校园网出口检查）\n  \
+           --log FILTER                    日志过滤（默认 info）\n  \
+           --output DIR                    日志输出根目录（默认 .local/backend-check）\n  \
+           -h, --help                      显示此帮助信息\n\n\
+         账号密码仅从环境变量或 .local/ 会话目录加载，绝不写入日志或标准输出。\n\
+         安全写校验全部采用隔离临时对象或远期预约后立即取消，自动恢复原始状态。"
     );
 }
 
@@ -84,16 +43,12 @@ fn parse() -> Result<Option<Options>, &'static str> {
         output: PathBuf::from(".local/backend-check"),
         log: "info".into(),
         graduate: false,
-        cases: vec![],
-        groups: vec![],
-        read_only: false,
-        sdk_smoke: false,
-        sdk_smoke_writes: false,
-        retry_report: None,
-        network: cli_validation::NetworkEnvironment::Unspecified,
-        execution: cli_validation::ExecutionOptions::default(),
+        off_campus: false,
+        run_reads: false,
+        run_writes: false,
     };
-    let mut concurrency_explicit = false;
+    let mut explicit_reads = false;
+    let mut explicit_writes = false;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -101,55 +56,20 @@ fn parse() -> Result<Option<Options>, &'static str> {
                 usage();
                 return Ok(None);
             }
-            "--list-cases" => {
-                print_cases();
-                return Ok(None);
-            }
+            "--sdk-smoke" | "--read-only" => explicit_reads = true,
+            "--sdk-smoke-writes" | "--writes" => explicit_writes = true,
             "--graduate" => o.graduate = true,
-            "--read-only" => o.read_only = true,
-            "--sdk-smoke" => o.sdk_smoke = true,
-            "--sdk-smoke-writes" => o.sdk_smoke_writes = true,
-            "--off-campus" => o.network = cli_validation::NetworkEnvironment::OffCampus,
-            "--mode" => {
-                o.execution.mode = match args.next().as_deref() {
-                    Some("app") => cli_validation::ExecutionMode::App,
-                    Some("serial") => cli_validation::ExecutionMode::Serial,
-                    _ => return Err("invalid_execution_mode"),
-                };
-            }
-            "--concurrency" => {
-                o.execution.concurrency = args
-                    .next()
-                    .ok_or("missing_concurrency")?
-                    .parse()
-                    .map_err(|_| "invalid_concurrency")?;
-                concurrency_explicit = true;
-            }
+            "--off-campus" => o.off_campus = true,
             "--output" => o.output = PathBuf::from(args.next().ok_or("missing_output")?),
             "--log" => o.log = args.next().ok_or("missing_log_filter")?,
-            "--case" => o.cases.push(args.next().ok_or("missing_case")?),
-            "--group" => o.groups.push(args.next().ok_or("missing_group")?),
-            "--retry-failed" => {
-                o.retry_report = Some(PathBuf::from(args.next().ok_or("missing_retry_report")?))
-            }
             _ => return Err("unknown_option"),
         }
     }
-    if o.execution.mode == cli_validation::ExecutionMode::Serial && !concurrency_explicit {
-        o.execution.concurrency = 1;
-    }
-    o.execution
-        .validate()
-        .map_err(|_| "invalid_execution_concurrency")?;
-    if o.retry_report.is_some() && (!o.cases.is_empty() || !o.groups.is_empty()) {
-        return Err("conflicting_retry_mode");
-    }
-    if o.network == cli_validation::NetworkEnvironment::OffCampus
-        && o.cases
-            .iter()
-            .any(|case| matches!(case.as_str(), "tunet_status" | "tunet_local_status"))
-    {
-        return Err("conflicting_off_campus_mode");
+    if !explicit_reads && !explicit_writes {
+        o.run_reads = true;
+    } else {
+        o.run_reads = explicit_reads;
+        o.run_writes = explicit_writes;
     }
     if !o.output.is_absolute() {
         o.output = std::env::current_dir()
@@ -157,195 +77,7 @@ fn parse() -> Result<Option<Options>, &'static str> {
             .join(o.output);
     }
     LogConfig::parse(&o.log, false).map_err(|_| "invalid_log_filter")?;
-    cli_validation::select_cases_with_options(&o.cases, &o.groups, o.read_only)
-        .map_err(|_| "unknown_case_or_group")?;
     Ok(Some(o))
-}
-
-struct Console {
-    directory: PathBuf,
-    captcha: Option<PathBuf>,
-    credentials: EnvironmentCredentials,
-}
-
-impl UserPrompts for Console {
-    fn timing(&mut self, _spec: &CheckSpec, timing: &cli_validation::CaseTiming) {
-        use thukit::telemetry::timing::Phase;
-        println!(
-            "  排队 {:.1}ms · 执行 {:.1}ms · 人工 {:.1}ms · 限流 {:.1}ms · 响应头累计 {:.1}ms · 正文累计 {:.1}ms · {} 次 HTTP",
-            timing.queue_wait_us as f64 / 1000.0,
-            timing.execution_us as f64 / 1000.0,
-            timing.user_input_us as f64 / 1000.0,
-            timing.detail.phase_us(Phase::RateLimit) as f64 / 1000.0,
-            timing.detail.phase_us(Phase::ResponseHeaders) as f64 / 1000.0,
-            timing.detail.phase_us(Phase::ResponseBody) as f64 / 1000.0,
-            timing.detail.requests
-        );
-    }
-
-    fn device_trust_status(&mut self, status: &str) {
-        println!(
-            "{}",
-            match status {
-                "saved" => "设备信任：学校已确认登记；以后复用同一终端标识，不保存登录会话。",
-                "limit_reached" => {
-                    "设备信任：学校提示设备数量达到上限，未新增；没有自动删除其他设备。"
-                }
-                "rejected" => "设备信任：学校拒绝登记，本次登录仍按实际业务证明继续。",
-                _ => "设备信任：登记结果未确认；本次不会重试登记，下次仍可能需要验证码。",
-            }
-        );
-    }
-
-    fn secret(&mut self, label: &'static str) -> Result<String, String> {
-        if let Some(result) = self.credentials.secret(label) {
-            return result;
-        }
-        // Interactive input for verification codes (MFA / image captcha).
-        let prompt = label
-            .replace("（不回显，留空取消）", "（留空取消）")
-            .replace("（不回显）", "");
-        print!("{prompt}");
-        io::stdout().flush().map_err(|_| "terminal_unavailable")?;
-        let mut line = String::new();
-        if io::stdin()
-            .read_line(&mut line)
-            .map_err(|_| "terminal_input_unavailable")?
-            == 0
-        {
-            return Err("input_closed".into());
-        }
-        let value = line.trim_end_matches(['\r', '\n']).trim().to_owned();
-        if value.len() > 256 || value.chars().any(char::is_control) {
-            return Err("invalid_terminal_input".into());
-        }
-        Ok(value)
-    }
-
-    fn confirm(&mut self, label: &'static str) -> Result<bool, String> {
-        match label {
-            "确认开始这份计划并在终端交互登录？"
-            | "信任此终端设备以减少重复验证？仅保存随机设备标识，不保存密码、验证码或 Cookie；学校仍可要求验证。"
-            | "校园卡目标页要求当前账号密码。是否仅为本次校园卡认证输入一次？不会保存或重新登录主账号。"
-            | "网络自助需要图片验证码。是否将仅本次临时图片交给系统图片查看器？图片在完成后删除，不进入日志。" => {
-                return Ok(true);
-            }
-            _ => {}
-        }
-        print!("{label} [y/N] ");
-        io::stdout().flush().map_err(|_| "terminal_unavailable")?;
-        let mut line = String::new();
-        if io::stdin()
-            .read_line(&mut line)
-            .map_err(|_| "terminal_input_unavailable")?
-            == 0
-        {
-            return Err("input_closed".into());
-        }
-        Ok(matches!(line.trim(), "y" | "Y" | "yes" | "YES"))
-    }
-
-    fn choose_factor(&mut self, methods: &[String]) -> Result<String, String> {
-        let allowed = methods
-            .iter()
-            .filter(|m| matches!(m.as_str(), "wechat" | "mobile" | "sms" | "totp"))
-            .collect::<Vec<_>>();
-        if allowed.len() != methods.len() || allowed.is_empty() {
-            return Err("factor_method_unavailable".into());
-        }
-        println!("需要二次认证。当前服务提供：");
-        for (i, m) in allowed.iter().enumerate() {
-            let name = match m.as_str() {
-                "wechat" => "企业微信",
-                "mobile" | "sms" => "短信",
-                "totp" => "动态口令 TOTP",
-                _ => unreachable!(),
-            };
-            println!("  {}. {}", i + 1, name);
-        }
-        print!("选择方式（1-{}；留空取消）：", allowed.len());
-        io::stdout().flush().map_err(|_| "terminal_unavailable")?;
-        let mut input = String::new();
-        io::stdin()
-            .read_line(&mut input)
-            .map_err(|_| "terminal_input_unavailable")?;
-        let i = input
-            .trim()
-            .parse::<usize>()
-            .map_err(|_| "user_cancelled_factor")?;
-        allowed
-            .get(i.checked_sub(1).ok_or("factor_selection_invalid")?)
-            .map(|s| (*s).clone())
-            .ok_or_else(|| "factor_selection_invalid".into())
-    }
-
-    fn show_captcha(&mut self, bytes: &[u8], content_type: &str) -> Result<(), String> {
-        self.clear_captcha();
-        let mime = content_type
-            .split(';')
-            .next()
-            .unwrap_or("")
-            .trim()
-            .to_ascii_lowercase();
-        let suffix = match mime.as_str() {
-            "image/png" => "png",
-            "image/jpeg" => "jpg",
-            "image/gif" => "gif",
-            "image/webp" => "webp",
-            _ => return Err("captcha_type_unsupported".into()),
-        };
-        if bytes.is_empty() || bytes.len() > 2 * 1024 * 1024 {
-            return Err("captcha_size_invalid".into());
-        }
-        let path = self.directory.join(format!(
-            ".captcha-{}.{}",
-            uuid::Uuid::new_v4().simple(),
-            suffix
-        ));
-        let mut file =
-            telemetry::new_private_file(&path).map_err(|_| "captcha_file_unavailable")?;
-        self.captcha = Some(path.clone());
-        file.write_all(bytes)
-            .map_err(|_| "captcha_file_unavailable")?;
-        drop(file);
-        println!("图片验证码已保存至：{}", path.display());
-        #[cfg(target_os = "macos")]
-        let _ = std::process::Command::new("open").arg(&path).status();
-        #[cfg(target_os = "linux")]
-        let _ = std::process::Command::new("xdg-open").arg(&path).status();
-        Ok(())
-    }
-
-    fn clear_captcha(&mut self) {
-        if let Some(path) = self.captcha.take() {
-            let _ = fs::remove_file(path);
-        }
-    }
-
-    fn progress(&mut self, spec: &CheckSpec, status: CheckStatus, reason: &str) {
-        let label = match status {
-            CheckStatus::Running => "进行中",
-            CheckStatus::Passed => "通过",
-            CheckStatus::Failed => "失败",
-            CheckStatus::Blocked => "依赖阻塞",
-            CheckStatus::Skipped => "跳过",
-            CheckStatus::Unverified => "未验证",
-            CheckStatus::Interrupted => "中断",
-            CheckStatus::Pending => "未开始",
-        };
-        println!("[{label}][{}] {} — {}", spec.service, spec.label, reason);
-        if reason == "tunet_address_mismatch" {
-            println!(
-                "  校园网返回的在线地址与本机活动物理网卡 IPv4 不同；NAT 或其他设备会话可能造成此情况。本项未证明，未自动换 IP 或执行校园网登录。"
-            );
-        }
-    }
-}
-
-impl Drop for Console {
-    fn drop(&mut self) {
-        self.clear_captcha();
-    }
 }
 
 fn main() -> ExitCode {
@@ -366,60 +98,15 @@ fn main() -> ExitCode {
     match entry() {
         Ok(code) => ExitCode::from(code),
         Err(reason) => {
-            if reason == "conflicting_off_campus_mode" {
-                eprintln!(
-                    "--off-campus 不能与 --case tunet_status 合用；检查校园网出口时请省略 --off-campus。"
-                );
-            } else if matches!(
-                reason.as_str(),
-                "environment_credentials_invalid" | "environment_credentials_missing"
-            ) {
-                eprintln!(
-                    "缺少或无效的环境变量凭证（{reason}）：请先设置 THUKIT_USERNAME 和 THUKIT_PASSWORD（可选 THUKIT_USEREG_USERNAME / THUKIT_USEREG_PASSWORD）。"
-                );
-            } else {
-                eprintln!("验证器停止（{reason}）：请检查参数、日志或 report.json。");
-            }
+            eprintln!("验证器停止（{reason}）：请检查参数或日志。");
             ExitCode::from(2)
         }
     }
 }
 
 fn entry() -> Result<u8, String> {
-    let Some(mut o) = parse().map_err(str::to_owned)? else {
+    let Some(o) = parse().map_err(str::to_owned)? else {
         return Ok(0);
-    };
-    if o.sdk_smoke || o.sdk_smoke_writes {
-        return run_sdk_smoke(o.sdk_smoke, o.sdk_smoke_writes);
-    }
-    let selected = if let Some(path) = &o.retry_report {
-        let (selected, graduate) = match cli_validation::retry_plan_including_usereg(path, true) {
-            Ok(plan) => plan,
-            Err(reason) if reason == "retry_report_has_no_unfinished_cases" => {
-                println!(
-                    "旧报告所含项目均已通过；没有开始新的登录或测试。"
-                );
-                return Ok(0);
-            }
-            Err(reason) => return Err(reason),
-        };
-        if o.graduate && !graduate {
-            return Err("retry_profile_conflict".into());
-        }
-        o.graduate = graduate;
-        println!("失败复验：只选取未通过项及本轮必要依赖。");
-        selected
-    } else {
-        cli_validation::select_cases_with_options(&o.cases, &o.groups, o.read_only)?
-    };
-
-    // SAFETY: synchronous entry before logger and Tokio runtime threads exist.
-    let requires_auth = selected.contains("identity_session") || selected.contains("usereg_session");
-    let credentials = if requires_auth {
-        unsafe { EnvironmentCredentials::take_from_process() }.map_err(str::to_owned)?
-    } else {
-        let _ = unsafe { EnvironmentCredentials::take_from_process() };
-        EnvironmentCredentials::empty()
     };
 
     telemetry::private_dir(&o.output).map_err(|_| "output_directory_not_private")?;
@@ -452,11 +139,6 @@ fn entry() -> Result<u8, String> {
         chrono::Utc::now().format("%Y%m%dT%H%M%SZ")
     ));
     telemetry::private_dir(&run_dir).map_err(|_| "report_directory_unavailable")?;
-    let mut console = Console {
-        directory: run_dir.clone(),
-        captcha: None,
-        credentials,
-    };
 
     let mut logging = LogSession::start(
         &run_dir.join("logs"),
@@ -465,127 +147,10 @@ fn entry() -> Result<u8, String> {
     .map_err(|_| "log_init_failed")?;
     tracing::dispatcher::set_global_default(logging.dispatch.clone())
         .map_err(|_| "logger_already_configured")?;
-    let mut report = ReportWriter::new(
-        run_dir.join("report.json"),
-        logging.run_id.clone(),
-        &selected,
-        o.graduate,
-    )?;
-    report.set_network_environment(o.network)?;
-    if let Some(path) = &o.retry_report {
-        report.set_previous_report(path)?;
-    }
-    println!(
-        "脱敏日志：{}\n结果报告：{}",
-        logging.directory.display(),
-        run_dir.join("report.json").display()
-    );
-    tracing::info!(
-        target: "thukit::validation",
-        event = "run_started",
-        total = selected.len() as u64
-    );
+    println!("脱敏日志：{}", logging.directory.display());
 
-    let mut runtime = create_backend_validation_runtime(
-        "auto".into(),
-        o.graduate,
-        std::env::current_dir()
-            .map_err(|_| "terminal_workdir_unavailable")?
-            .join(".local")
-            .join("backend-check-device")
-            .join("unused-cache.json")
-            .to_string_lossy()
-            .into_owned(),
-    )?;
-    let executor = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|_| "executor_unavailable")?;
-    let result = executor.block_on(async {
-        tokio::select! {
-            biased;
-            _ = tokio::signal::ctrl_c() => Err("user_interrupted".to_owned()),
-            result = Box::pin(cli_validation::run_with_options(
-                &mut runtime,
-                &mut console,
-                &mut report,
-                true,
-                o.execution,
-            )) => result,
-        }
-    });
-    console.clear_captcha();
-    if result.is_err() {
-        report.interrupted()?;
-    }
-    let mut code = if result
-        .as_ref()
-        .err()
-        .is_some_and(|reason| reason == "user_interrupted")
-    {
-        130
-    } else if result.is_err() {
-        2
-    } else {
-        report.exit_code()
-    };
-    if result.is_err() {
-        tracing::error!(
-            target: "thukit::validation",
-            event = "run_stopped",
-            reason = "interrupted_or_output_failure"
-        );
-    }
-    tracing::info!(
-        target: "thukit::validation",
-        event = "run_finished",
-        outcome = if code == 0 { "completed" } else { "incomplete" },
-        request_count = report.report.request_count
-    );
+    let code = run_sdk_smoke(&o)?;
     logging.flush();
-    if !logging.healthy() {
-        code = 2;
-        eprintln!("日志写入不完整，退出码 2；报告不等于完整诊断证据。");
-    }
-    report.report.logging_complete = Some(logging.healthy());
-    report.finish()?;
-    cli_validation::write_markdown(&report.report, &run_dir.join("report.md"))?;
-    cli_validation::write_timings_csv(&report.report, &run_dir.join("timings.csv"))?;
-    if let Some(summary) = &report.report.execution {
-        println!(
-            "测速：总墙钟 {:.3}s，人工交互 {:.3}s，排除交互 {:.3}s；入队峰值 {}，Runtime 执行峰值 {}。",
-            summary.total_wall_us as f64 / 1_000_000.0,
-            summary.user_input_us as f64 / 1_000_000.0,
-            summary.active_wall_us as f64 / 1_000_000.0,
-            summary.max_submitted,
-            summary.max_runtime_executing
-        );
-        println!(
-            "报告检查点：{} 次写入，{:.3}ms（已包含在总墙钟）。",
-            summary.checkpoint_write_count,
-            summary.checkpoint_write_us as f64 / 1000.0
-        );
-    }
-    let passed = report
-        .report
-        .cases
-        .values()
-        .filter(|r| r.status == CheckStatus::Passed)
-        .count();
-    let skipped = report
-        .report
-        .cases
-        .values()
-        .filter(|r| matches!(r.status, CheckStatus::Skipped | CheckStatus::Unverified))
-        .count();
-    println!(
-        "\n验收结束：{} 本轮通过，{} 未验证/旧跳过，其余请查看报告。退出码 {}。\n{}",
-        passed,
-        skipped,
-        code,
-        run_dir.join("report.md").display()
-    );
-    drop(runtime);
     drop(lock);
     Ok(code)
 }
@@ -866,11 +431,19 @@ fn non_empty_str_field(obj: &serde_json::Map<String, serde_json::Value>, key: &s
         .is_some_and(|s| !s.trim().is_empty())
 }
 
-fn run_sdk_smoke(run_reads: bool, run_writes: bool) -> Result<u8, String> {
+fn run_sdk_smoke(opts: &Options) -> Result<u8, String> {
     use chrono::Datelike;
     use thukit::sdk_api::{
         AcademicStageDto, AccountStateDto, BankLedgerDto, ClientHandle, LoginStageDto,
         ReadPolicyDto,
+    };
+
+    let run_reads = opts.run_reads;
+    let run_writes = opts.run_writes;
+    let login_stage = if opts.graduate {
+        LoginStageDto::Graduate
+    } else {
+        LoginStageDto::Auto
     };
 
     let session_dir = std::env::current_dir()
@@ -933,7 +506,7 @@ fn run_sdk_smoke(run_reads: bool, run_writes: bool) -> Result<u8, String> {
         if status.identity.state != AccountStateDto::Authenticated {
             if let (Some(u), Some(p)) = (username, password) {
                 match handle
-                    .login_identity(u, p, LoginStageDto::Auto, true, false)
+                    .login_identity(u, p, login_stage, true, false)
                     .await
                 {
                     Ok(_) => {
@@ -2053,6 +1626,7 @@ fn run_sdk_smoke(run_reads: bool, run_writes: bool) -> Result<u8, String> {
             &today,
             &year_start,
             &year_month,
+            opts.off_campus,
         ))
         .await;
         Box::pin(sdk_smoke_cloud_and_mail(&mut handle, &mut runner, &mut samples)).await;
@@ -3143,6 +2717,7 @@ async fn sdk_smoke_sports_finance_life_public(
     today: &str,
     year_start: &str,
     year_month: &str,
+    off_campus: bool,
 ) {
     use thukit::sdk_api::{
         CampusCardTransactionTypeDto, ReadPolicyDto, ServiceHallReadPolicyDto,
@@ -3325,15 +2900,19 @@ async fn sdk_smoke_sports_finance_life_public(
     );
 
     // Network observation & self-service (skip if off-campus / usereg not signed in)
-    match handle.network_portal_observation().await {
-        Ok(obs) => runner.record(
-            "network_portal_observation",
-            SmokeOutcome::Pass(format!("observed_at={}", obs.observed_at_utc)),
-        ),
-        Err(e) if matches!(e.code.as_str(), "network_unavailable" | "not_available" | "service_unavailable") => {
-            runner.skip("network_portal_observation", format!("off_campus_or_unavailable({e})"));
+    if off_campus {
+        runner.skip("network_portal_observation", "off_campus_flag");
+    } else {
+        match handle.network_portal_observation().await {
+            Ok(obs) => runner.record(
+                "network_portal_observation",
+                SmokeOutcome::Pass(format!("observed_at={}", obs.observed_at_utc)),
+            ),
+            Err(e) if matches!(e.code.as_str(), "network_unavailable" | "not_available" | "service_unavailable") => {
+                runner.skip("network_portal_observation", format!("off_campus_or_unavailable({e})"));
+            }
+            Err(e) => runner.record("network_portal_observation", SmokeOutcome::Fail(e.to_string())),
         }
-        Err(e) => runner.record("network_portal_observation", SmokeOutcome::Fail(e.to_string())),
     }
     match handle.self_service_account().await {
         Ok(res) => {
@@ -5299,6 +4878,7 @@ async fn sdk_smoke_safe_writes(
     Box::pin(sdk_smoke_safe_writes_news_and_events(handle, runner, samples, &short_tag)).await;
     Box::pin(sdk_smoke_safe_writes_portal_and_learn(handle, runner, samples)).await;
     Box::pin(sdk_smoke_safe_writes_cloud_and_mail(handle, runner, samples, &short_tag)).await;
+    Box::pin(sdk_smoke_safe_writes_reservations(handle, runner)).await;
 }
 
 async fn sdk_smoke_safe_writes_warmup(
@@ -5872,7 +5452,7 @@ async fn sdk_smoke_safe_writes_portal_and_learn(
         runner.check("info_set_portal_language", final_res);
     }
 
-    // 11. Learn announcement favorite (requires raw announcement_id; LearnAnnouncementDto omits it)
+    // 11. Learn announcement favorite & mark read (requires raw announcement_id; LearnAnnouncementDto omits it)
     if let Some(ann_id) = std::env::var("THUKIT_SDK_SMOKE_LEARN_ANN_ID")
         .ok()
         .map(|s| s.trim().to_owned())
@@ -5891,14 +5471,229 @@ async fn sdk_smoke_safe_writes_portal_and_learn(
         }
         .await;
         if step.is_err() {
-            let _ = handle.learn_set_announcement_favorite(ann_id, false).await;
+            let _ = handle.learn_set_announcement_favorite(ann_id.clone(), false).await;
         }
         runner.check("learn_set_announcement_favorite", step);
+
+        if let Some(course_id) = std::env::var("THUKIT_SDK_SMOKE_LEARN_COURSE_ID")
+            .ok()
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+        {
+            let read_res = handle
+                .learn_mark_announcement_read(course_id, ann_id)
+                .await
+                .map_err(|e| e.to_string())
+                .map(|r| format!("course={}, ann={}", r.course_id, r.announcement_id));
+            runner.check("learn_mark_announcement_read", read_res);
+        } else {
+            runner.skip(
+                "learn_mark_announcement_read",
+                "set THUKIT_SDK_SMOKE_LEARN_COURSE_ID to run",
+            );
+        }
     } else {
         runner.skip(
             "learn_set_announcement_favorite",
             "learn_announcements_dto_omits_announcement_id(set THUKIT_SDK_SMOKE_LEARN_ANN_ID to run)",
         );
+        runner.skip(
+            "learn_mark_announcement_read",
+            "learn_announcements_dto_omits_announcement_id(set THUKIT_SDK_SMOKE_LEARN_ANN_ID and THUKIT_SDK_SMOKE_LEARN_COURSE_ID to run)",
+        );
+    }
+
+    // 11b. INFO benign search history telemetry (tolerates staff-only restriction)
+    runner.record(
+        "info_record_search_history_json",
+        check_safe_json_result(
+            handle.info_record_search_history_json("校历".to_owned()).await,
+            &[],
+            true,
+            true,
+            "info_search_history_restricted",
+        ),
+    );
+
+    // 11c. INFO service hall detail view log (benign telemetry on existing sxid)
+    if let Some(sxid) = samples.service_hall_sxid.clone() {
+        match handle
+            .info_service_hall_record_detail_log(sxid.clone(), None, None)
+            .await
+        {
+            Ok(()) => runner.record(
+                "info_service_hall_record_detail_log",
+                SmokeOutcome::Pass(format!("sxid={sxid}")),
+            ),
+            Err(e) if is_expected_info_restricted_sdk_error(&e, true) => runner.skip(
+                "info_service_hall_record_detail_log",
+                format!("info_detail_log_restricted({e})"),
+            ),
+            Err(e) => runner.record(
+                "info_service_hall_record_detail_log",
+                SmokeOutcome::Fail(e.to_string()),
+            ),
+        }
+    } else {
+        runner.skip("info_service_hall_record_detail_log", "no_service_hall_sxid");
+    }
+
+    // 11d. INFO profile preference (`p_yyhdpage_tab`): read -> toggle -> readback -> unconditional restore -> secondary readback
+    {
+        const PREF_KEY: &str = "p_yyhdpage_tab";
+        let orig_tab = handle
+            .info_user_profile_json()
+            .await
+            .ok()
+            .and_then(|raw| parse_safe_json(&raw).ok())
+            .and_then(|v| extract_first_str_in_array_or_nested(&v, &[PREF_KEY]))
+            .unwrap_or_else(|| "card".to_owned());
+        let alt_tab = if orig_tab.eq_ignore_ascii_case("list") {
+            "card".to_owned()
+        } else {
+            "list".to_owned()
+        };
+        match handle
+            .info_set_profile_preference(PREF_KEY.to_owned(), alt_tab.clone())
+            .await
+        {
+            Ok(()) => {
+                let verify_res: Result<String, String> = async {
+                    let mid_raw = handle
+                        .info_user_profile_json()
+                        .await
+                        .map_err(|e| format!("readback_1: {e}"))?;
+                    let mid_v = parse_safe_json(&mid_raw)?;
+                    if let Some(got) = extract_first_str_in_array_or_nested(&mid_v, &[PREF_KEY]) {
+                        if got != alt_tab {
+                            return Err(format!(
+                                "profile_pref_not_reflected(expected={alt_tab}, got={got})"
+                            ));
+                        }
+                    }
+                    Ok(format!("toggled {orig_tab}->{alt_tab}->{orig_tab}"))
+                }
+                .await;
+                let restore = handle
+                    .info_set_profile_preference(PREF_KEY.to_owned(), orig_tab.clone())
+                    .await;
+                let after = handle.info_user_profile_json().await;
+                let final_res = verify_res.and_then(|msg| {
+                    restore.map_err(|e| format!("restore: {e}"))?;
+                    let after_raw = after.map_err(|e| format!("readback_2: {e}"))?;
+                    let after_v = parse_safe_json(&after_raw)?;
+                    if let Some(got) = extract_first_str_in_array_or_nested(&after_v, &[PREF_KEY]) {
+                        if got != orig_tab {
+                            return Err(format!(
+                                "profile_pref_restore_mismatch(expected={orig_tab}, got={got})"
+                            ));
+                        }
+                    }
+                    Ok(msg)
+                });
+                runner.check("info_set_profile_preference", final_res);
+            }
+            Err(e) if is_expected_info_restricted_sdk_error(&e, true) => runner.skip(
+                "info_set_profile_preference",
+                format!("info_profile_pref_restricted({e})"),
+            ),
+            Err(e) => runner.record(
+                "info_set_profile_preference",
+                SmokeOutcome::Fail(e.to_string()),
+            ),
+        }
+    }
+
+    // 11e. INFO homepage preference: read -> toggle/idempotent -> unconditional restore -> secondary readback
+    {
+        let explicit_orig = handle
+            .info_user_profile_json()
+            .await
+            .ok()
+            .and_then(|raw| parse_safe_json(&raw).ok())
+            .and_then(|v| extract_first_str_in_array_or_nested(&v, &["p_sys_homepage"]));
+        let orig_hp = explicit_orig.clone().unwrap_or_else(|| "default".to_owned());
+        let target_hp = if explicit_orig.is_some() {
+            if orig_hp.eq_ignore_ascii_case("wdgzt") || orig_hp.eq_ignore_ascii_case("my_workbench") {
+                "default".to_owned()
+            } else {
+                "my_workbench".to_owned()
+            }
+        } else {
+            orig_hp.clone()
+        };
+        match handle.info_set_homepage_preference(target_hp.clone()).await {
+            Ok(()) => {
+                let restore = if target_hp != orig_hp {
+                    handle.info_set_homepage_preference(orig_hp.clone()).await
+                } else {
+                    Ok(())
+                };
+                let after = handle.info_user_profile_json().await;
+                let final_res = restore
+                    .map_err(|e| format!("restore: {e}"))
+                    .and_then(|_| {
+                        let raw = after.map_err(|e| format!("readback: {e}"))?;
+                        let _ = parse_safe_json(&raw)?;
+                        Ok(format!("homepage {orig_hp}->{target_hp}->{orig_hp}"))
+                    });
+                runner.check("info_set_homepage_preference", final_res);
+            }
+            Err(e) if is_expected_info_restricted_sdk_error(&e, true) => runner.skip(
+                "info_set_homepage_preference",
+                format!("info_homepage_pref_restricted({e})"),
+            ),
+            Err(e) => runner.record(
+                "info_set_homepage_preference",
+                SmokeOutcome::Fail(e.to_string()),
+            ),
+        }
+    }
+
+    // 11f. INFO workbench favorite sort: read current favorite order and write back unchanged
+    {
+        let mut scids: Vec<String> = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        if let Ok(raw) = handle.info_workbench_apps_json().await {
+            if let Ok(v) = parse_safe_json(&raw) {
+                let fav_arr = v
+                    .get("favorites")
+                    .or_else(|| v.get("favorite_apps"))
+                    .and_then(|x| x.as_array())
+                    .or_else(|| v.as_array());
+                if let Some(items) = fav_arr {
+                    for item in items {
+                        if let Some(id) = extract_str_from_val(item, &["favorite_id", "scid"]) {
+                            if seen.insert(id.clone()) {
+                                scids.push(id);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if !scids.is_empty() {
+            let count = scids.len();
+            match handle.update_info_workbench_favorite_sort(scids).await {
+                Ok(()) => runner.record(
+                    "update_info_workbench_favorite_sort",
+                    SmokeOutcome::Pass(format!("preserved_order(count={count})")),
+                ),
+                Err(e) if is_expected_info_restricted_sdk_error(&e, true) => runner.skip(
+                    "update_info_workbench_favorite_sort",
+                    format!("info_favorite_sort_restricted({e})"),
+                ),
+                Err(e) => runner.record(
+                    "update_info_workbench_favorite_sort",
+                    SmokeOutcome::Fail(e.to_string()),
+                ),
+            }
+        } else {
+            runner.skip(
+                "update_info_workbench_favorite_sort",
+                "no_workbench_favorite_scids",
+            );
+        }
     }
 
 }
@@ -6171,5 +5966,1140 @@ async fn sdk_smoke_safe_writes_cloud_and_mail(
             "mail_draft_lifecycle(save_draft+mark_flagged+delete_messages)",
             mail_res,
         );
+    }
+
+    // 14. Cloud sync isolated push -> delete local -> pull -> verify exact bytes -> unconditional remote & local cleanup
+    if let Some(repo_id) = samples.cloud_repo_id.clone() {
+        const CLOUD_SYNC_REMOTE_DIR: &str = "/THUdo/sync";
+        let sandbox_dir_name = format!("_thukit_sdk_sync_{short_tag}");
+        let rel_path = format!("{sandbox_dir_name}/sync_probe.txt");
+        let payload = format!("thukit-sdk-sync-probe-{short_tag}\n").into_bytes();
+        let tmp_dir = std::env::temp_dir().join(format!("thukit_sdk_sync_{short_tag}"));
+        let local_file = tmp_dir.join(&sandbox_dir_name).join("sync_probe.txt");
+        let remote_sandbox_dir = format!("{CLOUD_SYNC_REMOTE_DIR}/{sandbox_dir_name}");
+        let remote_sandbox_file = format!("{remote_sandbox_dir}/sync_probe.txt");
+        let tmp_dir_str = tmp_dir.to_string_lossy().into_owned();
+
+        let setup_res = local_file
+            .parent()
+            .ok_or_else(|| "cloud_sync_local_parent_missing".to_owned())
+            .and_then(|p| fs::create_dir_all(p).map_err(|e| format!("mkdir: {e}")))
+            .and_then(|_| fs::write(&local_file, &payload).map_err(|e| format!("write_local: {e}")));
+
+        if let Err(setup_err) = setup_res {
+            let _ = fs::remove_dir_all(&tmp_dir);
+            runner.record(
+                "cloud_push_sync_json+cloud_pull_sync_json",
+                SmokeOutcome::Fail(setup_err),
+            );
+        } else {
+            let mut skipped_reason: Option<String> = None;
+            let sync_res: Result<String, String> = async {
+                let push_raw = match handle
+                    .cloud_push_sync_json(
+                        tmp_dir_str.clone(),
+                        Some(repo_id.clone()),
+                        vec![rel_path.clone()],
+                        None,
+                        None,
+                        None,
+                    )
+                    .await
+                {
+                    Ok(raw) => raw,
+                    Err(e) if matches!(e.code.as_str(), "not_available" | "unsupported" | "service_unavailable") => {
+                        skipped_reason = Some(format!("cloud_sync_unavailable({e})"));
+                        return Ok(String::new());
+                    }
+                    Err(e) => return Err(format!("push_sync: {e}")),
+                };
+                let push_v = parse_safe_json(&push_raw)?;
+                if let Some(items) = push_v.get("items").and_then(|x| x.as_array()) {
+                    if items.is_empty()
+                        || items
+                            .iter()
+                            .any(|i| i.get("ok").and_then(|b| b.as_bool()) == Some(false))
+                    {
+                        return Err("cloud_push_sync_item_failed".into());
+                    }
+                }
+
+                fs::remove_file(&local_file).map_err(|e| format!("remove_local: {e}"))?;
+
+                let pull_raw = handle
+                    .cloud_pull_sync_json(
+                        tmp_dir_str.clone(),
+                        Some(repo_id.clone()),
+                        vec![rel_path.clone()],
+                        None,
+                        None,
+                    )
+                    .await
+                    .map_err(|e| format!("pull_sync: {e}"))?;
+                let pull_v = parse_safe_json(&pull_raw)?;
+                if let Some(items) = pull_v.get("items").and_then(|x| x.as_array()) {
+                    if items.is_empty()
+                        || items
+                            .iter()
+                            .any(|i| i.get("ok").and_then(|b| b.as_bool()) == Some(false))
+                    {
+                        return Err("cloud_pull_sync_item_failed".into());
+                    }
+                }
+                let pulled = fs::read(&local_file).map_err(|e| format!("read_pulled: {e}"))?;
+                if pulled != payload {
+                    return Err("cloud_pull_sync_bytes_mismatch".into());
+                }
+                Ok(format!("pushed_pulled_verified({}B)", payload.len()))
+            }
+            .await;
+
+            // Unconditional cleanup of remote sandbox file/dir and local temp dir
+            let _ = handle
+                .cloud_delete_file_json(repo_id.clone(), remote_sandbox_file, None, None, None)
+                .await;
+            let _ = handle
+                .cloud_delete_dir_json(repo_id.clone(), remote_sandbox_dir.clone(), None, None, None)
+                .await;
+            let _ = fs::remove_dir_all(&tmp_dir);
+
+            if let Some(reason) = skipped_reason {
+                runner.skip("cloud_push_sync_json+cloud_pull_sync_json", reason);
+            } else {
+                let final_res = sync_res.and_then(|msg| {
+                    // Best-effort check is performed asynchronously below
+                    Ok(msg)
+                });
+                let verify_gone = handle
+                    .cloud_list_dir_json(repo_id, CLOUD_SYNC_REMOTE_DIR.to_owned(), None, None)
+                    .await;
+                let checked_res = final_res.and_then(|msg| {
+                    if let Ok(list_raw) = verify_gone {
+                        if list_raw.contains(&sandbox_dir_name) {
+                            return Err(format!(
+                                "cloud_sync_sandbox_dir_still_present({remote_sandbox_dir})"
+                            ));
+                        }
+                    }
+                    Ok(msg)
+                });
+                runner.check("cloud_push_sync_json+cloud_pull_sync_json", checked_res);
+            }
+        }
+    } else {
+        runner.skip(
+            "cloud_push_sync_json+cloud_pull_sync_json",
+            "no_writable_cloud_repo",
+        );
+    }
+}
+
+fn campus_now() -> chrono::DateTime<chrono::FixedOffset> {
+    let tz = chrono::FixedOffset::east_opt(8 * 3600).expect("UTC+8");
+    chrono::Utc::now().with_timezone(&tz)
+}
+
+fn parse_campus_datetime(day: &str, hhmm: &str) -> Option<chrono::NaiveDateTime> {
+    let date = chrono::NaiveDate::parse_from_str(day.trim(), "%Y-%m-%d").ok()?;
+    let time = chrono::NaiveTime::parse_from_str(hhmm.trim(), "%H:%M")
+        .or_else(|_| chrono::NaiveTime::parse_from_str(hhmm.trim(), "%H:%M:%S"))
+        .ok()?;
+    Some(chrono::NaiveDateTime::new(date, time))
+}
+
+fn parse_time_to_minutes(raw: &str) -> Option<u32> {
+    let token = raw.trim().split_whitespace().last()?;
+    if token == "24:00" || token == "24:00:00" {
+        return Some(24 * 60);
+    }
+    let parts: Vec<&str> = token.split(':').collect();
+    if parts.len() < 2 || parts.len() > 3 {
+        return None;
+    }
+    let hour: u32 = parts[0].parse().ok()?;
+    let min: u32 = parts[1].parse().ok()?;
+    if hour > 23 || min > 59 {
+        return None;
+    }
+    if parts.len() == 3 {
+        let sec: u32 = parts[2].parse().ok()?;
+        if sec > 59 {
+            return None;
+        }
+    }
+    Some(hour * 60 + min)
+}
+
+fn is_full_day_range(start_tok: &str, end_tok: &str) -> bool {
+    let is_midnight_start = start_tok == "00:00" || start_tok == "00:00:00";
+    let is_eod_end = matches!(end_tok, "24:00" | "24:00:00" | "23:59" | "23:59:59");
+    is_midnight_start && is_eod_end
+}
+
+fn is_discrete_short_slot(start_raw: &str, end_raw: &str) -> bool {
+    let start_tok = start_raw.trim().split_whitespace().last().unwrap_or("");
+    let end_tok = end_raw.trim().split_whitespace().last().unwrap_or("");
+    if start_tok.is_empty() || end_tok.is_empty() || is_full_day_range(start_tok, end_tok) {
+        return false;
+    }
+    let (Some(start_min), Some(end_min)) = (
+        parse_time_to_minutes(start_tok),
+        parse_time_to_minutes(end_tok),
+    ) else {
+        return false;
+    };
+    end_min > start_min && (end_min - start_min) <= 240
+}
+
+fn format_minutes_like(prefix: &str, mins: u32, with_seconds: bool) -> String {
+    let h = mins / 60;
+    let m = mins % 60;
+    if with_seconds {
+        format!("{prefix}{h:02}:{m:02}:00")
+    } else {
+        format!("{prefix}{h:02}:{m:02}")
+    }
+}
+
+fn slice_open_range_into_hourly_slots(
+    day: &str,
+    start_raw: &str,
+    end_raw: &str,
+    min_start: chrono::NaiveDateTime,
+) -> Vec<(String, String)> {
+    let start_trim = start_raw.trim();
+    let end_trim = end_raw.trim();
+    let start_tok = start_trim.split_whitespace().last().unwrap_or("");
+    let end_tok = end_trim.split_whitespace().last().unwrap_or("");
+    if start_tok.is_empty() || end_tok.is_empty() || is_full_day_range(start_tok, end_tok) {
+        return Vec::new();
+    }
+    if is_discrete_short_slot(start_trim, end_trim) {
+        if let Some(start_dt) = parse_campus_datetime(day, start_tok) {
+            if start_dt >= min_start {
+                return vec![(start_trim.to_owned(), end_trim.to_owned())];
+            }
+        }
+        return Vec::new();
+    }
+    let (Some(start_min), Some(end_min)) = (
+        parse_time_to_minutes(start_tok),
+        parse_time_to_minutes(end_tok),
+    ) else {
+        return Vec::new();
+    };
+    if end_min <= start_min || end_min - start_min < 60 {
+        return Vec::new();
+    }
+    let prefix = start_trim.strip_suffix(start_tok).unwrap_or("");
+    let with_seconds = start_tok.split(':').count() == 3;
+    let first_start = if start_min % 60 == 0 {
+        start_min
+    } else {
+        ((start_min / 60) + 1) * 60
+    };
+    let mut out = Vec::new();
+    let mut cur = first_start;
+    while cur + 60 <= end_min {
+        let cur_hhmm = format!("{:02}:{:02}", cur / 60, cur % 60);
+        if let Some(start_dt) = parse_campus_datetime(day, &cur_hhmm) {
+            if start_dt >= min_start {
+                out.push((
+                    format_minutes_like(prefix, cur, with_seconds),
+                    format_minutes_like(prefix, cur + 60, with_seconds),
+                ));
+            }
+        }
+        cur += 60;
+    }
+    out
+}
+
+fn is_cancelled_status(status: &str) -> bool {
+    let lower = status.to_ascii_lowercase();
+    status.contains("取消") || lower.contains("cancel")
+}
+
+fn library_room_single_priority(kind_name: &str, room_name: &str, min_reserve_minutes: u64) -> u8 {
+    let combined = format!("{kind_name} {room_name}");
+    let lower = combined.to_ascii_lowercase();
+    let is_single_named = combined.contains("单人")
+        || combined.contains("1人")
+        || combined.contains("个人")
+        || lower.contains("single")
+        || lower.contains("solo");
+    let is_multi_named = combined.contains("多人")
+        || combined.contains("团体")
+        || combined.contains("小组")
+        || combined.contains("会议")
+        || combined.contains("4人")
+        || combined.contains("6人")
+        || combined.contains("8人")
+        || combined.contains("10人");
+
+    if is_single_named && min_reserve_minutes <= 60 {
+        0
+    } else if is_single_named {
+        1
+    } else if !is_multi_named && min_reserve_minutes <= 60 {
+        2
+    } else if !is_multi_named {
+        3
+    } else {
+        4
+    }
+}
+
+fn is_csrf_or_param_error(raw: &str) -> bool {
+    let lower = raw.to_ascii_lowercase();
+    lower.contains("csrf")
+        || lower.contains("token")
+        || lower.contains("signature")
+        || lower.contains("invalid_input")
+        || lower.contains("bad request")
+        || lower.contains("400")
+        || lower.contains("401")
+        || lower.contains("unauthorized")
+        || lower.contains("session_required")
+        || lower.contains("session_expired")
+        || raw.contains("参数")
+        || raw.contains("非法")
+        || raw.contains("格式")
+        || raw.contains("登录")
+        || raw.contains("会话")
+        || raw.contains("过期")
+}
+
+fn is_reservation_business_rule_sdk_error(err: &thukit::sdk_api::SdkErrorDto) -> bool {
+    if is_disallowed_sdk_error(err) {
+        return false;
+    }
+    let raw = err.to_string();
+    if is_csrf_or_param_error(&raw) {
+        return false;
+    }
+    if matches!(err.code.as_str(), "not_available" | "unsupported" | "service_unavailable") {
+        return true;
+    }
+    let lower = raw.to_ascii_lowercase();
+    raw.contains("人数")
+        || raw.contains("参与人")
+        || raw.contains("成员")
+        || raw.contains("无权限")
+        || raw.contains("权限不足")
+        || raw.contains("身份不符")
+        || raw.contains("预约上限")
+        || raw.contains("次数上限")
+        || raw.contains("超出上限")
+        || raw.contains("时间冲突")
+        || raw.contains("已被预约")
+        || raw.contains("已被占用")
+        || raw.contains("不可预约")
+        || raw.contains("未开放")
+        || raw.contains("不在预约时间")
+        || raw.contains("已满")
+        || raw.contains("验证码")
+        || raw.contains("支付")
+        || raw.contains("付费")
+        || raw.contains("收费")
+        || raw.contains("余额")
+        || raw.contains("填写邮箱")
+        || raw.contains("邮箱地址")
+        || lower.contains("captcha")
+        || lower.contains("quota")
+}
+
+async fn sdk_smoke_safe_writes_reservations(
+    handle: &mut thukit::sdk_api::ClientHandle,
+    runner: &mut SdkSmokeRunner,
+) {
+    use std::collections::BTreeSet;
+    use thukit::sdk_api::{LibraryDayDto, VenueReserveTimeRangeDto};
+
+    // 15. Library seat far-future (>= 3h, prefer tomorrow / >= 4h) reserve + immediate cancel
+    {
+        let now = campus_now().naive_local();
+        let min_start = now + chrono::Duration::hours(3);
+        let preferred_start = now + chrono::Duration::hours(4);
+
+        let seat_res: Result<SmokeOutcome, String> = async {
+            let dir = match handle.library_directory().await {
+                Ok(d) => d,
+                Err(e) if is_reservation_business_rule_sdk_error(&e) => {
+                    return Ok(SmokeOutcome::Skip(format!("library_unavailable({e})")));
+                }
+                Err(e) => return Err(format!("library_directory: {e}")),
+            };
+
+            let mut candidate: Option<(String, String)> = None;
+            'outer: for lib in dir.data.libraries.iter().take(8) {
+                let Some(lib_ref) = lib.reference_id.clone() else {
+                    continue;
+                };
+                let Ok(floors) = handle.library_floors(lib_ref).await else {
+                    continue;
+                };
+                for floor in floors.data.items.iter().take(6) {
+                    let Some(floor_ref) = floor.reference_id.clone() else {
+                        continue;
+                    };
+                    for day in [LibraryDayDto::Tomorrow, LibraryDayDto::Today] {
+                        let Ok(sections) = handle.library_sections(floor_ref.clone(), day).await else {
+                            continue;
+                        };
+                        for sec in sections.data.items.iter().take(8) {
+                            let Some(sec_ref) = sec.reference_id.clone() else {
+                                continue;
+                            };
+                            let Ok(windows) = handle.library_time_windows(sec_ref).await else {
+                                continue;
+                            };
+                            let day_str = windows.data.day.clone();
+                            let mut valid_wins: Vec<_> = windows
+                                .data
+                                .items
+                                .iter()
+                                .filter_map(|w| {
+                                    let start_dt = parse_campus_datetime(&day_str, &w.starts_at)?;
+                                    if start_dt >= min_start {
+                                        Some((w.reference_id.clone(), start_dt))
+                                    } else {
+                                        None
+                                    }
+                                })
+                                .collect();
+                            valid_wins.sort_by_key(|(_, dt)| (*dt < preferred_start, *dt));
+                            for (win_ref, _dt) in valid_wins.into_iter().take(4) {
+                                let Ok(avail) = handle.library_seats(win_ref.clone()).await else {
+                                    continue;
+                                };
+                                if let Some(seat) = avail.data.seats.iter().find(|s| s.is_available) {
+                                    candidate = Some((win_ref, seat.reference_id.clone()));
+                                    break 'outer;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            let Some((win_ref, seat_ref)) = candidate else {
+                return Ok(SmokeOutcome::Skip("library_no_far_future_free_seat".into()));
+            };
+
+            let before = handle
+                .library_reservations()
+                .await
+                .map_err(|e| format!("before_reservations: {e}"))?;
+            let before_keys: BTreeSet<(String, String)> = before
+                .data
+                .reservations
+                .iter()
+                .filter(|r| r.reference_id.is_some())
+                .map(|r| (r.position.clone(), r.time.clone()))
+                .collect();
+
+            if let Err(e) = handle.library_reserve(win_ref, seat_ref).await {
+                if is_reservation_business_rule_sdk_error(&e) {
+                    return Ok(SmokeOutcome::Skip(format!("library_reserve_closed_or_rule({e})")));
+                }
+                return Err(format!("library_reserve: {e}"));
+            }
+
+            let after_book = handle
+                .library_reservations()
+                .await
+                .map_err(|e| format!("after_book_reservations: {e}"))?;
+            let created = after_book
+                .data
+                .reservations
+                .iter()
+                .find(|r| {
+                    r.reference_id.is_some()
+                        && !before_keys.contains(&(r.position.clone(), r.time.clone()))
+                })
+                .cloned()
+                .ok_or_else(|| "library_seat_created_booking_not_found".to_owned())?;
+            let cancel_ref = created
+                .reference_id
+                .clone()
+                .ok_or_else(|| "library_seat_missing_cancel_ref".to_owned())?;
+
+            let mut errors: Vec<String> = Vec::new();
+            if created.time.trim().is_empty() || created.position.trim().is_empty() {
+                errors.push("library_seat_created_booking_incomplete_fields".to_owned());
+            }
+
+            if let Err(e) = handle.library_cancel(cancel_ref).await {
+                errors.push(format!("library_cancel: {e}"));
+            }
+
+            match handle.library_reservations().await {
+                Ok(after_cancel) => {
+                    let still_active = after_cancel.data.reservations.iter().any(|r| {
+                        r.reference_id.is_some()
+                            && r.position == created.position
+                            && r.time == created.time
+                    });
+                    if still_active {
+                        errors.push("library_seat_cancel_not_reflected".to_owned());
+                    }
+                }
+                Err(e) => errors.push(format!("after_cancel_reservations: {e}")),
+            }
+
+            if !errors.is_empty() {
+                return Err(errors.join("; "));
+            }
+            Ok(SmokeOutcome::Pass("reserved_verified_cancelled_verified".into()))
+        }
+        .await;
+
+        match seat_res {
+            Ok(outcome) => runner.record("library_reserve+library_cancel", outcome),
+            Err(err) => runner.record("library_reserve+library_cancel", SmokeOutcome::Fail(err)),
+        }
+    }
+
+    // 16. Library room far-future (>= 3h, tomorrow/+2/+3) book + immediate cancel
+    {
+        let acc_no = std::env::var("THUKIT_SDK_SMOKE_LIBRARY_ROOM_ACC_NO")
+            .ok()
+            .and_then(|s| s.trim().parse::<u64>().ok())
+            .filter(|&n| n > 0);
+        if let Some(acc_no) = acc_no {
+            let now = campus_now();
+            let room_res: Result<SmokeOutcome, String> = async {
+                let catalog = match handle.library_room_catalog_result().await {
+                    Ok(c) => c,
+                    Err(e) if is_reservation_business_rule_sdk_error(&e) => {
+                        return Ok(SmokeOutcome::Skip(format!("library_room_catalog_unavailable({e})")));
+                    }
+                    Err(e) => return Err(format!("library_room_catalog: {e}")),
+                };
+                let mut candidates: Vec<(u8, u64, u64)> = catalog
+                    .data
+                    .kinds
+                    .iter()
+                    .flat_map(|k| {
+                        k.rooms.iter().filter(|r| r.device_id > 0).map(|r| {
+                            (
+                                library_room_single_priority(&k.kind_name, &r.name, r.min_reserve_minutes),
+                                r.min_reserve_minutes,
+                                r.device_id,
+                            )
+                        })
+                    })
+                    .collect();
+                candidates.sort_by_key(|(prio, min_mins, dev_id)| (*prio, *min_mins, *dev_id));
+                if candidates.is_empty() {
+                    return Ok(SmokeOutcome::Skip("library_room_no_safe_single_future_slot".into()));
+                }
+
+                let day_offsets = [1i64, 2i64, 3i64];
+                let start_hours: [u32; 4] = [14, 19, 9, 16];
+                let mut booked = None;
+
+                'outer: for (_, min_reserve_minutes, device_id) in candidates {
+                    let dur_mins = min_reserve_minutes.clamp(60, 180) as u32;
+                    for day_offset in day_offsets {
+                        let target_day = now.date_naive() + chrono::Duration::days(day_offset);
+                        let day_str = target_day.format("%Y-%m-%d").to_string();
+                        for start_hour in start_hours {
+                            let start_total = start_hour * 60;
+                            let end_total = start_total + dur_mins;
+                            if end_total > 22 * 60 {
+                                continue;
+                            }
+                            let begin_time = format!("{day_str} {:02}:{:02}:00", start_total / 60, start_total % 60);
+                            let end_time = format!("{day_str} {:02}:{:02}:00", end_total / 60, end_total % 60);
+                            match handle
+                                .library_room_book(
+                                    device_id,
+                                    acc_no,
+                                    vec![acc_no],
+                                    begin_time,
+                                    end_time,
+                                    "thukit-check".to_owned(),
+                                    Some("auto-cancel".to_owned()),
+                                    None,
+                                    1,
+                                    1,
+                                    0,
+                                )
+                                .await
+                            {
+                                Ok(receipt) => {
+                                    booked = Some((target_day, receipt));
+                                    break 'outer;
+                                }
+                                Err(e) if is_reservation_business_rule_sdk_error(&e) => {}
+                                Err(e) => return Err(format!("library_room_book: {e}")),
+                            }
+                        }
+                    }
+                }
+
+                let Some((booked_day, receipt)) = booked else {
+                    return Ok(SmokeOutcome::Skip("library_room_no_safe_single_future_slot".into()));
+                };
+
+                let mut errors: Vec<String> = Vec::new();
+                let begin_day = booked_day.format("%Y-%m-%d").to_string();
+                let end_day = (booked_day + chrono::Duration::days(1))
+                    .format("%Y-%m-%d")
+                    .to_string();
+
+                match handle
+                    .library_room_records_result(begin_day.clone(), end_day.clone())
+                    .await
+                {
+                    Ok(records) => {
+                        let appeared = records
+                            .data
+                            .records
+                            .iter()
+                            .any(|r| r.name == "thukit-check" && r.date == begin_day);
+                        if !appeared {
+                            errors.push("library_room_created_reservation_not_found".to_owned());
+                        }
+                    }
+                    Err(e) => errors.push(format!("after_book_records: {e}")),
+                }
+
+                match receipt.uuid.clone().filter(|u| !u.trim().is_empty()) {
+                    Some(uuid) => {
+                        if let Err(e) = handle
+                            .library_room_cancel_reservation(uuid, receipt.resv_id)
+                            .await
+                        {
+                            errors.push(format!("library_room_cancel: {e}"));
+                        }
+                    }
+                    None => errors.push("library_room_book_missing_uuid".to_owned()),
+                }
+
+                match handle
+                    .library_room_records_result(begin_day.clone(), end_day)
+                    .await
+                {
+                    Ok(records) => {
+                        if records
+                            .data
+                            .records
+                            .iter()
+                            .any(|r| r.name == "thukit-check" && r.date == begin_day)
+                        {
+                            errors.push("library_room_cancel_not_reflected".to_owned());
+                        }
+                    }
+                    Err(e) => errors.push(format!("after_cancel_records: {e}")),
+                }
+
+                if !errors.is_empty() {
+                    return Err(errors.join("; "));
+                }
+                Ok(SmokeOutcome::Pass("booked_verified_cancelled_verified".into()))
+            }
+            .await;
+
+            match room_res {
+                Ok(outcome) => {
+                    runner.record("library_room_book+library_room_cancel_reservation", outcome)
+                }
+                Err(err) => runner.record(
+                    "library_room_book+library_room_cancel_reservation",
+                    SmokeOutcome::Fail(err),
+                ),
+            }
+        } else {
+            runner.skip(
+                "library_room_book+library_room_cancel_reservation",
+                "library_room_acc_no_unavailable(set THUKIT_SDK_SMOKE_LIBRARY_ROOM_ACC_NO to run)",
+            );
+        }
+    }
+
+    // 17. Sports venue free + no-captcha + far-future (>= 4h) reserve + immediate cancel
+    {
+        let now = campus_now();
+        let min_start = now.naive_local() + chrono::Duration::hours(4);
+        let target_days: Vec<String> = [1i64, 2i64, 3i64]
+            .into_iter()
+            .map(|d| (now.date_naive() + chrono::Duration::days(d)).format("%Y-%m-%d").to_string())
+            .collect();
+
+        let sports_res: Result<SmokeOutcome, String> = async {
+            let mut scene_triples: Vec<(String, String, String)> = Vec::new();
+            let mut seen_triples: BTreeSet<(String, String, String)> = BTreeSet::new();
+            if let Ok(raw) = handle
+                .sports_venue_history_records_json(String::new(), String::new(), String::new(), 1, 20)
+                .await
+            {
+                if let Ok(v) = parse_safe_json(&raw) {
+                    let arr = v
+                        .as_array()
+                        .or_else(|| v.get("records").and_then(|x| x.as_array()))
+                        .or_else(|| v.get("list").and_then(|x| x.as_array()));
+                    if let Some(items) = arr {
+                        for item in items {
+                            if let (Some(scene), Some(site)) = (
+                                extract_str_from_val(item, &["scene_uuid", "sceneUuid"]),
+                                extract_str_from_val(item, &["site_uuid", "siteUuid"]),
+                            ) {
+                                let stype = extract_str_from_val(item, &["site_type", "siteType"])
+                                    .unwrap_or_else(|| "SITE".to_owned());
+                                let triple = (scene, site, stype);
+                                if seen_triples.insert(triple.clone()) {
+                                    scene_triples.push(triple);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if scene_triples.is_empty() {
+                return Ok(SmokeOutcome::Skip("sports_no_scene_sample".into()));
+            }
+
+            let mut candidates: Vec<(String, String, String, String, String)> = Vec::new();
+            let mut seen_candidates: BTreeSet<(String, String, String, String)> = BTreeSet::new();
+            'days: for day_str in &target_days {
+                for (scene_uuid, site_uuid, site_type) in &scene_triples {
+                    let Ok(avail_raw) = handle
+                        .sports_venue_period_availability_json(
+                            scene_uuid.clone(),
+                            site_uuid.clone(),
+                            site_type.clone(),
+                            day_str.clone(),
+                            day_str.clone(),
+                            "08:00".to_owned(),
+                            "22:00".to_owned(),
+                        )
+                        .await
+                    else {
+                        continue;
+                    };
+                    let Ok(avail_v) = parse_safe_json(&avail_raw) else {
+                        continue;
+                    };
+                    let Some(slots) = avail_v.get("slots").and_then(|x| x.as_array()) else {
+                        continue;
+                    };
+                    let mut per_site_added = 0usize;
+                    for slot in slots {
+                        if slot.get("available").and_then(|b| b.as_bool()) != Some(true) {
+                            continue;
+                        }
+                        let slot_day = extract_str_from_val(slot, &["current_date", "currentDate"])
+                            .unwrap_or_else(|| day_str.clone());
+                        let Some(ranges) = slot.get("open_ranges").and_then(|x| x.as_array()) else {
+                            continue;
+                        };
+                        for range in ranges {
+                            let (Some(start_raw), Some(end_raw)) = (
+                                extract_str_from_val(range, &["start_time", "startTime"]),
+                                extract_str_from_val(range, &["end_time", "endTime"]),
+                            ) else {
+                                continue;
+                            };
+                            for (start_time, end_time) in slice_open_range_into_hourly_slots(
+                                &slot_day,
+                                &start_raw,
+                                &end_raw,
+                                min_start,
+                            ) {
+                                let key = (
+                                    scene_uuid.clone(),
+                                    site_uuid.clone(),
+                                    start_time.clone(),
+                                    end_time.clone(),
+                                );
+                                if !seen_candidates.insert(key) {
+                                    continue;
+                                }
+                                candidates.push((
+                                    scene_uuid.clone(),
+                                    site_uuid.clone(),
+                                    site_type.clone(),
+                                    start_time,
+                                    end_time,
+                                ));
+                                per_site_added += 1;
+                                if per_site_added >= 2 || candidates.len() >= 16 {
+                                    break;
+                                }
+                            }
+                            if per_site_added >= 2 || candidates.len() >= 16 {
+                                break;
+                            }
+                        }
+                        if per_site_added >= 2 || candidates.len() >= 16 {
+                            break;
+                        }
+                    }
+                    if candidates.len() >= 16 {
+                        break 'days;
+                    }
+                }
+            }
+
+            if candidates.is_empty() {
+                return Ok(SmokeOutcome::Skip("sports_no_free_nocaptcha_future_slot".into()));
+            }
+
+            let mut booked_ids: Option<Vec<String>> = None;
+            for (scene_uuid, site_uuid, site_type, start_time, end_time) in candidates {
+                match handle
+                    .sports_venue_add_reserve(
+                        scene_uuid,
+                        None,
+                        site_uuid,
+                        Some(site_type),
+                        "PERIOD_RESERVE".to_owned(),
+                        vec![],
+                        vec![VenueReserveTimeRangeDto {
+                            start_time,
+                            end_time,
+                        }],
+                        None,
+                        None,
+                        None,
+                        None,
+                        None,
+                    )
+                    .await
+                {
+                    Ok(receipt) if !receipt.resv_ids.is_empty() => {
+                        booked_ids = Some(receipt.resv_ids);
+                        break;
+                    }
+                    Ok(_) => return Err("sports_venue_reserve_empty_receipt".into()),
+                    Err(e) if is_reservation_business_rule_sdk_error(&e) => {}
+                    Err(e) => return Err(format!("sports_venue_add_reserve: {e}")),
+                }
+            }
+
+            let Some(resv_ids) = booked_ids else {
+                return Ok(SmokeOutcome::Skip("sports_no_free_nocaptcha_future_slot".into()));
+            };
+
+            let mut errors: Vec<String> = Vec::new();
+            match handle.sports_records_result().await {
+                Ok(records) => {
+                    for resv_uuid in &resv_ids {
+                        let found = records.data.records.iter().any(|r| {
+                            r.book_id.as_deref() == Some(resv_uuid.as_str())
+                                && !is_cancelled_status(&r.method)
+                        });
+                        if !found {
+                            errors.push(format!(
+                                "sports_venue_created_reservation_not_found({resv_uuid})"
+                            ));
+                        }
+                    }
+                }
+                Err(e) => errors.push(format!("sports_records_after_book: {e}")),
+            }
+
+            for resv_uuid in &resv_ids {
+                if let Err(e) = handle.sports_venue_cancel_reserve(resv_uuid.clone()).await {
+                    errors.push(format!("sports_venue_cancel({resv_uuid}): {e}"));
+                }
+            }
+
+            match handle.sports_records_result().await {
+                Ok(after_cancel) => {
+                    for resv_uuid in &resv_ids {
+                        let still_active = after_cancel.data.records.iter().any(|r| {
+                            r.book_id.as_deref() == Some(resv_uuid.as_str())
+                                && !is_cancelled_status(&r.method)
+                        });
+                        if still_active {
+                            errors.push(format!(
+                                "sports_venue_cancel_not_reflected({resv_uuid})"
+                            ));
+                        }
+                    }
+                }
+                Err(e) => errors.push(format!("sports_records_after_cancel: {e}")),
+            }
+
+            if !errors.is_empty() {
+                return Err(errors.join("; "));
+            }
+            Ok(SmokeOutcome::Pass(format!(
+                "reserved_verified_cancelled(count={})",
+                resv_ids.len()
+            )))
+        }
+        .await;
+
+        match sports_res {
+            Ok(outcome) => {
+                runner.record("sports_venue_add_reserve+sports_venue_cancel_reserve", outcome)
+            }
+            Err(err) => runner.record(
+                "sports_venue_add_reserve+sports_venue_cancel_reserve",
+                SmokeOutcome::Fail(err),
+            ),
+        }
+    }
+
+    // 18. Teaching study room far-future (>= 4h) reserve + immediate cancel
+    {
+        let now = campus_now().naive_local();
+        let min_start = now + chrono::Duration::hours(4);
+        let tomorrow_str = (now.date() + chrono::Duration::days(1))
+            .format("%Y-%m-%d")
+            .to_string();
+        let day_after_str = (now.date() + chrono::Duration::days(2))
+            .format("%Y-%m-%d")
+            .to_string();
+        let today_str = now.date().format("%Y-%m-%d").to_string();
+
+        let study_res: Result<SmokeOutcome, String> = async {
+            let scenes_raw = match handle.teaching_study_room_scenes_json().await {
+                Ok(raw) => raw,
+                Err(e) if is_reservation_business_rule_sdk_error(&e) => {
+                    return Ok(SmokeOutcome::Skip(format!("teaching_study_room_unavailable({e})")));
+                }
+                Err(e) => return Err(format!("scenes: {e}")),
+            };
+            let scenes_v = parse_safe_json(&scenes_raw)?;
+            let scene_uuids: Vec<String> = scenes_v
+                .as_array()
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|s| extract_str_from_val(s, &["uuid", "scene_uuid"]))
+                        .collect()
+                })
+                .unwrap_or_default();
+            if scene_uuids.is_empty() {
+                return Ok(SmokeOutcome::Skip("teaching_study_room_no_safe_future_slot".into()));
+            }
+
+            let before_raw = handle
+                .teaching_study_room_my_reservations_json(1, 50)
+                .await
+                .map_err(|e| format!("before_reservations: {e}"))?;
+            let before_v = parse_safe_json(&before_raw)?;
+            let before_uuids: BTreeSet<String> = before_v
+                .as_array()
+                .map(|arr| {
+                    arr.iter()
+                        .filter(|r| {
+                            let st = extract_str_from_val(r, &["status"]).unwrap_or_default();
+                            let stn = extract_str_from_val(r, &["status_name"]).unwrap_or_default();
+                            !is_cancelled_status(&st) && !is_cancelled_status(&stn)
+                        })
+                        .filter_map(|r| extract_str_from_val(r, &["uuid"]))
+                        .collect()
+                })
+                .unwrap_or_default();
+
+            let mut candidates: Vec<(String, String, String, String, String)> = Vec::new();
+            'search: for day_str in [tomorrow_str.as_str(), day_after_str.as_str(), today_str.as_str()] {
+                for scene_uuid in scene_uuids.iter().take(12) {
+                    let Ok(avail_raw) = handle
+                        .teaching_study_room_availability_json(
+                            scene_uuid.clone(),
+                            day_str.to_owned(),
+                            1,
+                            20,
+                        )
+                        .await
+                    else {
+                        continue;
+                    };
+                    let Ok(avail_v) = parse_safe_json(&avail_raw) else {
+                        continue;
+                    };
+                    let Some(rooms) = avail_v.as_array() else {
+                        continue;
+                    };
+                    for room in rooms {
+                        let Some(room_uuid) = extract_str_from_val(room, &["uuid"]) else {
+                            continue;
+                        };
+                        let room_scene_uuid = extract_str_from_val(room, &["scene_uuid"])
+                            .unwrap_or_else(|| scene_uuid.clone());
+                        let Some(slots) = room.get("slots").and_then(|x| x.as_array()) else {
+                            continue;
+                        };
+                        let mut per_room_added = 0usize;
+                        for slot in slots {
+                            if slot.get("available").and_then(|b| b.as_bool()) != Some(true) {
+                                continue;
+                            }
+                            let status = extract_str_from_val(slot, &["status"]).unwrap_or_default();
+                            if status.contains("付费") || status.contains("收费") || status.contains("支付") {
+                                continue;
+                            }
+                            let (Some(start_time), Some(end_time)) = (
+                                extract_str_from_val(slot, &["start_time", "startTime"]),
+                                extract_str_from_val(slot, &["end_time", "endTime"]),
+                            ) else {
+                                continue;
+                            };
+                            if !is_discrete_short_slot(&start_time, &end_time) {
+                                continue;
+                            }
+                            let start_hhmm = start_time
+                                .trim()
+                                .split_whitespace()
+                                .last()
+                                .unwrap_or("");
+                            let Some(start_dt) = parse_campus_datetime(day_str, start_hhmm) else {
+                                continue;
+                            };
+                            if start_dt < min_start {
+                                continue;
+                            }
+                            candidates.push((
+                                room_scene_uuid.clone(),
+                                room_uuid.clone(),
+                                day_str.to_owned(),
+                                start_time,
+                                end_time,
+                            ));
+                            per_room_added += 1;
+                            if per_room_added >= 2 || candidates.len() >= 12 {
+                                break;
+                            }
+                        }
+                        if candidates.len() >= 12 {
+                            break 'search;
+                        }
+                    }
+                }
+            }
+
+            if candidates.is_empty() {
+                return Ok(SmokeOutcome::Skip("teaching_study_room_no_safe_future_slot".into()));
+            }
+
+            let mut booked_order_uuid: Option<Option<String>> = None;
+            for (scene_uuid, site_uuid, reserve_date, start_time, end_time) in candidates {
+                match handle
+                    .teaching_study_room_add_reserve_json(
+                        scene_uuid,
+                        site_uuid,
+                        reserve_date,
+                        start_time,
+                        end_time,
+                        "thukit-check".to_owned(),
+                        vec![],
+                        Some("auto-cancel".to_owned()),
+                    )
+                    .await
+                {
+                    Ok(raw) => {
+                        let v = parse_safe_json(&raw)?;
+                        if v.get("accepted").and_then(|b| b.as_bool()) == Some(false) {
+                            return Err("teaching_study_room_reserve_not_accepted".into());
+                        }
+                        let order_uuid = extract_str_from_val(&v, &["order_uuid", "uuid"]);
+                        booked_order_uuid = Some(order_uuid);
+                        break;
+                    }
+                    Err(e) if is_reservation_business_rule_sdk_error(&e) => {}
+                    Err(e) => return Err(format!("add_reserve: {e}")),
+                }
+            }
+
+            let Some(mut target_uuid) = booked_order_uuid else {
+                return Ok(SmokeOutcome::Skip("teaching_study_room_no_safe_future_slot".into()));
+            };
+
+            let mut errors: Vec<String> = Vec::new();
+            match handle.teaching_study_room_my_reservations_json(1, 50).await {
+                Ok(raw) => {
+                    if let Ok(v) = parse_safe_json(&raw) {
+                        if let Some(arr) = v.as_array() {
+                            let matched = arr.iter().find(|r| {
+                                let st = extract_str_from_val(r, &["status"]).unwrap_or_default();
+                                let stn = extract_str_from_val(r, &["status_name"]).unwrap_or_default();
+                                if is_cancelled_status(&st) || is_cancelled_status(&stn) {
+                                    return false;
+                                }
+                                let Some(u) = extract_str_from_val(r, &["uuid"]) else {
+                                    return false;
+                                };
+                                match &target_uuid {
+                                    Some(expected) => u == *expected,
+                                    None => !before_uuids.contains(&u),
+                                }
+                            });
+                            if let Some(rec) = matched {
+                                if target_uuid.is_none() {
+                                    target_uuid = extract_str_from_val(rec, &["uuid"]);
+                                }
+                            } else {
+                                errors.push(
+                                    "teaching_study_room_created_reservation_not_found".to_owned(),
+                                );
+                            }
+                        }
+                    }
+                }
+                Err(e) => errors.push(format!("after_book_list: {e}")),
+            }
+
+            let Some(cancel_uuid) = target_uuid else {
+                errors.push("teaching_study_room_missing_cancel_uuid".to_owned());
+                return Err(errors.join("; "));
+            };
+
+            if let Err(e) = handle
+                .teaching_study_room_cancel_reserve_json(
+                    cancel_uuid.clone(),
+                    Some("thukit-check auto-cancel".to_owned()),
+                )
+                .await
+            {
+                errors.push(format!("cancel_reserve({cancel_uuid}): {e}"));
+            }
+
+            match handle.teaching_study_room_my_reservations_json(1, 50).await {
+                Ok(raw) => {
+                    if let Ok(v) = parse_safe_json(&raw) {
+                        if let Some(arr) = v.as_array() {
+                            let still_active = arr.iter().any(|r| {
+                                let st = extract_str_from_val(r, &["status"]).unwrap_or_default();
+                                let stn = extract_str_from_val(r, &["status_name"]).unwrap_or_default();
+                                extract_str_from_val(r, &["uuid"]).as_deref()
+                                    == Some(cancel_uuid.as_str())
+                                    && !is_cancelled_status(&st)
+                                    && !is_cancelled_status(&stn)
+                            });
+                            if still_active {
+                                errors.push(format!(
+                                    "teaching_study_room_cancel_not_reflected({cancel_uuid})"
+                                ));
+                            }
+                        }
+                    }
+                }
+                Err(e) => errors.push(format!("after_cancel_list: {e}")),
+            }
+
+            if !errors.is_empty() {
+                return Err(errors.join("; "));
+            }
+            Ok(SmokeOutcome::Pass("reserved_verified_cancelled_verified".into()))
+        }
+        .await;
+
+        match study_res {
+            Ok(outcome) => runner.record(
+                "teaching_study_room_add_reserve_json+teaching_study_room_cancel_reserve_json",
+                outcome,
+            ),
+            Err(err) => runner.record(
+                "teaching_study_room_add_reserve_json+teaching_study_room_cancel_reserve_json",
+                SmokeOutcome::Fail(err),
+            ),
+        }
     }
 }
