@@ -1249,17 +1249,22 @@ fn guard_page(html: &str) -> Result<&str, BankPaymentParseError> {
 pub fn parse_bank_years_html(html: &str) -> Result<Vec<String>, BankPaymentParseError> {
     let trimmed = guard_page(html)?;
     let mut year_select_options = Vec::new();
+    let mut saw_named_non_year_select = false;
     for select in campus_html::scan(trimmed, "select")? {
         let name = select.attr("name").unwrap_or_default().to_ascii_lowercase();
         let id = select.attr("id").unwrap_or_default().to_ascii_lowercase();
         if name.contains("year") || id.contains("year") || name == "nd" || name == "nf" {
             year_select_options.extend(campus_html::scan(select.inner(), "option")?);
+        } else if !name.is_empty() || !id.is_empty() {
+            saw_named_non_year_select = true;
         }
     }
-    let options = if year_select_options.is_empty() {
-        campus_html::scan(trimmed, "option")?
-    } else {
+    let options = if !year_select_options.is_empty() {
         year_select_options
+    } else if saw_named_non_year_select {
+        Vec::new()
+    } else {
+        campus_html::scan(trimmed, "option")?
     };
     let mut years = Vec::new();
     for option in options {
@@ -3789,6 +3794,101 @@ mod tests {
         "#;
         let years = parse_bank_years_html(html).expect("years should parse");
         assert_eq!(years, vec!["2025".to_owned(), "2024".to_owned()]);
+    }
+
+    #[test]
+    fn parse_bank_years_ignores_khyh_bank_selector_when_no_year_select() {
+        let html = r#"
+            <html><body>
+            <div align="center"><strong>对不起，没有您的银行代发数据！</strong></div>
+            <form name="bankForm" action="khyh.do" method="POST">
+              <select name="khyh">
+                <option value="BJSY"> 北京银行 </option>
+                <option value="JSYH"> 中国建设银行 </option>
+              </select>
+            </form>
+            </body></html>
+        "#;
+        let years = parse_bank_years_html(html).expect("empty bank page should parse");
+        assert!(years.is_empty(), "must not treat khyh bank options as years: {years:?}");
+    }
+
+    #[test]
+    fn parses_live_yhdf_search_html_with_nbsp_totals_and_grand_total_table() {
+        let html = r#"
+            <html><body>
+            <table width="90%" border="0"><tbody><tr><td align="right"><a href="jssm.html">计税说明</a></td></tr></tbody></table>
+            <div align="center"><strong>某同学----2026年12月银行代发结果
+              </strong></div>
+            <div align="center"><table width="100%" border="1">
+              <tbody><tr>
+                <td><div align="center"><strong><font size="2">序号</font></strong></div></td>
+                <td><div align="center"><strong><font size="2">代发部门</font></strong></div></td>
+                <td><div align="center"><strong><font size="2">代发项目</font></strong></div></td>
+                <td><div align="center"><strong><font size="2">代发用途</font></strong></div></td>
+                <td><div align="center"><strong><font size="2">代发说明</font></strong></div></td>
+                <td><div align="center"><strong><font size="2">开户银行</font></strong></div></td>
+                <td><div align="center"><strong><font size="2">计税时间</font></strong></div></td>
+                <td><div align="center"><strong><font size="2">应发金额</font></strong></div></td>
+                <td><div align="center"><strong><font size="2">扣税金额</font></strong></div></td>
+                <td><div align="center"><strong><font size="2">实发金额</font></strong></div></td>
+                <td><div align="center"><strong><font size="2">存折金额</font></strong></div></td>
+                <td><div align="center"><strong><font size="2">现金金额</font></strong></div></td>
+              </tr>
+              <tr>
+                <td><font size="2">1</font></td>
+                <td><font size="2">483&nbsp;自强书院</font></td>
+                <td><font size="2">110000001&nbsp;专项经费</font></td>
+                <td><font size="2">助教津贴</font></td>
+                <td><font size="2">自强书院&nbsp;</font></td>
+                <td><font size="2">中国银行&nbsp;</font></td>
+                <td><font size="2">20261215 13:25:15</font></td>
+                <td><div align="right"><font size="2">3200.00
+                </font></div></td>
+                <td><div align="right"><font size="2">0.00
+                </font></div></td>
+                <td><div align="right"><font size="2">3200.00
+                </font></div></td>
+                <td><div align="right"><font size="2" color="blue">3200.00
+                    &nbsp;
+                </font></div></td>
+                <td><div align="right"><font size="2" color="blue">0.00
+                </font></div></td>
+              </tr>
+              <tr>
+                <td colspan="7"><div align="center"><strong><font size="2">合计金额</font></strong></div></td>
+                <td><div align="right"><font size="2">3200.00</font></div></td>
+                <td><div align="right"><font size="2">0.00</font></div></td>
+                <td><div align="right"><font size="2">3200.00</font></div></td>
+                <td><div align="right"><font size="2">3200.00</font></div></td>
+                <td><div align="right"><font size="2">0.00</font></div></td>
+              </tr>
+              </tbody></table></div>
+            <div align="center"><strong>您所选择的查询月份银行代发总合计 </strong></div>
+            <table width="60%" border="1">
+              <tbody><tr>
+                <td><strong>应发金额总合计</strong></td>
+                <td><strong>扣税金额总合计</strong></td>
+                <td><strong>实发金额总合计</strong></td>
+              </tr>
+              <tr>
+                <td>3200.00</td><td>0.00</td><td>3200.00</td>
+              </tr></tbody>
+            </table>
+            </body></html>
+        "#;
+        let ledger = parse_bank_receipts_html(html).expect("live yhdf search.do html should parse");
+        assert_eq!(ledger.months.len(), 1);
+        assert_eq!(ledger.months[0].month, "2026年12月");
+        assert_eq!(ledger.months[0].receipts.len(), 1);
+        let row = &ledger.months[0].receipts[0];
+        assert_eq!(row.department, "483 自强书院");
+        assert_eq!(row.usage, "助教津贴");
+        assert_eq!(row.bank, "中国银行");
+        assert_eq!(row.total_cents, Some(320_000));
+        assert_eq!(row.actual_cents, Some(320_000));
+        assert_eq!(row.deposit_cents, Some(320_000));
+        assert_eq!(row.cash_cents, Some(0));
     }
 
     #[test]
