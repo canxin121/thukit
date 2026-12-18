@@ -186,6 +186,7 @@ pub mod config {
     //! ([`NetworkProfileStoragePolicy`]) are configured independently so hosts
     //! can choose exact persistence boundaries.
 
+    pub use thukit_engine::api::runtime::{CacheTtlConfig, MAX_CACHE_TTL_SECS, MIN_CACHE_TTL_SECS};
     pub use thukit_engine::client::{
         ClientCachePolicy, CredentialStoragePolicy, IdentitySessionStoragePolicy,
     };
@@ -604,6 +605,7 @@ pub mod water {
     };
 }
 
+pub use thukit_engine::api::runtime::CacheTtlConfig;
 pub use thukit_engine::client::{Client, ClientBuilder};
 pub use error::Error;
 

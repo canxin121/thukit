@@ -516,6 +516,21 @@ impl ClientBuilder {
 }
 
 impl Client {
+    /// Returns the active cache TTL configuration for this client's runtime.
+    pub fn cache_ttl_config(&self) -> crate::api::runtime::CacheTtlConfig {
+        self.runtime.cache_ttl_config()
+    }
+
+    /// Updates the cache TTL configuration at runtime (without recreating the
+    /// client), clamping configured values to `[60, 365 * 24 * 3600]` seconds,
+    /// and returns the normalized configuration.
+    pub fn set_cache_ttl_config(
+        &mut self,
+        config: crate::api::runtime::CacheTtlConfig,
+    ) -> crate::api::runtime::CacheTtlConfig {
+        self.runtime.set_cache_ttl_config(config)
+    }
+
     /// Returns the current student's identity classification without issuing
     /// network requests.
     pub fn student_identity_snapshot(&self) -> crate::capabilities::StudentIdentitySnapshot {

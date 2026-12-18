@@ -180,6 +180,107 @@ abstract final class ThuKit {
   }
 }
 
+/// User-configurable cache freshness TTL overrides (in seconds) across major
+/// service categories.
+///
+/// Any `null` field falls back to the runtime's sensible default TTL.
+/// Any non-null value is clamped by the Rust runtime to `[60, 365 * 24 * 3600]`
+/// seconds (1 minute to 365 days).
+class CacheTtlConfig {
+  const CacheTtlConfig({
+    this.scheduleSecs,
+    this.gradesSecs,
+    this.examsSecs,
+    this.coursesSecs,
+    this.announcementsSecs,
+    this.liveBalanceSecs,
+    this.transactionsSecs,
+  });
+
+  /// Semester schedule TTL in seconds (default: 7 days).
+  final int? scheduleSecs;
+
+  /// Registrar grades TTL in seconds (default: 3 days).
+  final int? gradesSecs;
+
+  /// Registrar exams TTL in seconds (default: 3 days).
+  final int? examsSecs;
+
+  /// Learn courses and static campus structure (library areas/segments,
+  /// classroom buildings, news details) TTL in seconds (default: 7 days).
+  final int? coursesSecs;
+
+  /// Learn announcements and INFO news list TTL in seconds (default: 2 hours).
+  final int? announcementsSecs;
+
+  /// Live balance and daily overview (campus overview, electricity remainder,
+  /// campus card account) TTL in seconds (default: 1 hour).
+  final int? liveBalanceSecs;
+
+  /// Campus card transactions and electricity payment history TTL in seconds
+  /// (default: 2 hours for campus card transactions, 24 hours for electricity
+  /// history).
+  final int? transactionsSecs;
+
+  static BigInt? _toBigInt(int? value) =>
+      value == null ? null : (value < 0 ? BigInt.zero : BigInt.from(value));
+
+  native.CacheTtlConfigDto _toNative() => native.CacheTtlConfigDto(
+        scheduleSecs: _toBigInt(scheduleSecs),
+        gradesSecs: _toBigInt(gradesSecs),
+        examsSecs: _toBigInt(examsSecs),
+        coursesSecs: _toBigInt(coursesSecs),
+        announcementsSecs: _toBigInt(announcementsSecs),
+        liveBalanceSecs: _toBigInt(liveBalanceSecs),
+        transactionsSecs: _toBigInt(transactionsSecs),
+      );
+
+  factory CacheTtlConfig._fromNative(native.CacheTtlConfigDto dto) =>
+      CacheTtlConfig(
+        scheduleSecs: dto.scheduleSecs?.toInt(),
+        gradesSecs: dto.gradesSecs?.toInt(),
+        examsSecs: dto.examsSecs?.toInt(),
+        coursesSecs: dto.coursesSecs?.toInt(),
+        announcementsSecs: dto.announcementsSecs?.toInt(),
+        liveBalanceSecs: dto.liveBalanceSecs?.toInt(),
+        transactionsSecs: dto.transactionsSecs?.toInt(),
+      );
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CacheTtlConfig &&
+          runtimeType == other.runtimeType &&
+          scheduleSecs == other.scheduleSecs &&
+          gradesSecs == other.gradesSecs &&
+          examsSecs == other.examsSecs &&
+          coursesSecs == other.coursesSecs &&
+          announcementsSecs == other.announcementsSecs &&
+          liveBalanceSecs == other.liveBalanceSecs &&
+          transactionsSecs == other.transactionsSecs;
+
+  @override
+  int get hashCode => Object.hash(
+        scheduleSecs,
+        gradesSecs,
+        examsSecs,
+        coursesSecs,
+        announcementsSecs,
+        liveBalanceSecs,
+        transactionsSecs,
+      );
+
+  @override
+  String toString() => 'CacheTtlConfig('
+      'scheduleSecs: $scheduleSecs, '
+      'gradesSecs: $gradesSecs, '
+      'examsSecs: $examsSecs, '
+      'coursesSecs: $coursesSecs, '
+      'announcementsSecs: $announcementsSecs, '
+      'liveBalanceSecs: $liveBalanceSecs, '
+      'transactionsSecs: $transactionsSecs)';
+}
+
 /// Persistence choices for non-secret service read caches.
 ///
 /// Service caches remain memory-only by default. They are independent from
@@ -403,6 +504,21 @@ class ThuKitClient {
         webview = WebViewClient._(handle);
 
   final native.ClientHandle _handle;
+
+  /// Returns the active cache TTL configuration on this client's runtime.
+  Future<CacheTtlConfig> getCacheTtlConfig() => _sdkCall(
+        () async => CacheTtlConfig._fromNative(
+          await _handle.getCacheTtlConfig(),
+        ),
+      );
+
+  /// Updates the cache TTL configuration on this client's runtime without
+  /// recreating the client, and returns the normalized (clamped) configuration.
+  Future<CacheTtlConfig> setCacheTtlConfig(CacheTtlConfig config) => _sdkCall(
+        () async => CacheTtlConfig._fromNative(
+          await _handle.setCacheTtlConfig(config: config._toNative()),
+        ),
+      );
 
   /// Sets the active academic semester (e.g. `"auto"` or `"2025-2026-2"`)
   /// on this client's runtime and returns the normalized semester value.

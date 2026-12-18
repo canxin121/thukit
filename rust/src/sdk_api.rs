@@ -32,7 +32,7 @@ use thukit_sdk::{
         ClassroomWeekSelection,
     },
     config::{
-        ClientCachePolicy, CredentialStoragePolicy, IdentitySessionStoragePolicy,
+        CacheTtlConfig, ClientCachePolicy, CredentialStoragePolicy, IdentitySessionStoragePolicy,
         NetworkProfileStoragePolicy,
     },
     course_score::CourseScore,
@@ -5336,6 +5336,50 @@ impl fmt::Debug for NetworkProfilePasswordHandle {
     }
 }
 
+/// User-configurable cache freshness TTL overrides (in seconds) across major
+/// service categories.
+///
+/// Any `None` field falls back to the runtime's sensible default TTL.
+/// Any `Some(secs)` value is clamped to `[60, 365 * 24 * 3600]` seconds.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct CacheTtlConfigDto {
+    pub schedule_secs: Option<u64>,
+    pub grades_secs: Option<u64>,
+    pub exams_secs: Option<u64>,
+    pub courses_secs: Option<u64>,
+    pub announcements_secs: Option<u64>,
+    pub live_balance_secs: Option<u64>,
+    pub transactions_secs: Option<u64>,
+}
+
+impl From<CacheTtlConfig> for CacheTtlConfigDto {
+    fn from(value: CacheTtlConfig) -> Self {
+        Self {
+            schedule_secs: value.schedule_secs,
+            grades_secs: value.grades_secs,
+            exams_secs: value.exams_secs,
+            courses_secs: value.courses_secs,
+            announcements_secs: value.announcements_secs,
+            live_balance_secs: value.live_balance_secs,
+            transactions_secs: value.transactions_secs,
+        }
+    }
+}
+
+impl From<CacheTtlConfigDto> for CacheTtlConfig {
+    fn from(value: CacheTtlConfigDto) -> Self {
+        Self {
+            schedule_secs: value.schedule_secs,
+            grades_secs: value.grades_secs,
+            exams_secs: value.exams_secs,
+            courses_secs: value.courses_secs,
+            announcements_secs: value.announcements_secs,
+            live_balance_secs: value.live_balance_secs,
+            transactions_secs: value.transactions_secs,
+        }
+    }
+}
+
 /// One Flutter-owned handle over the public SDK's single Rust Client.
 #[cfg_attr(feature = "ffi-bridge", flutter_rust_bridge::frb(opaque))]
 pub struct ClientHandle {
@@ -10514,6 +10558,18 @@ impl ClientHandle {
             .link_schedule_course(event_id, course_id, automatic)
             .map_err(|msg| runtime_string_error("registrar", &msg))?;
         serialize_sdk_json("registrar", &workspace)
+    }
+
+    /// Returns the active cache TTL configuration on the underlying runtime.
+    pub fn get_cache_ttl_config(&self) -> CacheTtlConfigDto {
+        self.inner.cache_ttl_config().into()
+    }
+
+    /// Updates the cache TTL configuration on the underlying runtime without
+    /// recreating the client, clamping configured values to `[60, 365 * 24 * 3600]`
+    /// seconds, and returns the normalized configuration.
+    pub fn set_cache_ttl_config(&mut self, config: CacheTtlConfigDto) -> CacheTtlConfigDto {
+        self.inner.set_cache_ttl_config(config.into()).into()
     }
 
     /// Sets the active academic semester (e.g. `"auto"` or `"2025-2026-2"`)

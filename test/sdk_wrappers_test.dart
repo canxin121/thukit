@@ -430,6 +430,24 @@ class _FakeClientHandle implements native.ClientHandle {
     ));
   }
 
+  native.CacheTtlConfigDto _cacheTtlConfig = const native.CacheTtlConfigDto();
+
+  @override
+  Future<native.CacheTtlConfigDto> getCacheTtlConfig() async {
+    lastCall['method'] = 'getCacheTtlConfig';
+    return _cacheTtlConfig;
+  }
+
+  @override
+  Future<native.CacheTtlConfigDto> setCacheTtlConfig({
+    required native.CacheTtlConfigDto config,
+  }) async {
+    lastCall['method'] = 'setCacheTtlConfig';
+    lastCall['config'] = config;
+    _cacheTtlConfig = config;
+    return _cacheTtlConfig;
+  }
+
   @override
   Future<String> setSemester({required String semester}) async {
     lastCall['method'] = 'setSemester';
@@ -919,6 +937,26 @@ void main() {
   });
 
   group('ThuKitClient runtime state methods', () {
+    test('getCacheTtlConfig and setCacheTtlConfig round-trip values', () async {
+      final initial = await client.getCacheTtlConfig();
+      expect(fake.lastCall['method'], 'getCacheTtlConfig');
+      expect(initial, const CacheTtlConfig());
+
+      const updated = CacheTtlConfig(
+        scheduleSecs: 3600,
+        gradesSecs: 7200,
+        examsSecs: 10800,
+        coursesSecs: 86400,
+        announcementsSecs: 1800,
+        liveBalanceSecs: 600,
+        transactionsSecs: 1200,
+      );
+      final applied = await client.setCacheTtlConfig(updated);
+      expect(fake.lastCall['method'], 'setCacheTtlConfig');
+      expect(applied, updated);
+      expect(await client.getCacheTtlConfig(), updated);
+    });
+
     test('setSemester forwards and returns normalized semester', () async {
       final sem = await client.setSemester('2025-2026-2');
       expect(fake.lastCall['method'], 'setSemester');

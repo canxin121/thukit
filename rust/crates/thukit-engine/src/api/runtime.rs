@@ -3569,7 +3569,7 @@ const SEMESTER_SCHEDULE_CACHE_INDEX_SERVICE: &str = "registrar-semester-schedule
 // enough to make an old semester look like the current timetable. The bound
 // is deliberately much longer than one normal semester while remaining
 // finite; its provenance is always returned as `source=cache,status=stale`.
-const SEMESTER_SCHEDULE_CACHE_MAX_AGE: Duration = Duration::from_secs(6 * 60 * 60);
+const SEMESTER_SCHEDULE_CACHE_MAX_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 const SEMESTER_SCHEDULE_CACHE_MAX_STALE_AGE: Duration = Duration::from_secs(365 * 24 * 60 * 60);
 
 // Runtime overview caches use an account-bound envelope that carries owner and
@@ -3577,7 +3577,7 @@ const SEMESTER_SCHEDULE_CACHE_MAX_STALE_AGE: Duration = Duration::from_secs(365 
 // labels so future calendar weeks can prove when they have no deadlines.
 const CAMPUS_OVERVIEW_CACHE_SCHEMA_VERSION: u32 = 1;
 const CAMPUS_OVERVIEW_CACHE_SERVICE: &str = "overview-v1";
-const CAMPUS_OVERVIEW_CACHE_MAX_AGE: Duration = Duration::from_secs(15 * 60);
+const CAMPUS_OVERVIEW_CACHE_MAX_AGE: Duration = Duration::from_secs(60 * 60);
 // The overview is keyed by a wall-clock day and contains time-sensitive
 // courses/todos.  It is useful during a short outage, but an old "today"
 // snapshot must not remain an offline success indefinitely.  Keep this
@@ -3591,7 +3591,7 @@ const CAMPUS_OVERVIEW_CACHE_MAX_STALE_AGE: Duration = Duration::from_secs(7 * 24
 // original observation time across the bridge.
 const REGISTRAR_GRADES_CACHE_SCHEMA_VERSION: u32 = 1;
 const REGISTRAR_GRADES_CACHE_SERVICE: &str = "registrar-grades-v1";
-const REGISTRAR_GRADES_CACHE_MAX_AGE: Duration = Duration::from_secs(24 * 60 * 60);
+const REGISTRAR_GRADES_CACHE_MAX_AGE: Duration = Duration::from_secs(3 * 24 * 60 * 60);
 const REGISTRAR_GRADES_CACHE_MAX_STALE_AGE: Duration = Duration::from_secs(365 * 24 * 60 * 60);
 // Grades and exams are stored under semester-specific paths.  Keep a small
 // account/stage-bound pointer as a fast restart hint, but never treat it as
@@ -3607,7 +3607,7 @@ const REGISTRAR_CURRENT_SEMESTER_CACHE_MAX_STALE_AGE: Duration =
 // date filter or synthetic calendar timestamp is added by the cache.
 const REGISTRAR_EXAMS_CACHE_SCHEMA_VERSION: u32 = 1;
 const REGISTRAR_EXAMS_CACHE_SERVICE: &str = "registrar-undergraduate-exams-v1";
-const REGISTRAR_EXAMS_CACHE_MAX_AGE: Duration = Duration::from_secs(6 * 60 * 60);
+const REGISTRAR_EXAMS_CACHE_MAX_AGE: Duration = Duration::from_secs(3 * 24 * 60 * 60);
 const REGISTRAR_EXAMS_CACHE_MAX_STALE_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
 // Reference clients keep the current semester and enrolled course list for
@@ -3617,7 +3617,7 @@ const REGISTRAR_EXAMS_CACHE_MAX_STALE_AGE: Duration = Duration::from_secs(7 * 24
 const LEARN_CACHE_SCHEMA_VERSION: u32 = 1;
 const LEARN_SEMESTER_CACHE_SERVICE: &str = "learn-current-semester-v1";
 const LEARN_COURSE_LIST_CACHE_SERVICE: &str = "learn-course-list-v1";
-const LEARN_CACHE_MAX_AGE: Duration = Duration::from_secs(6 * 60 * 60);
+const LEARN_CACHE_MAX_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 // The course list is scoped to a concrete semester, so it remains useful
 // during a longer outage than announcements.  It must still have a finite
 // fallback lifetime: an old enrollment list must not be advertised forever as
@@ -3625,7 +3625,7 @@ const LEARN_CACHE_MAX_AGE: Duration = Duration::from_secs(6 * 60 * 60);
 const LEARN_COURSE_LIST_CACHE_MAX_STALE_AGE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 const LEARN_ANNOUNCEMENT_CACHE_SCHEMA_VERSION: u32 = 1;
 const LEARN_ANNOUNCEMENT_CACHE_SERVICE: &str = "learn-announcement-list-v1";
-const LEARN_ANNOUNCEMENT_CACHE_MAX_AGE: Duration = Duration::from_secs(30 * 60);
+const LEARN_ANNOUNCEMENT_CACHE_MAX_AGE: Duration = Duration::from_secs(2 * 60 * 60);
 const LEARN_ANNOUNCEMENT_CACHE_MAX_STALE_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
 // INFO news is more volatile than a semester course list, but a short-lived
@@ -3634,28 +3634,28 @@ const LEARN_ANNOUNCEMENT_CACHE_MAX_STALE_AGE: Duration = Duration::from_secs(7 *
 // an indefinitely old announcement feed as if it were current.
 const INFO_NEWS_CACHE_SCHEMA_VERSION: u32 = 1;
 const INFO_NEWS_CACHE_SERVICE: &str = "info-news-page-v1";
-const INFO_NEWS_CACHE_MAX_AGE: Duration = Duration::from_secs(30 * 60);
+const INFO_NEWS_CACHE_MAX_AGE: Duration = Duration::from_secs(2 * 60 * 60);
 const INFO_NEWS_CACHE_MAX_STALE_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 const INFO_NEWS_MAX_PAGE_SIZE: u32 = 100;
 const INFO_NEWS_DETAIL_CACHE_SCHEMA_VERSION: u32 = 1;
 const INFO_NEWS_DETAIL_CACHE_SERVICE: &str = "info-news-detail-v1";
-const INFO_NEWS_DETAIL_CACHE_MAX_AGE: Duration = Duration::from_secs(6 * 60 * 60);
+const INFO_NEWS_DETAIL_CACHE_MAX_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 const INFO_NEWS_DETAIL_CACHE_MAX_STALE_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 const LIBRARY_AREA_CACHE_SCHEMA_VERSION: u32 = 1;
 const LIBRARY_AREA_CACHE_SERVICE: &str = "library-area-tree-v1";
-const LIBRARY_AREA_CACHE_MAX_AGE: Duration = Duration::from_secs(12 * 60 * 60);
+const LIBRARY_AREA_CACHE_MAX_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 const LIBRARY_AREA_CACHE_MAX_STALE_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 const LIBRARY_SEGMENT_CACHE_SCHEMA_VERSION: u32 = 1;
 const LIBRARY_SEGMENT_CACHE_SERVICE: &str = "library-day-segments-v1";
-const LIBRARY_SEGMENT_CACHE_MAX_AGE: Duration = Duration::from_secs(12 * 60 * 60);
+const LIBRARY_SEGMENT_CACHE_MAX_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 const LIBRARY_SEGMENT_CACHE_MAX_STALE_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 const CLASSROOM_BUILDING_CACHE_SCHEMA_VERSION: u32 = 1;
 const CLASSROOM_BUILDING_CACHE_SERVICE: &str = "classroom-building-directory-v1";
-const CLASSROOM_BUILDING_CACHE_MAX_AGE: Duration = Duration::from_secs(12 * 60 * 60);
+const CLASSROOM_BUILDING_CACHE_MAX_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 const CLASSROOM_BUILDING_CACHE_MAX_STALE_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 const ELECTRICITY_HISTORY_CACHE_SCHEMA_VERSION: u32 = 1;
 const ELECTRICITY_HISTORY_CACHE_SERVICE: &str = "electricity-payment-history-v1";
-const ELECTRICITY_HISTORY_CACHE_MAX_AGE: Duration = Duration::from_secs(6 * 60 * 60);
+const ELECTRICITY_HISTORY_CACHE_MAX_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 const ELECTRICITY_HISTORY_CACHE_MAX_STALE_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 // Electricity remainder is more volatile than payment history, so the
 // fresh window is short.  A finite stale window still lets the user see the
@@ -3663,7 +3663,7 @@ const ELECTRICITY_HISTORY_CACHE_MAX_STALE_AGE: Duration = Duration::from_secs(7 
 // it as cache/stale and never presents it as a current balance.
 const ELECTRICITY_REMAINDER_CACHE_SCHEMA_VERSION: u32 = 1;
 const ELECTRICITY_REMAINDER_CACHE_SERVICE: &str = "electricity-remainder-v1";
-const ELECTRICITY_REMAINDER_CACHE_MAX_AGE: Duration = Duration::from_secs(15 * 60);
+const ELECTRICITY_REMAINDER_CACHE_MAX_AGE: Duration = Duration::from_secs(60 * 60);
 const ELECTRICITY_REMAINDER_CACHE_MAX_STALE_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 // The card account changes when a transaction posts or a card is replaced,
 // so prefer a live read fairly often. A bounded one-day fallback keeps the
@@ -3671,12 +3671,60 @@ const ELECTRICITY_REMAINDER_CACHE_MAX_STALE_AGE: Duration = Duration::from_secs(
 // allowing an indefinitely old balance to masquerade as current data.
 const CAMPUS_CARD_ACCOUNT_CACHE_SCHEMA_VERSION: u32 = 1;
 const CAMPUS_CARD_ACCOUNT_CACHE_SERVICE: &str = "campus-card-account-v1";
-const CAMPUS_CARD_ACCOUNT_CACHE_MAX_AGE: Duration = Duration::from_secs(15 * 60);
+const CAMPUS_CARD_ACCOUNT_CACHE_MAX_AGE: Duration = Duration::from_secs(60 * 60);
 const CAMPUS_CARD_ACCOUNT_CACHE_MAX_STALE_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 const CAMPUS_CARD_TRANSACTION_CACHE_SCHEMA_VERSION: u32 = 1;
 const CAMPUS_CARD_TRANSACTION_CACHE_SERVICE: &str = "campus-card-transactions-v1";
-const CAMPUS_CARD_TRANSACTION_CACHE_MAX_AGE: Duration = Duration::from_secs(30 * 60);
+const CAMPUS_CARD_TRANSACTION_CACHE_MAX_AGE: Duration = Duration::from_secs(2 * 60 * 60);
 const CAMPUS_CARD_TRANSACTION_CACHE_MAX_STALE_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+
+/// Minimum allowed user-configured cache TTL (60 seconds).
+pub const MIN_CACHE_TTL_SECS: u64 = 60;
+/// Maximum allowed user-configured cache TTL (365 days).
+pub const MAX_CACHE_TTL_SECS: u64 = 365 * 24 * 60 * 60;
+
+/// User-configurable cache freshness TTL overrides (in seconds) for
+/// [`CampusRuntime`].
+///
+/// Any `None` field falls back to the runtime's sensible default TTL.
+/// Any `Some(secs)` value is clamped to `[60, 365 * 24 * 3600]` seconds.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct CacheTtlConfig {
+    /// Semester schedule TTL in seconds (default: 7 days).
+    pub schedule_secs: Option<u64>,
+    /// Registrar grades TTL in seconds (default: 3 days).
+    pub grades_secs: Option<u64>,
+    /// Registrar exams TTL in seconds (default: 3 days).
+    pub exams_secs: Option<u64>,
+    /// Learn courses and static campus structure (library areas/segments,
+    /// classroom buildings, news details) TTL in seconds (default: 7 days).
+    pub courses_secs: Option<u64>,
+    /// Learn announcements and INFO news list TTL in seconds (default: 2 hours).
+    pub announcements_secs: Option<u64>,
+    /// Live balance and daily overview (campus overview, electricity remainder,
+    /// campus card account) TTL in seconds (default: 1 hour).
+    pub live_balance_secs: Option<u64>,
+    /// Campus card transactions and electricity payment history TTL in seconds
+    /// (default: 2 hours for campus card transactions, 24 hours for electricity history).
+    pub transactions_secs: Option<u64>,
+}
+
+impl CacheTtlConfig {
+    /// Returns a normalized copy with every present field clamped to
+    /// `[MIN_CACHE_TTL_SECS, MAX_CACHE_TTL_SECS]`.
+    pub fn normalized(self) -> Self {
+        let clamp = |value: u64| value.clamp(MIN_CACHE_TTL_SECS, MAX_CACHE_TTL_SECS);
+        Self {
+            schedule_secs: self.schedule_secs.map(clamp),
+            grades_secs: self.grades_secs.map(clamp),
+            exams_secs: self.exams_secs.map(clamp),
+            courses_secs: self.courses_secs.map(clamp),
+            announcements_secs: self.announcements_secs.map(clamp),
+            live_balance_secs: self.live_balance_secs.map(clamp),
+            transactions_secs: self.transactions_secs.map(clamp),
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct LearnSemesterCachePayload {
@@ -3941,6 +3989,7 @@ struct SemesterScheduleCacheCandidate {
 #[cfg_attr(feature = "ffi-bridge", frb(opaque))]
 pub struct CampusRuntime {
     identity: IdentitySessionOrchestrator,
+    cache_ttl_config: CacheTtlConfig,
     coordinator: SessionCoordinator,
     resolver: Option<CampusOverviewResolver>,
     /// Learn is independently usable once its course home, semester, and
@@ -4578,6 +4627,7 @@ pub fn peek_overview_fast(date: String) -> Option<CampusOverviewFacadeDto> {
         requested_date,
         &configured_overview_semester,
         SystemTime::now(),
+        CAMPUS_OVERVIEW_CACHE_MAX_AGE,
     );
     if dto.source == "cache" && (dto.status == "ready" || dto.status == "stale") {
         Some(dto)
@@ -4867,6 +4917,75 @@ fn library_room_identity_handoff_needed(established_pid: Option<&str>, username:
 
 #[cfg_attr(feature = "ffi-bridge", frb)]
 impl CampusRuntime {
+    /// Returns the active cache TTL configuration for this runtime.
+    pub fn cache_ttl_config(&self) -> CacheTtlConfig {
+        self.cache_ttl_config.clone()
+    }
+
+    /// Updates the cache TTL configuration at runtime, clamping any configured
+    /// values to `[MIN_CACHE_TTL_SECS, MAX_CACHE_TTL_SECS]`, and returns the
+    /// normalized configuration.
+    pub fn set_cache_ttl_config(&mut self, config: CacheTtlConfig) -> CacheTtlConfig {
+        self.cache_ttl_config = config.normalized();
+        self.cache_ttl_config.clone()
+    }
+
+    pub(crate) fn schedule_cache_max_age(&self) -> Duration {
+        self.cache_ttl_config
+            .schedule_secs
+            .map(Duration::from_secs)
+            .unwrap_or(SEMESTER_SCHEDULE_CACHE_MAX_AGE)
+    }
+
+    pub(crate) fn grades_cache_max_age(&self) -> Duration {
+        self.cache_ttl_config
+            .grades_secs
+            .map(Duration::from_secs)
+            .unwrap_or(REGISTRAR_GRADES_CACHE_MAX_AGE)
+    }
+
+    pub(crate) fn exams_cache_max_age(&self) -> Duration {
+        self.cache_ttl_config
+            .exams_secs
+            .map(Duration::from_secs)
+            .unwrap_or(REGISTRAR_EXAMS_CACHE_MAX_AGE)
+    }
+
+    pub(crate) fn courses_cache_max_age(&self) -> Duration {
+        self.cache_ttl_config
+            .courses_secs
+            .map(Duration::from_secs)
+            .unwrap_or(LEARN_CACHE_MAX_AGE)
+    }
+
+    pub(crate) fn announcements_cache_max_age(&self) -> Duration {
+        self.cache_ttl_config
+            .announcements_secs
+            .map(Duration::from_secs)
+            .unwrap_or(LEARN_ANNOUNCEMENT_CACHE_MAX_AGE)
+    }
+
+    pub(crate) fn live_balance_cache_max_age(&self) -> Duration {
+        self.cache_ttl_config
+            .live_balance_secs
+            .map(Duration::from_secs)
+            .unwrap_or(CAMPUS_OVERVIEW_CACHE_MAX_AGE)
+    }
+
+    pub(crate) fn transactions_cache_max_age(&self) -> Duration {
+        self.cache_ttl_config
+            .transactions_secs
+            .map(Duration::from_secs)
+            .unwrap_or(CAMPUS_CARD_TRANSACTION_CACHE_MAX_AGE)
+    }
+
+    pub(crate) fn electricity_history_cache_max_age(&self) -> Duration {
+        self.cache_ttl_config
+            .transactions_secs
+            .map(Duration::from_secs)
+            .unwrap_or(ELECTRICITY_HISTORY_CACHE_MAX_AGE)
+    }
+
     fn new(semester: String, graduate: bool, cache_path: String) -> Result<Self, String> {
         Self::new_with_stage_mode(semester, graduate, cache_path, true, true, None, None, None)
     }
@@ -5176,6 +5295,7 @@ impl CampusRuntime {
 
         let mut runtime = Self {
             identity: IdentitySessionOrchestrator::new(execution),
+            cache_ttl_config: CacheTtlConfig::default(),
             coordinator: SessionCoordinator::new(),
             resolver: None,
             learn_source: None,
@@ -7128,6 +7248,7 @@ impl CampusRuntime {
             date,
             semester,
             SystemTime::now(),
+            self.live_balance_cache_max_age(),
         );
         Ok(matches!(cached.status.as_str(), "ready" | "stale").then_some(cached))
     }
@@ -7503,6 +7624,7 @@ impl CampusRuntime {
                 date,
                 &configured_overview_semester,
                 SystemTime::now(),
+                self.live_balance_cache_max_age(),
             );
             let stale_cache = (cached.status == "stale"
                 || (force_refresh && cached.status == "ready"))
@@ -7858,7 +7980,7 @@ impl CampusRuntime {
                             );
                         }
                     }
-                    let fresh = schedule_cache_is_fresh(&candidate.payload.generated_at);
+                    let fresh = cache_is_fresh(&candidate.payload.generated_at, self.schedule_cache_max_age());
                     let usable = fresh || schedule_cache_is_usable(&candidate.payload.generated_at);
                     if usable
                         && (policy == RuntimeReadPolicy::CacheOnly
@@ -8406,7 +8528,7 @@ impl CampusRuntime {
             // outage.  The source/status envelope keeps this explicit to the
             // bridge and UI.
             if let Some(payload) = cached.as_ref() {
-                let fresh = cache_is_fresh(&payload.generated_at, REGISTRAR_GRADES_CACHE_MAX_AGE);
+                let fresh = cache_is_fresh(&payload.generated_at, self.grades_cache_max_age());
                 if policy == RuntimeReadPolicy::CacheOnly
                     || (fresh && policy != RuntimeReadPolicy::Refresh)
                 {
@@ -8432,11 +8554,12 @@ impl CampusRuntime {
                 cached
             };
 
+            let grades_max_age = self.grades_cache_max_age();
             let fallback = |payload: &RegistrarGradesCachePayload| {
                 map_grade_cache_payload(
                     payload,
                     "cache",
-                    if cache_is_fresh(&payload.generated_at, REGISTRAR_GRADES_CACHE_MAX_AGE) {
+                    if cache_is_fresh(&payload.generated_at, grades_max_age) {
                         "ready"
                     } else {
                         "stale"
@@ -8756,7 +8879,7 @@ impl CampusRuntime {
                             ) =>
                         {
                             let payload = envelope.payload;
-                            let fresh = learn_cache_is_fresh(&payload.generated_at);
+                            let fresh = cache_is_fresh(&payload.generated_at, self.courses_cache_max_age());
                             let usable = fresh || learn_course_cache_is_usable(&payload.generated_at);
                             if usable
                                 && (policy == RuntimeReadPolicy::CacheOnly
@@ -9280,7 +9403,7 @@ impl CampusRuntime {
                         // current date or from the caller's course id.
                         self.semester = payload.semester.clone();
                     }
-                    let fresh = learn_announcement_cache_is_fresh(&payload.generated_at);
+                    let fresh = cache_is_fresh(&payload.generated_at, self.announcements_cache_max_age());
                     if policy == RuntimeReadPolicy::CacheOnly
                         || (fresh && policy != RuntimeReadPolicy::Refresh)
                     {
@@ -10044,7 +10167,7 @@ impl CampusRuntime {
             let cached =
                 cached.filter(|payload| registrar_exams_cache_is_usable(&payload.generated_at));
             if let Some(payload) = cached.as_ref() {
-                let fresh = cache_is_fresh(&payload.generated_at, REGISTRAR_EXAMS_CACHE_MAX_AGE);
+                let fresh = cache_is_fresh(&payload.generated_at, self.exams_cache_max_age());
                 if policy == RuntimeReadPolicy::CacheOnly
                     || (fresh && policy != RuntimeReadPolicy::Refresh)
                 {
@@ -10065,11 +10188,12 @@ impl CampusRuntime {
             } else {
                 cached
             };
+            let exams_max_age = self.exams_cache_max_age();
             let fallback = |payload: &RegistrarExamsCachePayload| {
                 map_exam_cache_payload(
                     payload,
                     "cache",
-                    if cache_is_fresh(&payload.generated_at, REGISTRAR_EXAMS_CACHE_MAX_AGE) {
+                    if cache_is_fresh(&payload.generated_at, exams_max_age) {
                         "ready"
                     } else {
                         "stale"
@@ -11075,7 +11199,7 @@ impl CampusRuntime {
                         ) =>
                 {
                     let payload = envelope.payload;
-                    let fresh = info_news_cache_is_fresh(&payload.generated_at);
+                    let fresh = cache_is_fresh(&payload.generated_at, self.announcements_cache_max_age());
                     if policy == ReadPolicy::CacheOnly
                         || (fresh
                             && policy != ReadPolicy::RefreshOrCached
@@ -11406,7 +11530,7 @@ impl CampusRuntime {
                         ) =>
                 {
                     let payload = envelope.payload;
-                    let fresh = info_news_cache_is_fresh(&payload.generated_at);
+                    let fresh = cache_is_fresh(&payload.generated_at, self.announcements_cache_max_age());
                     if policy == ReadPolicy::CacheOnly
                         || (fresh
                             && policy != ReadPolicy::RefreshOrCached
@@ -11733,7 +11857,7 @@ impl CampusRuntime {
                         ) =>
                     {
                         let payload = envelope.payload;
-                        let fresh = info_news_detail_cache_is_fresh(&payload.generated_at);
+                        let fresh = cache_is_fresh(&payload.generated_at, self.courses_cache_max_age());
                         if fresh
                             && policy != ReadPolicy::RefreshOrCached
                             && policy != ReadPolicy::Refresh
@@ -11768,7 +11892,7 @@ impl CampusRuntime {
                 {
                     bound_link = Some(payload.bound_link.clone());
                     bound_link_is_recovered = true;
-                    let fresh = info_news_detail_cache_is_fresh(&payload.generated_at);
+                    let fresh = cache_is_fresh(&payload.generated_at, self.courses_cache_max_age());
                     if policy == ReadPolicy::CacheOnly
                         || (fresh
                             && policy != ReadPolicy::RefreshOrCached
@@ -12115,7 +12239,7 @@ impl CampusRuntime {
                     ) && library_area_cache_is_usable(&envelope.payload.generated_at) =>
                 {
                     let payload = envelope.payload;
-                    let fresh = library_area_cache_is_fresh(&payload.generated_at);
+                    let fresh = cache_is_fresh(&payload.generated_at, self.courses_cache_max_age());
                     if policy == RuntimeReadPolicy::CacheOnly
                         || (fresh && policy != RuntimeReadPolicy::Refresh)
                     {
@@ -12576,7 +12700,7 @@ impl CampusRuntime {
                             || campus_date_at(payload.generated_at) == campus_date_at(Utc::now())
                     });
                     if covers_day {
-                        if library_segment_cache_is_fresh(&payload.generated_at) {
+                        if cache_is_fresh(&payload.generated_at, self.courses_cache_max_age()) {
                             self.last_error = None;
                             return Ok(map_library_segment_cache_payload(
                                 &payload, "cache", "ready", None,
@@ -13021,7 +13145,7 @@ impl CampusRuntime {
                     ) && classroom_building_cache_is_usable(&envelope.payload.generated_at) =>
                 {
                     let payload = envelope.payload;
-                    let fresh = classroom_building_cache_is_fresh(&payload.generated_at);
+                    let fresh = cache_is_fresh(&payload.generated_at, self.courses_cache_max_age());
                     if policy == RuntimeReadPolicy::CacheOnly
                         || (fresh && policy != RuntimeReadPolicy::Refresh)
                     {
@@ -13359,7 +13483,7 @@ impl CampusRuntime {
                     ) =>
                 {
                     let payload = envelope.payload;
-                    let fresh = electricity_remainder_cache_is_fresh(&payload.generated_at);
+                    let fresh = cache_is_fresh(&payload.generated_at, self.live_balance_cache_max_age());
                     if policy == RuntimeReadPolicy::CacheOnly
                         || (fresh && policy != RuntimeReadPolicy::Refresh)
                     {
@@ -13649,7 +13773,7 @@ impl CampusRuntime {
                         ) =>
                     {
                         let payload = envelope.payload;
-                        let fresh = electricity_history_cache_is_fresh(&payload.generated_at);
+                        let fresh = cache_is_fresh(&payload.generated_at, self.electricity_history_cache_max_age());
                         if policy == RuntimeReadPolicy::CacheOnly
                             || (fresh && policy != RuntimeReadPolicy::Refresh)
                         {
@@ -14139,7 +14263,7 @@ impl CampusRuntime {
                     ) && campus_card_account_cache_is_usable(&envelope.payload.generated_at) =>
                 {
                     let payload = envelope.payload;
-                    let fresh = campus_card_account_cache_is_fresh(&payload.generated_at);
+                    let fresh = cache_is_fresh(&payload.generated_at, self.live_balance_cache_max_age());
                     if policy == RuntimeReadPolicy::CacheOnly
                         || (fresh && policy != RuntimeReadPolicy::Refresh)
                     {
@@ -14493,7 +14617,7 @@ impl CampusRuntime {
                         ) =>
                     {
                         let payload = envelope.payload;
-                        let fresh = campus_card_transaction_cache_is_fresh(&payload.generated_at);
+                        let fresh = cache_is_fresh(&payload.generated_at, self.transactions_cache_max_age());
                         if policy == RuntimeReadPolicy::CacheOnly
                             || (fresh && policy != RuntimeReadPolicy::Refresh)
                         {
@@ -21859,7 +21983,7 @@ impl CampusRuntime {
                     &envelope.payload,
                     &user.username,
                     self.stage,
-                ) && learn_cache_is_fresh(&envelope.payload.generated_at)
+                ) && cache_is_fresh(&envelope.payload.generated_at, self.courses_cache_max_age())
                 {
                     let selected = if self.semester_config == AUTO_SEMESTER {
                         Some(envelope.payload.semester.as_str())
@@ -24129,13 +24253,6 @@ fn schedule_cache_index_payload_is_valid(
         && payload.generated_at <= Utc::now() + chrono::Duration::minutes(5)
 }
 
-fn schedule_cache_is_fresh(generated_at: &DateTime<Utc>) -> bool {
-    let age = Utc::now()
-        .signed_duration_since(*generated_at)
-        .num_seconds();
-    age >= 0 && age <= SEMESTER_SCHEDULE_CACHE_MAX_AGE.as_secs() as i64
-}
-
 fn academic_stage_name(stage: AcademicStage) -> &'static str {
     match stage {
         AcademicStage::Undergraduate => "undergraduate",
@@ -24419,6 +24536,7 @@ fn read_account_bound_overview_cache(
     requested_date: NaiveDate,
     configured_semester: &str,
     now: SystemTime,
+    max_age: Duration,
 ) -> CampusOverviewFacadeDto {
     let cached = match cache.read() {
         Ok(Some(envelope))
@@ -24445,13 +24563,13 @@ fn read_account_bound_overview_cache(
                 requested_date,
                 Ok(None),
                 now,
-                CAMPUS_OVERVIEW_CACHE_MAX_AGE,
+                max_age,
             );
         }
         Ok(None) => Ok(None),
         Err(error) => Err(error),
     };
-    CampusOverviewFacade::from_cache(requested_date, cached, now, CAMPUS_OVERVIEW_CACHE_MAX_AGE)
+    CampusOverviewFacade::from_cache(requested_date, cached, now, max_age)
 }
 
 fn campus_overview_cache_saved_at_is_usable(saved_at: &str, now: SystemTime) -> bool {
@@ -24733,10 +24851,6 @@ fn info_news_cache_is_usable(generated_at: &DateTime<Utc>) -> bool {
     age >= 0 && age <= INFO_NEWS_CACHE_MAX_STALE_AGE.as_secs() as i64
 }
 
-fn info_news_detail_cache_is_fresh(generated_at: &DateTime<Utc>) -> bool {
-    cache_is_fresh(generated_at, INFO_NEWS_DETAIL_CACHE_MAX_AGE)
-}
-
 fn info_news_detail_cache_is_usable(generated_at: &DateTime<Utc>) -> bool {
     let age = Utc::now()
         .signed_duration_since(*generated_at)
@@ -24906,10 +25020,6 @@ fn library_area_cache_is_usable(generated_at: &DateTime<Utc>) -> bool {
         .signed_duration_since(*generated_at)
         .num_seconds();
     age >= 0 && age <= LIBRARY_AREA_CACHE_MAX_STALE_AGE.as_secs() as i64
-}
-
-fn library_segment_cache_is_fresh(generated_at: &DateTime<Utc>) -> bool {
-    cache_is_fresh(generated_at, LIBRARY_SEGMENT_CACHE_MAX_AGE)
 }
 
 fn library_segment_cache_is_usable(generated_at: &DateTime<Utc>) -> bool {
@@ -25089,10 +25199,6 @@ fn classroom_building_cache_is_usable(generated_at: &DateTime<Utc>) -> bool {
     age >= 0 && age <= CLASSROOM_BUILDING_CACHE_MAX_STALE_AGE.as_secs() as i64
 }
 
-fn electricity_history_cache_is_fresh(generated_at: &DateTime<Utc>) -> bool {
-    cache_is_fresh(generated_at, ELECTRICITY_HISTORY_CACHE_MAX_AGE)
-}
-
 fn electricity_history_cache_is_usable(generated_at: &DateTime<Utc>) -> bool {
     let age = Utc::now()
         .signed_duration_since(*generated_at)
@@ -25114,10 +25220,6 @@ fn campus_card_account_cache_is_fresh(generated_at: &DateTime<Utc>) -> bool {
 
 fn campus_card_account_cache_is_usable(generated_at: &DateTime<Utc>) -> bool {
     cache_is_usable(generated_at, CAMPUS_CARD_ACCOUNT_CACHE_MAX_STALE_AGE)
-}
-
-fn campus_card_transaction_cache_is_fresh(generated_at: &DateTime<Utc>) -> bool {
-    cache_is_fresh(generated_at, CAMPUS_CARD_TRANSACTION_CACHE_MAX_AGE)
 }
 
 fn campus_card_transaction_cache_is_usable(generated_at: &DateTime<Utc>) -> bool {
@@ -25357,19 +25459,8 @@ fn learn_announcement_cache_path(
     account_cache_path(base, &context)
 }
 
-fn learn_cache_is_fresh(generated_at: &DateTime<Utc>) -> bool {
-    let age = Utc::now()
-        .signed_duration_since(*generated_at)
-        .num_seconds();
-    age >= 0 && age <= LEARN_CACHE_MAX_AGE.as_secs() as i64
-}
-
 fn learn_course_cache_is_usable(generated_at: &DateTime<Utc>) -> bool {
     cache_is_usable(generated_at, LEARN_COURSE_LIST_CACHE_MAX_STALE_AGE)
-}
-
-fn learn_announcement_cache_is_fresh(generated_at: &DateTime<Utc>) -> bool {
-    cache_is_fresh(generated_at, LEARN_ANNOUNCEMENT_CACHE_MAX_AGE)
 }
 
 fn learn_announcement_cache_is_usable(generated_at: &DateTime<Utc>) -> bool {
@@ -33992,6 +34083,117 @@ Connection: close
         );
 
         id_server.abort();
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn default_cache_ttl_max_ages_use_longer_sensible_defaults() {
+        let base = std::env::temp_dir().join(format!("thukit-cache-ttl-defaults-{}", Uuid::new_v4()));
+        fs::create_dir_all(&base).unwrap();
+        let cache_file = base.join("cache.json");
+        let runtime = CampusRuntime::new_with_stage_mode(
+            AUTO_SEMESTER.to_owned(),
+            false,
+            cache_file.to_string_lossy().into_owned(),
+            false,
+            false,
+            Some(base.clone()),
+            None,
+            None,
+        )
+        .unwrap();
+
+        assert_eq!(runtime.cache_ttl_config(), CacheTtlConfig::default());
+        assert_eq!(runtime.schedule_cache_max_age(), Duration::from_secs(7 * 24 * 60 * 60));
+        assert_eq!(runtime.grades_cache_max_age(), Duration::from_secs(3 * 24 * 60 * 60));
+        assert_eq!(runtime.exams_cache_max_age(), Duration::from_secs(3 * 24 * 60 * 60));
+        assert_eq!(runtime.courses_cache_max_age(), Duration::from_secs(7 * 24 * 60 * 60));
+        assert_eq!(runtime.announcements_cache_max_age(), Duration::from_secs(2 * 60 * 60));
+        assert_eq!(runtime.live_balance_cache_max_age(), Duration::from_secs(60 * 60));
+        assert_eq!(runtime.transactions_cache_max_age(), Duration::from_secs(2 * 60 * 60));
+        assert_eq!(
+            runtime.electricity_history_cache_max_age(),
+            Duration::from_secs(24 * 60 * 60)
+        );
+        assert_eq!(INFO_NEWS_CACHE_MAX_AGE, Duration::from_secs(2 * 60 * 60));
+        assert_eq!(INFO_NEWS_DETAIL_CACHE_MAX_AGE, Duration::from_secs(7 * 24 * 60 * 60));
+        assert_eq!(LIBRARY_AREA_CACHE_MAX_AGE, Duration::from_secs(7 * 24 * 60 * 60));
+        assert_eq!(LIBRARY_SEGMENT_CACHE_MAX_AGE, Duration::from_secs(7 * 24 * 60 * 60));
+        assert_eq!(CLASSROOM_BUILDING_CACHE_MAX_AGE, Duration::from_secs(7 * 24 * 60 * 60));
+        assert_eq!(ELECTRICITY_REMAINDER_CACHE_MAX_AGE, Duration::from_secs(60 * 60));
+        assert_eq!(CAMPUS_CARD_ACCOUNT_CACHE_MAX_AGE, Duration::from_secs(60 * 60));
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn set_cache_ttl_config_clamps_bounds_and_overrides_runtime_freshness() {
+        let base = std::env::temp_dir().join(format!("thukit-cache-ttl-override-{}", Uuid::new_v4()));
+        fs::create_dir_all(&base).unwrap();
+        let cache_file = base.join("cache.json");
+        let mut runtime = CampusRuntime::new_with_stage_mode(
+            AUTO_SEMESTER.to_owned(),
+            false,
+            cache_file.to_string_lossy().into_owned(),
+            false,
+            false,
+            Some(base.clone()),
+            None,
+            None,
+        )
+        .unwrap();
+
+        let applied = runtime.set_cache_ttl_config(CacheTtlConfig {
+            schedule_secs: Some(10),                  // below minimum -> clamped to 60
+            grades_secs: Some(400 * 24 * 60 * 60),    // above maximum -> clamped to 365 days
+            exams_secs: Some(3600),
+            courses_secs: None,                       // stays default (7 days)
+            announcements_secs: Some(0),              // clamped to 60
+            live_balance_secs: Some(120),
+            transactions_secs: Some(900),
+        });
+
+        assert_eq!(applied.schedule_secs, Some(MIN_CACHE_TTL_SECS));
+        assert_eq!(applied.grades_secs, Some(MAX_CACHE_TTL_SECS));
+        assert_eq!(applied.exams_secs, Some(3600));
+        assert_eq!(applied.courses_secs, None);
+        assert_eq!(applied.announcements_secs, Some(MIN_CACHE_TTL_SECS));
+        assert_eq!(applied.live_balance_secs, Some(120));
+        assert_eq!(applied.transactions_secs, Some(900));
+        assert_eq!(runtime.cache_ttl_config(), applied);
+
+        assert_eq!(runtime.schedule_cache_max_age(), Duration::from_secs(60));
+        assert_eq!(
+            runtime.grades_cache_max_age(),
+            Duration::from_secs(MAX_CACHE_TTL_SECS)
+        );
+        assert_eq!(runtime.exams_cache_max_age(), Duration::from_secs(3600));
+        assert_eq!(
+            runtime.courses_cache_max_age(),
+            Duration::from_secs(7 * 24 * 60 * 60)
+        );
+        assert_eq!(runtime.announcements_cache_max_age(), Duration::from_secs(60));
+        assert_eq!(runtime.live_balance_cache_max_age(), Duration::from_secs(120));
+        assert_eq!(runtime.transactions_cache_max_age(), Duration::from_secs(900));
+        assert_eq!(
+            runtime.electricity_history_cache_max_age(),
+            Duration::from_secs(900)
+        );
+
+        // Verify freshness evaluation reflects the runtime override immediately.
+        let five_minutes_ago = Utc::now() - chrono::Duration::minutes(5);
+        assert!(!cache_is_fresh(&five_minutes_ago, runtime.live_balance_cache_max_age()));
+        assert!(cache_is_fresh(&five_minutes_ago, runtime.transactions_cache_max_age()));
+
+        // Resetting back to default restores longer sensible defaults.
+        let reset = runtime.set_cache_ttl_config(CacheTtlConfig::default());
+        assert_eq!(reset, CacheTtlConfig::default());
+        assert!(cache_is_fresh(&five_minutes_ago, runtime.live_balance_cache_max_age()));
+        assert_eq!(
+            runtime.electricity_history_cache_max_age(),
+            Duration::from_secs(24 * 60 * 60)
+        );
+
         let _ = fs::remove_dir_all(&base);
     }
 

@@ -161,6 +161,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   bool dco_decode_box_autoadd_bool(dynamic raw);
 
   @protected
+  CacheTtlConfigDto dco_decode_box_autoadd_cache_ttl_config_dto(dynamic raw);
+
+  @protected
   CampusCardInteractionDto dco_decode_box_autoadd_campus_card_interaction_dto(
       dynamic raw);
 
@@ -203,6 +206,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CacheFreshnessDto dco_decode_cache_freshness_dto(dynamic raw);
+
+  @protected
+  CacheTtlConfigDto dco_decode_cache_ttl_config_dto(dynamic raw);
 
   @protected
   CampusCardAccountDto dco_decode_campus_card_account_dto(dynamic raw);
@@ -1363,6 +1369,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   bool sse_decode_box_autoadd_bool(SseDeserializer deserializer);
 
   @protected
+  CacheTtlConfigDto sse_decode_box_autoadd_cache_ttl_config_dto(
+      SseDeserializer deserializer);
+
+  @protected
   CampusCardInteractionDto sse_decode_box_autoadd_campus_card_interaction_dto(
       SseDeserializer deserializer);
 
@@ -1410,6 +1420,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CacheFreshnessDto sse_decode_cache_freshness_dto(
+      SseDeserializer deserializer);
+
+  @protected
+  CacheTtlConfigDto sse_decode_cache_ttl_config_dto(
       SseDeserializer deserializer);
 
   @protected
@@ -2740,6 +2754,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_box_autoadd_bool(bool self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_cache_ttl_config_dto(
+      CacheTtlConfigDto self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_campus_card_interaction_dto(
       CampusCardInteractionDto self, SseSerializer serializer);
 
@@ -2787,6 +2805,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_cache_freshness_dto(
       CacheFreshnessDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_cache_ttl_config_dto(
+      CacheTtlConfigDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_campus_card_account_dto(

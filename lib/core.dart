@@ -3,6 +3,7 @@ library;
 
 export 'thukit.dart'
     show
+        CacheTtlConfig,
         ClientCachePersistence,
         DirectoryClientCachePersistence,
         AuthCredentialPersistence,

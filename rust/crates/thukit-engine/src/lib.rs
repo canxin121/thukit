@@ -139,8 +139,9 @@ pub use api::campus::{
     CampusOverviewSectionErrorsDto, CampusScheduleDto, CampusSemesterScheduleDto, CampusTodoDto,
 };
 pub use api::runtime::{
-    BankPaymentLedgerResultDto, BankReceiptDto, BankReceiptMonthDto,
+    BankPaymentLedgerResultDto, BankReceiptDto, BankReceiptMonthDto, CacheTtlConfig,
     CampusCardTransactionsResultDto, CampusRuntime, CampusRuntimeStatusDto, ClassroomBuildingDto,
+    MAX_CACHE_TTL_SECS, MIN_CACHE_TTL_SECS,
     ClassroomBuildingsResultDto, ClassroomStateDto, ClassroomStateResultDto,
     ElectricityPaymentHistoryDto, ElectricityPaymentHistoryResultDto, ElectricityPaymentRecordDto,
     ElectricityRemainderDto, GraduateIncomeRecordDto, GraduateIncomeResultDto, UseregCaptchaDto,
