@@ -40,7 +40,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 146923489;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -923491268;
 
 // Section: executor
 
@@ -17518,6 +17518,66 @@ fn wire__crate__sdk_api__ClientHandle_registrar_grades_impl(
         },
     )
 }
+fn wire__crate__sdk_api__ClientHandle_registrar_grades_by_source_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "ClientHandle_registrar_grades_by_source",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ClientHandle>,
+            >>::sse_decode(&mut deserializer);
+            let api_source = <crate::sdk_api::GradeSourceDto>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::sdk_api::SdkErrorDto>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, true,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let mut api_that_guard = api_that_guard.unwrap();
+                        let output_ok = crate::sdk_api::ClientHandle::registrar_grades_by_source(
+                            &mut *api_that_guard,
+                            api_source,
+                        )
+                        .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
 fn wire__crate__sdk_api__ClientHandle_registrar_semester_schedule_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -23288,6 +23348,19 @@ impl SseDecode for crate::sdk_api::GradeReportResultDto {
     }
 }
 
+impl SseDecode for crate::sdk_api::GradeSourceDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::sdk_api::GradeSourceDto::AllCourses,
+            1 => crate::sdk_api::GradeSourceDto::ChineseTranscript,
+            2 => crate::sdk_api::GradeSourceDto::EnglishTranscript,
+            _ => unreachable!("Invalid variant for GradeSourceDto: {}", inner),
+        };
+    }
+}
+
 impl SseDecode for crate::sdk_api::GraduateIncomeDataDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -27397,90 +27470,91 @@ fn pde_ffi_dispatcher_primary_impl(
 291 => wire__crate__sdk_api__ClientHandle_registrar_exam_course_impl(port, ptr, rust_vec_len, data_len),
 292 => wire__crate__sdk_api__ClientHandle_registrar_exams_impl(port, ptr, rust_vec_len, data_len),
 293 => wire__crate__sdk_api__ClientHandle_registrar_grades_impl(port, ptr, rust_vec_len, data_len),
-294 => wire__crate__sdk_api__ClientHandle_registrar_semester_schedule_impl(port, ptr, rust_vec_len, data_len),
-295 => wire__crate__sdk_api__ClientHandle_reserves_detail_result_impl(port, ptr, rust_vec_len, data_len),
-296 => wire__crate__sdk_api__ClientHandle_reserves_search_result_impl(port, ptr, rust_vec_len, data_len),
-297 => wire__crate__sdk_api__ClientHandle_resolve_info_app_redirect_url_impl(port, ptr, rust_vec_len, data_len),
-298 => wire__crate__sdk_api__ClientHandle_resolve_student_identity_json_impl(port, ptr, rust_vec_len, data_len),
-299 => wire__crate__sdk_api__ClientHandle_save_experience_preferences_impl(port, ptr, rust_vec_len, data_len),
-300 => wire__crate__sdk_api__ClientHandle_save_network_profile_impl(port, ptr, rust_vec_len, data_len),
-301 => wire__crate__sdk_api__ClientHandle_schedule_change_event_json_impl(port, ptr, rust_vec_len, data_len),
-302 => wire__crate__sdk_api__ClientHandle_schedule_link_course_json_impl(port, ptr, rust_vec_len, data_len),
-303 => wire__crate__sdk_api__ClientHandle_schedule_save_event_json_impl(port, ptr, rust_vec_len, data_len),
-304 => wire__crate__sdk_api__ClientHandle_schedule_workspace_json_impl(port, ptr, rust_vec_len, data_len),
-305 => wire__crate__sdk_api__ClientHandle_search_info_department_service_items_json_impl(port, ptr, rust_vec_len, data_len),
-306 => wire__crate__sdk_api__ClientHandle_search_thos_services_impl(port, ptr, rust_vec_len, data_len),
-307 => wire__crate__sdk_api__ClientHandle_self_service_account_impl(port, ptr, rust_vec_len, data_len),
-308 => wire__crate__sdk_api__ClientHandle_self_service_login_phase_impl(port, ptr, rust_vec_len, data_len),
-309 => wire__crate__sdk_api__ClientHandle_self_service_online_devices_impl(port, ptr, rust_vec_len, data_len),
-310 => wire__crate__sdk_api__ClientHandle_self_service_usage_impl(port, ptr, rust_vec_len, data_len),
-311 => wire__crate__sdk_api__ClientHandle_send_identity_code_impl(port, ptr, rust_vec_len, data_len),
-312 => wire__crate__sdk_api__ClientHandle_send_service_second_factor_code_impl(port, ptr, rust_vec_len, data_len),
-313 => wire__crate__sdk_api__ClientHandle_service_hall_abort_task_impl(port, ptr, rust_vec_len, data_len),
-314 => wire__crate__sdk_api__ClientHandle_service_hall_collected_services_json_impl(port, ptr, rust_vec_len, data_len),
-315 => wire__crate__sdk_api__ClientHandle_service_hall_delete_draft_impl(port, ptr, rust_vec_len, data_len),
-316 => wire__crate__sdk_api__ClientHandle_service_hall_filter_metadata_json_impl(port, ptr, rust_vec_len, data_len),
-317 => wire__crate__sdk_api__ClientHandle_service_hall_mark_all_unread_read_impl(port, ptr, rust_vec_len, data_len),
-318 => wire__crate__sdk_api__ClientHandle_service_hall_mark_unread_read_impl(port, ptr, rust_vec_len, data_len),
-319 => wire__crate__sdk_api__ClientHandle_service_hall_pending_impl(port, ptr, rust_vec_len, data_len),
-320 => wire__crate__sdk_api__ClientHandle_service_hall_phase_details_impl(port, ptr, rust_vec_len, data_len),
-321 => wire__crate__sdk_api__ClientHandle_service_hall_service_reminder_json_impl(port, ptr, rust_vec_len, data_len),
-322 => wire__crate__sdk_api__ClientHandle_service_hall_services_impl(port, ptr, rust_vec_len, data_len),
-323 => wire__crate__sdk_api__ClientHandle_service_hall_set_service_collected_impl(port, ptr, rust_vec_len, data_len),
-324 => wire__crate__sdk_api__ClientHandle_service_hall_submit_service_comment_impl(port, ptr, rust_vec_len, data_len),
-325 => wire__crate__sdk_api__ClientHandle_service_hall_task_history_json_impl(port, ptr, rust_vec_len, data_len),
-326 => wire__crate__sdk_api__ClientHandle_service_hall_tasks_impl(port, ptr, rust_vec_len, data_len),
-327 => wire__crate__sdk_api__ClientHandle_set_academic_stage_impl(port, ptr, rust_vec_len, data_len),
-328 => wire__crate__sdk_api__ClientHandle_set_info_event_favorite_impl(port, ptr, rust_vec_len, data_len),
-329 => wire__crate__sdk_api__ClientHandle_set_info_event_like_impl(port, ptr, rust_vec_len, data_len),
-330 => wire__crate__sdk_api__ClientHandle_set_info_news_like_impl(port, ptr, rust_vec_len, data_len),
-331 => wire__crate__sdk_api__ClientHandle_set_info_portal_app_favorite_impl(port, ptr, rust_vec_len, data_len),
-332 => wire__crate__sdk_api__ClientHandle_set_semester_impl(port, ptr, rust_vec_len, data_len),
-333 => wire__crate__sdk_api__ClientHandle_sports_cancel_reservation_impl(port, ptr, rust_vec_len, data_len),
-334 => wire__crate__sdk_api__ClientHandle_sports_make_order_impl(port, ptr, rust_vec_len, data_len),
-335 => wire__crate__sdk_api__ClientHandle_sports_records_result_impl(port, ptr, rust_vec_len, data_len),
-336 => wire__crate__sdk_api__ClientHandle_sports_resources_result_impl(port, ptr, rust_vec_len, data_len),
-337 => wire__crate__sdk_api__ClientHandle_sports_venue_add_reserve_impl(port, ptr, rust_vec_len, data_len),
-338 => wire__crate__sdk_api__ClientHandle_sports_venue_cancel_reserve_impl(port, ptr, rust_vec_len, data_len),
-339 => wire__crate__sdk_api__ClientHandle_sports_venue_history_records_json_impl(port, ptr, rust_vec_len, data_len),
-340 => wire__crate__sdk_api__ClientHandle_sports_venue_period_availability_json_impl(port, ptr, rust_vec_len, data_len),
-341 => wire__crate__sdk_api__ClientHandle_sports_venue_scene_samples_json_impl(port, ptr, rust_vec_len, data_len),
-342 => wire__crate__sdk_api__ClientHandle_sports_venue_user_credit_json_impl(port, ptr, rust_vec_len, data_len),
-343 => wire__crate__sdk_api__ClientHandle_start_saved_self_service_login_impl(port, ptr, rust_vec_len, data_len),
-344 => wire__crate__sdk_api__ClientHandle_start_self_service_login_impl(port, ptr, rust_vec_len, data_len),
-345 => wire__crate__sdk_api__ClientHandle_student_identity_snapshot_json_impl(port, ptr, rust_vec_len, data_len),
-346 => wire__crate__sdk_api__ClientHandle_student_news_channels_json_impl(port, ptr, rust_vec_len, data_len),
-347 => wire__crate__sdk_api__ClientHandle_submit_identity_code_impl(port, ptr, rust_vec_len, data_len),
-348 => wire__crate__sdk_api__ClientHandle_submit_self_service_captcha_impl(port, ptr, rust_vec_len, data_len),
-349 => wire__crate__sdk_api__ClientHandle_teaching_study_room_add_reserve_json_impl(port, ptr, rust_vec_len, data_len),
-350 => wire__crate__sdk_api__ClientHandle_teaching_study_room_availability_json_impl(port, ptr, rust_vec_len, data_len),
-351 => wire__crate__sdk_api__ClientHandle_teaching_study_room_cancel_reserve_json_impl(port, ptr, rust_vec_len, data_len),
-352 => wire__crate__sdk_api__ClientHandle_teaching_study_room_choose_sites_json_impl(port, ptr, rust_vec_len, data_len),
-353 => wire__crate__sdk_api__ClientHandle_teaching_study_room_history_reservations_json_impl(port, ptr, rust_vec_len, data_len),
-354 => wire__crate__sdk_api__ClientHandle_teaching_study_room_my_reservations_json_impl(port, ptr, rust_vec_len, data_len),
-355 => wire__crate__sdk_api__ClientHandle_teaching_study_room_scenes_json_impl(port, ptr, rust_vec_len, data_len),
-356 => wire__crate__sdk_api__ClientHandle_update_info_workbench_favorite_sort_impl(port, ptr, rust_vec_len, data_len),
-357 => wire__crate__sdk_api__ClientHandle_update_network_profile_impl(port, ptr, rust_vec_len, data_len),
-358 => wire__crate__sdk_api__ClientHandle_water_brand_labels_impl(port, ptr, rust_vec_len, data_len),
-359 => wire__crate__sdk_api__ClientHandle_water_user_impl(port, ptr, rust_vec_len, data_len),
-360 => wire__crate__sdk_api__ClientHandle_yuketang_card_detail_json_impl(port, ptr, rust_vec_len, data_len),
-361 => wire__crate__sdk_api__ClientHandle_yuketang_courses_json_impl(port, ptr, rust_vec_len, data_len),
-362 => wire__crate__sdk_api__ClientHandle_yuketang_learn_logs_json_impl(port, ptr, rust_vec_len, data_len),
-363 => wire__crate__sdk_api__ClientHandle_yuketang_presentation_json_impl(port, ptr, rust_vec_len, data_len),
-364 => wire__crate__sdk_api__ClientHandle_yuketang_replay_info_json_impl(port, ptr, rust_vec_len, data_len),
-365 => wire__crate__sdk_api__ClientHandle_yuketang_user_info_json_impl(port, ptr, rust_vec_len, data_len),
-366 => wire__crate__sdk_api__NetworkProfilePasswordHandle_expose_for_form_impl(port, ptr, rust_vec_len, data_len),
-367 => wire__crate__sdk_api__PreparedNetworkProfile_form_fields_impl(port, ptr, rust_vec_len, data_len),
-368 => wire__crate__sdk_api__canonical_webview_entries_impl(port, ptr, rust_vec_len, data_len),
-369 => wire__crate__sdk_api__canonical_webview_url_impl(port, ptr, rust_vec_len, data_len),
-370 => wire__crate__sdk_api__info_service_hall_detail_url_impl(port, ptr, rust_vec_len, data_len),
-371 => wire__crate__sdk_api__init_rust_logging_impl(port, ptr, rust_vec_len, data_len),
-372 => wire__crate__sdk_api__laundry_providers_impl(port, ptr, rust_vec_len, data_len),
-373 => wire__crate__sdk_api__laundry_statuses_impl(port, ptr, rust_vec_len, data_len),
-374 => wire__crate__sdk_api__set_rust_log_level_impl(port, ptr, rust_vec_len, data_len),
-375 => wire__crate__sdk_api__suggest_identity_login_stage_impl(port, ptr, rust_vec_len, data_len),
-376 => wire__crate__sdk_api__thos_service_webview_url_impl(port, ptr, rust_vec_len, data_len),
-377 => wire__crate__sdk_api__water_brands_impl(port, ptr, rust_vec_len, data_len),
+294 => wire__crate__sdk_api__ClientHandle_registrar_grades_by_source_impl(port, ptr, rust_vec_len, data_len),
+295 => wire__crate__sdk_api__ClientHandle_registrar_semester_schedule_impl(port, ptr, rust_vec_len, data_len),
+296 => wire__crate__sdk_api__ClientHandle_reserves_detail_result_impl(port, ptr, rust_vec_len, data_len),
+297 => wire__crate__sdk_api__ClientHandle_reserves_search_result_impl(port, ptr, rust_vec_len, data_len),
+298 => wire__crate__sdk_api__ClientHandle_resolve_info_app_redirect_url_impl(port, ptr, rust_vec_len, data_len),
+299 => wire__crate__sdk_api__ClientHandle_resolve_student_identity_json_impl(port, ptr, rust_vec_len, data_len),
+300 => wire__crate__sdk_api__ClientHandle_save_experience_preferences_impl(port, ptr, rust_vec_len, data_len),
+301 => wire__crate__sdk_api__ClientHandle_save_network_profile_impl(port, ptr, rust_vec_len, data_len),
+302 => wire__crate__sdk_api__ClientHandle_schedule_change_event_json_impl(port, ptr, rust_vec_len, data_len),
+303 => wire__crate__sdk_api__ClientHandle_schedule_link_course_json_impl(port, ptr, rust_vec_len, data_len),
+304 => wire__crate__sdk_api__ClientHandle_schedule_save_event_json_impl(port, ptr, rust_vec_len, data_len),
+305 => wire__crate__sdk_api__ClientHandle_schedule_workspace_json_impl(port, ptr, rust_vec_len, data_len),
+306 => wire__crate__sdk_api__ClientHandle_search_info_department_service_items_json_impl(port, ptr, rust_vec_len, data_len),
+307 => wire__crate__sdk_api__ClientHandle_search_thos_services_impl(port, ptr, rust_vec_len, data_len),
+308 => wire__crate__sdk_api__ClientHandle_self_service_account_impl(port, ptr, rust_vec_len, data_len),
+309 => wire__crate__sdk_api__ClientHandle_self_service_login_phase_impl(port, ptr, rust_vec_len, data_len),
+310 => wire__crate__sdk_api__ClientHandle_self_service_online_devices_impl(port, ptr, rust_vec_len, data_len),
+311 => wire__crate__sdk_api__ClientHandle_self_service_usage_impl(port, ptr, rust_vec_len, data_len),
+312 => wire__crate__sdk_api__ClientHandle_send_identity_code_impl(port, ptr, rust_vec_len, data_len),
+313 => wire__crate__sdk_api__ClientHandle_send_service_second_factor_code_impl(port, ptr, rust_vec_len, data_len),
+314 => wire__crate__sdk_api__ClientHandle_service_hall_abort_task_impl(port, ptr, rust_vec_len, data_len),
+315 => wire__crate__sdk_api__ClientHandle_service_hall_collected_services_json_impl(port, ptr, rust_vec_len, data_len),
+316 => wire__crate__sdk_api__ClientHandle_service_hall_delete_draft_impl(port, ptr, rust_vec_len, data_len),
+317 => wire__crate__sdk_api__ClientHandle_service_hall_filter_metadata_json_impl(port, ptr, rust_vec_len, data_len),
+318 => wire__crate__sdk_api__ClientHandle_service_hall_mark_all_unread_read_impl(port, ptr, rust_vec_len, data_len),
+319 => wire__crate__sdk_api__ClientHandle_service_hall_mark_unread_read_impl(port, ptr, rust_vec_len, data_len),
+320 => wire__crate__sdk_api__ClientHandle_service_hall_pending_impl(port, ptr, rust_vec_len, data_len),
+321 => wire__crate__sdk_api__ClientHandle_service_hall_phase_details_impl(port, ptr, rust_vec_len, data_len),
+322 => wire__crate__sdk_api__ClientHandle_service_hall_service_reminder_json_impl(port, ptr, rust_vec_len, data_len),
+323 => wire__crate__sdk_api__ClientHandle_service_hall_services_impl(port, ptr, rust_vec_len, data_len),
+324 => wire__crate__sdk_api__ClientHandle_service_hall_set_service_collected_impl(port, ptr, rust_vec_len, data_len),
+325 => wire__crate__sdk_api__ClientHandle_service_hall_submit_service_comment_impl(port, ptr, rust_vec_len, data_len),
+326 => wire__crate__sdk_api__ClientHandle_service_hall_task_history_json_impl(port, ptr, rust_vec_len, data_len),
+327 => wire__crate__sdk_api__ClientHandle_service_hall_tasks_impl(port, ptr, rust_vec_len, data_len),
+328 => wire__crate__sdk_api__ClientHandle_set_academic_stage_impl(port, ptr, rust_vec_len, data_len),
+329 => wire__crate__sdk_api__ClientHandle_set_info_event_favorite_impl(port, ptr, rust_vec_len, data_len),
+330 => wire__crate__sdk_api__ClientHandle_set_info_event_like_impl(port, ptr, rust_vec_len, data_len),
+331 => wire__crate__sdk_api__ClientHandle_set_info_news_like_impl(port, ptr, rust_vec_len, data_len),
+332 => wire__crate__sdk_api__ClientHandle_set_info_portal_app_favorite_impl(port, ptr, rust_vec_len, data_len),
+333 => wire__crate__sdk_api__ClientHandle_set_semester_impl(port, ptr, rust_vec_len, data_len),
+334 => wire__crate__sdk_api__ClientHandle_sports_cancel_reservation_impl(port, ptr, rust_vec_len, data_len),
+335 => wire__crate__sdk_api__ClientHandle_sports_make_order_impl(port, ptr, rust_vec_len, data_len),
+336 => wire__crate__sdk_api__ClientHandle_sports_records_result_impl(port, ptr, rust_vec_len, data_len),
+337 => wire__crate__sdk_api__ClientHandle_sports_resources_result_impl(port, ptr, rust_vec_len, data_len),
+338 => wire__crate__sdk_api__ClientHandle_sports_venue_add_reserve_impl(port, ptr, rust_vec_len, data_len),
+339 => wire__crate__sdk_api__ClientHandle_sports_venue_cancel_reserve_impl(port, ptr, rust_vec_len, data_len),
+340 => wire__crate__sdk_api__ClientHandle_sports_venue_history_records_json_impl(port, ptr, rust_vec_len, data_len),
+341 => wire__crate__sdk_api__ClientHandle_sports_venue_period_availability_json_impl(port, ptr, rust_vec_len, data_len),
+342 => wire__crate__sdk_api__ClientHandle_sports_venue_scene_samples_json_impl(port, ptr, rust_vec_len, data_len),
+343 => wire__crate__sdk_api__ClientHandle_sports_venue_user_credit_json_impl(port, ptr, rust_vec_len, data_len),
+344 => wire__crate__sdk_api__ClientHandle_start_saved_self_service_login_impl(port, ptr, rust_vec_len, data_len),
+345 => wire__crate__sdk_api__ClientHandle_start_self_service_login_impl(port, ptr, rust_vec_len, data_len),
+346 => wire__crate__sdk_api__ClientHandle_student_identity_snapshot_json_impl(port, ptr, rust_vec_len, data_len),
+347 => wire__crate__sdk_api__ClientHandle_student_news_channels_json_impl(port, ptr, rust_vec_len, data_len),
+348 => wire__crate__sdk_api__ClientHandle_submit_identity_code_impl(port, ptr, rust_vec_len, data_len),
+349 => wire__crate__sdk_api__ClientHandle_submit_self_service_captcha_impl(port, ptr, rust_vec_len, data_len),
+350 => wire__crate__sdk_api__ClientHandle_teaching_study_room_add_reserve_json_impl(port, ptr, rust_vec_len, data_len),
+351 => wire__crate__sdk_api__ClientHandle_teaching_study_room_availability_json_impl(port, ptr, rust_vec_len, data_len),
+352 => wire__crate__sdk_api__ClientHandle_teaching_study_room_cancel_reserve_json_impl(port, ptr, rust_vec_len, data_len),
+353 => wire__crate__sdk_api__ClientHandle_teaching_study_room_choose_sites_json_impl(port, ptr, rust_vec_len, data_len),
+354 => wire__crate__sdk_api__ClientHandle_teaching_study_room_history_reservations_json_impl(port, ptr, rust_vec_len, data_len),
+355 => wire__crate__sdk_api__ClientHandle_teaching_study_room_my_reservations_json_impl(port, ptr, rust_vec_len, data_len),
+356 => wire__crate__sdk_api__ClientHandle_teaching_study_room_scenes_json_impl(port, ptr, rust_vec_len, data_len),
+357 => wire__crate__sdk_api__ClientHandle_update_info_workbench_favorite_sort_impl(port, ptr, rust_vec_len, data_len),
+358 => wire__crate__sdk_api__ClientHandle_update_network_profile_impl(port, ptr, rust_vec_len, data_len),
+359 => wire__crate__sdk_api__ClientHandle_water_brand_labels_impl(port, ptr, rust_vec_len, data_len),
+360 => wire__crate__sdk_api__ClientHandle_water_user_impl(port, ptr, rust_vec_len, data_len),
+361 => wire__crate__sdk_api__ClientHandle_yuketang_card_detail_json_impl(port, ptr, rust_vec_len, data_len),
+362 => wire__crate__sdk_api__ClientHandle_yuketang_courses_json_impl(port, ptr, rust_vec_len, data_len),
+363 => wire__crate__sdk_api__ClientHandle_yuketang_learn_logs_json_impl(port, ptr, rust_vec_len, data_len),
+364 => wire__crate__sdk_api__ClientHandle_yuketang_presentation_json_impl(port, ptr, rust_vec_len, data_len),
+365 => wire__crate__sdk_api__ClientHandle_yuketang_replay_info_json_impl(port, ptr, rust_vec_len, data_len),
+366 => wire__crate__sdk_api__ClientHandle_yuketang_user_info_json_impl(port, ptr, rust_vec_len, data_len),
+367 => wire__crate__sdk_api__NetworkProfilePasswordHandle_expose_for_form_impl(port, ptr, rust_vec_len, data_len),
+368 => wire__crate__sdk_api__PreparedNetworkProfile_form_fields_impl(port, ptr, rust_vec_len, data_len),
+369 => wire__crate__sdk_api__canonical_webview_entries_impl(port, ptr, rust_vec_len, data_len),
+370 => wire__crate__sdk_api__canonical_webview_url_impl(port, ptr, rust_vec_len, data_len),
+371 => wire__crate__sdk_api__info_service_hall_detail_url_impl(port, ptr, rust_vec_len, data_len),
+372 => wire__crate__sdk_api__init_rust_logging_impl(port, ptr, rust_vec_len, data_len),
+373 => wire__crate__sdk_api__laundry_providers_impl(port, ptr, rust_vec_len, data_len),
+374 => wire__crate__sdk_api__laundry_statuses_impl(port, ptr, rust_vec_len, data_len),
+375 => wire__crate__sdk_api__set_rust_log_level_impl(port, ptr, rust_vec_len, data_len),
+376 => wire__crate__sdk_api__suggest_identity_login_stage_impl(port, ptr, rust_vec_len, data_len),
+377 => wire__crate__sdk_api__thos_service_webview_url_impl(port, ptr, rust_vec_len, data_len),
+378 => wire__crate__sdk_api__water_brands_impl(port, ptr, rust_vec_len, data_len),
                         _ => unreachable!(),
                     }
 }
@@ -28793,6 +28867,28 @@ impl flutter_rust_bridge::IntoIntoDart<crate::sdk_api::GradeReportResultDto>
     for crate::sdk_api::GradeReportResultDto
 {
     fn into_into_dart(self) -> crate::sdk_api::GradeReportResultDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::sdk_api::GradeSourceDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::AllCourses => 0.into_dart(),
+            Self::ChineseTranscript => 1.into_dart(),
+            Self::EnglishTranscript => 2.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::sdk_api::GradeSourceDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::sdk_api::GradeSourceDto>
+    for crate::sdk_api::GradeSourceDto
+{
+    fn into_into_dart(self) -> crate::sdk_api::GradeSourceDto {
         self
     }
 }
@@ -33406,6 +33502,23 @@ impl SseEncode for crate::sdk_api::GradeReportResultDto {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <crate::sdk_api::GradeReportDto>::sse_encode(self.data, serializer);
         <crate::sdk_api::ReadMetadataDto>::sse_encode(self.metadata, serializer);
+    }
+}
+
+impl SseEncode for crate::sdk_api::GradeSourceDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::sdk_api::GradeSourceDto::AllCourses => 0,
+                crate::sdk_api::GradeSourceDto::ChineseTranscript => 1,
+                crate::sdk_api::GradeSourceDto::EnglishTranscript => 2,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
     }
 }
 

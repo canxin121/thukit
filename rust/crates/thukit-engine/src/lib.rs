@@ -359,7 +359,8 @@ pub use registrar::{
 pub use registrar_academic::{
     GRADES_PATH, RegistrarCourseGrade, RegistrarGradeField, RegistrarGradeReport,
     RegistrarGradesAuthentication, RegistrarGradesParseError, RegistrarGradesProfile,
-    RegistrarGradesProfileError, RegistrarGradesRequest, RegistrarQueryParameter,
+    RegistrarGradesProfileError, RegistrarGradesRequest, RegistrarGradesSource,
+    RegistrarQueryParameter,
     RegistrarRequestMethod, UndergraduateReportKind, parse_grades_html,
 };
 pub use registrar_client::{

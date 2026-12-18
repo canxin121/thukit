@@ -329,6 +329,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   GradeReportResultDto dco_decode_grade_report_result_dto(dynamic raw);
 
   @protected
+  GradeSourceDto dco_decode_grade_source_dto(dynamic raw);
+
+  @protected
   GraduateIncomeDataDto dco_decode_graduate_income_data_dto(dynamic raw);
 
   @protected
@@ -1550,6 +1553,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   GradeReportResultDto sse_decode_grade_report_result_dto(
       SseDeserializer deserializer);
+
+  @protected
+  GradeSourceDto sse_decode_grade_source_dto(SseDeserializer deserializer);
 
   @protected
   GraduateIncomeDataDto sse_decode_graduate_income_data_dto(
@@ -2928,6 +2934,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_grade_report_result_dto(
       GradeReportResultDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_grade_source_dto(
+      GradeSourceDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_graduate_income_data_dto(

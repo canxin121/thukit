@@ -25,7 +25,32 @@ use thiserror::Error;
 pub const GRADES_PATH: &str = "/cj.cjCjbAll.do";
 
 const REPORT_TYPE_PARAMETER: &str = "cjdlx";
-const REPORT_TYPE_VALUE: &str = "zw";
+const REPORT_TYPE_CHINESE_VALUE: &str = "zw";
+const REPORT_TYPE_ENGLISH_VALUE: &str = "yw";
+const URL_PARAMETER: &str = "url";
+
+/// Official Tsinghua Registrar grade report source.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RegistrarGradesSource {
+    /// All taken courses (`m=bks_yxkccj` / `m=yjs_yxkccj`).
+    AllCourses,
+    /// Official Chinese transcript (`m=bks_cjdcx` / `m=yjs_cjdcx`, `cjdlx=zw`).
+    #[default]
+    ChineseTranscript,
+    /// Official English transcript (`m=bks_cjdcx` / `m=yjs_cjdcx`, `cjdlx=yw`).
+    EnglishTranscript,
+}
+
+impl RegistrarGradesSource {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::AllCourses => "all_courses",
+            Self::ChineseTranscript => "chinese_transcript",
+            Self::EnglishTranscript => "english_transcript",
+        }
+    }
+}
 
 /// Undergraduate report selector used by the Registrar's `flag=diN` query
 /// parameter.
@@ -69,6 +94,8 @@ pub enum RegistrarGradesProfileError {
 pub struct RegistrarGradesProfile {
     stage: AcademicStage,
     undergraduate_report: Option<UndergraduateReportKind>,
+    #[serde(default)]
+    source: RegistrarGradesSource,
 }
 
 impl RegistrarGradesProfile {
@@ -77,6 +104,7 @@ impl RegistrarGradesProfile {
         Self {
             stage: AcademicStage::Undergraduate,
             undergraduate_report: Some(report),
+            source: RegistrarGradesSource::ChineseTranscript,
         }
     }
 
@@ -85,7 +113,19 @@ impl RegistrarGradesProfile {
         Self {
             stage: AcademicStage::Graduate,
             undergraduate_report: None,
+            source: RegistrarGradesSource::ChineseTranscript,
         }
+    }
+
+    /// Overrides which official grade report source this profile requests and parses.
+    pub const fn with_source(mut self, source: RegistrarGradesSource) -> Self {
+        self.source = source;
+        self
+    }
+
+    /// Returns the official grade report source selected on this profile.
+    pub const fn source(self) -> RegistrarGradesSource {
+        self.source
     }
 
     /// Creates a profile from stable domain values and validates their
@@ -99,6 +139,7 @@ impl RegistrarGradesProfile {
             (AcademicStage::Undergraduate, Some(report)) => Ok(Self {
                 stage,
                 undergraduate_report: Some(report),
+                source: RegistrarGradesSource::ChineseTranscript,
             }),
             (AcademicStage::Undergraduate, None) => {
                 Err(RegistrarGradesProfileError::MissingUndergraduateReportKind)
@@ -109,6 +150,7 @@ impl RegistrarGradesProfile {
             (AcademicStage::Graduate, None) => Ok(Self {
                 stage,
                 undergraduate_report: None,
+                source: RegistrarGradesSource::ChineseTranscript,
             }),
         }
     }
@@ -122,9 +164,17 @@ impl RegistrarGradesProfile {
     }
 
     const fn method(self) -> &'static str {
-        match self.stage {
-            AcademicStage::Undergraduate => "bks_cjdcx",
-            AcademicStage::Graduate => "yjs_cjdcx",
+        match (self.stage, self.source) {
+            (
+                AcademicStage::Undergraduate,
+                RegistrarGradesSource::ChineseTranscript | RegistrarGradesSource::EnglishTranscript,
+            ) => "bks_cjdcx",
+            (
+                AcademicStage::Graduate,
+                RegistrarGradesSource::ChineseTranscript | RegistrarGradesSource::EnglishTranscript,
+            ) => "yjs_cjdcx",
+            (AcademicStage::Undergraduate, RegistrarGradesSource::AllCourses) => "bks_yxkccj",
+            (AcademicStage::Graduate, RegistrarGradesSource::AllCourses) => "yjs_yxkccj",
         }
     }
 
@@ -157,21 +207,49 @@ impl RegistrarGradesProfile {
     pub fn request(self) -> Result<RegistrarGradesRequest, RegistrarGradesProfileError> {
         self.validate()?;
 
-        let mut query = vec![
-            RegistrarQueryParameter {
-                name: "m".to_owned(),
-                value: self.method().to_owned(),
-            },
-            RegistrarQueryParameter {
-                name: REPORT_TYPE_PARAMETER.to_owned(),
-                value: REPORT_TYPE_VALUE.to_owned(),
-            },
-        ];
-        if let Some(report) = self.undergraduate_report {
-            query.push(RegistrarQueryParameter {
-                name: "flag".to_owned(),
-                value: report.wire_flag().to_owned(),
-            });
+        let mut query = match self.source {
+            RegistrarGradesSource::ChineseTranscript => vec![
+                RegistrarQueryParameter {
+                    name: "m".to_owned(),
+                    value: self.method().to_owned(),
+                },
+                RegistrarQueryParameter {
+                    name: REPORT_TYPE_PARAMETER.to_owned(),
+                    value: REPORT_TYPE_CHINESE_VALUE.to_owned(),
+                },
+            ],
+            RegistrarGradesSource::EnglishTranscript => vec![
+                RegistrarQueryParameter {
+                    name: "m".to_owned(),
+                    value: self.method().to_owned(),
+                },
+                RegistrarQueryParameter {
+                    name: REPORT_TYPE_PARAMETER.to_owned(),
+                    value: REPORT_TYPE_ENGLISH_VALUE.to_owned(),
+                },
+                RegistrarQueryParameter {
+                    name: URL_PARAMETER.to_owned(),
+                    value: GRADES_PATH.to_owned(),
+                },
+            ],
+            RegistrarGradesSource::AllCourses => vec![
+                RegistrarQueryParameter {
+                    name: "m".to_owned(),
+                    value: self.method().to_owned(),
+                },
+                RegistrarQueryParameter {
+                    name: URL_PARAMETER.to_owned(),
+                    value: GRADES_PATH.to_owned(),
+                },
+            ],
+        };
+        if self.source != RegistrarGradesSource::AllCourses {
+            if let Some(report) = self.undergraduate_report {
+                query.push(RegistrarQueryParameter {
+                    name: "flag".to_owned(),
+                    value: report.wire_flag().to_owned(),
+                });
+            }
         }
 
         Ok(RegistrarGradesRequest {
@@ -357,10 +435,10 @@ pub fn parse_grades_html(
             return Err(RegistrarGradesParseError::BusinessFailure { message });
         }
 
-        let tables = find_grade_tables(body)
+        let tables = find_grade_tables(body, profile.source)
             .map_err(|context| RegistrarGradesParseError::MalformedHtml { context })?;
 
-        let mut selected = None;
+        let mut selected_tables = Vec::new();
         let mut best_failure = None;
         let mut candidate_bytes = 0usize;
         for (index, table) in tables.into_iter().enumerate() {
@@ -370,14 +448,16 @@ pub fn parse_grades_html(
                     context: "grade response size limit",
                 });
             }
-            match grade_grid::read(table, profile.stage, index) {
+            match grade_grid::read(table, profile.stage, profile.source, index) {
                 Ok(parsed) => {
-                    if selected.is_some() {
+                    if profile.source != RegistrarGradesSource::AllCourses
+                        && !selected_tables.is_empty()
+                    {
                         return Err(RegistrarGradesParseError::MalformedHtml {
                             context: "multiple grade reports",
                         });
                     }
-                    selected = Some(parsed);
+                    selected_tables.push(parsed);
                 }
                 Err(failure) => {
                     if best_failure
@@ -391,45 +471,55 @@ pub fn parse_grades_html(
                 }
             }
         }
-        let parsed = match selected {
-            Some(parsed) => parsed,
-            None => {
-                return Err(best_failure
-                    .map(|f| f.error)
-                    .unwrap_or(RegistrarGradesParseError::MissingGradeTable));
-            }
-        };
+        if selected_tables.is_empty() {
+            return Err(best_failure
+                .map(|f| f.error)
+                .unwrap_or(RegistrarGradesParseError::MissingGradeTable));
+        }
         // A second schema-bearing malformed report is not harmless decoration.
-        if best_failure.is_some_and(|failure| failure.confidence >= 5) {
+        if profile.source != RegistrarGradesSource::AllCourses
+            && best_failure.is_some_and(|failure| failure.confidence >= 5)
+        {
             return Err(RegistrarGradesParseError::MalformedHtml {
                 context: "ambiguous grade report containers",
             });
         }
-        let layout = parsed.layout;
-        let mut courses = Vec::with_capacity(parsed.rows.len());
-        for (row_index, row) in parsed.rows {
-            let course_name = required_text(
-                row_index,
-                RegistrarGradeField::CourseName,
-                &row[layout.course_name],
-            )?;
-            let credit_text =
-                required_text(row_index, RegistrarGradeField::Credit, &row[layout.credit])?;
-            let credit = parse_number(row_index, RegistrarGradeField::Credit, &credit_text)?;
-            if credit <= 0.0 {
-                return Err(RegistrarGradesParseError::InvalidNumber {
-                    row: row_index,
-                    field: RegistrarGradeField::Credit,
-                    value: credit_text,
-                });
-            }
+        let total_rows = selected_tables.iter().map(|t| t.rows.len()).sum();
+        let mut courses = Vec::with_capacity(total_rows);
+        let mut seen_all_courses = std::collections::HashSet::new();
+        for parsed in selected_tables {
+            let layout = parsed.layout;
+            for (row_index, row) in parsed.rows {
+                let course_code = normalize_text(&row[layout.course_code]);
+                let course_name = required_text(
+                    row_index,
+                    RegistrarGradeField::CourseName,
+                    &row[layout.course_name],
+                )?;
+                let credit_text =
+                    required_text(row_index, RegistrarGradeField::Credit, &row[layout.credit])?;
+                let credit = parse_number(row_index, RegistrarGradeField::Credit, &credit_text)?;
+                let invalid_credit = if profile.source == RegistrarGradesSource::AllCourses {
+                    credit < 0.0
+                } else {
+                    credit <= 0.0
+                };
+                if invalid_credit {
+                    return Err(RegistrarGradesParseError::InvalidNumber {
+                        row: row_index,
+                        field: RegistrarGradeField::Credit,
+                        value: credit_text,
+                    });
+                }
 
-            let grade = required_text(row_index, RegistrarGradeField::Grade, &row[layout.grade])?;
-            let grade = normalize_grade(&grade);
+                let grade =
+                    required_text(row_index, RegistrarGradeField::Grade, &row[layout.grade])?;
+                let grade = normalize_grade(&grade);
 
-            let grade_point_text = normalize_text(&row[layout.grade_point]);
-            let grade_point =
-                if grade_point_text.is_empty() || missing_grade_point_marker(&grade_point_text) {
+                let grade_point_text = normalize_text(&row[layout.grade_point]);
+                let grade_point = if grade_point_text.is_empty()
+                    || missing_grade_point_marker(&grade_point_text)
+                {
                     None
                 } else {
                     let parsed = parse_number(
@@ -447,19 +537,35 @@ pub fn parse_grades_html(
                     Some(parsed)
                 };
 
-            let semester = required_text(
-                row_index,
-                RegistrarGradeField::Semester,
-                &row[layout.semester],
-            )?;
+                let semester = required_text(
+                    row_index,
+                    RegistrarGradeField::Semester,
+                    &row[layout.semester],
+                )?;
+                let semester = normalize_semester(&semester);
 
-            courses.push(RegistrarCourseGrade {
-                course_name,
-                credit,
-                grade,
-                grade_point,
-                semester: normalize_semester(&semester),
-            });
+                if profile.source == RegistrarGradesSource::AllCourses {
+                    let dedupe_key = (
+                        course_code,
+                        course_name.clone(),
+                        credit.to_bits(),
+                        grade.clone(),
+                        grade_point.map(f64::to_bits),
+                        semester.clone(),
+                    );
+                    if !seen_all_courses.insert(dedupe_key) {
+                        continue;
+                    }
+                }
+
+                courses.push(RegistrarCourseGrade {
+                    course_name,
+                    credit,
+                    grade,
+                    grade_point,
+                    semester,
+                });
+            }
         }
 
         Ok(RegistrarGradeReport {
@@ -473,7 +579,7 @@ pub fn parse_grades_html(
 fn missing_grade_point_marker(value: &str) -> bool {
     matches!(
         value.to_ascii_uppercase().as_str(),
-        "-" | "—" | "–" | "－" | "N/A" | "NA" | "N.A."
+        "-" | "--" | "—" | "–" | "－" | "N/A" | "NA" | "N.A." | "无"
     )
 }
 
@@ -662,7 +768,7 @@ struct TagSpan {
     end: usize,
 }
 
-fn find_grade_tables(body: &str) -> Result<Vec<&str>, &'static str> {
+fn find_grade_tables(body: &str, source: RegistrarGradesSource) -> Result<Vec<&str>, &'static str> {
     // Balance containers instead of pairing an outer layout table with the
     // first inner closing tag. Candidates keep their own rows; nested
     // layout tables cannot supply another table's required header fields.
@@ -704,8 +810,13 @@ fn find_grade_tables(body: &str) -> Result<Vec<&str>, &'static str> {
             if let Some(parent) = stack.last_mut() {
                 parent.2 = true;
             }
-            let matched = attribute_value(tag, "cellspacing")
-                .is_some_and(|value| normalize_text(&value) == "1");
+            let matched = match source {
+                RegistrarGradesSource::ChineseTranscript => attribute_value(tag, "cellspacing")
+                    .is_some_and(|value| normalize_text(&value) == "1"),
+                RegistrarGradesSource::AllCourses | RegistrarGradesSource::EnglishTranscript => {
+                    true
+                }
+            };
             stack.push((end, matched, false));
         }
     }
@@ -876,4 +987,352 @@ fn attribute_value(tag: &str, wanted: &str) -> Option<String> {
         }
     }
     None
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn query_pairs(request: &RegistrarGradesRequest) -> Vec<(&str, &str)> {
+        request
+            .query
+            .iter()
+            .map(|param| (param.name.as_str(), param.value.as_str()))
+            .collect()
+    }
+
+    #[test]
+    fn grades_source_as_str_and_request_plans() {
+        assert_eq!(RegistrarGradesSource::AllCourses.as_str(), "all_courses");
+        assert_eq!(
+            RegistrarGradesSource::ChineseTranscript.as_str(),
+            "chinese_transcript"
+        );
+        assert_eq!(
+            RegistrarGradesSource::EnglishTranscript.as_str(),
+            "english_transcript"
+        );
+
+        let grad_zh = RegistrarGradesProfile::graduate();
+        assert_eq!(grad_zh.source(), RegistrarGradesSource::ChineseTranscript);
+        let grad_zh_req = grad_zh.request().unwrap();
+        assert_eq!(grad_zh_req.path, "/cj.cjCjbAll.do");
+        assert_eq!(
+            query_pairs(&grad_zh_req),
+            vec![("m", "yjs_cjdcx"), ("cjdlx", "zw")]
+        );
+
+        let ug_zh = RegistrarGradesProfile::undergraduate(UndergraduateReportKind::FirstDegree);
+        let ug_zh_req = ug_zh.request().unwrap();
+        assert_eq!(
+            query_pairs(&ug_zh_req),
+            vec![("m", "bks_cjdcx"), ("cjdlx", "zw"), ("flag", "di1")]
+        );
+
+        let grad_en = RegistrarGradesProfile::graduate()
+            .with_source(RegistrarGradesSource::EnglishTranscript);
+        let grad_en_req = grad_en.request().unwrap();
+        assert_eq!(
+            query_pairs(&grad_en_req),
+            vec![
+                ("m", "yjs_cjdcx"),
+                ("cjdlx", "yw"),
+                ("url", "/cj.cjCjbAll.do")
+            ]
+        );
+
+        let ug_en = RegistrarGradesProfile::undergraduate(UndergraduateReportKind::SecondDegree)
+            .with_source(RegistrarGradesSource::EnglishTranscript);
+        let ug_en_req = ug_en.request().unwrap();
+        assert_eq!(
+            query_pairs(&ug_en_req),
+            vec![
+                ("m", "bks_cjdcx"),
+                ("cjdlx", "yw"),
+                ("url", "/cj.cjCjbAll.do"),
+                ("flag", "di2")
+            ]
+        );
+
+        let grad_all =
+            RegistrarGradesProfile::graduate().with_source(RegistrarGradesSource::AllCourses);
+        let grad_all_req = grad_all.request().unwrap();
+        assert_eq!(
+            query_pairs(&grad_all_req),
+            vec![("m", "yjs_yxkccj"), ("url", "/cj.cjCjbAll.do")]
+        );
+
+        let ug_all = RegistrarGradesProfile::undergraduate(UndergraduateReportKind::FirstDegree)
+            .with_source(RegistrarGradesSource::AllCourses);
+        let ug_all_req = ug_all.request().unwrap();
+        assert_eq!(
+            query_pairs(&ug_all_req),
+            vec![("m", "bks_yxkccj"), ("url", "/cj.cjCjbAll.do")]
+        );
+    }
+
+    #[test]
+    fn parses_chinese_transcript_html() {
+        let html = r#"
+        <html><body>
+        <table cellspacing="1">
+          <tr>
+            <th>课程号</th>
+            <th>课程名称</th>
+            <th>学分</th>
+            <th>是否学位课</th>
+            <th>成绩</th>
+            <th>绩点</th>
+            <th>学年学期</th>
+            <th>备注</th>
+          </tr>
+          <tr>
+            <td>80240013</td>
+            <td>高级算法设计</td>
+            <td>3.0</td>
+            <td>是</td>
+            <td>A</td>
+            <td>4.0</td>
+            <td>2025-2026-1</td>
+            <td></td>
+          </tr>
+          <tr>
+            <td>60610012</td>
+            <td>学术规范</td>
+            <td>1</td>
+            <td>否</td>
+            <td>P</td>
+            <td>N/A</td>
+            <td>2025-2026-1</td>
+            <td></td>
+          </tr>
+        </table>
+        </body></html>
+        "#;
+
+        let report = RegistrarGradesProfile::graduate().parse_html(html).unwrap();
+        assert_eq!(report.stage, AcademicStage::Graduate);
+        assert_eq!(report.courses.len(), 2);
+        assert_eq!(report.courses[0].course_name, "高级算法设计");
+        assert_eq!(report.courses[0].credit, 3.0);
+        assert_eq!(report.courses[0].grade, "A");
+        assert_eq!(report.courses[0].grade_point, Some(4.0));
+        assert_eq!(report.courses[0].semester, "2025-2026-1");
+        assert_eq!(report.courses[1].grade, "P");
+        assert_eq!(report.courses[1].grade_point, None);
+    }
+
+    #[test]
+    fn parses_english_transcript_html() {
+        let html = r#"
+        <html><body>
+        <table class="table table-bordered">
+          <thead>
+            <tr>
+              <th>Course Number</th>
+              <th>Course Title</th>
+              <th>Credit</th>
+              <th>Degree Course</th>
+              <th>Grade</th>
+              <th>Grade Point Average</th>
+              <th>Year-Semester</th>
+              <th>Remark</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>80240013</td>
+              <td>Advanced Algorithm Design</td>
+              <td>3.0</td>
+              <td>Y</td>
+              <td>A-</td>
+              <td>3.7</td>
+              <td>2025-2026-1</td>
+              <td></td>
+            </tr>
+            <tr>
+              <td>60610012</td>
+              <td>Academic Ethics</td>
+              <td>1.0</td>
+              <td>N</td>
+              <td>P</td>
+              <td>N/A</td>
+              <td>2025-2026-1</td>
+              <td></td>
+            </tr>
+          </tbody>
+        </table>
+        </body></html>
+        "#;
+
+        let report = RegistrarGradesProfile::graduate()
+            .with_source(RegistrarGradesSource::EnglishTranscript)
+            .parse_html(html)
+            .unwrap();
+        assert_eq!(report.stage, AcademicStage::Graduate);
+        assert_eq!(report.courses.len(), 2);
+        assert_eq!(report.courses[0].course_name, "Advanced Algorithm Design");
+        assert_eq!(report.courses[0].credit, 3.0);
+        assert_eq!(report.courses[0].grade, "A-");
+        assert_eq!(report.courses[0].grade_point, Some(3.7));
+        assert_eq!(report.courses[0].semester, "2025-2026-1");
+        assert_eq!(report.courses[1].course_name, "Academic Ethics");
+        assert_eq!(report.courses[1].grade, "P");
+        assert_eq!(report.courses[1].grade_point, None);
+    }
+
+    #[test]
+    fn parses_all_courses_multiple_tables_ignoring_english_exams_and_empty_tables() {
+        let html = r#"
+        <html><body>
+        <h4>已修课程成绩表</h4>
+        <table class="table table-striped">
+          <thead>
+            <tr>
+              <th>课程号</th>
+              <th>课序号</th>
+              <th>课程名</th>
+              <th>学分</th>
+              <th>学时</th>
+              <th>成绩</th>
+              <th>绩点</th>
+              <th>替代课程</th>
+              <th>是否学位课</th>
+              <th>学年学期</th>
+              <th>考试时间</th>
+              <th>考核方式</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>80240013</td>
+              <td>0</td>
+              <td>高级算法设计</td>
+              <td>3</td>
+              <td>48</td>
+              <td>A</td>
+              <td>4.0</td>
+              <td></td>
+              <td>是</td>
+              <td>2025-2026-1</td>
+              <td>2026-01-10</td>
+              <td>考试</td>
+            </tr>
+            <tr>
+              <td>60610012</td>
+              <td>1</td>
+              <td>学术研讨</td>
+              <td>1</td>
+              <td>16</td>
+              <td>P</td>
+              <td>N/A</td>
+              <td></td>
+              <td>否</td>
+              <td>2025-2026-1</td>
+              <td></td>
+              <td>考查</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <h4>曾经不及格或未通过课程成绩表</h4>
+        <table class="table table-striped">
+          <thead>
+            <tr>
+              <th>课程号</th>
+              <th>课序号</th>
+              <th>课程名</th>
+              <th>学分</th>
+              <th>学时</th>
+              <th>成绩</th>
+              <th>绩点</th>
+              <th>替代课程</th>
+              <th>是否学位课</th>
+              <th>学年学期</th>
+              <th>考试时间</th>
+              <th>考核方式</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>80240099</td>
+              <td>0</td>
+              <td>分布式系统</td>
+              <td>2</td>
+              <td>32</td>
+              <td>F</td>
+              <td></td>
+              <td></td>
+              <td>是</td>
+              <td>2024-2025-2</td>
+              <td>2025-06-20</td>
+              <td>考试</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <h4>尚不及格课程成绩表</h4>
+        <table class="table table-striped">
+          <thead>
+            <tr>
+              <th>课程号</th>
+              <th>课序号</th>
+              <th>课程名</th>
+              <th>学分</th>
+              <th>学时</th>
+              <th>成绩</th>
+              <th>绩点</th>
+              <th>替代课程</th>
+              <th>是否学位课</th>
+              <th>学年学期</th>
+              <th>考试时间</th>
+              <th>考核方式</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td colspan="12">暂无记录</td></tr>
+          </tbody>
+        </table>
+
+        <h4>外语水平考试成绩</h4>
+        <table class="table table-striped">
+          <thead>
+            <tr>
+              <th>考试名称</th>
+              <th>考试时间</th>
+              <th>总分</th>
+              <th>听力</th>
+              <th>阅读</th>
+              <th>写作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>CET-6</td>
+              <td>2024-06</td>
+              <td>612</td>
+              <td>210</td>
+              <td>220</td>
+              <td>182</td>
+            </tr>
+          </tbody>
+        </table>
+        </body></html>
+        "#;
+
+        let report = RegistrarGradesProfile::graduate()
+            .with_source(RegistrarGradesSource::AllCourses)
+            .parse_html(html)
+            .unwrap();
+        assert_eq!(report.stage, AcademicStage::Graduate);
+        assert_eq!(report.courses.len(), 3);
+        assert_eq!(report.courses[0].course_name, "高级算法设计");
+        assert_eq!(report.courses[0].grade_point, Some(4.0));
+        assert_eq!(report.courses[1].course_name, "学术研讨");
+        assert_eq!(report.courses[1].grade_point, None);
+        assert_eq!(report.courses[2].course_name, "分布式系统");
+        assert_eq!(report.courses[2].grade, "F");
+        assert_eq!(report.courses[2].grade_point, None);
+    }
 }

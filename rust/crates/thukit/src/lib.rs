@@ -527,6 +527,7 @@ pub mod registrar {
     pub use chrono::{DateTime, NaiveDate, Utc};
     pub use thukit_engine::registrar_api::{
         AcademicStage, CourseGrade, Exam, ExamReport, ExamWeekday, GradeReport, GradeReportKind,
+        GradeSource,
         ScheduleEvent, ScheduleEventKind, SemesterSchedule,
     };
 }

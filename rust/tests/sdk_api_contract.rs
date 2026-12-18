@@ -438,6 +438,12 @@ async fn unauthenticated_domain_methods_return_structured_sdk_errors() {
         Box::pin(handle.registrar_grades()).await.unwrap_err(),
     ));
     checks.push((
+        "registrar_grades_by_source",
+        Box::pin(handle.registrar_grades_by_source(thukit::sdk_api::GradeSourceDto::AllCourses))
+            .await
+            .unwrap_err(),
+    ));
+    checks.push((
         "registrar_semester_schedule",
         Box::pin(handle.registrar_semester_schedule())
             .await

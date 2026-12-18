@@ -21,6 +21,9 @@ enum ExamWeekday {
   unknown,
 }
 
+/// Official Tsinghua Registrar grade report source.
+enum GradeSource { allCourses, chineseTranscript, englishTranscript }
+
 /// Semester selector for a published school calendar.
 enum SchoolCalendarSemester { autumn, spring, unknown }
 
@@ -230,8 +233,16 @@ class RegistrarClient {
       );
 
   /// Reads the complete grade report for the authenticated academic stage.
-  Future<ReadResult<GradeReport>> grades() => _sdkCall(
-        () async => _gradeReportResult(await _handle.registrarGrades()),
+  ///
+  /// When [source] is omitted, reads the default official Chinese transcript.
+  Future<ReadResult<GradeReport>> grades({GradeSource? source}) => _sdkCall(
+        () async => _gradeReportResult(
+          source == null
+              ? await _handle.registrarGrades()
+              : await _handle.registrarGradesBySource(
+                  source: _gradeSourceDto(source),
+                ),
+        ),
       );
 
   /// Reads the complete examination report for the authenticated stage.
@@ -515,6 +526,12 @@ native.SchoolCalendarSemesterDto _schoolCalendarSemesterDto(
       SchoolCalendarSemester.spring => native.SchoolCalendarSemesterDto.spring,
       SchoolCalendarSemester.unknown =>
         native.SchoolCalendarSemesterDto.unknown,
+    };
+
+native.GradeSourceDto _gradeSourceDto(GradeSource value) => switch (value) {
+      GradeSource.allCourses => native.GradeSourceDto.allCourses,
+      GradeSource.chineseTranscript => native.GradeSourceDto.chineseTranscript,
+      GradeSource.englishTranscript => native.GradeSourceDto.englishTranscript,
     };
 
 native.AcademicStageDto _academicStageDto(AcademicStage value) =>

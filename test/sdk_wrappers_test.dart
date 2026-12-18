@@ -162,6 +162,31 @@ class _FakeClientHandle implements native.ClientHandle {
   }
 
   @override
+  Future<native.GradeReportResultDto> registrarGradesBySource({
+    required native.GradeSourceDto source,
+  }) async {
+    lastCall['method'] = 'registrarGradesBySource';
+    lastCall['source'] = source;
+    return _maybeThrow(native.GradeReportResultDto(
+      data: native.GradeReportDto(
+        stage: native.AcademicStageDto.graduate,
+        kind: null,
+        courses: <native.CourseGradeDto>[
+          const native.CourseGradeDto(
+            courseName: 'Advanced Algorithm Design',
+            credit: 3.0,
+            grade: 'A-',
+            gradePoint: 3.7,
+            oldGradePoint: 3.7,
+            semester: '2026-2027-1',
+          ),
+        ],
+      ),
+      metadata: _sampleMetadata(),
+    ));
+  }
+
+  @override
   Future<native.ExamReportResultDto> registrarExams() async {
     lastCall['method'] = 'registrarExams';
     return _maybeThrow(native.ExamReportResultDto(
@@ -746,11 +771,23 @@ void main() {
 
     test('grades maps GradeReport and CourseGrade DTOs', () async {
       final res = await client.registrar.grades();
+      expect(fake.lastCall['method'], 'registrarGrades');
       expect(res.data.stage, AcademicStage.graduate);
       expect(res.data.kind, GradeReportKind.firstDegree);
       expect(res.data.courses.single.courseName, 'Distributed Systems');
       expect(res.data.courses.single.grade, 'A');
       expect(res.metadata.source, ReadSource.live);
+    });
+
+    test('grades(source: ...) delegates to registrarGradesBySource', () async {
+      final res =
+          await client.registrar.grades(source: GradeSource.englishTranscript);
+      expect(fake.lastCall['method'], 'registrarGradesBySource');
+      expect(fake.lastCall['source'], native.GradeSourceDto.englishTranscript);
+      expect(res.data.stage, AcademicStage.graduate);
+      expect(res.data.kind, isNull);
+      expect(res.data.courses.single.courseName, 'Advanced Algorithm Design');
+      expect(res.data.courses.single.grade, 'A-');
     });
 
     test('exams maps ExamReport and ExamEntry DTOs', () async {

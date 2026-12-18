@@ -95,7 +95,7 @@ use crate::{
     },
     read::ReadPolicy,
     registrar::CalendarWindow,
-    registrar_academic::{RegistrarGradesProfile, UndergraduateReportKind},
+    registrar_academic::{RegistrarGradesProfile, RegistrarGradesSource, UndergraduateReportKind},
     registrar_client::registrar_exam::{
         RegistrarExamRecord, RegistrarExamSession, RegistrarExamWeekday,
     },
@@ -8292,8 +8292,43 @@ impl CampusRuntime {
             .await
     }
 
+    /// Loads the configured user's Registrar grade report from a specific
+    /// official grade source using the default fresh-cache policy.
+    pub async fn load_grades_with_source(
+        &mut self,
+        source: RegistrarGradesSource,
+    ) -> Result<CampusGradeReportDto, String> {
+        self.load_grades_with_source_and_policy(source, RuntimeReadPolicy::PreferFreshCache)
+            .await
+    }
+
+    /// Loads the configured user's Registrar grade report from a specific
+    /// official grade source, optionally bypassing the local cache.
+    pub async fn load_registrar_grades_with_source(
+        &mut self,
+        source: RegistrarGradesSource,
+        force_refresh: bool,
+    ) -> Result<CampusGradeReportDto, String> {
+        let policy = if force_refresh {
+            RuntimeReadPolicy::Refresh
+        } else {
+            RuntimeReadPolicy::PreferFreshCache
+        };
+        self.load_grades_with_source_and_policy(source, policy)
+            .await
+    }
+
     pub async fn load_grades_with_policy(
         &mut self,
+        policy: RuntimeReadPolicy,
+    ) -> Result<CampusGradeReportDto, String> {
+        self.load_grades_with_source_and_policy(RegistrarGradesSource::ChineseTranscript, policy)
+            .await
+    }
+
+    pub async fn load_grades_with_source_and_policy(
+        &mut self,
+        grade_source: RegistrarGradesSource,
         policy: RuntimeReadPolicy,
     ) -> Result<CampusGradeReportDto, String> {
         crate::telemetry::observe("registrar", "load_grades", async {
@@ -8313,7 +8348,8 @@ impl CampusRuntime {
                     RegistrarGradesProfile::undergraduate(UndergraduateReportKind::FirstDegree)
                 }
                 AcademicStage::Graduate => RegistrarGradesProfile::graduate(),
-            };
+            }
+            .with_source(grade_source);
 
             let mut report_kind = match self.stage {
                 AcademicStage::Undergraduate => Some("first_degree"),
@@ -8322,12 +8358,13 @@ impl CampusRuntime {
             let mut configured_semester = self.cache_semester_for_read(&user);
             let mut cache = configured_semester.as_ref().map(|semester| {
                 JsonFileCache::<RegistrarGradesCachePayload>::new(
-                    registrar_grades_cache_path(
+                    registrar_grades_cache_path_for_source(
                         &self.cache_path,
                         &user.username,
                         semester,
                         self.stage,
                         report_kind,
+                        grade_source,
                     ),
                     REGISTRAR_GRADES_CACHE_SCHEMA_VERSION,
                     REGISTRAR_GRADES_CACHE_SERVICE,
@@ -8454,7 +8491,8 @@ impl CampusRuntime {
                         RegistrarGradesProfile::undergraduate(UndergraduateReportKind::FirstDegree)
                     }
                     AcademicStage::Graduate => RegistrarGradesProfile::graduate(),
-                };
+                }
+                .with_source(grade_source);
                 report_kind = match self.stage {
                     AcademicStage::Undergraduate => Some("first_degree"),
                     AcademicStage::Graduate => None,
@@ -8462,12 +8500,13 @@ impl CampusRuntime {
                 configured_semester = self.cache_semester_for_read(&user);
                 cache = configured_semester.as_ref().map(|semester| {
                     JsonFileCache::<RegistrarGradesCachePayload>::new(
-                        registrar_grades_cache_path(
+                        registrar_grades_cache_path_for_source(
                             &self.cache_path,
                             &user.username,
                             semester,
                             self.stage,
                             report_kind,
+                            grade_source,
                         ),
                         REGISTRAR_GRADES_CACHE_SCHEMA_VERSION,
                         REGISTRAR_GRADES_CACHE_SERVICE,
@@ -24231,8 +24270,31 @@ fn registrar_grades_cache_path(
     stage: AcademicStage,
     report_kind: Option<&str>,
 ) -> PathBuf {
+    registrar_grades_cache_path_for_source(
+        base,
+        username,
+        semester,
+        stage,
+        report_kind,
+        RegistrarGradesSource::ChineseTranscript,
+    )
+}
+
+fn registrar_grades_cache_path_for_source(
+    base: &Path,
+    username: &str,
+    semester: &str,
+    stage: AcademicStage,
+    report_kind: Option<&str>,
+    source: RegistrarGradesSource,
+) -> PathBuf {
+    let scope = match source {
+        RegistrarGradesSource::ChineseTranscript => "registrar-grades-v1",
+        RegistrarGradesSource::AllCourses => "registrar-grades-all-v1",
+        RegistrarGradesSource::EnglishTranscript => "registrar-grades-en-v1",
+    };
     let context = serde_json::to_string(&(
-        "registrar-grades-v1",
+        scope,
         username.trim(),
         semester.trim(),
         academic_stage_name(stage),

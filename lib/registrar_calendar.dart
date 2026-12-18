@@ -12,6 +12,7 @@ export 'thukit.dart'
         ExamWeekday,
         GradeReport,
         GradeReportKind,
+        GradeSource,
         LearnTermCalendar,
         ReadResult,
         RegistrarClient,

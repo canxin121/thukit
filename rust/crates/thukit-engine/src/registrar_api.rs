@@ -26,6 +26,28 @@ pub enum GradeReportKind {
     Minor,
 }
 
+/// Which official Tsinghua Registrar grade report source to fetch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum GradeSource {
+    /// All taken courses (`m=bks_yxkccj` / `m=yjs_yxkccj`).
+    AllCourses,
+    /// Official Chinese transcript (`m=bks_cjdcx` / `m=yjs_cjdcx`, `cjdlx=zw`).
+    ChineseTranscript,
+    /// Official English transcript (`m=bks_cjdcx` / `m=yjs_cjdcx`, `cjdlx=yw`).
+    EnglishTranscript,
+}
+
+impl From<GradeSource> for crate::registrar_academic::RegistrarGradesSource {
+    fn from(value: GradeSource) -> Self {
+        match value {
+            GradeSource::AllCourses => Self::AllCourses,
+            GradeSource::ChineseTranscript => Self::ChineseTranscript,
+            GradeSource::EnglishTranscript => Self::EnglishTranscript,
+        }
+    }
+}
+
 /// The alternative grade-point scale the App has always offered next to the
 /// service's own.
 ///

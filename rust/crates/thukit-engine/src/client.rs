@@ -84,6 +84,7 @@ use crate::{
     read::{CacheFreshness, IncompleteReason, ReadCoverage, ReadMetadata, ReadResult, ReadSource},
     registrar_api::{
         AcademicStage, CourseGrade, Exam, ExamReport, ExamWeekday, GradeReport, GradeReportKind,
+        GradeSource,
         ScheduleEvent, ScheduleEventKind, SemesterSchedule,
     },
     self_service::{AccountProfile, DeviceRef, OnlineDevice, UsageBalance},
@@ -3894,12 +3895,23 @@ impl RegistrarClient<'_> {
         Ok(ReadResult::new(map_semester_schedule(dto)?, metadata))
     }
 
-    /// Reads the current stage-specific course-grade report. The Runtime owns
-    /// cache selection and fallback; this facade reports their provenance.
+    /// Reads the current stage-specific course-grade report (default official
+    /// Chinese transcript). The Runtime owns cache selection and fallback; this
+    /// facade reports their provenance.
     pub async fn grades(&mut self) -> Result<ReadResult<GradeReport>, Error> {
+        self.grades_by_source(GradeSource::ChineseTranscript).await
+    }
+
+    /// Reads the stage-specific course-grade report from a chosen official
+    /// Registrar grade source (`all_courses`, `chinese_transcript`, or
+    /// `english_transcript`).
+    pub async fn grades_by_source(
+        &mut self,
+        source: GradeSource,
+    ) -> Result<ReadResult<GradeReport>, Error> {
         let dto = self
             .runtime
-            .load_grades()
+            .load_grades_with_source(source.into())
             .await
             .map_err(|_| registrar_failure(self.runtime))?;
         let metadata = registrar_optional_metadata(

@@ -1,7 +1,7 @@
 //! Structural grade-table reader. Column roles come only from a unique,
 //! allowlisted semantic header inside the known report table, never from
 //! guessed positions, grades or numeric-looking business values.
-use super::{GradeColumnLayout, RegistrarGradesParseError as Error, normalize_text};
+use super::{GradeColumnLayout, RegistrarGradesParseError as Error, RegistrarGradesSource, normalize_text};
 use crate::protocol::AcademicStage;
 use scraper::{ElementRef, Html, Selector};
 use sha1::{Digest, Sha1};
@@ -179,9 +179,27 @@ fn grid(body: &str) -> Result<Vec<Row>, Error> {
 
 // Keep labels finite and source-owned. Unknown context columns are ignored,
 // but can never fill a missing required role or change a selected value.
-fn role(value: &str) -> Option<usize> {
-    if term_header_kind(value) != "unrecognized" {
+fn ascii_header_key(value: &str) -> String {
+    value
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
+}
+
+fn role(value: &str, source: RegistrarGradesSource) -> Option<usize> {
+    if term_header_kind(value, source) != "unrecognized" {
         return Some(5);
+    }
+    if source == RegistrarGradesSource::EnglishTranscript {
+        match ascii_header_key(value).as_str() {
+            "coursenumber" | "courseno" | "coursecode" | "courseid" => return Some(0),
+            "coursetitle" | "coursename" | "course" => return Some(1),
+            "credit" | "credits" => return Some(2),
+            "grade" | "score" | "finalgrade" => return Some(3),
+            "gradepointaverage" | "gradepoint" | "gpa" | "gp" => return Some(4),
+            _ => {}
+        }
     }
     match token(value).as_str() {
         "课程号" | "课程编号" | "课程代码" => Some(0),
@@ -196,7 +214,16 @@ fn role(value: &str) -> Option<usize> {
         _ => None,
     }
 }
-fn term_header_kind(label: &str) -> &'static str {
+fn term_header_kind(label: &str, source: RegistrarGradesSource) -> &'static str {
+    if source == RegistrarGradesSource::EnglishTranscript {
+        match ascii_header_key(label).as_str() {
+            "yearsemester" | "academicyearsemester" | "academicyearterm" | "yearterm" => {
+                return "english_year_term";
+            }
+            "semester" | "term" => return "english_term",
+            _ => {}
+        }
+    }
     // Only punctuation separating YEAR and TERM is normalized here; a year
     // or date column alone never becomes a semester, and values are untouched.
     let label = token(label).replace(['、', '，', ',', '/', '／'], "");
@@ -218,9 +245,9 @@ fn term_header_kind(label: &str) -> &'static str {
 // Keep live diagnostics source-owned and content-free.  This distinguishes a
 // legacy year/term label from an unrelated trailing context column without
 // writing the actual upstream header text to the log.
-fn term_header_shape(label: &str) -> &'static str {
+fn term_header_shape(label: &str, source: RegistrarGradesSource) -> &'static str {
     let normalized = token(label).replace(['、', '，', ',', '/', '／'], "");
-    match term_header_kind(label) {
+    match term_header_kind(label, source) {
         "unrecognized" if normalized == "学年" || normalized == "年度" => "year_only",
         "unrecognized" if normalized.contains("学期") => "term_with_context",
         "unrecognized" if normalized.contains("学年") || normalized.contains("年度") => {
@@ -232,35 +259,37 @@ fn term_header_shape(label: &str) -> &'static str {
         "selection_term" => "selection_term",
         "course_term" => "course_term",
         "study_year_term" => "study_year_term",
+        "english_year_term" => "english_year_term",
+        "english_term" => "english_term",
         _ => "other",
     }
 }
 
-fn first_term_candidate_shape(labels: &[String]) -> &'static str {
-    let Some(grade_point) = labels.iter().position(|label| role(label) == Some(4)) else {
+fn first_term_candidate_shape(labels: &[String], source: RegistrarGradesSource) -> &'static str {
+    let Some(grade_point) = labels.iter().position(|label| role(label, source) == Some(4)) else {
         return "none";
     };
     labels
         .iter()
         .skip(grade_point + 1)
-        .map(|label| term_header_shape(label))
+        .map(|label| term_header_shape(label, source))
         .find(|shape| *shape != "other")
         .unwrap_or("other")
 }
 
-fn unknown_header_position_mask(labels: &[String]) -> u64 {
+fn unknown_header_position_mask(labels: &[String], source: RegistrarGradesSource) -> u64 {
     labels
         .iter()
         .enumerate()
-        .filter(|(_, label)| role(label).is_none())
+        .filter(|(_, label)| role(label, source).is_none())
         .fold(0, |bits, (column, _)| bits | (1u64 << column))
 }
 
-fn role_position_mask(labels: &[String]) -> u64 {
+fn role_position_mask(labels: &[String], source: RegistrarGradesSource) -> u64 {
     labels
         .iter()
         .enumerate()
-        .filter_map(|(column, label)| role(label).map(|field| (column, field)))
+        .filter_map(|(column, label)| role(label, source).map(|field| (column, field)))
         .fold(0, |bits, (column, field)| {
             bits | (1u64 << (field * 8 + column))
         })
@@ -286,22 +315,38 @@ fn header_row_digest(row: &Row) -> String {
         })
 }
 
-fn mask(labels: &[String]) -> u64 {
+fn mask(labels: &[String], source: RegistrarGradesSource) -> u64 {
     labels
         .iter()
-        .filter_map(|s| role(s))
+        .filter_map(|s| role(s, source))
         .fold(0, |bits, r| bits | (1 << r))
 }
-fn schema(labels: &[String], stage: AcademicStage) -> Result<GradeColumnLayout, Error> {
+fn schema(
+    labels: &[String],
+    stage: AcademicStage,
+    source: RegistrarGradesSource,
+) -> Result<GradeColumnLayout, Error> {
     let mut found: [Option<usize>; 6] = [None; 6];
     for (column, label) in labels.iter().enumerate() {
-        if let Some(r) = role(label) {
+        if let Some(r) = role(label, source) {
             if found[r].replace(column).is_some() {
                 return Err(malformed("ambiguous grade header"));
             }
         }
     }
-    let required = ["课程号", "课程名称", "学分", "成绩", "绩点", "学期"];
+    let required = match source {
+        RegistrarGradesSource::EnglishTranscript => [
+            "Course Number",
+            "Course Title",
+            "Credit",
+            "Grade",
+            "Grade Point Average",
+            "Year-Semester",
+        ],
+        RegistrarGradesSource::ChineseTranscript | RegistrarGradesSource::AllCourses => {
+            ["课程号", "课程名称", "学分", "成绩", "绩点", "学期"]
+        }
+    };
     for (r, name) in required.iter().enumerate() {
         if found[r].is_none() {
             return Err(Error::InvalidHeader {
@@ -311,8 +356,12 @@ fn schema(labels: &[String], stage: AcademicStage) -> Result<GradeColumnLayout, 
         }
     }
     // Stage comes from the configured, proven endpoint, not a numeric value.
-    // Preserve the known incompatible compact graduate-only header guard.
-    if stage == AcademicStage::Undergraduate && labels.iter().any(|s| token(s) == "考核方式") {
+    // Preserve the known incompatible compact graduate-only header guard for
+    // the Chinese transcript route.
+    if source == RegistrarGradesSource::ChineseTranscript
+        && stage == AcademicStage::Undergraduate
+        && labels.iter().any(|s| token(s) == "考核方式")
+    {
         return Err(malformed("grade header stage mismatch"));
     }
     Ok(GradeColumnLayout {
@@ -338,20 +387,27 @@ const REFERENCE_GRADUATE_LEGACY_HEADER_DIGEST: &str = "eaf2da57ee5dfc93f3ce3907d
 /// cells are bounded context positions; an arbitrary non-empty label cannot
 /// become a semester merely because a legacy page happens to have eight
 /// columns.
-fn reference_graduate_fallback_state(labels: &[String], stage: AcademicStage) -> &'static str {
-    if stage != AcademicStage::Graduate || labels.len() != 8 {
+fn reference_graduate_fallback_state(
+    labels: &[String],
+    stage: AcademicStage,
+    source: RegistrarGradesSource,
+) -> &'static str {
+    if source != RegistrarGradesSource::ChineseTranscript
+        || stage != AcademicStage::Graduate
+        || labels.len() != 8
+    {
         return "stage_or_width";
     }
     let required_positions = [(0, 0), (1, 1), (2, 2), (4, 3), (5, 4)];
     if required_positions
         .into_iter()
-        .any(|(column, expected)| role(&labels[column]) != Some(expected))
+        .any(|(column, expected)| role(&labels[column], source) != Some(expected))
     {
         return "role_positions";
     }
     if [3, 6, 7]
         .into_iter()
-        .any(|column| role(&labels[column]).is_some())
+        .any(|column| role(&labels[column], source).is_some())
     {
         return "context_role";
     }
@@ -367,9 +423,12 @@ fn reference_graduate_fallback_state(labels: &[String], stage: AcademicStage) ->
 fn reference_graduate_schema(
     labels: &[String],
     stage: AcademicStage,
+    source: RegistrarGradesSource,
     reference_header_matches: bool,
 ) -> Option<GradeColumnLayout> {
-    if !reference_header_matches || reference_graduate_fallback_state(labels, stage) != "eligible" {
+    if !reference_header_matches
+        || reference_graduate_fallback_state(labels, stage, source) != "eligible"
+    {
         return None;
     }
     Some(GradeColumnLayout {
@@ -387,12 +446,13 @@ fn reference_graduate_schema(
 fn schema_with_reference_fallback(
     labels: &[String],
     stage: AcademicStage,
+    source: RegistrarGradesSource,
     reference_header_matches: bool,
 ) -> Result<GradeColumnLayout, Error> {
-    match schema(labels, stage) {
+    match schema(labels, stage, source) {
         Ok(layout) => Ok(layout),
         Err(error) => {
-            reference_graduate_schema(labels, stage, reference_header_matches).ok_or(error)
+            reference_graduate_schema(labels, stage, source, reference_header_matches).ok_or(error)
         }
     }
 }
@@ -416,6 +476,7 @@ fn header_range_is_structural(
     first: usize,
     end: usize,
     layout: GradeColumnLayout,
+    source: RegistrarGradesSource,
 ) -> bool {
     rows[first..=end].iter().all(|row| {
         row.cells.len() == layout.width
@@ -427,12 +488,17 @@ fn header_range_is_structural(
                     cell.text.is_empty()
                         || cell.colspan > 1
                         || (layout.reference_semester_position && column == layout.semester)
-                        || role(&cell.text) == Some(expected)
+                        || role(&cell.text, source) == Some(expected)
                 })
     })
 }
 
-fn combine(rows: &[Row], start: usize, end: usize) -> (Vec<String>, Vec<usize>) {
+fn combine(
+    rows: &[Row],
+    start: usize,
+    end: usize,
+    source: RegistrarGradesSource,
+) -> (Vec<String>, Vec<usize>) {
     let width = rows[end].cells.len();
     let mut labels = vec![String::new(); width];
     let mut origins = vec![end; width];
@@ -441,8 +507,8 @@ fn combine(rows: &[Row], start: usize, end: usize) -> (Vec<String>, Vec<usize>) 
             continue;
         }
         for (column, cell) in row.cells.iter().enumerate() {
-            if role(&cell.text).is_some()
-                || (role(&labels[column]).is_none() && !cell.text.is_empty())
+            if role(&cell.text, source).is_some()
+                || (role(&labels[column], source).is_none() && !cell.text.is_empty())
             {
                 labels[column] = cell.text.clone();
                 origins[column] = cell.origin.0;
@@ -483,15 +549,25 @@ fn preamble(row: &Row, width: usize) -> bool {
         >= 2
 }
 fn empty_label(value: &str) -> bool {
-    matches!(
+    if matches!(
         token(value).as_str(),
         "暂无数据"
+            | "暂无记录"
+            | "无记录"
+            | "没有记录"
+            | "没有相关记录"
             | "暂无成绩"
             | "暂无成绩记录"
             | "无成绩记录"
             | "没有成绩记录"
             | "没有符合条件的记录"
             | "未查询到成绩"
+    ) {
+        return true;
+    }
+    matches!(
+        ascii_header_key(value).as_str(),
+        "nodata" | "norecord" | "norecords" | "nogrades"
     )
 }
 fn summary_label(value: &str) -> bool {
@@ -523,7 +599,7 @@ fn summary(row: &Row) -> bool {
     })
 }
 
-fn unexpanded_header_hint(body: &str) -> u32 {
+fn unexpanded_header_hint(body: &str, source: RegistrarGradesSource) -> u32 {
     let doc = Html::parse_fragment(&format!("<table>{body}</table>"));
     let tr = Selector::parse("tr").expect("fixed selector");
     let mut bits = 0u64;
@@ -533,7 +609,7 @@ fn unexpanded_header_hint(body: &str) -> u32 {
             .filter_map(ElementRef::wrap)
             .filter(|c| matches!(c.value().name(), "td" | "th"))
         {
-            if let Some(field) = role(&visible_text(cell)) {
+            if let Some(field) = role(&visible_text(cell), source) {
                 bits |= 1 << field;
             }
         }
@@ -544,11 +620,12 @@ fn unexpanded_header_hint(body: &str) -> u32 {
 pub(super) fn read(
     body: &str,
     stage: AcademicStage,
+    source: RegistrarGradesSource,
     table_index: usize,
 ) -> Result<VerifiedTable, TableFailure> {
     let rows = grid(body).map_err(|error| TableFailure {
         error,
-        confidence: unexpanded_header_hint(body).max(1),
+        confidence: unexpanded_header_hint(body, source).max(1),
     })?;
     let mut best = (0u32, Error::MissingHeaderRow);
     let mut best_mask = 0u64;
@@ -560,27 +637,27 @@ pub(super) fn read(
     let mut selected = None;
     for end in 0..rows.len().min(MAX_HEADER_PREFIX) {
         for start in (end.saturating_sub(MAX_HEADER_ROWS - 1)..=end).rev() {
-            let (labels, origins) = combine(&rows, start, end);
-            let evidence = mask(&labels);
+            let (labels, origins) = combine(&rows, start, end, source);
+            let evidence = mask(&labels, source);
             let confidence = evidence.count_ones();
             let reference_header_matches = (start..=end).any(|row| {
                 header_row_digest(&rows[row]) == REFERENCE_GRADUATE_LEGACY_HEADER_DIGEST
             });
-            match schema_with_reference_fallback(&labels, stage, reference_header_matches) {
+            match schema_with_reference_fallback(&labels, stage, source, reference_header_matches) {
                 Ok(layout) => {
                     let first = columns(layout)
                         .iter()
                         .map(|c| origins[*c])
                         .min()
                         .unwrap_or(end);
-                    if !header_range_is_structural(&rows, first, end, layout) {
+                    if !header_range_is_structural(&rows, first, end, layout, source) {
                         best = (confidence, malformed("course values inside grade header"));
                         best_mask = evidence;
-                        best_term_shape = first_term_candidate_shape(&labels);
-                        best_unknown_position_mask = unknown_header_position_mask(&labels);
-                        best_role_position_mask = role_position_mask(&labels);
+                        best_term_shape = first_term_candidate_shape(&labels, source);
+                        best_unknown_position_mask = unknown_header_position_mask(&labels, source);
+                        best_role_position_mask = role_position_mask(&labels, source);
                         best_reference_fallback_state =
-                            reference_graduate_fallback_state(&labels, stage);
+                            reference_graduate_fallback_state(&labels, stage, source);
                         best_failure_stage = "header_structure";
                         continue;
                     }
@@ -593,11 +670,11 @@ pub(super) fn read(
                             confidence,
                             malformed("unrecognized rows before grade header"),
                         );
-                        best_term_shape = first_term_candidate_shape(&labels);
-                        best_unknown_position_mask = unknown_header_position_mask(&labels);
-                        best_role_position_mask = role_position_mask(&labels);
+                        best_term_shape = first_term_candidate_shape(&labels, source);
+                        best_unknown_position_mask = unknown_header_position_mask(&labels, source);
+                        best_role_position_mask = role_position_mask(&labels, source);
                         best_reference_fallback_state =
-                            reference_graduate_fallback_state(&labels, stage);
+                            reference_graduate_fallback_state(&labels, stage, source);
                         best_failure_stage = "preamble";
                         continue;
                     }
@@ -612,7 +689,7 @@ pub(super) fn read(
                             continue;
                         }
                     }
-                    tracing::debug!(target:"thukit::api",event="registrar_grade_structure",service="registrar",business_stage="registrar_grade_header",reason="verified",header_term_kind=term_header_kind(&labels[layout.semester]));
+                    tracing::debug!(target:"thukit::api",event="registrar_grade_structure",service="registrar",business_stage="registrar_grade_header",reason="verified",header_term_kind=term_header_kind(&labels[layout.semester], source));
                     selected = Some((layout, end));
                     break;
                 }
@@ -620,11 +697,11 @@ pub(super) fn read(
                     if confidence >= best.0 {
                         best = (confidence, error);
                         best_mask = evidence;
-                        best_term_shape = first_term_candidate_shape(&labels);
-                        best_unknown_position_mask = unknown_header_position_mask(&labels);
-                        best_role_position_mask = role_position_mask(&labels);
+                        best_term_shape = first_term_candidate_shape(&labels, source);
+                        best_unknown_position_mask = unknown_header_position_mask(&labels, source);
+                        best_role_position_mask = role_position_mask(&labels, source);
                         best_reference_fallback_state =
-                            reference_graduate_fallback_state(&labels, stage);
+                            reference_graduate_fallback_state(&labels, stage, source);
                         best_failure_stage = "schema";
                     }
                 }
@@ -654,6 +731,7 @@ pub(super) fn read(
             if schema_with_reference_fallback(
                 &labels,
                 stage,
+                source,
                 header_row_digest(row) == REFERENCE_GRADUATE_LEGACY_HEADER_DIGEST,
             )
             .is_ok_and(|candidate| {

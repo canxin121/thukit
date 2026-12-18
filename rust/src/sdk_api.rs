@@ -76,7 +76,8 @@ use thukit_sdk::{
         ReadSource,
     },
     registrar::{
-        AcademicStage, ExamReport, ExamWeekday, GradeReport, GradeReportKind, ScheduleEvent,
+        AcademicStage, ExamReport, ExamWeekday, GradeReport, GradeReportKind, GradeSource,
+        ScheduleEvent,
         ScheduleEventKind, SemesterSchedule,
     },
     reserves::{ReservesBookDetail, ReservesRef, ReservesSearch},
@@ -676,6 +677,24 @@ impl From<GradeReportKind> for GradeReportKindDto {
             GradeReportKind::SecondDegree => Self::SecondDegree,
             GradeReportKind::Minor => Self::Minor,
             _ => Self::Unknown,
+        }
+    }
+}
+
+/// Which official Tsinghua Registrar grade report source to fetch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GradeSourceDto {
+    AllCourses,
+    ChineseTranscript,
+    EnglishTranscript,
+}
+
+impl From<GradeSourceDto> for GradeSource {
+    fn from(value: GradeSourceDto) -> Self {
+        match value {
+            GradeSourceDto::AllCourses => Self::AllCourses,
+            GradeSourceDto::ChineseTranscript => Self::ChineseTranscript,
+            GradeSourceDto::EnglishTranscript => Self::EnglishTranscript,
         }
     }
 }
@@ -5936,6 +5955,19 @@ impl ClientHandle {
     /// Reads the verified grade report for the authenticated academic stage.
     pub async fn registrar_grades(&mut self) -> Result<GradeReportResultDto, SdkErrorDto> {
         let result = self.inner.registrar().grades().await?;
+        Ok(grade_report_result(result))
+    }
+
+    /// Reads the verified grade report for a chosen official Registrar source.
+    pub async fn registrar_grades_by_source(
+        &mut self,
+        source: GradeSourceDto,
+    ) -> Result<GradeReportResultDto, SdkErrorDto> {
+        let result = self
+            .inner
+            .registrar()
+            .grades_by_source(source.into())
+            .await?;
         Ok(grade_report_result(result))
     }
 
