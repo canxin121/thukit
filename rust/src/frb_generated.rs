@@ -16051,6 +16051,7 @@ fn wire__crate__sdk_api__ClientHandle_new_impl(
             let api_application_namespace = <Option<String>>::sse_decode(&mut deserializer);
             let api_identity_session_root = <Option<String>>::sse_decode(&mut deserializer);
             let api_identity_session_namespace = <Option<String>>::sse_decode(&mut deserializer);
+            let api_device_identity_seed = <Option<String>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, crate::sdk_api::SdkErrorDto>((move || {
@@ -16062,6 +16063,7 @@ fn wire__crate__sdk_api__ClientHandle_new_impl(
                         api_application_namespace,
                         api_identity_session_root,
                         api_identity_session_namespace,
+                        api_device_identity_seed,
                     )?;
                     std::result::Result::Ok(output_ok)
                 })())

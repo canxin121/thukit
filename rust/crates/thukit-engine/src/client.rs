@@ -346,6 +346,7 @@ pub struct ClientBuilder {
     network_profile_storage: NetworkProfileStoragePolicy,
     identity_session_storage: IdentitySessionStoragePolicy,
     credential_storage: CredentialStoragePolicy,
+    device_identity_seed: Option<String>,
 }
 
 impl ClientBuilder {
@@ -379,6 +380,16 @@ impl ClientBuilder {
     /// internal namespaces; memory-only is the default.
     pub fn credential_storage(mut self, policy: CredentialStoragePolicy) -> Self {
         self.credential_storage = policy;
+        self
+    }
+
+    /// Sets an optional caller-provided device identity seed (for example,
+    /// from a host platform keystore or Keychain). When non-empty, Rust
+    /// derives a domain-separated SHA-256 fingerprint from this seed and
+    /// syncs it to the persistence root; otherwise Rust falls back to its
+    /// own data-directory marker file.
+    pub fn device_identity_seed(mut self, seed: impl Into<String>) -> Self {
+        self.device_identity_seed = Some(seed.into());
         self
     }
 
@@ -447,9 +458,12 @@ impl ClientBuilder {
             }
         };
         let mut runtime = match self.identity_session_storage {
-            IdentitySessionStoragePolicy::MemoryOnly => {
-                create_sdk_runtime(&cache_root.join("cache.json"), cache_root.clone(), None)?
-            }
+            IdentitySessionStoragePolicy::MemoryOnly => create_sdk_runtime(
+                &cache_root.join("cache.json"),
+                cache_root.clone(),
+                None,
+                self.device_identity_seed,
+            )?,
             IdentitySessionStoragePolicy::JsonDirectory(session_root) => {
                 if !session_root.is_absolute()
                     || session_root
@@ -467,6 +481,7 @@ impl ClientBuilder {
                     &cache_root.join("cache.json"),
                     session_root,
                     cache_root.clone(),
+                    self.device_identity_seed,
                 )?
             }
         };
@@ -542,6 +557,7 @@ impl Client {
             network_profile_storage: NetworkProfileStoragePolicy::MemoryOnly,
             identity_session_storage: IdentitySessionStoragePolicy::MemoryOnly,
             credential_storage: CredentialStoragePolicy::MemoryOnly,
+            device_identity_seed: None,
         }
     }
 
@@ -6008,6 +6024,7 @@ impl Default for ClientBuilder {
             network_profile_storage: NetworkProfileStoragePolicy::MemoryOnly,
             identity_session_storage: IdentitySessionStoragePolicy::MemoryOnly,
             credential_storage: CredentialStoragePolicy::MemoryOnly,
+            device_identity_seed: None,
         }
     }
 }

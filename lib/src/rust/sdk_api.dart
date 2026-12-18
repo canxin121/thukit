@@ -1250,7 +1250,8 @@ abstract class ClientHandle implements RustOpaqueInterface {
           String? profileStorageRoot,
           String? applicationNamespace,
           String? identitySessionRoot,
-          String? identitySessionNamespace}) =>
+          String? identitySessionNamespace,
+          String? deviceIdentitySeed}) =>
       RustLib.instance.api.crateSdkApiClientHandleNew(
           cacheRoot: cacheRoot,
           credentialStorageRoot: credentialStorageRoot,
@@ -1258,7 +1259,8 @@ abstract class ClientHandle implements RustOpaqueInterface {
           profileStorageRoot: profileStorageRoot,
           applicationNamespace: applicationNamespace,
           identitySessionRoot: identitySessionRoot,
-          identitySessionNamespace: identitySessionNamespace);
+          identitySessionNamespace: identitySessionNamespace,
+          deviceIdentitySeed: deviceIdentitySeed);
 
   /// Adds one article from this Client's current news page to the account's
   /// favorites.

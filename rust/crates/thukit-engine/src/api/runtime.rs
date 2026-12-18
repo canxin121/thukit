@@ -4328,6 +4328,7 @@ pub(crate) fn create_sdk_runtime(
     cache_path: &Path,
     data_root: PathBuf,
     graduate: Option<bool>,
+    device_identity_seed: Option<String>,
 ) -> Result<CampusRuntime, crate::error::Error> {
     let cache_root = data_root.clone();
     let mut runtime = CampusRuntime::new_with_stage_mode(
@@ -4338,6 +4339,7 @@ pub(crate) fn create_sdk_runtime(
         graduate.is_none(),
         Some(data_root),
         Some(cache_root),
+        device_identity_seed,
     )
     .map_err(|_| {
         crate::error::Error::new(
@@ -4358,6 +4360,7 @@ pub(crate) fn create_sdk_runtime_with_identity_persistence(
     cache_path: &Path,
     data_root: PathBuf,
     cache_root: PathBuf,
+    device_identity_seed: Option<String>,
 ) -> Result<CampusRuntime, crate::error::Error> {
     crate::telemetry::init_app_logging();
     let mut runtime = CampusRuntime::new_with_stage_mode(
@@ -4368,6 +4371,7 @@ pub(crate) fn create_sdk_runtime_with_identity_persistence(
         true,
         Some(data_root),
         Some(cache_root),
+        device_identity_seed,
     )
     .map_err(|_| {
         crate::error::Error::new(
@@ -4810,6 +4814,7 @@ pub fn create_backend_validation_runtime(
         true,
         Some(workspace.root().to_path_buf()),
         None,
+        None,
     )?;
     runtime.validation_workspace = Some(workspace);
     runtime.fingerprint = fingerprint;
@@ -4857,7 +4862,7 @@ fn library_room_identity_handoff_needed(established_pid: Option<&str>, username:
 #[cfg_attr(feature = "ffi-bridge", frb)]
 impl CampusRuntime {
     fn new(semester: String, graduate: bool, cache_path: String) -> Result<Self, String> {
-        Self::new_with_stage_mode(semester, graduate, cache_path, true, true, None, None)
+        Self::new_with_stage_mode(semester, graduate, cache_path, true, true, None, None, None)
     }
 
     fn new_with_persistence(
@@ -4877,6 +4882,7 @@ impl CampusRuntime {
             false,
             None,
             None,
+            None,
         )
     }
 
@@ -4894,9 +4900,11 @@ impl CampusRuntime {
             true,
             None,
             None,
+            None,
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn new_with_stage_mode(
         semester: String,
         graduate: bool,
@@ -4905,6 +4913,7 @@ impl CampusRuntime {
         stage_auto_detection: bool,
         persistence_root: Option<PathBuf>,
         service_cache_root: Option<PathBuf>,
+        device_identity_seed: Option<String>,
     ) -> Result<Self, String> {
         if semester.trim().is_empty()
             || semester.contains(['/', '?', '#'])
@@ -5005,7 +5014,17 @@ impl CampusRuntime {
         // to that same device.  Fixture-only runtimes retain their historical
         // in-memory fallback because they do not persist sessions.
         let fingerprint = if persist_sessions {
-            terminal_device::resolve_persistent_in_root(&persistence_root, &cache_path)?
+            terminal_device::resolve_persistent_in_root_with_seed(
+                &persistence_root,
+                &cache_path,
+                device_identity_seed.as_deref(),
+            )?
+        } else if let Some(seed) = device_identity_seed
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            terminal_device::derive_stable_fingerprint(seed)
         } else {
             resolve_fingerprint(&cache_path)
         };
@@ -32507,6 +32526,7 @@ mod semester_schedule_cache_sync_tests {
             false,
             Some(base.to_path_buf()),
             None,
+            None,
         )
         .expect("test runtime should construct");
         runtime.resume_account_metadata = Some(
@@ -32967,6 +32987,7 @@ mod semester_schedule_cache_sync_tests {
                 &cache_file,
                 data_dir.clone(),
                 cache_dir.clone(),
+                None,
             )
             .unwrap();
             prove_test_identity(&mut first, "2023010004");
@@ -32984,6 +33005,7 @@ mod semester_schedule_cache_sync_tests {
             &cache_file,
             data_dir,
             cache_dir,
+            None,
         )
         .unwrap();
         assert!(
@@ -33040,6 +33062,7 @@ mod semester_schedule_cache_sync_tests {
             &cache_file,
             data_dir,
             cache_dir,
+            None,
         )
         .unwrap();
         assert!(runtime.sdk_identity_snapshot_once);
@@ -33189,6 +33212,7 @@ mod semester_schedule_cache_sync_tests {
                 &cache_file,
                 data_dir.clone(),
                 cache_dir.clone(),
+                None,
             )
             .unwrap();
             let second_auth = SecondAuthProfile::new(
@@ -33276,6 +33300,7 @@ mod semester_schedule_cache_sync_tests {
             &cache_file,
             data_dir,
             cache_dir,
+            None,
         )
         .unwrap();
         let restored_cookies = String::from_utf8(
@@ -33319,6 +33344,7 @@ mod semester_schedule_cache_sync_tests {
                 &cache_file,
                 data_dir.clone(),
                 cache_dir.clone(),
+                None,
             )
             .unwrap();
             prove_test_identity(&mut rt, &user.username);
@@ -33333,6 +33359,7 @@ mod semester_schedule_cache_sync_tests {
                 &cache_file,
                 data_dir.clone(),
                 cache_dir.clone(),
+                None,
             )
             .unwrap();
             assert!(!restored.credentials_persisted);
@@ -33349,6 +33376,7 @@ mod semester_schedule_cache_sync_tests {
                 &cache_file,
                 data_dir.clone(),
                 cache_dir.clone(),
+                None,
             )
             .unwrap();
             prove_test_identity(&mut rt, &user.username);
@@ -33363,6 +33391,7 @@ mod semester_schedule_cache_sync_tests {
                 &cache_file,
                 data_dir.clone(),
                 cache_dir.clone(),
+                None,
             )
             .unwrap();
             assert!(restored.credentials_persisted);
@@ -33387,7 +33416,6 @@ mod semester_schedule_cache_sync_tests {
 
     #[test]
     fn device_fingerprint_migrates_from_cache_root_to_persistence_root() {
-        let _guard = terminal_device::DisablePlatformSeedGuard::new();
         let base = std::env::temp_dir().join(format!("thukit-fp-migrate-{}", Uuid::new_v4()));
         let data_dir = base.join("data");
         let cache_dir = base.join("cache");
@@ -33406,6 +33434,7 @@ mod semester_schedule_cache_sync_tests {
             &cache_file,
             data_dir.clone(),
             cache_dir.clone(),
+            None,
         )
         .expect("first runtime should migrate fingerprint");
         assert_eq!(first.fingerprint, legacy_fp);
@@ -33423,6 +33452,7 @@ mod semester_schedule_cache_sync_tests {
             &cache_file,
             data_dir,
             cache_dir,
+            None,
         )
         .expect("second runtime should reuse fingerprint from persistence_root");
         assert_eq!(second.fingerprint, legacy_fp);

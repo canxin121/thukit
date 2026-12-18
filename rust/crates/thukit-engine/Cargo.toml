@@ -59,12 +59,6 @@ rpassword = { version = "7.5.5", optional = true }
 zeroize = "1.9.2"
 libc = "0.2.191"
 
-[target.'cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))'.dependencies]
-machine-uid = "0.6.0"
-
-[target.'cfg(target_os = "ios")'.dependencies]
-security-framework = "3"
-
 [features]
 terminal-check = ["dep:rpassword", "tokio/signal", "tokio/macros"]
 ffi-bridge = ["dep:flutter_rust_bridge"]

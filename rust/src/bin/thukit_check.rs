@@ -487,6 +487,7 @@ fn run_sdk_smoke(opts: &Options) -> Result<u8, String> {
         None,
         Some(session_root),
         Some("sdk-smoke".to_owned()),
+        None,
     )
     .map_err(|e| format!("sdk_smoke_init_failed: {e}"))?;
 

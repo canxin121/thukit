@@ -667,6 +667,7 @@ mod tests {
             false,
             Some(temp_root.clone()),
             None,
+            None,
         )
         .expect("build runtime");
 
@@ -834,6 +835,7 @@ mod tests {
             false,
             false,
             Some(temp_root.clone()),
+            None,
             None,
         )
         .expect("build runtime");

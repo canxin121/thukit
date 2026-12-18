@@ -118,6 +118,11 @@ abstract final class ThuKit {
 
   /// Creates one single-runtime Client. Construction performs no login or
   /// network request. Network profiles are memory-only by default.
+  ///
+  /// When [deviceIdentitySeed] is provided and non-blank, Rust derives a
+  /// deterministic, domain-separated SHA-256 device fingerprint from it and
+  /// syncs it to the persistence root. When omitted or blank, Rust uses its
+  /// own data-directory `.thudo-device-fingerprint` marker file.
   static Future<ThuKitClient> createClient({
     ClientCachePersistence cache = const ClientCachePersistence.memoryOnly(),
     AuthCredentialPersistence authCredentials =
@@ -126,6 +131,7 @@ abstract final class ThuKit {
         const NetworkProfilePersistence.memoryOnly(),
     IdentitySessionPersistence identitySession =
         const IdentitySessionPersistence.memoryOnly(),
+    String? deviceIdentitySeed,
   }) async {
     await initialize();
     final cacheRoot = switch (cache) {
@@ -167,6 +173,7 @@ abstract final class ThuKit {
         applicationNamespace: applicationNamespace,
         identitySessionRoot: identitySessionRoot,
         identitySessionNamespace: identitySessionNamespace,
+        deviceIdentitySeed: deviceIdentitySeed,
       ),
     );
     return ThuKitClient._(handle);

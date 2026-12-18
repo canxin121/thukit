@@ -5359,6 +5359,7 @@ impl ClientHandle {
     /// as separate readable JSON files under caller-selected directories.
     /// They are not encrypted, and no operating-system credential store is
     /// used.
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         cache_root: Option<String>,
         credential_storage_root: Option<String>,
@@ -5367,6 +5368,7 @@ impl ClientHandle {
         application_namespace: Option<String>,
         identity_session_root: Option<String>,
         identity_session_namespace: Option<String>,
+        device_identity_seed: Option<String>,
     ) -> Result<Self, SdkErrorDto> {
         let profile_policy = match (profile_storage_root, application_namespace) {
             (None, None) => NetworkProfileStoragePolicy::MemoryOnly,
@@ -5437,6 +5439,9 @@ impl ClientHandle {
         if let Some(root) = identity_session_root {
             builder =
                 builder.identity_session_storage(IdentitySessionStoragePolicy::JsonDirectory(root));
+        }
+        if let Some(seed) = device_identity_seed {
+            builder = builder.device_identity_seed(seed);
         }
         let inner = builder.build()?;
         Ok(Self {

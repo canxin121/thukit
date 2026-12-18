@@ -10,7 +10,7 @@ use thukit::sdk_api::{
 };
 
 fn memory_handle() -> ClientHandle {
-    ClientHandle::new(None, None, None, None, None, None, None)
+    ClientHandle::new(None, None, None, None, None, None, None, None)
         .expect("memory-only ClientHandle should construct cleanly")
 }
 
@@ -21,6 +21,7 @@ fn client_handle_constructor_rejects_mismatched_and_unsafe_paths() {
         None,
         None,
         Some("/tmp/thukit-profile-only".to_owned()),
+        None,
         None,
         None,
         None,
@@ -39,6 +40,7 @@ fn client_handle_constructor_rejects_mismatched_and_unsafe_paths() {
         None,
         None,
         None,
+        None,
     )
     .err()
     .expect("credential root without namespace must fail");
@@ -51,6 +53,7 @@ fn client_handle_constructor_rejects_mismatched_and_unsafe_paths() {
         None,
         None,
         Some("relative/session/dir".to_owned()),
+        None,
         None,
     )
     .err()
@@ -65,6 +68,7 @@ fn client_handle_constructor_rejects_mismatched_and_unsafe_paths() {
         None,
         Some("/tmp/thukit/../escape".to_owned()),
         None,
+        None,
     )
     .err()
     .expect("parent-dir identity_session_root must fail");
@@ -78,6 +82,7 @@ fn client_handle_constructor_rejects_mismatched_and_unsafe_paths() {
         None,
         None,
         Some("namespace-without-root".to_owned()),
+        None,
     )
     .err()
     .expect("identity_session_namespace without root must fail");
@@ -340,6 +345,7 @@ fn offline_experience_preferences_and_network_profiles_roundtrip() {
         Some("contract-cred".to_owned()),
         Some(root.clone()),
         Some("contract-prof".to_owned()),
+        None,
         None,
         None,
     )
@@ -2135,6 +2141,7 @@ impl OfflineTempHandle {
             Some(format!("prof-{tag}")),
             Some(root),
             Some(format!("sess-{tag}")),
+            None,
         )
         .expect("isolated offline ClientHandle should construct cleanly");
         Self { handle, dir }

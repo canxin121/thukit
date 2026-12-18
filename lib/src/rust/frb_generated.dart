@@ -1192,7 +1192,8 @@ abstract class RustLibApi extends BaseApi {
       String? profileStorageRoot,
       String? applicationNamespace,
       String? identitySessionRoot,
-      String? identitySessionNamespace});
+      String? identitySessionNamespace,
+      String? deviceIdentitySeed});
 
   Future<void> crateSdkApiClientHandleNewsAddFavorite(
       {required ClientHandle that, required String referenceId});
@@ -10131,7 +10132,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       String? profileStorageRoot,
       String? applicationNamespace,
       String? identitySessionRoot,
-      String? identitySessionNamespace}) {
+      String? identitySessionNamespace,
+      String? deviceIdentitySeed}) {
     return handler.executeNormal(NormalTask(
       callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
@@ -10142,6 +10144,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_opt_String(applicationNamespace, serializer);
         sse_encode_opt_String(identitySessionRoot, serializer);
         sse_encode_opt_String(identitySessionNamespace, serializer);
+        sse_encode_opt_String(deviceIdentitySeed, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
             funcId: 269, port: port_);
       },
@@ -10158,7 +10161,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         profileStorageRoot,
         applicationNamespace,
         identitySessionRoot,
-        identitySessionNamespace
+        identitySessionNamespace,
+        deviceIdentitySeed
       ],
       apiImpl: this,
     ));
@@ -10173,7 +10177,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           "profileStorageRoot",
           "applicationNamespace",
           "identitySessionRoot",
-          "identitySessionNamespace"
+          "identitySessionNamespace",
+          "deviceIdentitySeed"
         ],
       );
 
