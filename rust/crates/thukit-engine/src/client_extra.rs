@@ -20,7 +20,7 @@ use std::path::Path;
 use reqwest::{StatusCode, Url};
 
 use crate::{
-    api::runtime::CampusRuntime,
+    api::runtime::{CampusRuntime, CloudFileDownloadResultDto},
     campus_bus_read::{
         CampusBusAdapter, CampusBusError, CampusBusSnapshot, OFFICIAL_CAMPUS_BUS_URL,
         OFFICIAL_SURROUNDING_TRANSIT_URL, ShuttleRoute, builtin_campus_bus_snapshot,
@@ -792,6 +792,60 @@ impl CloudClient<'_> {
         res.map_err(map_cloud_error)
     }
 
+    /// Downloads a file from Tsinghua Cloud Drive directly to `save_path` on local disk.
+    pub async fn download_file(
+        &mut self,
+        repo_id: &str,
+        path: &str,
+        save_path: &str,
+    ) -> Result<CloudFileDownloadResultDto, Error> {
+        if repo_id.trim().is_empty() || path.trim().is_empty() || save_path.trim().is_empty() {
+            return Err(Error::new(Service::ServiceHall, ErrorCode::InvalidInput));
+        }
+        match self
+            .runtime
+            .download_cloud_file(
+                repo_id.to_owned(),
+                path.to_owned(),
+                save_path.to_owned(),
+            )
+            .await
+        {
+            Ok(result) => Ok(result),
+            Err(msg) => {
+                let mapped = map_cloud_download_error(&msg);
+                if mapped.code() == ErrorCode::InvalidInput {
+                    return Err(mapped);
+                }
+                let state = self.runtime.auth_status().identity().state();
+                if state != crate::auth::AccountAuthState::Authenticated {
+                    let code = match state {
+                        crate::auth::AccountAuthState::SignedOut
+                        | crate::auth::AccountAuthState::RestoredUnverified => {
+                            ErrorCode::SessionRequired
+                        }
+                        crate::auth::AccountAuthState::Expired => ErrorCode::SessionExpired,
+                        crate::auth::AccountAuthState::NeedsInteraction => {
+                            ErrorCode::InteractionRequired
+                        }
+                        crate::auth::AccountAuthState::Authenticating => {
+                            ErrorCode::InteractionInProgress
+                        }
+                        crate::auth::AccountAuthState::Authenticated => unreachable!(),
+                    };
+                    return Err(Error::new(Service::ServiceHall, code));
+                }
+                if self.runtime.has_pending_service_second_factor_for(None) {
+                    return Err(Error::new(
+                        Service::ServiceHall,
+                        ErrorCode::InteractionRequired,
+                    ));
+                }
+                Err(mapped)
+            }
+        }
+    }
+
     /// Configures a CSRF token (`X-CSRFToken`) for session-cookie Seafile write calls.
     pub fn with_csrf_token(mut self, csrf_token: impl Into<String>) -> Self {
         let token = csrf_token.into();
@@ -1018,7 +1072,7 @@ impl YuketangClient<'_> {
         self.runtime
             .ensure_yuketang_read_adapter(force_refresh)
             .await
-            .map_err(|_| Error::new(Service::Learn, ErrorCode::SessionExpired))
+            .map_err(|_| Error::new(Service::Yuketang, ErrorCode::SessionExpired))
     }
 
     /// Fetches authenticated user info via `/v2/api/web/userinfo`.
@@ -1907,6 +1961,43 @@ fn map_cloud_error(error: CloudAdapterError) -> Error {
     Error::new(Service::ServiceHall, code)
 }
 
+fn map_cloud_download_error(message: &str) -> Error {
+    let code = if message.contains("二次认证") {
+        ErrorCode::InteractionRequired
+    } else if message.contains("域名异常") || message.contains("必须使用 HTTPS") {
+        ErrorCode::RedirectRefused
+    } else if message.contains("下载链接格式无效") || message.contains("超过单次直下上限") {
+        ErrorCode::InvalidResponse
+    } else if message.contains("鉴权已失效") || message.contains("已过期") {
+        ErrorCode::SessionExpired
+    } else if message.contains("请先完成统一认证")
+        || message.contains("未登录")
+        || message.contains("请先登录")
+        || message.contains("登录已失效")
+        || message.contains("会话")
+    {
+        ErrorCode::SessionRequired
+    } else if message.contains("无效")
+        || message.contains("不能为空")
+        || message.contains("已存在")
+        || message.contains("无法写入")
+        || message.contains("缺少父目录")
+    {
+        ErrorCode::InvalidInput
+    } else if message.contains("创建本地临时文件失败")
+        || message.contains("写入本地文件失败")
+        || message.contains("刷盘保存")
+        || message.contains("保存云盘文件失败")
+    {
+        ErrorCode::StorageUnavailable
+    } else if message.contains("流中断") {
+        ErrorCode::NetworkUnavailable
+    } else {
+        ErrorCode::ServiceUnavailable
+    };
+    Error::new(Service::ServiceHall, code)
+}
+
 fn map_yuketang_error(error: YuketangAdapterError) -> Error {
     let code = match error {
         YuketangAdapterError::InvalidBaseUrl(_) => ErrorCode::Internal,
@@ -1918,7 +2009,7 @@ fn map_yuketang_error(error: YuketangAdapterError) -> Error {
         | YuketangAdapterError::Parse(_)
         | YuketangAdapterError::UnexpectedResponse => ErrorCode::InvalidResponse,
     };
-    Error::new(Service::Learn, code)
+    Error::new(Service::Yuketang, code)
 }
 
 fn map_mail_error(error: MailAdapterError) -> Error {

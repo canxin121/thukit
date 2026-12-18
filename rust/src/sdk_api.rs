@@ -9804,6 +9804,38 @@ impl ClientHandle {
             .map_err(Into::into)
     }
 
+    /// Downloads a Tsinghua Cloud file directly to `save_path` on local disk.
+    pub async fn cloud_download_file(
+        &mut self,
+        repo_id: String,
+        path: String,
+        save_path: String,
+    ) -> Result<CloudFileDownloadDto, SdkErrorDto> {
+        if repo_id.trim().is_empty() || path.trim().is_empty() || save_path.trim().is_empty() {
+            return Err(invalid_input("cloud"));
+        }
+        let saved = self
+            .inner
+            .cloud()
+            .download_file(&repo_id, &path, &save_path)
+            .await
+            .map_err(|err| {
+                let mut dto: SdkErrorDto = err.into();
+                dto.service = "cloud".to_owned();
+                dto
+            })?;
+        Ok(CloudFileDownloadDto {
+            repo_id: saved.repo_id,
+            path: saved.path,
+            file_name: saved.file_name,
+            save_path: saved.output_path,
+            bytes_written: saved.bytes_written,
+            generated_at: saved.generated_at,
+            source: saved.source,
+            status: saved.status,
+        })
+    }
+
     /// Lists Tsinghua Cloud share links as JSON.
     pub async fn cloud_share_links_json(
         &mut self,
@@ -10684,6 +10716,19 @@ pub struct LearnAttachmentDownloadDto {
 /// Result of downloading a verified e-invoice PDF document to disk.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InvoiceDocumentDownloadDto {
+    pub file_name: String,
+    pub save_path: String,
+    pub bytes_written: u64,
+    pub generated_at: String,
+    pub source: String,
+    pub status: String,
+}
+
+/// Result of downloading a Tsinghua Cloud Drive file directly to local disk.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CloudFileDownloadDto {
+    pub repo_id: String,
+    pub path: String,
     pub file_name: String,
     pub save_path: String,
     pub bytes_written: u64,

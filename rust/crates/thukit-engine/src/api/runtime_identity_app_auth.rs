@@ -964,9 +964,7 @@ impl CampusRuntime {
 
         let path = format!("/do/off/ui/auth/login/form/{payload}");
         let page = self
-            .identity
-            .identity()
-            .fetch_login_page_at_path(&path)
+            .sso_fetch_target_login_page(&path)
             .await
             .map_err(|_| self.record_business_failure(service, stage, "identity_network"))?;
         let client = self.identity.identity().client().clone();
@@ -991,9 +989,7 @@ impl CampusRuntime {
             return Err(self.record_business_failure(service, stage, "identity_http"));
         }
         if let Some(response) = self
-            .identity
-            .identity()
-            .continue_service_check_single(&page, &self.fingerprint)
+            .sso_continue_check_single(&page)
             .await
             .map_err(|_| self.record_business_failure(service, stage, "identity_network"))?
         {
@@ -1054,15 +1050,15 @@ impl CampusRuntime {
             zeroize::Zeroizing::new(encrypt_password(&password, &public_key.value).map_err(
                 |_| self.record_business_failure(service, stage, "identity_key_invalid"),
             )?);
-        let input = portal_roam_login_input(&user.username, &wire_password, &self.fingerprint);
-
         // Mark before the credential POST. A timeout or an unknown response
         // cannot submit the same login again on a later reader invocation.
         self.recovery.target_handoffs.insert(target);
         let response = self
-            .identity
-            .identity()
-            .submit_login_for_app_id(payload.split('/').next().unwrap_or_default(), input)
+            .sso_submit_target_password(
+                payload.split('/').next().unwrap_or_default(),
+                &user.username,
+                &wire_password,
+            )
             .await
             .map_err(|_| self.record_business_failure(service, stage, "identity_network"))?;
         let response_evidence = client.parse_login_page(response.body());

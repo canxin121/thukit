@@ -731,39 +731,49 @@ async fn offline_contract_course_selection_and_yuketang() {
     assert_eq!(cs_cat_err.code, "invalid_input");
     checks.push(("course_selection_search_catalog_json", cs_cat_err));
 
-    // Yuketang
-    checks.push((
-        "yuketang_user_info_json",
-        Box::pin(handle.yuketang_user_info_json()).await.unwrap_err(),
-    ));
-    checks.push((
-        "yuketang_courses_json",
-        Box::pin(handle.yuketang_courses_json()).await.unwrap_err(),
-    ));
-    checks.push((
-        "yuketang_learn_logs_json",
-        Box::pin(handle.yuketang_learn_logs_json(1, 0, 10))
-            .await
-            .unwrap_err(),
-    ));
-    checks.push((
-        "yuketang_card_detail_json",
-        Box::pin(handle.yuketang_card_detail_json(1, 1))
-            .await
-            .unwrap_err(),
-    ));
-    checks.push((
-        "yuketang_presentation_json",
-        Box::pin(handle.yuketang_presentation_json(1))
-            .await
-            .unwrap_err(),
-    ));
-    checks.push((
-        "yuketang_replay_info_json",
-        Box::pin(handle.yuketang_replay_info_json(1))
-            .await
-            .unwrap_err(),
-    ));
+    // Yuketang (must be isolated under service "yuketang", never "learn")
+    let yuketang_checks = vec![
+        (
+            "yuketang_user_info_json",
+            Box::pin(handle.yuketang_user_info_json()).await.unwrap_err(),
+        ),
+        (
+            "yuketang_courses_json",
+            Box::pin(handle.yuketang_courses_json()).await.unwrap_err(),
+        ),
+        (
+            "yuketang_learn_logs_json",
+            Box::pin(handle.yuketang_learn_logs_json(1, 0, 10))
+                .await
+                .unwrap_err(),
+        ),
+        (
+            "yuketang_card_detail_json",
+            Box::pin(handle.yuketang_card_detail_json(1, 1))
+                .await
+                .unwrap_err(),
+        ),
+        (
+            "yuketang_presentation_json",
+            Box::pin(handle.yuketang_presentation_json(1))
+                .await
+                .unwrap_err(),
+        ),
+        (
+            "yuketang_replay_info_json",
+            Box::pin(handle.yuketang_replay_info_json(1))
+                .await
+                .unwrap_err(),
+        ),
+    ];
+    for (name, err) in &yuketang_checks {
+        assert_eq!(
+            err.service, "yuketang",
+            "{name}: Yuketang error must use isolated `yuketang` service boundary"
+        );
+        assert_sdk_error_well_formed(name, err);
+    }
+    checks.extend(yuketang_checks);
 
     for (name, err) in &checks {
         assert_sdk_error_well_formed(name, err);
@@ -1371,6 +1381,71 @@ async fn offline_contract_cloud() {
         assert_eq!(err.code, "invalid_input", "{name}: expected invalid_input");
         assert_sdk_error_well_formed(name, err);
     }
+
+    // Cloud direct file download: empty/root inputs must be rejected with invalid_input,
+    // and valid unauthenticated inputs must fail closed offline with a well-formed error.
+    let invalid_download_cases = vec![
+        (
+            "cloud_download_file_empty_repo",
+            Box::pin(handle.cloud_download_file(
+                "   ".to_owned(),
+                "/a.txt".to_owned(),
+                "/tmp/nonexistent-thukit-cloud-empty-repo.bin".to_owned(),
+            ))
+            .await
+            .unwrap_err(),
+        ),
+        (
+            "cloud_download_file_empty_path",
+            Box::pin(handle.cloud_download_file(
+                "repo-1".to_owned(),
+                "".to_owned(),
+                "/tmp/nonexistent-thukit-cloud-empty-path.bin".to_owned(),
+            ))
+            .await
+            .unwrap_err(),
+        ),
+        (
+            "cloud_download_file_empty_save_path",
+            Box::pin(handle.cloud_download_file(
+                "repo-1".to_owned(),
+                "/a.txt".to_owned(),
+                "  ".to_owned(),
+            ))
+            .await
+            .unwrap_err(),
+        ),
+        (
+            "cloud_download_file_root_path",
+            Box::pin(handle.cloud_download_file(
+                "repo-1".to_owned(),
+                "/".to_owned(),
+                "/tmp/nonexistent-thukit-cloud-root-path.bin".to_owned(),
+            ))
+            .await
+            .unwrap_err(),
+        ),
+    ];
+    for (name, err) in &invalid_download_cases {
+        assert_eq!(err.service, "cloud", "{name}: expected cloud service");
+        assert_eq!(err.code, "invalid_input", "{name}: expected invalid_input");
+        assert_sdk_error_sanitized(name, err);
+    }
+
+    let offline_save_path = std::env::temp_dir()
+        .join(format!("thukit-cloud-offline-{}.bin", std::process::id()))
+        .to_string_lossy()
+        .into_owned();
+    let offline_download_err = Box::pin(handle.cloud_download_file(
+        "repo-1".to_owned(),
+        "/notes.pdf".to_owned(),
+        offline_save_path,
+    ))
+    .await
+    .unwrap_err();
+    assert_eq!(offline_download_err.service, "cloud");
+    assert_eq!(offline_download_err.code, "session_required");
+    assert_sdk_error_sanitized("cloud_download_file_offline", &offline_download_err);
 }
 
 #[tokio::test]

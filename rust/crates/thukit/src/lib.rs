@@ -708,6 +708,7 @@ pub mod discover_lib {
 /// Access through [`Client::cloud()`] to list libraries, inspect directories,
 /// search files, generate download links, and inspect share links.
 pub mod cloud {
+    pub use thukit_engine::api::runtime::CloudFileDownloadResultDto;
     pub use thukit_engine::client_extra::CloudClient;
     pub use thukit_engine::cloud_read::*;
     pub use thukit_engine::cloud_sync::*;

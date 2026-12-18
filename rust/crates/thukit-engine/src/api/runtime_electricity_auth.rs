@@ -399,9 +399,7 @@ impl CampusRuntime {
         }
         let path = format!("/do/off/ui/auth/login/form/{ELECTRICITY_WEBVPN_TARGET}");
         let mut page = self
-            .identity
-            .identity()
-            .fetch_login_page_at_path(&path)
+            .sso_fetch_target_login_page(&path)
             .await
             .map_err(|_| {
                 self.record_business_failure(
@@ -414,9 +412,7 @@ impl CampusRuntime {
         let mut continued = false;
         if selected_target(&client, &page, flow).is_none() {
             if let Some(next) = self
-                .identity
-                .identity()
-                .continue_service_check_single(&page, &self.fingerprint)
+                .sso_continue_check_single(&page)
                 .await
                 .map_err(|_| {
                     self.record_business_failure(
@@ -476,16 +472,14 @@ impl CampusRuntime {
                 "electricity_public_key_invalid",
             )
         })?;
-        let input = portal_roam_login_input(&user.username, &wire, &self.fingerprint);
         let response = self
-            .identity
-            .identity()
-            .submit_login_for_app_id(
+            .sso_submit_target_password(
                 ELECTRICITY_WEBVPN_TARGET
                     .split('/')
                     .next()
                     .unwrap_or_default(),
-                input,
+                &user.username,
+                &wire,
             )
             .await
             .map_err(|_| {

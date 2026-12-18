@@ -626,6 +626,7 @@ struct SafeLayer {
     errors: NonBlocking,
     sequence: AtomicU64,
     failed: Arc<AtomicBool>,
+    failed_reported: AtomicBool,
 }
 impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for SafeLayer {
     fn enabled(&self, meta: &Metadata<'_>, _: Context<'_, S>) -> bool {
@@ -683,7 +684,9 @@ impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for SafeLayer {
                 f["duration_ms"].as_u64().unwrap_or(0)
             );
         }
-        if self.failed.load(Ordering::Relaxed) {
+        if self.failed.load(Ordering::Relaxed)
+            && !self.failed_reported.swap(true, Ordering::Relaxed)
+        {
             let _ = writeln!(
                 io::stderr(),
                 "[ERROR][storage] log_write_failed; detailed logs may be incomplete"
@@ -719,7 +722,7 @@ impl LogSession {
         let failed = Arc::new(AtomicBool::new(false));
         let (events, eg) = NonBlockingBuilder::default()
             .buffered_lines_limit(4096)
-            .lossy(false)
+            .lossy(true)
             .thread_name("thudo-log-events")
             .finish(RollingWriter::new(
                 &directory,
@@ -729,7 +732,7 @@ impl LogSession {
             )?);
         let (errors, rg) = NonBlockingBuilder::default()
             .buffered_lines_limit(1024)
-            .lossy(false)
+            .lossy(true)
             .thread_name("thudo-log-errors")
             .finish(RollingWriter::new(
                 &directory,
@@ -745,6 +748,7 @@ impl LogSession {
             errors,
             sequence: AtomicU64::new(1),
             failed: failed.clone(),
+            failed_reported: AtomicBool::new(false),
         };
         let dispatch = Dispatch::new(tracing_subscriber::registry().with(layer));
         Ok(Self {

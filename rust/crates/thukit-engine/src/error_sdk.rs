@@ -14,6 +14,8 @@ pub enum Service {
     Auth(AuthDomain),
     /// Network-learning courses, assignments, and related content.
     Learn,
+    /// Independent Rain Classroom / Hetang Yuketang service.
+    Yuketang,
     /// Registration-office schedules, grades, and examinations.
     Registrar,
     /// Account-bound daily summary of independent academic sections.
@@ -74,6 +76,7 @@ impl Service {
             Self::Auth(AuthDomain::Identity) => "identity",
             Self::Auth(AuthDomain::SelfService) => "self_service_auth",
             Self::Learn => "learn",
+            Self::Yuketang => "yuketang",
             Self::Registrar => "registrar",
             Self::Overview => "overview",
             Self::Calendar => "calendar",
@@ -356,5 +359,12 @@ mod tests {
         assert_eq!(fallback.code, ErrorCode::AudienceNotSupported);
         assert!(!fallback.retryable);
         assert_eq!(fallback.message, "当前账号身份不支持访问该接口");
+    }
+
+    #[test]
+    fn yuketang_service_is_isolated_from_learn() {
+        assert_eq!(Service::Yuketang.as_str(), "yuketang");
+        assert_eq!(Service::Yuketang.to_string(), "yuketang");
+        assert_ne!(Service::Yuketang, Service::Learn);
     }
 }

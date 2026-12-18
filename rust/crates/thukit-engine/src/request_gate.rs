@@ -19,6 +19,7 @@ use tokio::sync::{Mutex, Semaphore, SemaphorePermit};
 const MIN_REQUEST_GAP: Duration = Duration::ZERO;
 pub(crate) const MAX_READ_DISPATCHES: u32 = 4;
 const DEFAULT_RATE_LIMIT_COOLDOWN: Duration = Duration::from_secs(60);
+const MAX_RATE_LIMIT_COOLDOWN: Duration = Duration::from_secs(300);
 
 pub(crate) struct RequestGate {
     gap: Duration,
@@ -56,7 +57,10 @@ impl RequestGate {
             let mut next = self.next_dispatch.lock().await;
             queue_wait += locking.elapsed();
             let now = Instant::now();
-            if let Some(delay) = next.checked_duration_since(now) {
+            if let Some(delay) = next
+                .checked_duration_since(now)
+                .filter(|delay| !delay.is_zero())
+            {
                 // Do not reserve a stale deadline: a concurrent 429 can extend
                 // cooldown while this task sleeps. Recheck before dispatch.
                 drop(next);
@@ -146,7 +150,53 @@ fn retry_after(status: StatusCode, headers: &HeaderMap, now: DateTime<Utc>) -> O
                     })
                 })
         });
-    advertised.or_else(|| {
-        (status == StatusCode::TOO_MANY_REQUESTS).then_some(DEFAULT_RATE_LIMIT_COOLDOWN)
-    })
+    advertised
+        .or_else(|| {
+            (status == StatusCode::TOO_MANY_REQUESTS).then_some(DEFAULT_RATE_LIMIT_COOLDOWN)
+        })
+        .map(|delay| delay.min(MAX_RATE_LIMIT_COOLDOWN))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use reqwest::header::HeaderValue;
+
+    #[test]
+    fn retry_after_caps_unbounded_server_cooldown() {
+        let mut headers = HeaderMap::new();
+        headers.insert(RETRY_AFTER, HeaderValue::from_static("86400"));
+        assert_eq!(
+            retry_after(StatusCode::TOO_MANY_REQUESTS, &headers, Utc::now()),
+            Some(MAX_RATE_LIMIT_COOLDOWN)
+        );
+        assert_eq!(
+            retry_after(StatusCode::SERVICE_UNAVAILABLE, &headers, Utc::now()),
+            Some(MAX_RATE_LIMIT_COOLDOWN)
+        );
+    }
+
+    #[test]
+    fn retry_after_preserves_default_and_zero_delay() {
+        let empty = HeaderMap::new();
+        assert_eq!(
+            retry_after(StatusCode::TOO_MANY_REQUESTS, &empty, Utc::now()),
+            Some(DEFAULT_RATE_LIMIT_COOLDOWN)
+        );
+        let mut zero = HeaderMap::new();
+        zero.insert(RETRY_AFTER, HeaderValue::from_static("0"));
+        assert_eq!(
+            retry_after(StatusCode::SERVICE_UNAVAILABLE, &zero, Utc::now()),
+            Some(Duration::ZERO)
+        );
+    }
+
+    #[tokio::test]
+    async fn acquire_for_zero_gap_does_not_sleep_on_zero_delay() {
+        let gate = RequestGate::new(Duration::ZERO);
+        let (_p1, _, wait1) = gate.acquire_for(false).await;
+        let (_p2, _, wait2) = gate.acquire_for(false).await;
+        assert_eq!(wait1, Duration::ZERO);
+        assert_eq!(wait2, Duration::ZERO);
+    }
 }

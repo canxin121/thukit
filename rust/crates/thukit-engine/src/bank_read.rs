@@ -2255,7 +2255,9 @@ async fn fetch_finance_endpoint_body(
     let mut current_url = parsed_url;
     let mut hops = 0usize;
     let mut transient_retries = 0usize;
+    let mut visited_urls = std::collections::HashSet::<String>::new();
     let (response, final_url, content_type) = loop {
+        visited_urls.insert(current_url.as_str().to_owned());
         let request = transport.client().get(current_url.clone());
         let response = match transport.send(request).await {
             Ok(resp) => resp,
@@ -2290,7 +2292,10 @@ async fn fetch_finance_endpoint_body(
 
         if status.is_redirection() {
             if let Some(target) = next_location {
-                if hops < 8 && matches!(target.scheme(), "http" | "https") {
+                if hops < 8
+                    && matches!(target.scheme(), "http" | "https")
+                    && !visited_urls.contains(target.as_str())
+                {
                     hops += 1;
                     current_url = target;
                     continue;

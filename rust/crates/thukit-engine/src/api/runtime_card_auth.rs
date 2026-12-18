@@ -111,13 +111,11 @@ impl CampusRuntime {
         // Card uses the same five-field service-roam contract as the
         // portal reference. Primary-login/device-registration options
         // must not leak into a separate target-app credential request.
-        let input = portal_roam_login_input(&user.username, &wire_password, &self.fingerprint);
         let response = self
-            .identity
-            .identity()
-            .submit_login_for_app_id(
+            .sso_submit_target_password(
                 CAMPUS_CARD_SSO_TARGET.split('/').next().unwrap_or_default(),
-                input,
+                &user.username,
+                &wire_password,
             )
             .await
             .map_err(|error| {

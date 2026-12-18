@@ -6,11 +6,8 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi' as ffi;
-
 import 'frb_generated.dart';
-
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated_io.dart';
-
 import 'sdk_api.dart';
 
 abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
@@ -22,76 +19,66 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   });
 
   CrossPlatformFinalizerArg
-  get rust_arc_decrement_strong_count_ClientHandlePtr => wire
-      ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandlePtr;
+      get rust_arc_decrement_strong_count_ClientHandlePtr => wire
+          ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandlePtr;
 
   CrossPlatformFinalizerArg
-  get rust_arc_decrement_strong_count_NetworkProfilePasswordHandlePtr => wire
-      ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNetworkProfilePasswordHandlePtr;
+      get rust_arc_decrement_strong_count_NetworkProfilePasswordHandlePtr => wire
+          ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNetworkProfilePasswordHandlePtr;
 
   CrossPlatformFinalizerArg
-  get rust_arc_decrement_strong_count_PreparedNetworkProfilePtr => wire
-      ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPreparedNetworkProfilePtr;
+      get rust_arc_decrement_strong_count_PreparedNetworkProfilePtr => wire
+          ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPreparedNetworkProfilePtr;
 
   @protected
   ClientHandle
-  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
-    dynamic raw,
-  );
+      dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+          dynamic raw);
 
   @protected
   NetworkProfilePasswordHandle
-  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNetworkProfilePasswordHandle(
-    dynamic raw,
-  );
+      dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNetworkProfilePasswordHandle(
+          dynamic raw);
 
   @protected
   PreparedNetworkProfile
-  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPreparedNetworkProfile(
-    dynamic raw,
-  );
+      dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPreparedNetworkProfile(
+          dynamic raw);
 
   @protected
   ClientHandle
-  dco_decode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
-    dynamic raw,
-  );
+      dco_decode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+          dynamic raw);
 
   @protected
   ClientHandle
-  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
-    dynamic raw,
-  );
+      dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+          dynamic raw);
 
   @protected
   NetworkProfilePasswordHandle
-  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNetworkProfilePasswordHandle(
-    dynamic raw,
-  );
+      dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNetworkProfilePasswordHandle(
+          dynamic raw);
 
   @protected
   PreparedNetworkProfile
-  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPreparedNetworkProfile(
-    dynamic raw,
-  );
+      dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPreparedNetworkProfile(
+          dynamic raw);
 
   @protected
   ClientHandle
-  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
-    dynamic raw,
-  );
+      dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+          dynamic raw);
 
   @protected
   NetworkProfilePasswordHandle
-  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNetworkProfilePasswordHandle(
-    dynamic raw,
-  );
+      dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNetworkProfilePasswordHandle(
+          dynamic raw);
 
   @protected
   PreparedNetworkProfile
-  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPreparedNetworkProfile(
-    dynamic raw,
-  );
+      dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPreparedNetworkProfile(
+          dynamic raw);
 
   @protected
   String dco_decode_String(dynamic raw);
@@ -143,8 +130,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BankPaymentLedgerResultDto dco_decode_bank_payment_ledger_result_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   BankReceiptDto dco_decode_bank_receipt_dto(dynamic raw);
@@ -157,26 +143,23 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   NetworkProfilePasswordHandle
-  dco_decode_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNetworkProfilePasswordHandle(
-    dynamic raw,
-  );
+      dco_decode_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNetworkProfilePasswordHandle(
+          dynamic raw);
 
   @protected
   bool dco_decode_box_autoadd_bool(dynamic raw);
 
   @protected
   CampusCardInteractionDto dco_decode_box_autoadd_campus_card_interaction_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   DormitoryLocationPreferenceDto
-  dco_decode_box_autoadd_dormitory_location_preference_dto(dynamic raw);
+      dco_decode_box_autoadd_dormitory_location_preference_dto(dynamic raw);
 
   @protected
   ExperiencePreferencesDto dco_decode_box_autoadd_experience_preferences_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   double dco_decode_box_autoadd_f_64(dynamic raw);
@@ -189,12 +172,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   IdentityLoginResultDto dco_decode_box_autoadd_identity_login_result_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   LaundryBuildingPreferenceDto
-  dco_decode_box_autoadd_laundry_building_preference_dto(dynamic raw);
+      dco_decode_box_autoadd_laundry_building_preference_dto(dynamic raw);
 
   @protected
   LoginStageDto dco_decode_box_autoadd_login_stage_dto(dynamic raw);
@@ -216,8 +198,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CampusCardAccountResultDto dco_decode_campus_card_account_result_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   CampusCardInteractionDto dco_decode_campus_card_interaction_dto(dynamic raw);
@@ -227,17 +208,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CampusCardTransactionTypeDto dco_decode_campus_card_transaction_type_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   CampusCardTransactionsDto dco_decode_campus_card_transactions_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   CampusCardTransactionsResultDto
-  dco_decode_campus_card_transactions_result_dto(dynamic raw);
+      dco_decode_campus_card_transactions_result_dto(dynamic raw);
 
   @protected
   CampusWebViewEntryDto dco_decode_campus_web_view_entry_dto(dynamic raw);
@@ -247,8 +226,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ClassroomAvailabilityResultDto dco_decode_classroom_availability_result_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   ClassroomBuildingDto dco_decode_classroom_building_dto(dynamic raw);
@@ -258,8 +236,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ClassroomBuildingsResultDto dco_decode_classroom_buildings_result_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   ClassroomRoomDto dco_decode_classroom_room_dto(dynamic raw);
@@ -269,6 +246,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ClassroomSlotStatusDto dco_decode_classroom_slot_status_dto(dynamic raw);
+
+  @protected
+  CloudFileDownloadDto dco_decode_cloud_file_download_dto(dynamic raw);
 
   @protected
   CourseGradeDto dco_decode_course_grade_dto(dynamic raw);
@@ -287,30 +267,26 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   DormitoryLocationPreferenceDto dco_decode_dormitory_location_preference_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   ElectricityPaymentHistoryDto dco_decode_electricity_payment_history_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   ElectricityPaymentHistoryResultDto
-  dco_decode_electricity_payment_history_result_dto(dynamic raw);
+      dco_decode_electricity_payment_history_result_dto(dynamic raw);
 
   @protected
   ElectricityPaymentRecordDto dco_decode_electricity_payment_record_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   ElectricityRemainderDto dco_decode_electricity_remainder_dto(dynamic raw);
 
   @protected
   ElectricityRemainderResultDto dco_decode_electricity_remainder_result_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   ExamDto dco_decode_exam_dto(dynamic raw);
@@ -365,8 +341,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   InvoiceDocumentDownloadDto dco_decode_invoice_document_download_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   InvoiceDocumentResultDto dco_decode_invoice_document_result_dto(dynamic raw);
@@ -388,8 +363,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   LaundryBuildingPreferenceDto dco_decode_laundry_building_preference_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   LaundryMachineDto dco_decode_laundry_machine_dto(dynamic raw);
@@ -408,57 +382,51 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   LearnAnnouncementReadReceiptDto
-  dco_decode_learn_announcement_read_receipt_dto(dynamic raw);
+      dco_decode_learn_announcement_read_receipt_dto(dynamic raw);
 
   @protected
   LearnAnnouncementsDto dco_decode_learn_announcements_dto(dynamic raw);
 
   @protected
   LearnAnnouncementsResultDto dco_decode_learn_announcements_result_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   LearnAttachmentDownloadDto dco_decode_learn_attachment_download_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   LearnCourseCatalogDto dco_decode_learn_course_catalog_dto(dynamic raw);
 
   @protected
   LearnCourseCatalogResultDto dco_decode_learn_course_catalog_result_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   LearnCourseDiscussionDto dco_decode_learn_course_discussion_dto(dynamic raw);
 
   @protected
   LearnCourseDiscussionsDto dco_decode_learn_course_discussions_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   LearnCourseDiscussionsResultDto
-  dco_decode_learn_course_discussions_result_dto(dynamic raw);
+      dco_decode_learn_course_discussions_result_dto(dynamic raw);
 
   @protected
   LearnCourseDto dco_decode_learn_course_dto(dynamic raw);
 
   @protected
   LearnCourseFileCategoriesDto dco_decode_learn_course_file_categories_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   LearnCourseFileCategoriesResultDto
-  dco_decode_learn_course_file_categories_result_dto(dynamic raw);
+      dco_decode_learn_course_file_categories_result_dto(dynamic raw);
 
   @protected
   LearnCourseFileCategoryDto dco_decode_learn_course_file_category_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   LearnCourseFileDto dco_decode_learn_course_file_dto(dynamic raw);
@@ -468,46 +436,40 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   LearnCourseFilesResultDto dco_decode_learn_course_files_result_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   LearnHomeworkAttachmentDto dco_decode_learn_homework_attachment_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   LearnHomeworkAttachmentKindDto dco_decode_learn_homework_attachment_kind_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   LearnHomeworkDetailDto dco_decode_learn_homework_detail_dto(dynamic raw);
 
   @protected
   LearnHomeworkDetailResultDto dco_decode_learn_homework_detail_result_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   LearnHomeworkDto dco_decode_learn_homework_dto(dynamic raw);
 
   @protected
   LearnHomeworkGradeReportDto dco_decode_learn_homework_grade_report_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   LearnHomeworkGradeReportResultDto
-  dco_decode_learn_homework_grade_report_result_dto(dynamic raw);
+      dco_decode_learn_homework_grade_report_result_dto(dynamic raw);
 
   @protected
   LearnHomeworkListDto dco_decode_learn_homework_list_dto(dynamic raw);
 
   @protected
   LearnHomeworkListResultDto dco_decode_learn_homework_list_result_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   LearnHomeworkStateDto dco_decode_learn_homework_state_dto(dynamic raw);
@@ -517,16 +479,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   LearnTermCalendarResultDto dco_decode_learn_term_calendar_result_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   LibraryAvailabilityDto dco_decode_library_availability_dto(dynamic raw);
 
   @protected
   LibraryAvailabilityResultDto dco_decode_library_availability_result_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   LibraryDayDto dco_decode_library_day_dto(dynamic raw);
@@ -536,8 +496,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   LibraryDirectoryResultDto dco_decode_library_directory_result_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   LibraryFloorDto dco_decode_library_floor_dto(dynamic raw);
@@ -559,38 +518,31 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   LibraryReservationsResultDto dco_decode_library_reservations_result_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   LibraryRoomAccountInfoDto dco_decode_library_room_account_info_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   LibraryRoomAvailabilityDto dco_decode_library_room_availability_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   LibraryRoomBookReceiptDto dco_decode_library_room_book_receipt_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   LibraryRoomCancelReceiptDto dco_decode_library_room_cancel_receipt_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   LibraryRoomCatalogDataDto dco_decode_library_room_catalog_data_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   LibraryRoomCatalogResultDto dco_decode_library_room_catalog_result_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   LibraryRoomDto dco_decode_library_room_dto(dynamic raw);
@@ -600,8 +552,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   LibraryRoomMemberCandidateDto dco_decode_library_room_member_candidate_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   LibraryRoomMemberDto dco_decode_library_room_member_dto(dynamic raw);
@@ -611,13 +562,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   LibraryRoomRecordsDataDto dco_decode_library_room_records_data_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   LibraryRoomRecordsResultDto dco_decode_library_room_records_result_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   LibraryRoomSlotDto dco_decode_library_room_slot_dto(dynamic raw);
@@ -654,8 +603,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   LibraryTimeWindowsResultDto dco_decode_library_time_windows_result_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   List<String> dco_decode_list_String(dynamic raw);
@@ -665,16 +613,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<AssessmentListItemDto> dco_decode_list_assessment_list_item_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   List<AssessmentPersonDto> dco_decode_list_assessment_person_dto(dynamic raw);
 
   @protected
   List<AssessmentQuestionDto> dco_decode_list_assessment_question_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   List<BankReceiptDto> dco_decode_list_bank_receipt_dto(dynamic raw);
@@ -684,18 +630,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<CampusCardTransactionDto> dco_decode_list_campus_card_transaction_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   List<CampusWebViewEntryDto> dco_decode_list_campus_web_view_entry_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   List<ClassroomBuildingDto> dco_decode_list_classroom_building_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   List<ClassroomRoomDto> dco_decode_list_classroom_room_dto(dynamic raw);
@@ -708,15 +651,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<ElectricityPaymentRecordDto>
-  dco_decode_list_electricity_payment_record_dto(dynamic raw);
+      dco_decode_list_electricity_payment_record_dto(dynamic raw);
 
   @protected
   List<ExamDto> dco_decode_list_exam_dto(dynamic raw);
 
   @protected
   List<GraduateIncomeRecordDto> dco_decode_list_graduate_income_record_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   List<InvoiceRecordDto> dco_decode_list_invoice_record_dto(dynamic raw);
@@ -726,8 +668,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<LaundryBuildingGroupDto> dco_decode_list_laundry_building_group_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   List<LaundryMachineDto> dco_decode_list_laundry_machine_dto(dynamic raw);
@@ -740,27 +681,25 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<LearnAnnouncementDto> dco_decode_list_learn_announcement_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   List<LearnCourseDiscussionDto> dco_decode_list_learn_course_discussion_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   List<LearnCourseDto> dco_decode_list_learn_course_dto(dynamic raw);
 
   @protected
   List<LearnCourseFileCategoryDto>
-  dco_decode_list_learn_course_file_category_dto(dynamic raw);
+      dco_decode_list_learn_course_file_category_dto(dynamic raw);
 
   @protected
   List<LearnCourseFileDto> dco_decode_list_learn_course_file_dto(dynamic raw);
 
   @protected
   List<LearnHomeworkAttachmentDto>
-  dco_decode_list_learn_homework_attachment_dto(dynamic raw);
+      dco_decode_list_learn_homework_attachment_dto(dynamic raw);
 
   @protected
   List<LearnHomeworkDto> dco_decode_list_learn_homework_dto(dynamic raw);
@@ -773,12 +712,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<LibraryReservationDto> dco_decode_list_library_reservation_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   List<LibraryRoomAvailabilityDto>
-  dco_decode_list_library_room_availability_dto(dynamic raw);
+      dco_decode_list_library_room_availability_dto(dynamic raw);
 
   @protected
   List<LibraryRoomDto> dco_decode_list_library_room_dto(dynamic raw);
@@ -788,17 +726,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<LibraryRoomMemberCandidateDto>
-  dco_decode_list_library_room_member_candidate_dto(dynamic raw);
+      dco_decode_list_library_room_member_candidate_dto(dynamic raw);
 
   @protected
   List<LibraryRoomMemberDto> dco_decode_list_library_room_member_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   List<LibraryRoomRecordDto> dco_decode_list_library_room_record_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   List<LibraryRoomSlotDto> dco_decode_list_library_room_slot_dto(dynamic raw);
@@ -811,13 +747,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<LibrarySocketStatusDto> dco_decode_list_library_socket_status_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   List<LibraryTimeWindowDto> dco_decode_list_library_time_window_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   List<NetworkProfileDto> dco_decode_list_network_profile_dto(dynamic raw);
@@ -875,42 +809,37 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<SelfServiceDeviceDto> dco_decode_list_self_service_device_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   List<ServiceHallPhaseItemDto> dco_decode_list_service_hall_phase_item_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   List<ServiceHallPhaseStepDto> dco_decode_list_service_hall_phase_step_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   List<ServiceHallServiceDto> dco_decode_list_service_hall_service_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   List<ServiceHallTaskDto> dco_decode_list_service_hall_task_dto(dynamic raw);
 
   @protected
   List<ServiceHallWorkflowTaskDto>
-  dco_decode_list_service_hall_workflow_task_dto(dynamic raw);
+      dco_decode_list_service_hall_workflow_task_dto(dynamic raw);
 
   @protected
   List<SportsReservationRecordDto>
-  dco_decode_list_sports_reservation_record_dto(dynamic raw);
+      dco_decode_list_sports_reservation_record_dto(dynamic raw);
 
   @protected
   List<SportsResourceDto> dco_decode_list_sports_resource_dto(dynamic raw);
 
   @protected
   List<VenueReserveTimeRangeDto> dco_decode_list_venue_reserve_time_range_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   LoginStageDto dco_decode_login_stage_dto(dynamic raw);
@@ -965,56 +894,51 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   NewsSubscriptionsResultDto dco_decode_news_subscriptions_result_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   String? dco_decode_opt_String(dynamic raw);
 
   @protected
   NetworkProfilePasswordHandle?
-  dco_decode_opt_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNetworkProfilePasswordHandle(
-    dynamic raw,
-  );
+      dco_decode_opt_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNetworkProfilePasswordHandle(
+          dynamic raw);
 
   @protected
   bool? dco_decode_opt_box_autoadd_bool(dynamic raw);
 
   @protected
   CampusCardInteractionDto?
-  dco_decode_opt_box_autoadd_campus_card_interaction_dto(dynamic raw);
+      dco_decode_opt_box_autoadd_campus_card_interaction_dto(dynamic raw);
 
   @protected
   DormitoryLocationPreferenceDto?
-  dco_decode_opt_box_autoadd_dormitory_location_preference_dto(dynamic raw);
+      dco_decode_opt_box_autoadd_dormitory_location_preference_dto(dynamic raw);
 
   @protected
   double? dco_decode_opt_box_autoadd_f_64(dynamic raw);
 
   @protected
   GradeReportKindDto? dco_decode_opt_box_autoadd_grade_report_kind_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw);
 
   @protected
   IdentityLoginResultDto? dco_decode_opt_box_autoadd_identity_login_result_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   LaundryBuildingPreferenceDto?
-  dco_decode_opt_box_autoadd_laundry_building_preference_dto(dynamic raw);
+      dco_decode_opt_box_autoadd_laundry_building_preference_dto(dynamic raw);
 
   @protected
   LoginStageDto? dco_decode_opt_box_autoadd_login_stage_dto(dynamic raw);
 
   @protected
   OverviewScheduleDto? dco_decode_opt_box_autoadd_overview_schedule_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   int? dco_decode_opt_box_autoadd_u_32(dynamic raw);
@@ -1030,8 +954,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   OverviewSectionFailuresDto dco_decode_overview_section_failures_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   OverviewTodoDto dco_decode_overview_todo_dto(dynamic raw);
@@ -1047,13 +970,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PortalAddressRegistrationDto dco_decode_portal_address_registration_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   PortalConnectionResultDto dco_decode_portal_connection_result_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   PortalConnectionStateDto dco_decode_portal_connection_state_dto(dynamic raw);
@@ -1066,8 +987,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ProgramCompletionResultDto dco_decode_program_completion_result_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   ProgramCourseDto dco_decode_program_course_dto(dynamic raw);
@@ -1119,18 +1039,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SchoolCalendarImageResultDto dco_decode_school_calendar_image_result_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   SchoolCalendarLanguageDto dco_decode_school_calendar_language_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   SchoolCalendarSemesterDto dco_decode_school_calendar_semester_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   SdkErrorDto dco_decode_sdk_error_dto(dynamic raw);
@@ -1143,8 +1060,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SelfServiceAccountResultDto dco_decode_self_service_account_result_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   SelfServiceCaptchaDto dco_decode_self_service_captcha_dto(dynamic raw);
@@ -1154,57 +1070,50 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SelfServiceDevicesResultDto dco_decode_self_service_devices_result_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   SelfServiceLoginPhaseDto dco_decode_self_service_login_phase_dto(dynamic raw);
 
   @protected
   SelfServiceLoginResultDto dco_decode_self_service_login_result_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   SelfServiceUsageDto dco_decode_self_service_usage_dto(dynamic raw);
 
   @protected
   SelfServiceUsageResultDto dco_decode_self_service_usage_result_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   SemesterScheduleDto dco_decode_semester_schedule_dto(dynamic raw);
 
   @protected
   SemesterScheduleResultDto dco_decode_semester_schedule_result_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   ServiceHallDirectoryDto dco_decode_service_hall_directory_dto(dynamic raw);
 
   @protected
   ServiceHallDirectoryResultDto dco_decode_service_hall_directory_result_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   ServiceHallPendingDto dco_decode_service_hall_pending_dto(dynamic raw);
 
   @protected
   ServiceHallPendingResultDto dco_decode_service_hall_pending_result_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   ServiceHallPhaseDetailsDto dco_decode_service_hall_phase_details_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   ServiceHallPhaseDetailsResultDto
-  dco_decode_service_hall_phase_details_result_dto(dynamic raw);
+      dco_decode_service_hall_phase_details_result_dto(dynamic raw);
 
   @protected
   ServiceHallPhaseItemDto dco_decode_service_hall_phase_item_dto(dynamic raw);
@@ -1226,16 +1135,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ServiceHallTaskListResultDto dco_decode_service_hall_task_list_result_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   ServiceHallTaskViewDto dco_decode_service_hall_task_view_dto(dynamic raw);
 
   @protected
   ServiceHallWorkflowTaskDto dco_decode_service_hall_workflow_task_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   SportsRecordsDataDto dco_decode_sports_records_data_dto(dynamic raw);
@@ -1245,8 +1152,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SportsReservationRecordDto dco_decode_sports_reservation_record_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   SportsResourceDto dco_decode_sports_resource_dto(dynamic raw);
@@ -1274,13 +1180,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   VenueAddReserveReceiptDto dco_decode_venue_add_reserve_receipt_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   VenueCancelReserveReceiptDto dco_decode_venue_cancel_reserve_receipt_dto(
-    dynamic raw,
-  );
+      dynamic raw);
 
   @protected
   VenueReserveTimeRangeDto dco_decode_venue_reserve_time_range_dto(dynamic raw);
@@ -1290,63 +1194,53 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ClientHandle
-  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
-    SseDeserializer deserializer,
-  );
+      sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+          SseDeserializer deserializer);
 
   @protected
   NetworkProfilePasswordHandle
-  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNetworkProfilePasswordHandle(
-    SseDeserializer deserializer,
-  );
+      sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNetworkProfilePasswordHandle(
+          SseDeserializer deserializer);
 
   @protected
   PreparedNetworkProfile
-  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPreparedNetworkProfile(
-    SseDeserializer deserializer,
-  );
+      sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPreparedNetworkProfile(
+          SseDeserializer deserializer);
 
   @protected
   ClientHandle
-  sse_decode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
-    SseDeserializer deserializer,
-  );
+      sse_decode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+          SseDeserializer deserializer);
 
   @protected
   ClientHandle
-  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
-    SseDeserializer deserializer,
-  );
+      sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+          SseDeserializer deserializer);
 
   @protected
   NetworkProfilePasswordHandle
-  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNetworkProfilePasswordHandle(
-    SseDeserializer deserializer,
-  );
+      sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNetworkProfilePasswordHandle(
+          SseDeserializer deserializer);
 
   @protected
   PreparedNetworkProfile
-  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPreparedNetworkProfile(
-    SseDeserializer deserializer,
-  );
+      sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPreparedNetworkProfile(
+          SseDeserializer deserializer);
 
   @protected
   ClientHandle
-  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
-    SseDeserializer deserializer,
-  );
+      sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+          SseDeserializer deserializer);
 
   @protected
   NetworkProfilePasswordHandle
-  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNetworkProfilePasswordHandle(
-    SseDeserializer deserializer,
-  );
+      sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNetworkProfilePasswordHandle(
+          SseDeserializer deserializer);
 
   @protected
   PreparedNetworkProfile
-  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPreparedNetworkProfile(
-    SseDeserializer deserializer,
-  );
+      sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPreparedNetworkProfile(
+          SseDeserializer deserializer);
 
   @protected
   String sse_decode_String(SseDeserializer deserializer);
@@ -1368,38 +1262,31 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ArticleDetailResultDto sse_decode_article_detail_result_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   AssessmentFormDto sse_decode_assessment_form_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   AssessmentListDataDto sse_decode_assessment_list_data_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   AssessmentListItemDto sse_decode_assessment_list_item_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   AssessmentListResultDto sse_decode_assessment_list_result_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   AssessmentPersonDto sse_decode_assessment_person_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   AssessmentQuestionDto sse_decode_assessment_question_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   AuthStatusDto sse_decode_auth_status_dto(SseDeserializer deserializer);
@@ -1409,81 +1296,69 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BankPaymentLedgerDataDto sse_decode_bank_payment_ledger_data_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   BankPaymentLedgerResultDto sse_decode_bank_payment_ledger_result_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   BankReceiptDto sse_decode_bank_receipt_dto(SseDeserializer deserializer);
 
   @protected
   BankReceiptMonthDto sse_decode_bank_receipt_month_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   bool sse_decode_bool(SseDeserializer deserializer);
 
   @protected
   NetworkProfilePasswordHandle
-  sse_decode_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNetworkProfilePasswordHandle(
-    SseDeserializer deserializer,
-  );
+      sse_decode_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNetworkProfilePasswordHandle(
+          SseDeserializer deserializer);
 
   @protected
   bool sse_decode_box_autoadd_bool(SseDeserializer deserializer);
 
   @protected
   CampusCardInteractionDto sse_decode_box_autoadd_campus_card_interaction_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   DormitoryLocationPreferenceDto
-  sse_decode_box_autoadd_dormitory_location_preference_dto(
-    SseDeserializer deserializer,
-  );
+      sse_decode_box_autoadd_dormitory_location_preference_dto(
+          SseDeserializer deserializer);
 
   @protected
   ExperiencePreferencesDto sse_decode_box_autoadd_experience_preferences_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   double sse_decode_box_autoadd_f_64(SseDeserializer deserializer);
 
   @protected
   GradeReportKindDto sse_decode_box_autoadd_grade_report_kind_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
   IdentityLoginResultDto sse_decode_box_autoadd_identity_login_result_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LaundryBuildingPreferenceDto
-  sse_decode_box_autoadd_laundry_building_preference_dto(
-    SseDeserializer deserializer,
-  );
+      sse_decode_box_autoadd_laundry_building_preference_dto(
+          SseDeserializer deserializer);
 
   @protected
   LoginStageDto sse_decode_box_autoadd_login_stage_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   OverviewScheduleDto sse_decode_box_autoadd_overview_schedule_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   int sse_decode_box_autoadd_u_32(SseDeserializer deserializer);
@@ -1493,72 +1368,60 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CacheFreshnessDto sse_decode_cache_freshness_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   CampusCardAccountDto sse_decode_campus_card_account_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   CampusCardAccountResultDto sse_decode_campus_card_account_result_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   CampusCardInteractionDto sse_decode_campus_card_interaction_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   CampusCardTransactionDto sse_decode_campus_card_transaction_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   CampusCardTransactionTypeDto sse_decode_campus_card_transaction_type_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   CampusCardTransactionsDto sse_decode_campus_card_transactions_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   CampusCardTransactionsResultDto
-  sse_decode_campus_card_transactions_result_dto(SseDeserializer deserializer);
+      sse_decode_campus_card_transactions_result_dto(
+          SseDeserializer deserializer);
 
   @protected
   CampusWebViewEntryDto sse_decode_campus_web_view_entry_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   ClassroomAvailabilityDto sse_decode_classroom_availability_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   ClassroomAvailabilityResultDto sse_decode_classroom_availability_result_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   ClassroomBuildingDto sse_decode_classroom_building_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   ClassroomBuildingsDto sse_decode_classroom_buildings_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   ClassroomBuildingsResultDto sse_decode_classroom_buildings_result_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   ClassroomRoomDto sse_decode_classroom_room_dto(SseDeserializer deserializer);
@@ -1568,8 +1431,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ClassroomSlotStatusDto sse_decode_classroom_slot_status_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
+
+  @protected
+  CloudFileDownloadDto sse_decode_cloud_file_download_dto(
+      SseDeserializer deserializer);
 
   @protected
   CourseGradeDto sse_decode_course_grade_dto(SseDeserializer deserializer);
@@ -1579,47 +1445,39 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CourseScoreResultDto sse_decode_course_score_result_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   DailyOverviewDto sse_decode_daily_overview_dto(SseDeserializer deserializer);
 
   @protected
   DailyOverviewResultDto sse_decode_daily_overview_result_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   DormitoryLocationPreferenceDto sse_decode_dormitory_location_preference_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   ElectricityPaymentHistoryDto sse_decode_electricity_payment_history_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   ElectricityPaymentHistoryResultDto
-  sse_decode_electricity_payment_history_result_dto(
-    SseDeserializer deserializer,
-  );
+      sse_decode_electricity_payment_history_result_dto(
+          SseDeserializer deserializer);
 
   @protected
   ElectricityPaymentRecordDto sse_decode_electricity_payment_record_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   ElectricityRemainderDto sse_decode_electricity_remainder_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   ElectricityRemainderResultDto sse_decode_electricity_remainder_result_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   ExamDto sse_decode_exam_dto(SseDeserializer deserializer);
@@ -1629,16 +1487,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ExamReportResultDto sse_decode_exam_report_result_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   ExamWeekdayDto sse_decode_exam_weekday_dto(SseDeserializer deserializer);
 
   @protected
   ExperiencePreferencesDto sse_decode_experience_preferences_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   double sse_decode_f_64(SseDeserializer deserializer);
@@ -1648,28 +1504,23 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   GradeReportKindDto sse_decode_grade_report_kind_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   GradeReportResultDto sse_decode_grade_report_result_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   GraduateIncomeDataDto sse_decode_graduate_income_data_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   GraduateIncomeRecordDto sse_decode_graduate_income_record_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   GraduateIncomeResultDto sse_decode_graduate_income_result_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   int sse_decode_i_32(SseDeserializer deserializer);
@@ -1679,61 +1530,50 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   IdentityLoginResultDto sse_decode_identity_login_result_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   InfoDownloadedFileDto sse_decode_info_downloaded_file_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   InvoiceDocumentDataDto sse_decode_invoice_document_data_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   InvoiceDocumentDownloadDto sse_decode_invoice_document_download_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   InvoiceDocumentResultDto sse_decode_invoice_document_result_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   InvoiceListDataDto sse_decode_invoice_list_data_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   InvoiceListResultDto sse_decode_invoice_list_result_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   InvoiceRecordDto sse_decode_invoice_record_dto(SseDeserializer deserializer);
 
   @protected
   LaundryBuildingDto sse_decode_laundry_building_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LaundryBuildingGroupDto sse_decode_laundry_building_group_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LaundryBuildingPreferenceDto sse_decode_laundry_building_preference_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LaundryMachineDto sse_decode_laundry_machine_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LaundryOptionDto sse_decode_laundry_option_dto(SseDeserializer deserializer);
@@ -1746,167 +1586,140 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   LearnAnnouncementDto sse_decode_learn_announcement_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LearnAnnouncementReadReceiptDto
-  sse_decode_learn_announcement_read_receipt_dto(SseDeserializer deserializer);
+      sse_decode_learn_announcement_read_receipt_dto(
+          SseDeserializer deserializer);
 
   @protected
   LearnAnnouncementsDto sse_decode_learn_announcements_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LearnAnnouncementsResultDto sse_decode_learn_announcements_result_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LearnAttachmentDownloadDto sse_decode_learn_attachment_download_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LearnCourseCatalogDto sse_decode_learn_course_catalog_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LearnCourseCatalogResultDto sse_decode_learn_course_catalog_result_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LearnCourseDiscussionDto sse_decode_learn_course_discussion_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LearnCourseDiscussionsDto sse_decode_learn_course_discussions_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LearnCourseDiscussionsResultDto
-  sse_decode_learn_course_discussions_result_dto(SseDeserializer deserializer);
+      sse_decode_learn_course_discussions_result_dto(
+          SseDeserializer deserializer);
 
   @protected
   LearnCourseDto sse_decode_learn_course_dto(SseDeserializer deserializer);
 
   @protected
   LearnCourseFileCategoriesDto sse_decode_learn_course_file_categories_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LearnCourseFileCategoriesResultDto
-  sse_decode_learn_course_file_categories_result_dto(
-    SseDeserializer deserializer,
-  );
+      sse_decode_learn_course_file_categories_result_dto(
+          SseDeserializer deserializer);
 
   @protected
   LearnCourseFileCategoryDto sse_decode_learn_course_file_category_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LearnCourseFileDto sse_decode_learn_course_file_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LearnCourseFilesDto sse_decode_learn_course_files_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LearnCourseFilesResultDto sse_decode_learn_course_files_result_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LearnHomeworkAttachmentDto sse_decode_learn_homework_attachment_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LearnHomeworkAttachmentKindDto sse_decode_learn_homework_attachment_kind_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LearnHomeworkDetailDto sse_decode_learn_homework_detail_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LearnHomeworkDetailResultDto sse_decode_learn_homework_detail_result_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LearnHomeworkDto sse_decode_learn_homework_dto(SseDeserializer deserializer);
 
   @protected
   LearnHomeworkGradeReportDto sse_decode_learn_homework_grade_report_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LearnHomeworkGradeReportResultDto
-  sse_decode_learn_homework_grade_report_result_dto(
-    SseDeserializer deserializer,
-  );
+      sse_decode_learn_homework_grade_report_result_dto(
+          SseDeserializer deserializer);
 
   @protected
   LearnHomeworkListDto sse_decode_learn_homework_list_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LearnHomeworkListResultDto sse_decode_learn_homework_list_result_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LearnHomeworkStateDto sse_decode_learn_homework_state_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LearnTermCalendarDto sse_decode_learn_term_calendar_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LearnTermCalendarResultDto sse_decode_learn_term_calendar_result_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LibraryAvailabilityDto sse_decode_library_availability_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LibraryAvailabilityResultDto sse_decode_library_availability_result_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LibraryDayDto sse_decode_library_day_dto(SseDeserializer deserializer);
 
   @protected
   LibraryDirectoryDto sse_decode_library_directory_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LibraryDirectoryResultDto sse_decode_library_directory_result_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LibraryFloorDto sse_decode_library_floor_dto(SseDeserializer deserializer);
@@ -1916,400 +1729,331 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   LibraryFloorsResultDto sse_decode_library_floors_result_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LibraryPlaceDto sse_decode_library_place_dto(SseDeserializer deserializer);
 
   @protected
   LibraryReservationDto sse_decode_library_reservation_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LibraryReservationsDto sse_decode_library_reservations_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LibraryReservationsResultDto sse_decode_library_reservations_result_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LibraryRoomAccountInfoDto sse_decode_library_room_account_info_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LibraryRoomAvailabilityDto sse_decode_library_room_availability_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LibraryRoomBookReceiptDto sse_decode_library_room_book_receipt_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LibraryRoomCancelReceiptDto sse_decode_library_room_cancel_receipt_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LibraryRoomCatalogDataDto sse_decode_library_room_catalog_data_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LibraryRoomCatalogResultDto sse_decode_library_room_catalog_result_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LibraryRoomDto sse_decode_library_room_dto(SseDeserializer deserializer);
 
   @protected
   LibraryRoomKindDto sse_decode_library_room_kind_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LibraryRoomMemberCandidateDto sse_decode_library_room_member_candidate_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LibraryRoomMemberDto sse_decode_library_room_member_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LibraryRoomRecordDto sse_decode_library_room_record_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LibraryRoomRecordsDataDto sse_decode_library_room_records_data_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LibraryRoomRecordsResultDto sse_decode_library_room_records_result_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LibraryRoomSlotDto sse_decode_library_room_slot_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LibrarySeatDto sse_decode_library_seat_dto(SseDeserializer deserializer);
 
   @protected
   LibrarySectionDto sse_decode_library_section_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LibrarySectionsDto sse_decode_library_sections_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LibrarySectionsResultDto sse_decode_library_sections_result_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LibrarySocketStateDto sse_decode_library_socket_state_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LibrarySocketStatusDto sse_decode_library_socket_status_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LibrarySocketsDto sse_decode_library_sockets_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LibrarySocketsResultDto sse_decode_library_sockets_result_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LibraryTimeWindowDto sse_decode_library_time_window_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LibraryTimeWindowsDto sse_decode_library_time_windows_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LibraryTimeWindowsResultDto sse_decode_library_time_windows_result_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<String> sse_decode_list_String(SseDeserializer deserializer);
 
   @protected
   List<AcademicTermDto> sse_decode_list_academic_term_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<AssessmentListItemDto> sse_decode_list_assessment_list_item_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<AssessmentPersonDto> sse_decode_list_assessment_person_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<AssessmentQuestionDto> sse_decode_list_assessment_question_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<BankReceiptDto> sse_decode_list_bank_receipt_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<BankReceiptMonthDto> sse_decode_list_bank_receipt_month_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<CampusCardTransactionDto> sse_decode_list_campus_card_transaction_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<CampusWebViewEntryDto> sse_decode_list_campus_web_view_entry_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<ClassroomBuildingDto> sse_decode_list_classroom_building_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<ClassroomRoomDto> sse_decode_list_classroom_room_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<ClassroomSlotDto> sse_decode_list_classroom_slot_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<CourseGradeDto> sse_decode_list_course_grade_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<ElectricityPaymentRecordDto>
-  sse_decode_list_electricity_payment_record_dto(SseDeserializer deserializer);
+      sse_decode_list_electricity_payment_record_dto(
+          SseDeserializer deserializer);
 
   @protected
   List<ExamDto> sse_decode_list_exam_dto(SseDeserializer deserializer);
 
   @protected
   List<GraduateIncomeRecordDto> sse_decode_list_graduate_income_record_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<InvoiceRecordDto> sse_decode_list_invoice_record_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<LaundryBuildingDto> sse_decode_list_laundry_building_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<LaundryBuildingGroupDto> sse_decode_list_laundry_building_group_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<LaundryMachineDto> sse_decode_list_laundry_machine_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<LaundryOptionDto> sse_decode_list_laundry_option_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<LaundryRoomDto> sse_decode_list_laundry_room_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<LearnAnnouncementDto> sse_decode_list_learn_announcement_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<LearnCourseDiscussionDto> sse_decode_list_learn_course_discussion_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<LearnCourseDto> sse_decode_list_learn_course_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<LearnCourseFileCategoryDto>
-  sse_decode_list_learn_course_file_category_dto(SseDeserializer deserializer);
+      sse_decode_list_learn_course_file_category_dto(
+          SseDeserializer deserializer);
 
   @protected
   List<LearnCourseFileDto> sse_decode_list_learn_course_file_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<LearnHomeworkAttachmentDto>
-  sse_decode_list_learn_homework_attachment_dto(SseDeserializer deserializer);
+      sse_decode_list_learn_homework_attachment_dto(
+          SseDeserializer deserializer);
 
   @protected
   List<LearnHomeworkDto> sse_decode_list_learn_homework_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<LibraryFloorDto> sse_decode_list_library_floor_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<LibraryPlaceDto> sse_decode_list_library_place_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<LibraryReservationDto> sse_decode_list_library_reservation_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<LibraryRoomAvailabilityDto>
-  sse_decode_list_library_room_availability_dto(SseDeserializer deserializer);
+      sse_decode_list_library_room_availability_dto(
+          SseDeserializer deserializer);
 
   @protected
   List<LibraryRoomDto> sse_decode_list_library_room_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<LibraryRoomKindDto> sse_decode_list_library_room_kind_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<LibraryRoomMemberCandidateDto>
-  sse_decode_list_library_room_member_candidate_dto(
-    SseDeserializer deserializer,
-  );
+      sse_decode_list_library_room_member_candidate_dto(
+          SseDeserializer deserializer);
 
   @protected
   List<LibraryRoomMemberDto> sse_decode_list_library_room_member_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<LibraryRoomRecordDto> sse_decode_list_library_room_record_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<LibraryRoomSlotDto> sse_decode_list_library_room_slot_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<LibrarySeatDto> sse_decode_list_library_seat_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<LibrarySectionDto> sse_decode_list_library_section_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<LibrarySocketStatusDto> sse_decode_list_library_socket_status_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<LibraryTimeWindowDto> sse_decode_list_library_time_window_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<NetworkProfileDto> sse_decode_list_network_profile_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<NewsArticleDto> sse_decode_list_news_article_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<NewsAttachmentDto> sse_decode_list_news_attachment_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<NewsChannelDto> sse_decode_list_news_channel_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<NewsSourceDto> sse_decode_list_news_source_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<NewsSubscriptionDto> sse_decode_list_news_subscription_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<OverviewScheduleDto> sse_decode_list_overview_schedule_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<OverviewTodoDto> sse_decode_list_overview_todo_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<PhysicalExamItemDto> sse_decode_list_physical_exam_item_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   Uint32List sse_decode_list_prim_u_32_strict(SseDeserializer deserializer);
@@ -2325,110 +2069,94 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<ProgramCourseDto> sse_decode_list_program_course_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<ProgramCourseSetDto> sse_decode_list_program_course_set_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<ReservesBookDto> sse_decode_list_reserves_book_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<ReservesChapterDto> sse_decode_list_reserves_chapter_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<ScheduleEventDto> sse_decode_list_schedule_event_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<SelfServiceDeviceDto> sse_decode_list_self_service_device_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<ServiceHallPhaseItemDto> sse_decode_list_service_hall_phase_item_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<ServiceHallPhaseStepDto> sse_decode_list_service_hall_phase_step_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<ServiceHallServiceDto> sse_decode_list_service_hall_service_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<ServiceHallTaskDto> sse_decode_list_service_hall_task_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<ServiceHallWorkflowTaskDto>
-  sse_decode_list_service_hall_workflow_task_dto(SseDeserializer deserializer);
+      sse_decode_list_service_hall_workflow_task_dto(
+          SseDeserializer deserializer);
 
   @protected
   List<SportsReservationRecordDto>
-  sse_decode_list_sports_reservation_record_dto(SseDeserializer deserializer);
+      sse_decode_list_sports_reservation_record_dto(
+          SseDeserializer deserializer);
 
   @protected
   List<SportsResourceDto> sse_decode_list_sports_resource_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   List<VenueReserveTimeRangeDto> sse_decode_list_venue_reserve_time_range_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LoginStageDto sse_decode_login_stage_dto(SseDeserializer deserializer);
 
   @protected
   NetworkAccessMethodDto sse_decode_network_access_method_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   NetworkProfileDto sse_decode_network_profile_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   NetworkProfileFillDto sse_decode_network_profile_fill_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   NewsArticleDto sse_decode_news_article_dto(SseDeserializer deserializer);
 
   @protected
   NewsAttachmentDto sse_decode_news_attachment_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   NewsCatalogCoverageDto sse_decode_news_catalog_coverage_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   NewsCatalogDto sse_decode_news_catalog_dto(SseDeserializer deserializer);
 
   @protected
   NewsCatalogResultDto sse_decode_news_catalog_result_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   NewsChannelDto sse_decode_news_channel_dto(SseDeserializer deserializer);
@@ -2438,90 +2166,77 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   NewsFavoritesResultDto sse_decode_news_favorites_result_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   NewsPageDto sse_decode_news_page_dto(SseDeserializer deserializer);
 
   @protected
   NewsPageResultDto sse_decode_news_page_result_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   NewsSourceDto sse_decode_news_source_dto(SseDeserializer deserializer);
 
   @protected
   NewsSubscriptionDto sse_decode_news_subscription_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   NewsSubscriptionsDto sse_decode_news_subscriptions_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   NewsSubscriptionsResultDto sse_decode_news_subscriptions_result_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   String? sse_decode_opt_String(SseDeserializer deserializer);
 
   @protected
   NetworkProfilePasswordHandle?
-  sse_decode_opt_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNetworkProfilePasswordHandle(
-    SseDeserializer deserializer,
-  );
+      sse_decode_opt_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNetworkProfilePasswordHandle(
+          SseDeserializer deserializer);
 
   @protected
   bool? sse_decode_opt_box_autoadd_bool(SseDeserializer deserializer);
 
   @protected
   CampusCardInteractionDto?
-  sse_decode_opt_box_autoadd_campus_card_interaction_dto(
-    SseDeserializer deserializer,
-  );
+      sse_decode_opt_box_autoadd_campus_card_interaction_dto(
+          SseDeserializer deserializer);
 
   @protected
   DormitoryLocationPreferenceDto?
-  sse_decode_opt_box_autoadd_dormitory_location_preference_dto(
-    SseDeserializer deserializer,
-  );
+      sse_decode_opt_box_autoadd_dormitory_location_preference_dto(
+          SseDeserializer deserializer);
 
   @protected
   double? sse_decode_opt_box_autoadd_f_64(SseDeserializer deserializer);
 
   @protected
   GradeReportKindDto? sse_decode_opt_box_autoadd_grade_report_kind_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
   IdentityLoginResultDto? sse_decode_opt_box_autoadd_identity_login_result_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   LaundryBuildingPreferenceDto?
-  sse_decode_opt_box_autoadd_laundry_building_preference_dto(
-    SseDeserializer deserializer,
-  );
+      sse_decode_opt_box_autoadd_laundry_building_preference_dto(
+          SseDeserializer deserializer);
 
   @protected
   LoginStageDto? sse_decode_opt_box_autoadd_login_stage_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   OverviewScheduleDto? sse_decode_opt_box_autoadd_overview_schedule_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer);
@@ -2531,74 +2246,61 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   OverviewScheduleDto sse_decode_overview_schedule_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   OverviewScheduleKindDto sse_decode_overview_schedule_kind_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   OverviewSectionFailuresDto sse_decode_overview_section_failures_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   OverviewTodoDto sse_decode_overview_todo_dto(SseDeserializer deserializer);
 
   @protected
   PhysicalExamDataDto sse_decode_physical_exam_data_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   PhysicalExamItemDto sse_decode_physical_exam_item_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   PhysicalExamResultDto sse_decode_physical_exam_result_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   PortalAddressRegistrationDto sse_decode_portal_address_registration_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   PortalConnectionResultDto sse_decode_portal_connection_result_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   PortalConnectionStateDto sse_decode_portal_connection_state_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   PortalObservationDto sse_decode_portal_observation_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   ProgramCompletionDataDto sse_decode_program_completion_data_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   ProgramCompletionResultDto sse_decode_program_completion_result_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   ProgramCourseDto sse_decode_program_course_dto(SseDeserializer deserializer);
 
   @protected
   ProgramCourseSetDto sse_decode_program_course_set_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   ReadCoverageDto sse_decode_read_coverage_dto(SseDeserializer deserializer);
@@ -2617,230 +2319,186 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ReservesChapterDto sse_decode_reserves_chapter_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   ReservesDetailDataDto sse_decode_reserves_detail_data_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   ReservesDetailResultDto sse_decode_reserves_detail_result_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   ReservesSearchDataDto sse_decode_reserves_search_data_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   ReservesSearchResultDto sse_decode_reserves_search_result_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   SavedLearnCourseFileDto sse_decode_saved_learn_course_file_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   ScheduleEventDto sse_decode_schedule_event_dto(SseDeserializer deserializer);
 
   @protected
   ScheduleEventKindDto sse_decode_schedule_event_kind_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   SchoolCalendarImageDto sse_decode_school_calendar_image_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   SchoolCalendarImageResultDto sse_decode_school_calendar_image_result_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   SchoolCalendarLanguageDto sse_decode_school_calendar_language_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   SchoolCalendarSemesterDto sse_decode_school_calendar_semester_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   SdkErrorDto sse_decode_sdk_error_dto(SseDeserializer deserializer);
 
   @protected
   SecondFactorMethodDto sse_decode_second_factor_method_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   SelfServiceAccountDto sse_decode_self_service_account_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   SelfServiceAccountResultDto sse_decode_self_service_account_result_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   SelfServiceCaptchaDto sse_decode_self_service_captcha_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   SelfServiceDeviceDto sse_decode_self_service_device_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   SelfServiceDevicesResultDto sse_decode_self_service_devices_result_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   SelfServiceLoginPhaseDto sse_decode_self_service_login_phase_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   SelfServiceLoginResultDto sse_decode_self_service_login_result_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   SelfServiceUsageDto sse_decode_self_service_usage_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   SelfServiceUsageResultDto sse_decode_self_service_usage_result_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   SemesterScheduleDto sse_decode_semester_schedule_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   SemesterScheduleResultDto sse_decode_semester_schedule_result_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   ServiceHallDirectoryDto sse_decode_service_hall_directory_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   ServiceHallDirectoryResultDto sse_decode_service_hall_directory_result_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   ServiceHallPendingDto sse_decode_service_hall_pending_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   ServiceHallPendingResultDto sse_decode_service_hall_pending_result_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   ServiceHallPhaseDetailsDto sse_decode_service_hall_phase_details_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   ServiceHallPhaseDetailsResultDto
-  sse_decode_service_hall_phase_details_result_dto(
-    SseDeserializer deserializer,
-  );
+      sse_decode_service_hall_phase_details_result_dto(
+          SseDeserializer deserializer);
 
   @protected
   ServiceHallPhaseItemDto sse_decode_service_hall_phase_item_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   ServiceHallPhaseStepDto sse_decode_service_hall_phase_step_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   ServiceHallReadPolicyDto sse_decode_service_hall_read_policy_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   ServiceHallServiceDto sse_decode_service_hall_service_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   ServiceHallTaskDto sse_decode_service_hall_task_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   ServiceHallTaskListDto sse_decode_service_hall_task_list_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   ServiceHallTaskListResultDto sse_decode_service_hall_task_list_result_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   ServiceHallTaskViewDto sse_decode_service_hall_task_view_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   ServiceHallWorkflowTaskDto sse_decode_service_hall_workflow_task_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   SportsRecordsDataDto sse_decode_sports_records_data_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   SportsRecordsResultDto sse_decode_sports_records_result_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   SportsReservationRecordDto sse_decode_sports_reservation_record_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   SportsResourceDto sse_decode_sports_resource_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   SportsResourcesDto sse_decode_sports_resources_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   SportsResourcesResultDto sse_decode_sports_resources_result_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   int sse_decode_u_32(SseDeserializer deserializer);
@@ -2859,166 +2517,119 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   VenueAddReserveReceiptDto sse_decode_venue_add_reserve_receipt_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   VenueCancelReserveReceiptDto sse_decode_venue_cancel_reserve_receipt_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   VenueReserveTimeRangeDto sse_decode_venue_reserve_time_range_dto(
-    SseDeserializer deserializer,
-  );
+      SseDeserializer deserializer);
 
   @protected
   WaterUserDto sse_decode_water_user_dto(SseDeserializer deserializer);
 
   @protected
   void
-  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
-    ClientHandle self,
-    SseSerializer serializer,
-  );
+      sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+          ClientHandle self, SseSerializer serializer);
 
   @protected
   void
-  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNetworkProfilePasswordHandle(
-    NetworkProfilePasswordHandle self,
-    SseSerializer serializer,
-  );
+      sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNetworkProfilePasswordHandle(
+          NetworkProfilePasswordHandle self, SseSerializer serializer);
 
   @protected
   void
-  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPreparedNetworkProfile(
-    PreparedNetworkProfile self,
-    SseSerializer serializer,
-  );
+      sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPreparedNetworkProfile(
+          PreparedNetworkProfile self, SseSerializer serializer);
 
   @protected
   void
-  sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
-    ClientHandle self,
-    SseSerializer serializer,
-  );
+      sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+          ClientHandle self, SseSerializer serializer);
 
   @protected
   void
-  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
-    ClientHandle self,
-    SseSerializer serializer,
-  );
+      sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+          ClientHandle self, SseSerializer serializer);
 
   @protected
   void
-  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNetworkProfilePasswordHandle(
-    NetworkProfilePasswordHandle self,
-    SseSerializer serializer,
-  );
+      sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNetworkProfilePasswordHandle(
+          NetworkProfilePasswordHandle self, SseSerializer serializer);
 
   @protected
   void
-  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPreparedNetworkProfile(
-    PreparedNetworkProfile self,
-    SseSerializer serializer,
-  );
+      sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPreparedNetworkProfile(
+          PreparedNetworkProfile self, SseSerializer serializer);
 
   @protected
   void
-  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
-    ClientHandle self,
-    SseSerializer serializer,
-  );
+      sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+          ClientHandle self, SseSerializer serializer);
 
   @protected
   void
-  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNetworkProfilePasswordHandle(
-    NetworkProfilePasswordHandle self,
-    SseSerializer serializer,
-  );
+      sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNetworkProfilePasswordHandle(
+          NetworkProfilePasswordHandle self, SseSerializer serializer);
 
   @protected
   void
-  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPreparedNetworkProfile(
-    PreparedNetworkProfile self,
-    SseSerializer serializer,
-  );
+      sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPreparedNetworkProfile(
+          PreparedNetworkProfile self, SseSerializer serializer);
 
   @protected
   void sse_encode_String(String self, SseSerializer serializer);
 
   @protected
   void sse_encode_academic_stage_dto(
-    AcademicStageDto self,
-    SseSerializer serializer,
-  );
+      AcademicStageDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_academic_term_dto(
-    AcademicTermDto self,
-    SseSerializer serializer,
-  );
+      AcademicTermDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_account_state_dto(
-    AccountStateDto self,
-    SseSerializer serializer,
-  );
+      AccountStateDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_account_status_dto(
-    AccountStatusDto self,
-    SseSerializer serializer,
-  );
+      AccountStatusDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_article_detail_dto(
-    ArticleDetailDto self,
-    SseSerializer serializer,
-  );
+      ArticleDetailDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_article_detail_result_dto(
-    ArticleDetailResultDto self,
-    SseSerializer serializer,
-  );
+      ArticleDetailResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_assessment_form_dto(
-    AssessmentFormDto self,
-    SseSerializer serializer,
-  );
+      AssessmentFormDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_assessment_list_data_dto(
-    AssessmentListDataDto self,
-    SseSerializer serializer,
-  );
+      AssessmentListDataDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_assessment_list_item_dto(
-    AssessmentListItemDto self,
-    SseSerializer serializer,
-  );
+      AssessmentListItemDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_assessment_list_result_dto(
-    AssessmentListResultDto self,
-    SseSerializer serializer,
-  );
+      AssessmentListResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_assessment_person_dto(
-    AssessmentPersonDto self,
-    SseSerializer serializer,
-  );
+      AssessmentPersonDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_assessment_question_dto(
-    AssessmentQuestionDto self,
-    SseSerializer serializer,
-  );
+      AssessmentQuestionDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_auth_status_dto(AuthStatusDto self, SseSerializer serializer);
@@ -3028,97 +2639,69 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_bank_payment_ledger_data_dto(
-    BankPaymentLedgerDataDto self,
-    SseSerializer serializer,
-  );
+      BankPaymentLedgerDataDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_bank_payment_ledger_result_dto(
-    BankPaymentLedgerResultDto self,
-    SseSerializer serializer,
-  );
+      BankPaymentLedgerResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_bank_receipt_dto(
-    BankReceiptDto self,
-    SseSerializer serializer,
-  );
+      BankReceiptDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_bank_receipt_month_dto(
-    BankReceiptMonthDto self,
-    SseSerializer serializer,
-  );
+      BankReceiptMonthDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_bool(bool self, SseSerializer serializer);
 
   @protected
   void
-  sse_encode_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNetworkProfilePasswordHandle(
-    NetworkProfilePasswordHandle self,
-    SseSerializer serializer,
-  );
+      sse_encode_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNetworkProfilePasswordHandle(
+          NetworkProfilePasswordHandle self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_bool(bool self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_campus_card_interaction_dto(
-    CampusCardInteractionDto self,
-    SseSerializer serializer,
-  );
+      CampusCardInteractionDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_dormitory_location_preference_dto(
-    DormitoryLocationPreferenceDto self,
-    SseSerializer serializer,
-  );
+      DormitoryLocationPreferenceDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_experience_preferences_dto(
-    ExperiencePreferencesDto self,
-    SseSerializer serializer,
-  );
+      ExperiencePreferencesDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_f_64(double self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_grade_report_kind_dto(
-    GradeReportKindDto self,
-    SseSerializer serializer,
-  );
+      GradeReportKindDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_i_64(
-    PlatformInt64 self,
-    SseSerializer serializer,
-  );
+      PlatformInt64 self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_identity_login_result_dto(
-    IdentityLoginResultDto self,
-    SseSerializer serializer,
-  );
+      IdentityLoginResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_laundry_building_preference_dto(
-    LaundryBuildingPreferenceDto self,
-    SseSerializer serializer,
-  );
+      LaundryBuildingPreferenceDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_login_stage_dto(
-    LoginStageDto self,
-    SseSerializer serializer,
-  );
+      LoginStageDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_overview_schedule_dto(
-    OverviewScheduleDto self,
-    SseSerializer serializer,
-  );
+      OverviewScheduleDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer);
@@ -3128,171 +2711,119 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_cache_freshness_dto(
-    CacheFreshnessDto self,
-    SseSerializer serializer,
-  );
+      CacheFreshnessDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_campus_card_account_dto(
-    CampusCardAccountDto self,
-    SseSerializer serializer,
-  );
+      CampusCardAccountDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_campus_card_account_result_dto(
-    CampusCardAccountResultDto self,
-    SseSerializer serializer,
-  );
+      CampusCardAccountResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_campus_card_interaction_dto(
-    CampusCardInteractionDto self,
-    SseSerializer serializer,
-  );
+      CampusCardInteractionDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_campus_card_transaction_dto(
-    CampusCardTransactionDto self,
-    SseSerializer serializer,
-  );
+      CampusCardTransactionDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_campus_card_transaction_type_dto(
-    CampusCardTransactionTypeDto self,
-    SseSerializer serializer,
-  );
+      CampusCardTransactionTypeDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_campus_card_transactions_dto(
-    CampusCardTransactionsDto self,
-    SseSerializer serializer,
-  );
+      CampusCardTransactionsDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_campus_card_transactions_result_dto(
-    CampusCardTransactionsResultDto self,
-    SseSerializer serializer,
-  );
+      CampusCardTransactionsResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_campus_web_view_entry_dto(
-    CampusWebViewEntryDto self,
-    SseSerializer serializer,
-  );
+      CampusWebViewEntryDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_classroom_availability_dto(
-    ClassroomAvailabilityDto self,
-    SseSerializer serializer,
-  );
+      ClassroomAvailabilityDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_classroom_availability_result_dto(
-    ClassroomAvailabilityResultDto self,
-    SseSerializer serializer,
-  );
+      ClassroomAvailabilityResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_classroom_building_dto(
-    ClassroomBuildingDto self,
-    SseSerializer serializer,
-  );
+      ClassroomBuildingDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_classroom_buildings_dto(
-    ClassroomBuildingsDto self,
-    SseSerializer serializer,
-  );
+      ClassroomBuildingsDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_classroom_buildings_result_dto(
-    ClassroomBuildingsResultDto self,
-    SseSerializer serializer,
-  );
+      ClassroomBuildingsResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_classroom_room_dto(
-    ClassroomRoomDto self,
-    SseSerializer serializer,
-  );
+      ClassroomRoomDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_classroom_slot_dto(
-    ClassroomSlotDto self,
-    SseSerializer serializer,
-  );
+      ClassroomSlotDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_classroom_slot_status_dto(
-    ClassroomSlotStatusDto self,
-    SseSerializer serializer,
-  );
+      ClassroomSlotStatusDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_cloud_file_download_dto(
+      CloudFileDownloadDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_course_grade_dto(
-    CourseGradeDto self,
-    SseSerializer serializer,
-  );
+      CourseGradeDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_course_score_dto(
-    CourseScoreDto self,
-    SseSerializer serializer,
-  );
+      CourseScoreDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_course_score_result_dto(
-    CourseScoreResultDto self,
-    SseSerializer serializer,
-  );
+      CourseScoreResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_daily_overview_dto(
-    DailyOverviewDto self,
-    SseSerializer serializer,
-  );
+      DailyOverviewDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_daily_overview_result_dto(
-    DailyOverviewResultDto self,
-    SseSerializer serializer,
-  );
+      DailyOverviewResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_dormitory_location_preference_dto(
-    DormitoryLocationPreferenceDto self,
-    SseSerializer serializer,
-  );
+      DormitoryLocationPreferenceDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_electricity_payment_history_dto(
-    ElectricityPaymentHistoryDto self,
-    SseSerializer serializer,
-  );
+      ElectricityPaymentHistoryDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_electricity_payment_history_result_dto(
-    ElectricityPaymentHistoryResultDto self,
-    SseSerializer serializer,
-  );
+      ElectricityPaymentHistoryResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_electricity_payment_record_dto(
-    ElectricityPaymentRecordDto self,
-    SseSerializer serializer,
-  );
+      ElectricityPaymentRecordDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_electricity_remainder_dto(
-    ElectricityRemainderDto self,
-    SseSerializer serializer,
-  );
+      ElectricityRemainderDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_electricity_remainder_result_dto(
-    ElectricityRemainderResultDto self,
-    SseSerializer serializer,
-  );
+      ElectricityRemainderResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_exam_dto(ExamDto self, SseSerializer serializer);
@@ -3302,60 +2833,42 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_exam_report_result_dto(
-    ExamReportResultDto self,
-    SseSerializer serializer,
-  );
+      ExamReportResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_exam_weekday_dto(
-    ExamWeekdayDto self,
-    SseSerializer serializer,
-  );
+      ExamWeekdayDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_experience_preferences_dto(
-    ExperiencePreferencesDto self,
-    SseSerializer serializer,
-  );
+      ExperiencePreferencesDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_f_64(double self, SseSerializer serializer);
 
   @protected
   void sse_encode_grade_report_dto(
-    GradeReportDto self,
-    SseSerializer serializer,
-  );
+      GradeReportDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_grade_report_kind_dto(
-    GradeReportKindDto self,
-    SseSerializer serializer,
-  );
+      GradeReportKindDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_grade_report_result_dto(
-    GradeReportResultDto self,
-    SseSerializer serializer,
-  );
+      GradeReportResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_graduate_income_data_dto(
-    GraduateIncomeDataDto self,
-    SseSerializer serializer,
-  );
+      GraduateIncomeDataDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_graduate_income_record_dto(
-    GraduateIncomeRecordDto self,
-    SseSerializer serializer,
-  );
+      GraduateIncomeRecordDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_graduate_income_result_dto(
-    GraduateIncomeResultDto self,
-    SseSerializer serializer,
-  );
+      GraduateIncomeResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_i_32(int self, SseSerializer serializer);
@@ -3365,1060 +2878,718 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_identity_login_result_dto(
-    IdentityLoginResultDto self,
-    SseSerializer serializer,
-  );
+      IdentityLoginResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_info_downloaded_file_dto(
-    InfoDownloadedFileDto self,
-    SseSerializer serializer,
-  );
+      InfoDownloadedFileDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_invoice_document_data_dto(
-    InvoiceDocumentDataDto self,
-    SseSerializer serializer,
-  );
+      InvoiceDocumentDataDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_invoice_document_download_dto(
-    InvoiceDocumentDownloadDto self,
-    SseSerializer serializer,
-  );
+      InvoiceDocumentDownloadDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_invoice_document_result_dto(
-    InvoiceDocumentResultDto self,
-    SseSerializer serializer,
-  );
+      InvoiceDocumentResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_invoice_list_data_dto(
-    InvoiceListDataDto self,
-    SseSerializer serializer,
-  );
+      InvoiceListDataDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_invoice_list_result_dto(
-    InvoiceListResultDto self,
-    SseSerializer serializer,
-  );
+      InvoiceListResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_invoice_record_dto(
-    InvoiceRecordDto self,
-    SseSerializer serializer,
-  );
+      InvoiceRecordDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_laundry_building_dto(
-    LaundryBuildingDto self,
-    SseSerializer serializer,
-  );
+      LaundryBuildingDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_laundry_building_group_dto(
-    LaundryBuildingGroupDto self,
-    SseSerializer serializer,
-  );
+      LaundryBuildingGroupDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_laundry_building_preference_dto(
-    LaundryBuildingPreferenceDto self,
-    SseSerializer serializer,
-  );
+      LaundryBuildingPreferenceDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_laundry_machine_dto(
-    LaundryMachineDto self,
-    SseSerializer serializer,
-  );
+      LaundryMachineDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_laundry_option_dto(
-    LaundryOptionDto self,
-    SseSerializer serializer,
-  );
+      LaundryOptionDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_laundry_room_dto(
-    LaundryRoomDto self,
-    SseSerializer serializer,
-  );
+      LaundryRoomDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_laundry_rooms_dto(
-    LaundryRoomsDto self,
-    SseSerializer serializer,
-  );
+      LaundryRoomsDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_learn_announcement_dto(
-    LearnAnnouncementDto self,
-    SseSerializer serializer,
-  );
+      LearnAnnouncementDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_learn_announcement_read_receipt_dto(
-    LearnAnnouncementReadReceiptDto self,
-    SseSerializer serializer,
-  );
+      LearnAnnouncementReadReceiptDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_learn_announcements_dto(
-    LearnAnnouncementsDto self,
-    SseSerializer serializer,
-  );
+      LearnAnnouncementsDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_learn_announcements_result_dto(
-    LearnAnnouncementsResultDto self,
-    SseSerializer serializer,
-  );
+      LearnAnnouncementsResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_learn_attachment_download_dto(
-    LearnAttachmentDownloadDto self,
-    SseSerializer serializer,
-  );
+      LearnAttachmentDownloadDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_learn_course_catalog_dto(
-    LearnCourseCatalogDto self,
-    SseSerializer serializer,
-  );
+      LearnCourseCatalogDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_learn_course_catalog_result_dto(
-    LearnCourseCatalogResultDto self,
-    SseSerializer serializer,
-  );
+      LearnCourseCatalogResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_learn_course_discussion_dto(
-    LearnCourseDiscussionDto self,
-    SseSerializer serializer,
-  );
+      LearnCourseDiscussionDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_learn_course_discussions_dto(
-    LearnCourseDiscussionsDto self,
-    SseSerializer serializer,
-  );
+      LearnCourseDiscussionsDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_learn_course_discussions_result_dto(
-    LearnCourseDiscussionsResultDto self,
-    SseSerializer serializer,
-  );
+      LearnCourseDiscussionsResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_learn_course_dto(
-    LearnCourseDto self,
-    SseSerializer serializer,
-  );
+      LearnCourseDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_learn_course_file_categories_dto(
-    LearnCourseFileCategoriesDto self,
-    SseSerializer serializer,
-  );
+      LearnCourseFileCategoriesDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_learn_course_file_categories_result_dto(
-    LearnCourseFileCategoriesResultDto self,
-    SseSerializer serializer,
-  );
+      LearnCourseFileCategoriesResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_learn_course_file_category_dto(
-    LearnCourseFileCategoryDto self,
-    SseSerializer serializer,
-  );
+      LearnCourseFileCategoryDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_learn_course_file_dto(
-    LearnCourseFileDto self,
-    SseSerializer serializer,
-  );
+      LearnCourseFileDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_learn_course_files_dto(
-    LearnCourseFilesDto self,
-    SseSerializer serializer,
-  );
+      LearnCourseFilesDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_learn_course_files_result_dto(
-    LearnCourseFilesResultDto self,
-    SseSerializer serializer,
-  );
+      LearnCourseFilesResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_learn_homework_attachment_dto(
-    LearnHomeworkAttachmentDto self,
-    SseSerializer serializer,
-  );
+      LearnHomeworkAttachmentDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_learn_homework_attachment_kind_dto(
-    LearnHomeworkAttachmentKindDto self,
-    SseSerializer serializer,
-  );
+      LearnHomeworkAttachmentKindDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_learn_homework_detail_dto(
-    LearnHomeworkDetailDto self,
-    SseSerializer serializer,
-  );
+      LearnHomeworkDetailDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_learn_homework_detail_result_dto(
-    LearnHomeworkDetailResultDto self,
-    SseSerializer serializer,
-  );
+      LearnHomeworkDetailResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_learn_homework_dto(
-    LearnHomeworkDto self,
-    SseSerializer serializer,
-  );
+      LearnHomeworkDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_learn_homework_grade_report_dto(
-    LearnHomeworkGradeReportDto self,
-    SseSerializer serializer,
-  );
+      LearnHomeworkGradeReportDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_learn_homework_grade_report_result_dto(
-    LearnHomeworkGradeReportResultDto self,
-    SseSerializer serializer,
-  );
+      LearnHomeworkGradeReportResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_learn_homework_list_dto(
-    LearnHomeworkListDto self,
-    SseSerializer serializer,
-  );
+      LearnHomeworkListDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_learn_homework_list_result_dto(
-    LearnHomeworkListResultDto self,
-    SseSerializer serializer,
-  );
+      LearnHomeworkListResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_learn_homework_state_dto(
-    LearnHomeworkStateDto self,
-    SseSerializer serializer,
-  );
+      LearnHomeworkStateDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_learn_term_calendar_dto(
-    LearnTermCalendarDto self,
-    SseSerializer serializer,
-  );
+      LearnTermCalendarDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_learn_term_calendar_result_dto(
-    LearnTermCalendarResultDto self,
-    SseSerializer serializer,
-  );
+      LearnTermCalendarResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_library_availability_dto(
-    LibraryAvailabilityDto self,
-    SseSerializer serializer,
-  );
+      LibraryAvailabilityDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_library_availability_result_dto(
-    LibraryAvailabilityResultDto self,
-    SseSerializer serializer,
-  );
+      LibraryAvailabilityResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_library_day_dto(LibraryDayDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_library_directory_dto(
-    LibraryDirectoryDto self,
-    SseSerializer serializer,
-  );
+      LibraryDirectoryDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_library_directory_result_dto(
-    LibraryDirectoryResultDto self,
-    SseSerializer serializer,
-  );
+      LibraryDirectoryResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_library_floor_dto(
-    LibraryFloorDto self,
-    SseSerializer serializer,
-  );
+      LibraryFloorDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_library_floors_dto(
-    LibraryFloorsDto self,
-    SseSerializer serializer,
-  );
+      LibraryFloorsDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_library_floors_result_dto(
-    LibraryFloorsResultDto self,
-    SseSerializer serializer,
-  );
+      LibraryFloorsResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_library_place_dto(
-    LibraryPlaceDto self,
-    SseSerializer serializer,
-  );
+      LibraryPlaceDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_library_reservation_dto(
-    LibraryReservationDto self,
-    SseSerializer serializer,
-  );
+      LibraryReservationDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_library_reservations_dto(
-    LibraryReservationsDto self,
-    SseSerializer serializer,
-  );
+      LibraryReservationsDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_library_reservations_result_dto(
-    LibraryReservationsResultDto self,
-    SseSerializer serializer,
-  );
+      LibraryReservationsResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_library_room_account_info_dto(
-    LibraryRoomAccountInfoDto self,
-    SseSerializer serializer,
-  );
+      LibraryRoomAccountInfoDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_library_room_availability_dto(
-    LibraryRoomAvailabilityDto self,
-    SseSerializer serializer,
-  );
+      LibraryRoomAvailabilityDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_library_room_book_receipt_dto(
-    LibraryRoomBookReceiptDto self,
-    SseSerializer serializer,
-  );
+      LibraryRoomBookReceiptDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_library_room_cancel_receipt_dto(
-    LibraryRoomCancelReceiptDto self,
-    SseSerializer serializer,
-  );
+      LibraryRoomCancelReceiptDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_library_room_catalog_data_dto(
-    LibraryRoomCatalogDataDto self,
-    SseSerializer serializer,
-  );
+      LibraryRoomCatalogDataDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_library_room_catalog_result_dto(
-    LibraryRoomCatalogResultDto self,
-    SseSerializer serializer,
-  );
+      LibraryRoomCatalogResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_library_room_dto(
-    LibraryRoomDto self,
-    SseSerializer serializer,
-  );
+      LibraryRoomDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_library_room_kind_dto(
-    LibraryRoomKindDto self,
-    SseSerializer serializer,
-  );
+      LibraryRoomKindDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_library_room_member_candidate_dto(
-    LibraryRoomMemberCandidateDto self,
-    SseSerializer serializer,
-  );
+      LibraryRoomMemberCandidateDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_library_room_member_dto(
-    LibraryRoomMemberDto self,
-    SseSerializer serializer,
-  );
+      LibraryRoomMemberDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_library_room_record_dto(
-    LibraryRoomRecordDto self,
-    SseSerializer serializer,
-  );
+      LibraryRoomRecordDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_library_room_records_data_dto(
-    LibraryRoomRecordsDataDto self,
-    SseSerializer serializer,
-  );
+      LibraryRoomRecordsDataDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_library_room_records_result_dto(
-    LibraryRoomRecordsResultDto self,
-    SseSerializer serializer,
-  );
+      LibraryRoomRecordsResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_library_room_slot_dto(
-    LibraryRoomSlotDto self,
-    SseSerializer serializer,
-  );
+      LibraryRoomSlotDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_library_seat_dto(
-    LibrarySeatDto self,
-    SseSerializer serializer,
-  );
+      LibrarySeatDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_library_section_dto(
-    LibrarySectionDto self,
-    SseSerializer serializer,
-  );
+      LibrarySectionDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_library_sections_dto(
-    LibrarySectionsDto self,
-    SseSerializer serializer,
-  );
+      LibrarySectionsDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_library_sections_result_dto(
-    LibrarySectionsResultDto self,
-    SseSerializer serializer,
-  );
+      LibrarySectionsResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_library_socket_state_dto(
-    LibrarySocketStateDto self,
-    SseSerializer serializer,
-  );
+      LibrarySocketStateDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_library_socket_status_dto(
-    LibrarySocketStatusDto self,
-    SseSerializer serializer,
-  );
+      LibrarySocketStatusDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_library_sockets_dto(
-    LibrarySocketsDto self,
-    SseSerializer serializer,
-  );
+      LibrarySocketsDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_library_sockets_result_dto(
-    LibrarySocketsResultDto self,
-    SseSerializer serializer,
-  );
+      LibrarySocketsResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_library_time_window_dto(
-    LibraryTimeWindowDto self,
-    SseSerializer serializer,
-  );
+      LibraryTimeWindowDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_library_time_windows_dto(
-    LibraryTimeWindowsDto self,
-    SseSerializer serializer,
-  );
+      LibraryTimeWindowsDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_library_time_windows_result_dto(
-    LibraryTimeWindowsResultDto self,
-    SseSerializer serializer,
-  );
+      LibraryTimeWindowsResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_String(List<String> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_academic_term_dto(
-    List<AcademicTermDto> self,
-    SseSerializer serializer,
-  );
+      List<AcademicTermDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_assessment_list_item_dto(
-    List<AssessmentListItemDto> self,
-    SseSerializer serializer,
-  );
+      List<AssessmentListItemDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_assessment_person_dto(
-    List<AssessmentPersonDto> self,
-    SseSerializer serializer,
-  );
+      List<AssessmentPersonDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_assessment_question_dto(
-    List<AssessmentQuestionDto> self,
-    SseSerializer serializer,
-  );
+      List<AssessmentQuestionDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_bank_receipt_dto(
-    List<BankReceiptDto> self,
-    SseSerializer serializer,
-  );
+      List<BankReceiptDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_bank_receipt_month_dto(
-    List<BankReceiptMonthDto> self,
-    SseSerializer serializer,
-  );
+      List<BankReceiptMonthDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_campus_card_transaction_dto(
-    List<CampusCardTransactionDto> self,
-    SseSerializer serializer,
-  );
+      List<CampusCardTransactionDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_campus_web_view_entry_dto(
-    List<CampusWebViewEntryDto> self,
-    SseSerializer serializer,
-  );
+      List<CampusWebViewEntryDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_classroom_building_dto(
-    List<ClassroomBuildingDto> self,
-    SseSerializer serializer,
-  );
+      List<ClassroomBuildingDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_classroom_room_dto(
-    List<ClassroomRoomDto> self,
-    SseSerializer serializer,
-  );
+      List<ClassroomRoomDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_classroom_slot_dto(
-    List<ClassroomSlotDto> self,
-    SseSerializer serializer,
-  );
+      List<ClassroomSlotDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_course_grade_dto(
-    List<CourseGradeDto> self,
-    SseSerializer serializer,
-  );
+      List<CourseGradeDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_electricity_payment_record_dto(
-    List<ElectricityPaymentRecordDto> self,
-    SseSerializer serializer,
-  );
+      List<ElectricityPaymentRecordDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_exam_dto(List<ExamDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_graduate_income_record_dto(
-    List<GraduateIncomeRecordDto> self,
-    SseSerializer serializer,
-  );
+      List<GraduateIncomeRecordDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_invoice_record_dto(
-    List<InvoiceRecordDto> self,
-    SseSerializer serializer,
-  );
+      List<InvoiceRecordDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_laundry_building_dto(
-    List<LaundryBuildingDto> self,
-    SseSerializer serializer,
-  );
+      List<LaundryBuildingDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_laundry_building_group_dto(
-    List<LaundryBuildingGroupDto> self,
-    SseSerializer serializer,
-  );
+      List<LaundryBuildingGroupDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_laundry_machine_dto(
-    List<LaundryMachineDto> self,
-    SseSerializer serializer,
-  );
+      List<LaundryMachineDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_laundry_option_dto(
-    List<LaundryOptionDto> self,
-    SseSerializer serializer,
-  );
+      List<LaundryOptionDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_laundry_room_dto(
-    List<LaundryRoomDto> self,
-    SseSerializer serializer,
-  );
+      List<LaundryRoomDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_learn_announcement_dto(
-    List<LearnAnnouncementDto> self,
-    SseSerializer serializer,
-  );
+      List<LearnAnnouncementDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_learn_course_discussion_dto(
-    List<LearnCourseDiscussionDto> self,
-    SseSerializer serializer,
-  );
+      List<LearnCourseDiscussionDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_learn_course_dto(
-    List<LearnCourseDto> self,
-    SseSerializer serializer,
-  );
+      List<LearnCourseDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_learn_course_file_category_dto(
-    List<LearnCourseFileCategoryDto> self,
-    SseSerializer serializer,
-  );
+      List<LearnCourseFileCategoryDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_learn_course_file_dto(
-    List<LearnCourseFileDto> self,
-    SseSerializer serializer,
-  );
+      List<LearnCourseFileDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_learn_homework_attachment_dto(
-    List<LearnHomeworkAttachmentDto> self,
-    SseSerializer serializer,
-  );
+      List<LearnHomeworkAttachmentDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_learn_homework_dto(
-    List<LearnHomeworkDto> self,
-    SseSerializer serializer,
-  );
+      List<LearnHomeworkDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_library_floor_dto(
-    List<LibraryFloorDto> self,
-    SseSerializer serializer,
-  );
+      List<LibraryFloorDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_library_place_dto(
-    List<LibraryPlaceDto> self,
-    SseSerializer serializer,
-  );
+      List<LibraryPlaceDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_library_reservation_dto(
-    List<LibraryReservationDto> self,
-    SseSerializer serializer,
-  );
+      List<LibraryReservationDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_library_room_availability_dto(
-    List<LibraryRoomAvailabilityDto> self,
-    SseSerializer serializer,
-  );
+      List<LibraryRoomAvailabilityDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_library_room_dto(
-    List<LibraryRoomDto> self,
-    SseSerializer serializer,
-  );
+      List<LibraryRoomDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_library_room_kind_dto(
-    List<LibraryRoomKindDto> self,
-    SseSerializer serializer,
-  );
+      List<LibraryRoomKindDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_library_room_member_candidate_dto(
-    List<LibraryRoomMemberCandidateDto> self,
-    SseSerializer serializer,
-  );
+      List<LibraryRoomMemberCandidateDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_library_room_member_dto(
-    List<LibraryRoomMemberDto> self,
-    SseSerializer serializer,
-  );
+      List<LibraryRoomMemberDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_library_room_record_dto(
-    List<LibraryRoomRecordDto> self,
-    SseSerializer serializer,
-  );
+      List<LibraryRoomRecordDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_library_room_slot_dto(
-    List<LibraryRoomSlotDto> self,
-    SseSerializer serializer,
-  );
+      List<LibraryRoomSlotDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_library_seat_dto(
-    List<LibrarySeatDto> self,
-    SseSerializer serializer,
-  );
+      List<LibrarySeatDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_library_section_dto(
-    List<LibrarySectionDto> self,
-    SseSerializer serializer,
-  );
+      List<LibrarySectionDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_library_socket_status_dto(
-    List<LibrarySocketStatusDto> self,
-    SseSerializer serializer,
-  );
+      List<LibrarySocketStatusDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_library_time_window_dto(
-    List<LibraryTimeWindowDto> self,
-    SseSerializer serializer,
-  );
+      List<LibraryTimeWindowDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_network_profile_dto(
-    List<NetworkProfileDto> self,
-    SseSerializer serializer,
-  );
+      List<NetworkProfileDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_news_article_dto(
-    List<NewsArticleDto> self,
-    SseSerializer serializer,
-  );
+      List<NewsArticleDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_news_attachment_dto(
-    List<NewsAttachmentDto> self,
-    SseSerializer serializer,
-  );
+      List<NewsAttachmentDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_news_channel_dto(
-    List<NewsChannelDto> self,
-    SseSerializer serializer,
-  );
+      List<NewsChannelDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_news_source_dto(
-    List<NewsSourceDto> self,
-    SseSerializer serializer,
-  );
+      List<NewsSourceDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_news_subscription_dto(
-    List<NewsSubscriptionDto> self,
-    SseSerializer serializer,
-  );
+      List<NewsSubscriptionDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_overview_schedule_dto(
-    List<OverviewScheduleDto> self,
-    SseSerializer serializer,
-  );
+      List<OverviewScheduleDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_overview_todo_dto(
-    List<OverviewTodoDto> self,
-    SseSerializer serializer,
-  );
+      List<OverviewTodoDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_physical_exam_item_dto(
-    List<PhysicalExamItemDto> self,
-    SseSerializer serializer,
-  );
+      List<PhysicalExamItemDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_prim_u_32_strict(
-    Uint32List self,
-    SseSerializer serializer,
-  );
+      Uint32List self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_prim_u_64_strict(
-    Uint64List self,
-    SseSerializer serializer,
-  );
+      Uint64List self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_prim_u_8_loose(List<int> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_prim_u_8_strict(
-    Uint8List self,
-    SseSerializer serializer,
-  );
+      Uint8List self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_program_course_dto(
-    List<ProgramCourseDto> self,
-    SseSerializer serializer,
-  );
+      List<ProgramCourseDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_program_course_set_dto(
-    List<ProgramCourseSetDto> self,
-    SseSerializer serializer,
-  );
+      List<ProgramCourseSetDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_reserves_book_dto(
-    List<ReservesBookDto> self,
-    SseSerializer serializer,
-  );
+      List<ReservesBookDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_reserves_chapter_dto(
-    List<ReservesChapterDto> self,
-    SseSerializer serializer,
-  );
+      List<ReservesChapterDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_schedule_event_dto(
-    List<ScheduleEventDto> self,
-    SseSerializer serializer,
-  );
+      List<ScheduleEventDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_self_service_device_dto(
-    List<SelfServiceDeviceDto> self,
-    SseSerializer serializer,
-  );
+      List<SelfServiceDeviceDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_service_hall_phase_item_dto(
-    List<ServiceHallPhaseItemDto> self,
-    SseSerializer serializer,
-  );
+      List<ServiceHallPhaseItemDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_service_hall_phase_step_dto(
-    List<ServiceHallPhaseStepDto> self,
-    SseSerializer serializer,
-  );
+      List<ServiceHallPhaseStepDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_service_hall_service_dto(
-    List<ServiceHallServiceDto> self,
-    SseSerializer serializer,
-  );
+      List<ServiceHallServiceDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_service_hall_task_dto(
-    List<ServiceHallTaskDto> self,
-    SseSerializer serializer,
-  );
+      List<ServiceHallTaskDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_service_hall_workflow_task_dto(
-    List<ServiceHallWorkflowTaskDto> self,
-    SseSerializer serializer,
-  );
+      List<ServiceHallWorkflowTaskDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_sports_reservation_record_dto(
-    List<SportsReservationRecordDto> self,
-    SseSerializer serializer,
-  );
+      List<SportsReservationRecordDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_sports_resource_dto(
-    List<SportsResourceDto> self,
-    SseSerializer serializer,
-  );
+      List<SportsResourceDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_venue_reserve_time_range_dto(
-    List<VenueReserveTimeRangeDto> self,
-    SseSerializer serializer,
-  );
+      List<VenueReserveTimeRangeDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_login_stage_dto(LoginStageDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_network_access_method_dto(
-    NetworkAccessMethodDto self,
-    SseSerializer serializer,
-  );
+      NetworkAccessMethodDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_network_profile_dto(
-    NetworkProfileDto self,
-    SseSerializer serializer,
-  );
+      NetworkProfileDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_network_profile_fill_dto(
-    NetworkProfileFillDto self,
-    SseSerializer serializer,
-  );
+      NetworkProfileFillDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_news_article_dto(
-    NewsArticleDto self,
-    SseSerializer serializer,
-  );
+      NewsArticleDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_news_attachment_dto(
-    NewsAttachmentDto self,
-    SseSerializer serializer,
-  );
+      NewsAttachmentDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_news_catalog_coverage_dto(
-    NewsCatalogCoverageDto self,
-    SseSerializer serializer,
-  );
+      NewsCatalogCoverageDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_news_catalog_dto(
-    NewsCatalogDto self,
-    SseSerializer serializer,
-  );
+      NewsCatalogDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_news_catalog_result_dto(
-    NewsCatalogResultDto self,
-    SseSerializer serializer,
-  );
+      NewsCatalogResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_news_channel_dto(
-    NewsChannelDto self,
-    SseSerializer serializer,
-  );
+      NewsChannelDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_news_favorites_dto(
-    NewsFavoritesDto self,
-    SseSerializer serializer,
-  );
+      NewsFavoritesDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_news_favorites_result_dto(
-    NewsFavoritesResultDto self,
-    SseSerializer serializer,
-  );
+      NewsFavoritesResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_news_page_dto(NewsPageDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_news_page_result_dto(
-    NewsPageResultDto self,
-    SseSerializer serializer,
-  );
+      NewsPageResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_news_source_dto(NewsSourceDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_news_subscription_dto(
-    NewsSubscriptionDto self,
-    SseSerializer serializer,
-  );
+      NewsSubscriptionDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_news_subscriptions_dto(
-    NewsSubscriptionsDto self,
-    SseSerializer serializer,
-  );
+      NewsSubscriptionsDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_news_subscriptions_result_dto(
-    NewsSubscriptionsResultDto self,
-    SseSerializer serializer,
-  );
+      NewsSubscriptionsResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_String(String? self, SseSerializer serializer);
 
   @protected
   void
-  sse_encode_opt_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNetworkProfilePasswordHandle(
-    NetworkProfilePasswordHandle? self,
-    SseSerializer serializer,
-  );
+      sse_encode_opt_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNetworkProfilePasswordHandle(
+          NetworkProfilePasswordHandle? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_bool(bool? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_campus_card_interaction_dto(
-    CampusCardInteractionDto? self,
-    SseSerializer serializer,
-  );
+      CampusCardInteractionDto? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_dormitory_location_preference_dto(
-    DormitoryLocationPreferenceDto? self,
-    SseSerializer serializer,
-  );
+      DormitoryLocationPreferenceDto? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_f_64(double? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_grade_report_kind_dto(
-    GradeReportKindDto? self,
-    SseSerializer serializer,
-  );
+      GradeReportKindDto? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_i_64(
-    PlatformInt64? self,
-    SseSerializer serializer,
-  );
+      PlatformInt64? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_identity_login_result_dto(
-    IdentityLoginResultDto? self,
-    SseSerializer serializer,
-  );
+      IdentityLoginResultDto? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_laundry_building_preference_dto(
-    LaundryBuildingPreferenceDto? self,
-    SseSerializer serializer,
-  );
+      LaundryBuildingPreferenceDto? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_login_stage_dto(
-    LoginStageDto? self,
-    SseSerializer serializer,
-  );
+      LoginStageDto? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_overview_schedule_dto(
-    OverviewScheduleDto? self,
-    SseSerializer serializer,
-  );
+      OverviewScheduleDto? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer);
@@ -4428,105 +3599,71 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_overview_schedule_dto(
-    OverviewScheduleDto self,
-    SseSerializer serializer,
-  );
+      OverviewScheduleDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_overview_schedule_kind_dto(
-    OverviewScheduleKindDto self,
-    SseSerializer serializer,
-  );
+      OverviewScheduleKindDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_overview_section_failures_dto(
-    OverviewSectionFailuresDto self,
-    SseSerializer serializer,
-  );
+      OverviewSectionFailuresDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_overview_todo_dto(
-    OverviewTodoDto self,
-    SseSerializer serializer,
-  );
+      OverviewTodoDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_physical_exam_data_dto(
-    PhysicalExamDataDto self,
-    SseSerializer serializer,
-  );
+      PhysicalExamDataDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_physical_exam_item_dto(
-    PhysicalExamItemDto self,
-    SseSerializer serializer,
-  );
+      PhysicalExamItemDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_physical_exam_result_dto(
-    PhysicalExamResultDto self,
-    SseSerializer serializer,
-  );
+      PhysicalExamResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_portal_address_registration_dto(
-    PortalAddressRegistrationDto self,
-    SseSerializer serializer,
-  );
+      PortalAddressRegistrationDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_portal_connection_result_dto(
-    PortalConnectionResultDto self,
-    SseSerializer serializer,
-  );
+      PortalConnectionResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_portal_connection_state_dto(
-    PortalConnectionStateDto self,
-    SseSerializer serializer,
-  );
+      PortalConnectionStateDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_portal_observation_dto(
-    PortalObservationDto self,
-    SseSerializer serializer,
-  );
+      PortalObservationDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_program_completion_data_dto(
-    ProgramCompletionDataDto self,
-    SseSerializer serializer,
-  );
+      ProgramCompletionDataDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_program_completion_result_dto(
-    ProgramCompletionResultDto self,
-    SseSerializer serializer,
-  );
+      ProgramCompletionResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_program_course_dto(
-    ProgramCourseDto self,
-    SseSerializer serializer,
-  );
+      ProgramCourseDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_program_course_set_dto(
-    ProgramCourseSetDto self,
-    SseSerializer serializer,
-  );
+      ProgramCourseSetDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_read_coverage_dto(
-    ReadCoverageDto self,
-    SseSerializer serializer,
-  );
+      ReadCoverageDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_read_metadata_dto(
-    ReadMetadataDto self,
-    SseSerializer serializer,
-  );
+      ReadMetadataDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_read_policy_dto(ReadPolicyDto self, SseSerializer serializer);
@@ -4536,282 +3673,190 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_reserves_book_dto(
-    ReservesBookDto self,
-    SseSerializer serializer,
-  );
+      ReservesBookDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_reserves_chapter_dto(
-    ReservesChapterDto self,
-    SseSerializer serializer,
-  );
+      ReservesChapterDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_reserves_detail_data_dto(
-    ReservesDetailDataDto self,
-    SseSerializer serializer,
-  );
+      ReservesDetailDataDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_reserves_detail_result_dto(
-    ReservesDetailResultDto self,
-    SseSerializer serializer,
-  );
+      ReservesDetailResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_reserves_search_data_dto(
-    ReservesSearchDataDto self,
-    SseSerializer serializer,
-  );
+      ReservesSearchDataDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_reserves_search_result_dto(
-    ReservesSearchResultDto self,
-    SseSerializer serializer,
-  );
+      ReservesSearchResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_saved_learn_course_file_dto(
-    SavedLearnCourseFileDto self,
-    SseSerializer serializer,
-  );
+      SavedLearnCourseFileDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_schedule_event_dto(
-    ScheduleEventDto self,
-    SseSerializer serializer,
-  );
+      ScheduleEventDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_schedule_event_kind_dto(
-    ScheduleEventKindDto self,
-    SseSerializer serializer,
-  );
+      ScheduleEventKindDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_school_calendar_image_dto(
-    SchoolCalendarImageDto self,
-    SseSerializer serializer,
-  );
+      SchoolCalendarImageDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_school_calendar_image_result_dto(
-    SchoolCalendarImageResultDto self,
-    SseSerializer serializer,
-  );
+      SchoolCalendarImageResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_school_calendar_language_dto(
-    SchoolCalendarLanguageDto self,
-    SseSerializer serializer,
-  );
+      SchoolCalendarLanguageDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_school_calendar_semester_dto(
-    SchoolCalendarSemesterDto self,
-    SseSerializer serializer,
-  );
+      SchoolCalendarSemesterDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_sdk_error_dto(SdkErrorDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_second_factor_method_dto(
-    SecondFactorMethodDto self,
-    SseSerializer serializer,
-  );
+      SecondFactorMethodDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_self_service_account_dto(
-    SelfServiceAccountDto self,
-    SseSerializer serializer,
-  );
+      SelfServiceAccountDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_self_service_account_result_dto(
-    SelfServiceAccountResultDto self,
-    SseSerializer serializer,
-  );
+      SelfServiceAccountResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_self_service_captcha_dto(
-    SelfServiceCaptchaDto self,
-    SseSerializer serializer,
-  );
+      SelfServiceCaptchaDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_self_service_device_dto(
-    SelfServiceDeviceDto self,
-    SseSerializer serializer,
-  );
+      SelfServiceDeviceDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_self_service_devices_result_dto(
-    SelfServiceDevicesResultDto self,
-    SseSerializer serializer,
-  );
+      SelfServiceDevicesResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_self_service_login_phase_dto(
-    SelfServiceLoginPhaseDto self,
-    SseSerializer serializer,
-  );
+      SelfServiceLoginPhaseDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_self_service_login_result_dto(
-    SelfServiceLoginResultDto self,
-    SseSerializer serializer,
-  );
+      SelfServiceLoginResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_self_service_usage_dto(
-    SelfServiceUsageDto self,
-    SseSerializer serializer,
-  );
+      SelfServiceUsageDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_self_service_usage_result_dto(
-    SelfServiceUsageResultDto self,
-    SseSerializer serializer,
-  );
+      SelfServiceUsageResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_semester_schedule_dto(
-    SemesterScheduleDto self,
-    SseSerializer serializer,
-  );
+      SemesterScheduleDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_semester_schedule_result_dto(
-    SemesterScheduleResultDto self,
-    SseSerializer serializer,
-  );
+      SemesterScheduleResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_service_hall_directory_dto(
-    ServiceHallDirectoryDto self,
-    SseSerializer serializer,
-  );
+      ServiceHallDirectoryDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_service_hall_directory_result_dto(
-    ServiceHallDirectoryResultDto self,
-    SseSerializer serializer,
-  );
+      ServiceHallDirectoryResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_service_hall_pending_dto(
-    ServiceHallPendingDto self,
-    SseSerializer serializer,
-  );
+      ServiceHallPendingDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_service_hall_pending_result_dto(
-    ServiceHallPendingResultDto self,
-    SseSerializer serializer,
-  );
+      ServiceHallPendingResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_service_hall_phase_details_dto(
-    ServiceHallPhaseDetailsDto self,
-    SseSerializer serializer,
-  );
+      ServiceHallPhaseDetailsDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_service_hall_phase_details_result_dto(
-    ServiceHallPhaseDetailsResultDto self,
-    SseSerializer serializer,
-  );
+      ServiceHallPhaseDetailsResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_service_hall_phase_item_dto(
-    ServiceHallPhaseItemDto self,
-    SseSerializer serializer,
-  );
+      ServiceHallPhaseItemDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_service_hall_phase_step_dto(
-    ServiceHallPhaseStepDto self,
-    SseSerializer serializer,
-  );
+      ServiceHallPhaseStepDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_service_hall_read_policy_dto(
-    ServiceHallReadPolicyDto self,
-    SseSerializer serializer,
-  );
+      ServiceHallReadPolicyDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_service_hall_service_dto(
-    ServiceHallServiceDto self,
-    SseSerializer serializer,
-  );
+      ServiceHallServiceDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_service_hall_task_dto(
-    ServiceHallTaskDto self,
-    SseSerializer serializer,
-  );
+      ServiceHallTaskDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_service_hall_task_list_dto(
-    ServiceHallTaskListDto self,
-    SseSerializer serializer,
-  );
+      ServiceHallTaskListDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_service_hall_task_list_result_dto(
-    ServiceHallTaskListResultDto self,
-    SseSerializer serializer,
-  );
+      ServiceHallTaskListResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_service_hall_task_view_dto(
-    ServiceHallTaskViewDto self,
-    SseSerializer serializer,
-  );
+      ServiceHallTaskViewDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_service_hall_workflow_task_dto(
-    ServiceHallWorkflowTaskDto self,
-    SseSerializer serializer,
-  );
+      ServiceHallWorkflowTaskDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_sports_records_data_dto(
-    SportsRecordsDataDto self,
-    SseSerializer serializer,
-  );
+      SportsRecordsDataDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_sports_records_result_dto(
-    SportsRecordsResultDto self,
-    SseSerializer serializer,
-  );
+      SportsRecordsResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_sports_reservation_record_dto(
-    SportsReservationRecordDto self,
-    SseSerializer serializer,
-  );
+      SportsReservationRecordDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_sports_resource_dto(
-    SportsResourceDto self,
-    SseSerializer serializer,
-  );
+      SportsResourceDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_sports_resources_dto(
-    SportsResourcesDto self,
-    SseSerializer serializer,
-  );
+      SportsResourcesDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_sports_resources_result_dto(
-    SportsResourcesResultDto self,
-    SseSerializer serializer,
-  );
+      SportsResourcesResultDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_u_32(int self, SseSerializer serializer);
@@ -4830,21 +3875,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_venue_add_reserve_receipt_dto(
-    VenueAddReserveReceiptDto self,
-    SseSerializer serializer,
-  );
+      VenueAddReserveReceiptDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_venue_cancel_reserve_receipt_dto(
-    VenueCancelReserveReceiptDto self,
-    SseSerializer serializer,
-  );
+      VenueCancelReserveReceiptDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_venue_reserve_time_range_dto(
-    VenueReserveTimeRangeDto self,
-    SseSerializer serializer,
-  );
+      VenueReserveTimeRangeDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_water_user_dto(WaterUserDto self, SseSerializer serializer);
@@ -4858,14 +3897,14 @@ class RustLibWire implements BaseWire {
 
   /// Holds the symbol lookup function.
   final ffi.Pointer<T> Function<T extends ffi.NativeType>(String symbolName)
-  _lookup;
+      _lookup;
 
   /// The symbols are looked up in [dynamicLibrary].
   RustLibWire(ffi.DynamicLibrary dynamicLibrary)
-    : _lookup = dynamicLibrary.lookup;
+      : _lookup = dynamicLibrary.lookup;
 
   void
-  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+      rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
     ffi.Pointer<ffi.Void> ptr,
   ) {
     return _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
@@ -4875,14 +3914,13 @@ class RustLibWire implements BaseWire {
 
   late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandlePtr =
       _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
-        'frbgen_thukit_rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle',
-      );
+          'frbgen_thukit_rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle');
   late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle =
       _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandlePtr
           .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
 
   void
-  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
+      rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
     ffi.Pointer<ffi.Void> ptr,
   ) {
     return _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
@@ -4892,14 +3930,13 @@ class RustLibWire implements BaseWire {
 
   late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandlePtr =
       _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
-        'frbgen_thukit_rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle',
-      );
+          'frbgen_thukit_rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle');
   late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle =
       _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandlePtr
           .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
 
   void
-  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNetworkProfilePasswordHandle(
+      rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNetworkProfilePasswordHandle(
     ffi.Pointer<ffi.Void> ptr,
   ) {
     return _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNetworkProfilePasswordHandle(
@@ -4909,14 +3946,13 @@ class RustLibWire implements BaseWire {
 
   late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNetworkProfilePasswordHandlePtr =
       _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
-        'frbgen_thukit_rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNetworkProfilePasswordHandle',
-      );
+          'frbgen_thukit_rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNetworkProfilePasswordHandle');
   late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNetworkProfilePasswordHandle =
       _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNetworkProfilePasswordHandlePtr
           .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
 
   void
-  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNetworkProfilePasswordHandle(
+      rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNetworkProfilePasswordHandle(
     ffi.Pointer<ffi.Void> ptr,
   ) {
     return _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNetworkProfilePasswordHandle(
@@ -4926,14 +3962,13 @@ class RustLibWire implements BaseWire {
 
   late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNetworkProfilePasswordHandlePtr =
       _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
-        'frbgen_thukit_rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNetworkProfilePasswordHandle',
-      );
+          'frbgen_thukit_rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNetworkProfilePasswordHandle');
   late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNetworkProfilePasswordHandle =
       _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNetworkProfilePasswordHandlePtr
           .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
 
   void
-  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPreparedNetworkProfile(
+      rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPreparedNetworkProfile(
     ffi.Pointer<ffi.Void> ptr,
   ) {
     return _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPreparedNetworkProfile(
@@ -4943,14 +3978,13 @@ class RustLibWire implements BaseWire {
 
   late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPreparedNetworkProfilePtr =
       _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
-        'frbgen_thukit_rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPreparedNetworkProfile',
-      );
+          'frbgen_thukit_rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPreparedNetworkProfile');
   late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPreparedNetworkProfile =
       _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPreparedNetworkProfilePtr
           .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
 
   void
-  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPreparedNetworkProfile(
+      rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPreparedNetworkProfile(
     ffi.Pointer<ffi.Void> ptr,
   ) {
     return _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPreparedNetworkProfile(
@@ -4960,8 +3994,7 @@ class RustLibWire implements BaseWire {
 
   late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPreparedNetworkProfilePtr =
       _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
-        'frbgen_thukit_rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPreparedNetworkProfile',
-      );
+          'frbgen_thukit_rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPreparedNetworkProfile');
   late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPreparedNetworkProfile =
       _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPreparedNetworkProfilePtr
           .asFunction<void Function(ffi.Pointer<ffi.Void>)>();

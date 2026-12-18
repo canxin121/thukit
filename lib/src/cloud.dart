@@ -24,6 +24,29 @@ class CloudSharePermissions {
   final bool canUpload;
 }
 
+/// Result of downloading a Tsinghua Cloud file directly to local disk.
+class CloudFileDownload {
+  const CloudFileDownload({
+    required this.repoId,
+    required this.path,
+    required this.fileName,
+    required this.savePath,
+    required this.bytesWritten,
+    required this.generatedAt,
+    required this.source,
+    required this.status,
+  });
+
+  final String repoId;
+  final String path;
+  final String fileName;
+  final String savePath;
+  final BigInt bytesWritten;
+  final String generatedAt;
+  final String source;
+  final String status;
+}
+
 /// Tsinghua Cloud (Seafile Pro) library browsing, file management, share-link,
 /// and sync client (`cloud.tsinghua.edu.cn`).
 class CloudClient {
@@ -146,6 +169,30 @@ class CloudClient {
           authToken: _authToken,
         ),
       );
+
+  /// Downloads a file from Tsinghua Cloud directly to [savePath] on local disk.
+  Future<CloudFileDownload> downloadFile({
+    required String repoId,
+    required String path,
+    required String savePath,
+  }) =>
+      _sdkCall(() async {
+        final dto = await _handle.cloudDownloadFile(
+          repoId: repoId,
+          path: path,
+          savePath: savePath,
+        );
+        return CloudFileDownload(
+          repoId: dto.repoId,
+          path: dto.path,
+          fileName: dto.fileName,
+          savePath: dto.savePath,
+          bytesWritten: dto.bytesWritten,
+          generatedAt: dto.generatedAt,
+          source: dto.source,
+          status: dto.status,
+        );
+      });
 
   /// Lists share links, optionally filtered by [repoId] and [path].
   Future<List<Map<String, dynamic>>> shareLinks({

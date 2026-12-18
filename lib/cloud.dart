@@ -3,4 +3,9 @@
 library;
 
 export 'thukit.dart'
-    show CloudAuthMode, CloudClient, CloudSharePermissions, ThuKitClient;
+    show
+        CloudAuthMode,
+        CloudClient,
+        CloudFileDownload,
+        CloudSharePermissions,
+        ThuKitClient;

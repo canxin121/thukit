@@ -702,12 +702,36 @@ impl DiscoverLibAdapter {
         Ok(token)
     }
 
-    /// Executes the live SAML2 HTTP-POST SSO flow on `discover.lib.tsinghua.edu.cn`:
+    /// Executes the live SAML2 HTTP-POST SSO flow on `discover.lib.tsinghua.edu.cn`
+    /// using the runtime's single shared [`IdentityExecutionClient`] and device
+    /// `fingerprint` whenever `idp.tsinghua.edu.cn` redirects to `id.tsinghua.edu.cn`:
     /// `/samlsp/redirectLogin?service=.../transition?targetUrl=...` -> `/samlsp/user.html`
-    /// (`SAMLRequest` POST) -> `idp.tsinghua.edu.cn` (Shibboleth LS probe + `id.tsinghua.edu.cn`
+    /// (`SAMLRequest` POST) -> `idp.tsinghua.edu.cn` (Shibboleth LS probe + shared-broker
     /// `checkSingle` if needed + `SAMLResponse` POST to `/samlsp/saml/SSO`) ->
     /// `/transition?ticket=...` -> `GET /tsinghuasearch/primo/samlTicket?ticket=...`.
+    pub async fn authenticate_via_saml_with_identity(
+        &self,
+        identity: &crate::identity_execution::IdentityExecutionClient,
+        fingerprint: &str,
+    ) -> Result<String, DiscoverLibError> {
+        self.authenticate_via_saml_inner(Some((identity, fingerprint)))
+            .await
+    }
+
+    /// Executes the SAML2 HTTP-POST SSO flow without an attached identity broker.
+    ///
+    /// If the flow redirects to `id.tsinghua.edu.cn`, this method fails closed
+    /// with [`DiscoverLibError::SessionExpired`] instead of constructing an
+    /// ad-hoc `IdentityClient` or submitting a fingerprint-less `checkSingle`.
+    /// Callers owning a `CampusRuntime` must use [`Self::authenticate_via_saml_with_identity`].
     pub async fn authenticate_via_saml(&self) -> Result<String, DiscoverLibError> {
+        self.authenticate_via_saml_inner(None).await
+    }
+
+    async fn authenticate_via_saml_inner(
+        &self,
+        sso: Option<(&crate::identity_execution::IdentityExecutionClient, &str)>,
+    ) -> Result<String, DiscoverLibError> {
         let target_url = self.endpoint("/tsinghua/")?;
         let mut transition_url = self.endpoint("/transition")?;
         transition_url
@@ -720,6 +744,7 @@ impl DiscoverLibAdapter {
 
         let mut pending_post: Option<Vec<(String, String)>> = None;
         let mut submitted_check_single = false;
+        let mut visited_get_urls = std::collections::HashSet::<String>::new();
 
         for _hop in 0..20 {
             if let Some(token) = self.try_resolve_jwt_from_url(&current_url).await? {
@@ -727,6 +752,9 @@ impl DiscoverLibAdapter {
             }
 
             let sent_post = pending_post.take();
+            if sent_post.is_none() && !visited_get_urls.insert(current_url.as_str().to_owned()) {
+                break;
+            }
             let req = if let Some(ref form_pairs) = sent_post {
                 self.transport
                     .client()
@@ -797,75 +825,42 @@ impl DiscoverLibAdapter {
                 break;
             }
 
-            if resp_url
-                .host_str()
-                .is_some_and(|h| h.eq_ignore_ascii_case("id.tsinghua.edu.cn"))
-            {
-                let id_origin = format!(
-                    "{}://{}",
-                    resp_url.scheme(),
-                    resp_url.host_str().unwrap_or("id.tsinghua.edu.cn")
-                );
-                if let Ok(identity_client) =
-                    crate::identity_client::IdentityClientConfig::new(
-                        &id_origin,
-                        crate::identity::IdentityLoginProfile::new(
-                            "ALL_ZHJW",
-                            "/do/off/ui/auth/login/form/{appId}/0",
-                            crate::identity::LoginFormProfile::new(
-                                "/do/off/ui/auth/login/check",
-                                crate::identity::FormEncoding::UrlEncoded,
-                                crate::identity::LoginFormFields::common(),
-                            ),
-                            crate::identity::SecondAuthProfile::new(
-                                "/b/doubleAuth/login",
-                                "type",
-                                "action",
-                                Vec::new(),
-                                crate::identity::SecondAuthActions::new(None, None, None, None),
-                            ),
-                        ),
-                    )
-                    .and_then(crate::identity_client::IdentityClient::new)
-                {
+            if let Some((identity, fingerprint)) = sso {
+                let identity_client = identity.client();
+                if resp_url.origin() == identity_client.config().base_url.origin() {
                     let idp_origin = Url::parse("https://idp.tsinghua.edu.cn").ok();
                     if !submitted_check_single {
-                        if let Some(action) =
-                            identity_client.service_check_single_action(&resp_url, &body)
+                        match crate::api::runtime::continue_shared_sso_check_single(
+                            identity,
+                            status,
+                            resp_url.clone(),
+                            body.clone(),
+                            fingerprint,
+                        )
+                        .await
                         {
-                            submitted_check_single = true;
-                            if let Ok(single_client) = identity_client.with_login_submit_url(&action)
-                            {
-                                let execution =
-                                    crate::identity_execution::IdentityExecutionClient::with_transport(
-                                        single_client,
-                                        self.transport.clone(),
-                                    );
-                                let input = crate::identity_client::LoginFormInput::new(
-                                    "",
-                                    crate::identity_client::PasswordInput::precomputed_wire(""),
-                                )
-                                .with_generated_fingerprint("");
-                                if let Ok(post_resp) =
-                                    execution.submit_check_single_multipart(input).await
-                                {
-                                    let next = post_resp.redirect_location.clone().or_else(|| {
-                                        idp_origin.as_ref().and_then(|idp| {
-                                            identity_client.first_static_redirect_url_for_origin(
-                                                &post_resp.final_url,
-                                                post_resp.body(),
-                                                idp,
-                                            )
-                                        })
-                                    });
-                                    if let Some(next_url) = next {
-                                        if saml_hop_allowed(&self.base_url, &next_url) {
-                                            current_url = next_url;
-                                            continue;
-                                        }
+                            Ok(Some(post_resp)) => {
+                                submitted_check_single = true;
+                                let next = post_resp.redirect_location.clone().or_else(|| {
+                                    idp_origin.as_ref().and_then(|idp| {
+                                        identity_client.first_static_redirect_url_for_origin(
+                                            &post_resp.final_url,
+                                            post_resp.body(),
+                                            idp,
+                                        )
+                                    })
+                                });
+                                if let Some(next_url) = next {
+                                    if saml_hop_allowed(&self.base_url, &next_url) {
+                                        current_url = next_url;
+                                        continue;
                                     }
                                 }
                             }
+                            Err(_) => {
+                                submitted_check_single = true;
+                            }
+                            Ok(None) => {}
                         }
                     }
                     if let Some(idp) = idp_origin.as_ref() {
@@ -879,6 +874,13 @@ impl DiscoverLibAdapter {
                         }
                     }
                 }
+            } else if resp_url
+                .host_str()
+                .is_some_and(|h| h.eq_ignore_ascii_case("id.tsinghua.edu.cn"))
+            {
+                // Fail closed: never construct an ad-hoc IdentityClient or submit a
+                // fingerprint-less checkSingle without the runtime's shared SSO broker.
+                break;
             }
 
             if let Some(html_next) =
@@ -2602,5 +2604,53 @@ mod tests {
         let failed_body =
             r#"{"code":200,"msg":"ok","data":{"returnflag":false,"message":"invalid ticket"}}"#;
         assert!(parse_user_auth_jwt(failed_body).unwrap_err().is_session_expired());
+    }
+
+    #[tokio::test]
+    async fn saml_auth_breaks_redirect_cycles_immediately() {
+        use std::sync::{
+            Arc,
+            atomic::{AtomicUsize, Ordering},
+        };
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let hits = Arc::new(AtomicUsize::new(0));
+        let hits_server = hits.clone();
+        let server = tokio::spawn(async move {
+            for _ in 0..10 {
+                let Ok((mut stream, _)) = listener.accept().await else {
+                    break;
+                };
+                let mut buf = [0u8; 1024];
+                let n = stream.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                hits_server.fetch_add(1, Ordering::SeqCst);
+                let next_path = if req.contains("GET /step-b") {
+                    "/samlsp/login"
+                } else {
+                    "/step-b"
+                };
+                let resp = format!(
+                    "HTTP/1.1 302 Found\r\nLocation: http://{addr}{next_path}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                );
+                let _ = stream.write_all(resp.as_bytes()).await;
+            }
+        });
+
+        let transport = CampusHttpTransport::new("thukit-test").unwrap();
+        let adapter =
+            DiscoverLibAdapter::with_transport(transport, &format!("http://{addr}")).unwrap();
+        let err = adapter.authenticate_via_saml().await.unwrap_err();
+        assert!(err.is_session_expired());
+        // Initial `/samlsp/login?service=...` -> `/step-b` -> `/samlsp/login` -> `/step-b` (cycle stopped!).
+        assert!(
+            hits.load(Ordering::SeqCst) <= 3,
+            "expected redirect cycle to stop in <=3 hops, got {}",
+            hits.load(Ordering::SeqCst)
+        );
+        server.abort();
     }
 }
