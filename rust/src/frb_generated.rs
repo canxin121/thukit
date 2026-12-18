@@ -22593,9 +22593,11 @@ impl SseDecode for crate::sdk_api::AuthStatusDto {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_identity = <crate::sdk_api::AccountStatusDto>::sse_decode(deserializer);
         let mut var_selfService = <crate::sdk_api::AccountStatusDto>::sse_decode(deserializer);
+        let mut var_trustedDeviceStatus = <Option<String>>::sse_decode(deserializer);
         return crate::sdk_api::AuthStatusDto {
             identity: var_identity,
             self_service: var_selfService,
+            trusted_device_status: var_trustedDeviceStatus,
         };
     }
 }
@@ -27826,6 +27828,7 @@ impl flutter_rust_bridge::IntoDart for crate::sdk_api::AuthStatusDto {
         [
             self.identity.into_into_dart().into_dart(),
             self.self_service.into_into_dart().into_dart(),
+            self.trusted_device_status.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -32900,6 +32903,7 @@ impl SseEncode for crate::sdk_api::AuthStatusDto {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <crate::sdk_api::AccountStatusDto>::sse_encode(self.identity, serializer);
         <crate::sdk_api::AccountStatusDto>::sse_encode(self.self_service, serializer);
+        <Option<String>>::sse_encode(self.trusted_device_status, serializer);
     }
 }
 

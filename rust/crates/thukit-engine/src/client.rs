@@ -744,12 +744,7 @@ impl Client {
                 request.remember_credentials,
             )
             .await
-            .map_err(|_| {
-                Error::new(
-                    Service::Auth(AuthDomain::Identity),
-                    ErrorCode::OutcomeUnconfirmed,
-                )
-            })?;
+            .map_err(|msg| identity_runtime_error(&msg, ErrorCode::OutcomeUnconfirmed))?;
         outcome_from_status(&self.runtime, status)
     }
 
@@ -786,12 +781,7 @@ impl Client {
             .runtime
             .complete_second_factor(method.as_str().to_owned(), verification_code)
             .await
-            .map_err(|_| {
-                Error::new(
-                    Service::Auth(AuthDomain::Identity),
-                    ErrorCode::OutcomeUnconfirmed,
-                )
-            })?;
+            .map_err(|msg| identity_runtime_error(&msg, ErrorCode::OutcomeUnconfirmed))?;
         outcome_from_status(&self.runtime, status)
     }
 
@@ -1036,6 +1026,10 @@ impl Client {
     /// Direct runtime access for the `ffi-compat` bridge (`ClientHandle`).
     #[cfg(feature = "ffi-compat")]
     #[doc(hidden)]
+    pub fn runtime(&self) -> &CampusRuntime {
+        &self.runtime
+    }
+
     pub fn runtime_mut(&mut self) -> &mut CampusRuntime {
         &mut self.runtime
     }
@@ -5892,6 +5886,17 @@ fn portal_observation(value: TunetNetworkStatusDto) -> Result<PortalObservation,
         _ => return Err(Error::new(Service::Network, ErrorCode::InvalidResponse)),
     };
     Ok(PortalObservation::verified(registration, Utc::now()))
+}
+
+fn identity_runtime_error(msg: &str, default_code: ErrorCode) -> Error {
+    let code = if msg.starts_with("trusted_device_limit_reached") {
+        ErrorCode::TrustedDeviceLimitReached
+    } else if msg.starts_with("trusted_device_registration_failed") {
+        ErrorCode::TrustedDeviceRegistrationFailed
+    } else {
+        default_code
+    };
+    Error::new(Service::Auth(AuthDomain::Identity), code)
 }
 
 fn outcome_from_status(

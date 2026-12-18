@@ -2123,14 +2123,17 @@ class AssessmentQuestionDto {
 class AuthStatusDto {
   final AccountStatusDto identity;
   final AccountStatusDto selfService;
+  final String? trustedDeviceStatus;
 
   const AuthStatusDto({
     required this.identity,
     required this.selfService,
+    this.trustedDeviceStatus,
   });
 
   @override
-  int get hashCode => identity.hashCode ^ selfService.hashCode;
+  int get hashCode =>
+      identity.hashCode ^ selfService.hashCode ^ trustedDeviceStatus.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -2138,7 +2141,8 @@ class AuthStatusDto {
       other is AuthStatusDto &&
           runtimeType == other.runtimeType &&
           identity == other.identity &&
-          selfService == other.selfService;
+          selfService == other.selfService &&
+          trustedDeviceStatus == other.trustedDeviceStatus;
 }
 
 /// Which payroll ledger a read addresses.

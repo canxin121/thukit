@@ -122,6 +122,10 @@ pub enum ErrorCode {
     InteractionRequired,
     /// The service explicitly rejected credentials or a submitted challenge.
     AuthenticationRejected,
+    /// Trusted-device registration failed because the account has reached its trusted device limit.
+    TrustedDeviceLimitReached,
+    /// Trusted-device registration failed for a non-limit reason and login was blocked to avoid a 2FA loop.
+    TrustedDeviceRegistrationFailed,
     /// The response belongs to a different account or selection context.
     ContextMismatch,
     /// Another one-shot authentication or mutation interaction is in progress.
@@ -179,6 +183,8 @@ impl ErrorCode {
             Self::SessionExpired => "session_expired",
             Self::InteractionRequired => "interaction_required",
             Self::AuthenticationRejected => "authentication_rejected",
+            Self::TrustedDeviceLimitReached => "trusted_device_limit_reached",
+            Self::TrustedDeviceRegistrationFailed => "trusted_device_registration_failed",
             Self::ContextMismatch => "context_mismatch",
             Self::InteractionInProgress => "interaction_in_progress",
             Self::NetworkUnavailable => "network_unavailable",

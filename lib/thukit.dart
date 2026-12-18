@@ -1043,9 +1043,14 @@ class AccountStatus {
 
 /// The separate unified Identity and SelfService account states.
 class AuthStatus {
-  const AuthStatus({required this.identity, required this.selfService});
+  const AuthStatus({
+    required this.identity,
+    required this.selfService,
+    this.trustedDeviceStatus,
+  });
   final AccountStatus identity;
   final AccountStatus selfService;
+  final String? trustedDeviceStatus;
 }
 
 /// Result of an Identity login or one explicit second-factor step.
@@ -1140,6 +1145,7 @@ AuthStatus _authStatus(native.AuthStatusDto value) => AuthStatus(
         _accountState(value.selfService.state),
         username: value.selfService.username,
       ),
+      trustedDeviceStatus: value.trustedDeviceStatus,
     );
 
 SelfServiceLoginPhase _selfServiceLoginPhase(

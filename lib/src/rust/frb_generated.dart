@@ -13853,11 +13853,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   AuthStatusDto dco_decode_auth_status_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 2)
-      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
     return AuthStatusDto(
       identity: dco_decode_account_status_dto(arr[0]),
       selfService: dco_decode_account_status_dto(arr[1]),
+      trustedDeviceStatus: dco_decode_opt_String(arr[2]),
     );
   }
 
@@ -17746,7 +17747,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_identity = sse_decode_account_status_dto(deserializer);
     var var_selfService = sse_decode_account_status_dto(deserializer);
-    return AuthStatusDto(identity: var_identity, selfService: var_selfService);
+    var var_trustedDeviceStatus = sse_decode_opt_String(deserializer);
+    return AuthStatusDto(
+        identity: var_identity,
+        selfService: var_selfService,
+        trustedDeviceStatus: var_trustedDeviceStatus);
   }
 
   @protected
@@ -21971,6 +21976,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_account_status_dto(self.identity, serializer);
     sse_encode_account_status_dto(self.selfService, serializer);
+    sse_encode_opt_String(self.trustedDeviceStatus, serializer);
   }
 
   @protected

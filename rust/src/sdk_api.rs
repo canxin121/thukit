@@ -123,6 +123,7 @@ impl fmt::Debug for AccountStatusDto {
 pub struct AuthStatusDto {
     pub identity: AccountStatusDto,
     pub self_service: AccountStatusDto,
+    pub trusted_device_status: Option<String>,
 }
 
 /// A stable, credential-free error crossing the Flutter bridge.
@@ -5474,7 +5475,10 @@ impl ClientHandle {
 
     /// Returns the two independent Auth slots owned by this Client.
     pub fn auth_status(&mut self) -> AuthStatusDto {
-        map_auth_status(self.inner.auth().status())
+        map_auth_status(
+            self.inner.auth().status(),
+            self.inner.runtime().status().trusted_device_status,
+        )
     }
 
     /// Reads a validated, account-bound campus day. CacheOnly performs no
@@ -5538,7 +5542,10 @@ impl ClientHandle {
             .identity()
             .revalidate_restored_session()
             .await?;
-        Ok(map_auth_status(status))
+        Ok(map_auth_status(
+            status,
+            self.inner.runtime().status().trusted_device_status,
+        ))
     }
 
     /// Reads online service-hall pending tasks through this Client's shared
@@ -7023,12 +7030,11 @@ impl ClientHandle {
     /// account is retained as expired because it shares Identity's route.
     pub fn logout_identity(&mut self) -> Result<AuthStatusDto, SdkErrorDto> {
         self.invalidate_auth_bound_references();
-        self.inner
-            .auth()
-            .identity()
-            .logout()
-            .map(map_auth_status)
-            .map_err(Into::into)
+        let status = self.inner.auth().identity().logout()?;
+        Ok(map_auth_status(
+            status,
+            self.inner.runtime().status().trusted_device_status,
+        ))
     }
 
     /// Starts the independent SelfService captcha flow.
@@ -7118,7 +7124,10 @@ impl ClientHandle {
             }
         );
         Ok(SelfServiceLoginResultDto {
-            status: map_auth_status(self.inner.auth().status()),
+            status: map_auth_status(
+                self.inner.auth().status(),
+                self.inner.runtime().status().trusted_device_status,
+            ),
             requires_interaction: matches!(outcome, SelfServiceLoginOutcome::NeedsInteraction),
             credentials_saved,
         })
@@ -7138,18 +7147,19 @@ impl ClientHandle {
     /// Logs out SelfService without changing Identity or local network data.
     pub fn logout_self_service(&mut self) -> AuthStatusDto {
         self.invalidate_auth_bound_references();
-        map_auth_status(self.inner.auth().self_service().logout())
+        let status = self.inner.auth().self_service().logout();
+        map_auth_status(status, self.inner.runtime().status().trusted_device_status)
     }
 
     /// Explicitly logs out both account domains. Local connection profiles
     /// are not affected.
     pub fn logout_all(&mut self) -> Result<AuthStatusDto, SdkErrorDto> {
         self.invalidate_auth_bound_references();
-        self.inner
-            .auth()
-            .logout_all()
-            .map(map_auth_status)
-            .map_err(Into::into)
+        let status = self.inner.auth().logout_all()?;
+        Ok(map_auth_status(
+            status,
+            self.inner.runtime().status().trusted_device_status,
+        ))
     }
 
     /// Lists this Client's local network profiles without revealing secrets.
@@ -10590,7 +10600,10 @@ impl ClientHandle {
             .identity()
             .establish_service_session(normalized)
             .await?;
-        Ok(map_auth_status(status))
+        Ok(map_auth_status(
+            status,
+            self.inner.runtime().status().trusted_device_status,
+        ))
     }
 
     /// Cancels a pending service-level second-factor challenge without
@@ -10901,7 +10914,11 @@ fn second_factor_method_wire(method: SecondFactorMethodDto) -> &'static str {
 }
 
 fn runtime_string_error(service: &str, message: &str) -> SdkErrorDto {
-    let code = if message.contains("二次认证") {
+    let code = if message.starts_with("trusted_device_limit_reached") {
+        "trusted_device_limit_reached"
+    } else if message.starts_with("trusted_device_registration_failed") {
+        "trusted_device_registration_failed"
+    } else if message.contains("二次认证") {
         "interaction_required"
     } else if message.contains("未登录")
         || message.contains("请先登录")
@@ -11259,10 +11276,14 @@ fn map_account_status(value: &AccountAuthStatus) -> AccountStatusDto {
     }
 }
 
-fn map_auth_status(value: AuthStatus) -> AuthStatusDto {
+fn map_auth_status(
+    value: AuthStatus,
+    trusted_device_status: Option<String>,
+) -> AuthStatusDto {
     AuthStatusDto {
         identity: map_account_status(value.identity()),
         self_service: map_account_status(value.self_service()),
+        trusted_device_status,
     }
 }
 
@@ -11285,8 +11306,9 @@ fn map_identity_outcome(
         ),
         _ => (true, vec!["unknown".to_owned()], None),
     };
+    let trusted_device_status = client.runtime().status().trusted_device_status;
     IdentityLoginResultDto {
-        status: map_auth_status(client.auth().status()),
+        status: map_auth_status(client.auth().status(), trusted_device_status),
         requires_interaction,
         methods,
         masked_phone,

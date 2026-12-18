@@ -4395,6 +4395,12 @@ fn thos_compat_error(error: crate::error::Error) -> String {
             "请先完成当前身份验证后读取网上服务大厅待办"
         }
         crate::error::ErrorCode::AuthenticationRejected => "当前认证信息未被服务接受，请重新登录",
+        crate::error::ErrorCode::TrustedDeviceLimitReached => {
+            "trusted_device_limit_reached: 受信任设备数量已达上限，无法记住此设备"
+        }
+        crate::error::ErrorCode::TrustedDeviceRegistrationFailed => {
+            "trusted_device_registration_failed: 记住受信任设备失败，已阻止登录以避免反复二次认证"
+        }
         crate::error::ErrorCode::InteractionInProgress => {
             "当前认证交互尚未完成，请稍后读取网上服务大厅待办"
         }
@@ -5707,11 +5713,11 @@ impl CampusRuntime {
                 && !waiting_for_service
                 && (self.service_session_is_proven(ServiceId::Learn)
                     || self.service_session_is_proven(ServiceId::Registrar)),
-            trusted_device_status: self
-                .identity
-                .trusted_device_registration_status()
-                .map(|status| trusted_device_status_name(status).to_owned())
-                .or_else(|| self.trusted_device_status.clone()),
+            trusted_device_status: self.trusted_device_status.clone().or_else(|| {
+                self.identity
+                    .trusted_device_registration_status()
+                    .map(|status| trusted_device_status_name(status).to_owned())
+            }),
             automatic_recovery_enabled,
             error: self
                 .recovery
@@ -6589,6 +6595,9 @@ impl CampusRuntime {
                         self.finish_authenticated(result).await
                     };
                     if let Err(error) = finish {
+                        if is_trusted_device_blocking_error(&error) {
+                            return Err(error);
+                        }
                         // Identity authentication is already proven at this point.
                         // Keep that session available when an optional downstream
                         // handoff is unavailable so the UI can show an authenticated
@@ -6905,15 +6914,19 @@ impl CampusRuntime {
             }
         };
         let target = service_second_factor_retry_target(pending.target);
-        if let Some(trusted_device) = completed.trusted_device.as_ref() {
-            self.trusted_device_status =
-                Some(trusted_device_status_name(trusted_device.status).to_owned());
-            if let Some(fp3) = trusted_device
-                .fingerprint3()
-                .filter(|value| !value.trim().is_empty())
-            {
-                self.trusted_device_fingerprint3 = Some(fp3.to_owned());
-            }
+        if let Err(failed_status) =
+            self.ensure_trusted_device_saved(completed.trusted_device.as_ref())
+        {
+            self.release_completed_interaction();
+            return Err(self.reject_untrusted_login(failed_status, false));
+        }
+        if let Some(fp3) = completed
+            .trusted_device
+            .as_ref()
+            .and_then(|value| value.fingerprint3())
+            .filter(|value| !value.trim().is_empty())
+        {
+            self.trusted_device_fingerprint3 = Some(fp3.to_owned());
         }
         self.service_second_factor = None;
         self.clear_service_second_factor_blocks();
@@ -7070,6 +7083,10 @@ impl CampusRuntime {
                 self.finish_authenticated(result).await
             };
             if let Err(error) = finish {
+                if is_trusted_device_blocking_error(&error) {
+                    self.release_completed_interaction();
+                    return Err(error);
+                }
                 // The second factor completed the identity session.  A later Learn
                 // or Registrar failure must not turn that verified login into a
                 // signed-out state.
@@ -16803,9 +16820,50 @@ impl CampusRuntime {
         }
     }
 
+    fn ensure_trusted_device_saved(
+        &mut self,
+        trusted_device: Option<&crate::identity_session::TrustedDeviceResult>,
+    ) -> Result<(), TrustedDeviceStatus> {
+        if let Some(td) = trusted_device {
+            self.trusted_device_status = Some(trusted_device_status_name(td.status).to_owned());
+            if self.trust_device_requested && td.status != TrustedDeviceStatus::Saved {
+                return Err(td.status);
+            }
+        }
+        Ok(())
+    }
+
+    fn reject_untrusted_login(
+        &mut self,
+        failed_status: TrustedDeviceStatus,
+        rollback_primary_session: bool,
+    ) -> String {
+        let msg = match failed_status {
+            TrustedDeviceStatus::LimitReached => {
+                "trusted_device_limit_reached: 受信任设备数量已达上限，无法记住此设备".to_owned()
+            }
+            _ => {
+                "trusted_device_registration_failed: 记住受信任设备失败，已阻止登录以避免反复二次认证"
+                    .to_owned()
+            }
+        };
+        if rollback_primary_session {
+            self.reset_sessions();
+        }
+        self.trusted_device_status = Some(trusted_device_status_name(failed_status).to_owned());
+        self.last_error = Some(msg.clone());
+        msg
+    }
+
     async fn finish_authenticated(&mut self, result: IdentitySessionResult) -> Result<(), String> {
         let outcome = self.finish_authenticated_inner(result).await;
-        self.advance_login_services().await;
+        if outcome
+            .as_ref()
+            .err()
+            .is_none_or(|error| !is_trusted_device_blocking_error(error))
+        {
+            self.advance_login_services().await;
+        }
         // The primary password is needed only while completing this explicit
         // authentication boundary. In standalone verifier mode (`!persist_sessions`),
         // the short-lived process has no private credential vault and must still
@@ -16844,10 +16902,11 @@ impl CampusRuntime {
             // replayed merely because the primary recovery succeeded.
             self.finish_primary_recovery_cycle();
             self.apply_reference_academic_stage(&user);
-            self.trusted_device_status = result
-                .trusted_device
-                .as_ref()
-                .map(|value| trusted_device_status_name(value.status).to_owned());
+            if let Err(failed_status) =
+                self.ensure_trusted_device_saved(result.trusted_device.as_ref())
+            {
+                return Err(self.reject_untrusted_login(failed_status, true));
+            }
             if let Some(fp3) = result
                 .trusted_device
                 .as_ref()
@@ -16889,10 +16948,10 @@ impl CampusRuntime {
             .ok_or_else(|| self.record_error("登录状态缺少用户信息"))?;
         self.apply_reference_academic_stage(&user);
 
-        self.trusted_device_status = result
-            .trusted_device
-            .as_ref()
-            .map(|value| trusted_device_status_name(value.status).to_owned());
+        if let Err(failed_status) = self.ensure_trusted_device_saved(result.trusted_device.as_ref())
+        {
+            return Err(self.reject_untrusted_login(failed_status, true));
+        }
         if let Some(fp3) = result
             .trusted_device
             .as_ref()
@@ -26454,6 +26513,11 @@ fn second_factor_method_name(method: &SecondFactorMethod) -> &'static str {
     }
 }
 
+fn is_trusted_device_blocking_error(error: &str) -> bool {
+    error.starts_with("trusted_device_limit_reached")
+        || error.starts_with("trusted_device_registration_failed")
+}
+
 fn trusted_device_status_name(status: TrustedDeviceStatus) -> &'static str {
     match status {
         TrustedDeviceStatus::Saved => "saved",
@@ -33459,4 +33523,414 @@ mod semester_schedule_cache_sync_tests {
 
         let _ = fs::remove_dir_all(&base);
     }
+    async fn run_primary_second_factor_trusted_device_failure_case(
+        save_finger_body: &'static str,
+        expected_error_prefix: &'static str,
+        expected_trusted_status: &'static str,
+    ) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let base = std::env::temp_dir().join(format!("thukit-td-primary-{}", Uuid::new_v4()));
+        let data_dir = base.join("data");
+        let cache_dir = base.join("cache");
+        let cache_file = cache_dir.join("overview.json");
+
+        let id_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let id_addr = id_listener.local_addr().unwrap();
+
+        let id_server = tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = id_listener.accept().await else {
+                    break;
+                };
+                let mut raw = Vec::new();
+                let mut chunk = [0u8; 4096];
+                let mut content_length: Option<usize> = None;
+                let mut header_end: Option<usize> = None;
+                loop {
+                    let n = socket.read(&mut chunk).await.unwrap_or(0);
+                    if n == 0 {
+                        break;
+                    }
+                    raw.extend_from_slice(&chunk[..n]);
+                    if header_end.is_none() {
+                        if let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+                            let end = pos + 4;
+                            header_end = Some(end);
+                            let headers = String::from_utf8_lossy(&raw[..end]);
+                            content_length = headers.lines().find_map(|line| {
+                                let (name, value) = line.split_once(':')?;
+                                name.eq_ignore_ascii_case("content-length")
+                                    .then(|| value.trim().parse::<usize>().ok())
+                                    .flatten()
+                            });
+                        }
+                    }
+                    if let Some(end) = header_end {
+                        let expected = end + content_length.unwrap_or(0);
+                        if raw.len() >= expected {
+                            break;
+                        }
+                    }
+                }
+                let req = String::from_utf8_lossy(&raw);
+                let first_line = req.lines().next().unwrap_or_default();
+                let path = first_line.split_whitespace().nth(1).unwrap_or_default();
+                let resp = if path.starts_with("/do/off/ui/auth/login/form/") {
+                    let body = r#"<html><body><form action="/do/off/ui/auth/login/check" method="post"><input name="i_user"><input name="i_pass"><input type="hidden" name="sm2publicKey" value=""></form></body></html>"#;
+                    format!(
+                        "HTTP/1.1 200 OK
+Content-Type: text/html
+Set-Cookie: JSESSIONID=form-sess; Path=/
+Content-Length: {}
+Connection: close
+
+{}",
+                        body.len(),
+                        body
+                    )
+                } else if path.starts_with("/do/off/ui/auth/login/check") {
+                    let body = r#"<html><body><script>var url = "/b/doubleAuth/login";</script><input id="doubleAuth" value="1"></body></html>"#;
+                    format!(
+                        "HTTP/1.1 200 OK
+Content-Type: text/html
+Set-Cookie: DOUBLE_AUTH=1; Path=/
+Content-Length: {}
+Connection: close
+
+{}",
+                        body.len(),
+                        body
+                    )
+                } else if path.starts_with("/b/doubleAuth/login") && req.contains("FIND_APPROACHES")
+                {
+                    let body = r#"{"result":"success","object":{"phone":"138****0000","hasMobile":true,"mobile":true}}"#;
+                    format!(
+                        "HTTP/1.1 200 OK
+Content-Type: application/json
+Content-Length: {}
+Connection: close
+
+{}",
+                        body.len(),
+                        body
+                    )
+                } else if path.starts_with("/b/doubleAuth/login") {
+                    let body = format!(
+                        r#"{{"result":"success","object":{{"flow":"VERIFIED","redirectUrl":"http://{id_addr}/do/off/ui/auth/login/redirect2Jsp"}}}}"#
+                    );
+                    format!(
+                        "HTTP/1.1 200 OK
+Content-Type: application/json
+Set-Cookie: POST_2FA_ID=verified-cookie; Path=/
+Content-Length: {}
+Connection: close
+
+{}",
+                        body.len(),
+                        body
+                    )
+                } else if path.starts_with("/b/doubleAuth/personal/saveFinger") {
+                    format!(
+                        "HTTP/1.1 200 OK
+Content-Type: application/json
+Content-Length: {}
+Connection: close
+
+{}",
+                        save_finger_body.len(),
+                        save_finger_body
+                    )
+                } else if path.starts_with("/do/off/ui/auth/login/redirect2Jsp") {
+                    let body = r#"<html><body><a href="https://learn.tsinghua.edu.cn/b/j_spring_security_thauth_roaming_entry?ticket=ST-PRIMARY-999">go</a></body></html>"#;
+                    format!(
+                        "HTTP/1.1 200 OK
+Content-Type: text/html
+Content-Length: {}
+Connection: close
+
+{}",
+                        body.len(),
+                        body
+                    )
+                } else {
+                    "HTTP/1.1 404 Not Found
+Content-Length: 0
+Connection: close
+
+"
+                        .to_owned()
+                };
+                let _ = socket.write_all(resp.as_bytes()).await;
+                let _ = socket.shutdown().await;
+            }
+        });
+
+        let mut runtime = create_sdk_runtime_with_identity_persistence(
+            &cache_file,
+            data_dir.clone(),
+            cache_dir.clone(),
+            None,
+        )
+        .unwrap();
+        let second_auth = SecondAuthProfile::new(
+            "/b/doubleAuth/login",
+            "type",
+            "action",
+            vec![
+                SecondAuthMethod::Wechat,
+                SecondAuthMethod::Sms,
+                SecondAuthMethod::Mobile,
+                SecondAuthMethod::Totp,
+            ],
+            SecondAuthActions::new(
+                Some(SecondAuthAction::FindApproaches),
+                Some(SecondAuthAction::SendCode),
+                Some(SecondAuthAction::VerifyCode),
+                Some(SecondAuthAction::VerifyTotpCode),
+            ),
+        );
+        let profile = IdentityLoginProfile::new(
+            PORTAL_ID_APP_ID,
+            "/do/off/ui/auth/login/form/{appId}/0",
+            LoginFormProfile::new(
+                "/do/off/ui/auth/login/check",
+                FormEncoding::UrlEncoded,
+                LoginFormFields::common(),
+            ),
+            second_auth,
+        );
+        let id_client = IdentityClient::new(
+            IdentityClientConfig::new(format!("http://{id_addr}"), profile).unwrap(),
+        )
+        .unwrap();
+        let exec = IdentityExecutionClient::new(id_client, DEFAULT_USER_AGENT).unwrap();
+        runtime.identity = crate::identity_session::IdentitySessionOrchestrator::new(exec);
+
+        let user = UserIdentity {
+            username: "2023010008".to_owned(),
+            display_name: None,
+        };
+        let input = LoginFormInput::new("2023010008", PasswordInput::PrecomputedWire("precomputed-pass"))
+            .with_device_name(DEFAULT_DEVICE_NAME)
+            .with_fingerprint(&runtime.fingerprint)
+            .with_generated_fingerprint("")
+            .with_generated_fingerprint_v3("")
+            .with_captcha("")
+            .with_single_login("on");
+        let options = TrustedDeviceOptions::new(&runtime.fingerprint, DEFAULT_DEVICE_NAME);
+        runtime.trust_device_requested = true;
+        let outcome = runtime
+            .identity
+            .establish_with_trusted_device(
+                &mut runtime.coordinator,
+                input,
+                user,
+                Some(options),
+            )
+            .await
+            .expect("establish should enter requires_second_factor");
+        assert!(matches!(outcome, IdentitySessionOutcome::RequiresSecondFactor(_)));
+        assert_eq!(runtime.status().state, "requires_second_factor");
+
+        let err = runtime
+            .complete_second_factor("mobile".to_owned(), "123456".to_owned())
+            .await
+            .expect_err("primary 2FA must fail when saveFinger fails under trust_device");
+        assert!(
+            err.starts_with(expected_error_prefix),
+            "expected error starting with {expected_error_prefix}, got: {err}"
+        );
+
+        let status = runtime.status();
+        assert_ne!(
+            status.state, "authenticated",
+            "runtime must not be authenticated after trusted-device registration failure"
+        );
+        assert_eq!(
+            status.trusted_device_status.as_deref(),
+            Some(expected_trusted_status)
+        );
+        assert!(
+            data_dir.join(DEVICE_FINGERPRINT_FILE).exists(),
+            ".thudo-device-fingerprint must be preserved on disk after rollback"
+        );
+        assert!(
+            crate::session_persistence::load_account_metadata_at_root(&data_dir)
+                .unwrap()
+                .is_none(),
+            "no resume session metadata may be persisted when login is blocked"
+        );
+
+        id_server.abort();
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[tokio::test]
+    async fn primary_second_factor_blocks_login_when_trusted_device_limit_reached() {
+        run_primary_second_factor_trusted_device_failure_case(
+            r#"{"result":"error","msg":"受信任设备数量已达上限"}"#,
+            "trusted_device_limit_reached",
+            "limit_reached",
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn primary_second_factor_blocks_login_when_trusted_device_rejected() {
+        run_primary_second_factor_trusted_device_failure_case(
+            r#"{"result":"error","msg":"invalid fingerprint"}"#,
+            "trusted_device_registration_failed",
+            "rejected",
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn service_second_factor_blocks_handoff_when_trusted_device_limit_reached() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let base = std::env::temp_dir().join(format!("thukit-td-svc-limit-{}", Uuid::new_v4()));
+        let data_dir = base.join("data");
+        let cache_dir = base.join("cache");
+        let cache_file = cache_dir.join("overview.json");
+
+        let id_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let id_addr = id_listener.local_addr().unwrap();
+
+        let id_server = tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = id_listener.accept().await else {
+                    break;
+                };
+                let mut buf = [0u8; 8192];
+                let n = socket.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let first_line = req.lines().next().unwrap_or_default();
+                let path = first_line.split_whitespace().nth(1).unwrap_or_default();
+                let resp = if path.starts_with("/b/doubleAuth/login") {
+                    let body = format!(
+                        r#"{{"result":"success","object":{{"flow":"VERIFIED","redirectUrl":"http://{id_addr}/do/off/ui/auth/login/redirect2Jsp"}}}}"#
+                    );
+                    format!(
+                        "HTTP/1.1 200 OK
+Content-Type: application/json
+Set-Cookie: POST_2FA_ID=verified-cookie; Path=/
+Content-Length: {}
+Connection: close
+
+{}",
+                        body.len(),
+                        body
+                    )
+                } else if path.starts_with("/b/doubleAuth/personal/saveFinger") {
+                    let body = r#"{"result":"error","msg":"trusted device limit reached"}"#;
+                    format!(
+                        "HTTP/1.1 200 OK
+Content-Type: application/json
+Content-Length: {}
+Connection: close
+
+{}",
+                        body.len(),
+                        body
+                    )
+                } else if path.starts_with("/do/off/ui/auth/login/redirect2Jsp") {
+                    let body = r#"<html><body><a href="http://127.0.0.1:1/user/login?ticket=ST-CARD-999">go</a></body></html>"#;
+                    format!(
+                        "HTTP/1.1 200 OK
+Content-Type: text/html
+Content-Length: {}
+Connection: close
+
+{}",
+                        body.len(),
+                        body
+                    )
+                } else {
+                    "HTTP/1.1 404 Not Found
+Content-Length: 0
+Connection: close
+
+"
+                        .to_owned()
+                };
+                let _ = socket.write_all(resp.as_bytes()).await;
+                let _ = socket.shutdown().await;
+            }
+        });
+
+        let mut runtime = create_sdk_runtime_with_identity_persistence(
+            &cache_file,
+            data_dir.clone(),
+            cache_dir.clone(),
+            None,
+        )
+        .unwrap();
+        let second_auth = SecondAuthProfile::new(
+            "/b/doubleAuth/login",
+            "type",
+            "action",
+            vec![
+                SecondAuthMethod::Wechat,
+                SecondAuthMethod::Sms,
+                SecondAuthMethod::Mobile,
+                SecondAuthMethod::Totp,
+            ],
+            SecondAuthActions::new(
+                Some(SecondAuthAction::FindApproaches),
+                Some(SecondAuthAction::SendCode),
+                Some(SecondAuthAction::VerifyCode),
+                Some(SecondAuthAction::VerifyTotpCode),
+            ),
+        );
+        let profile = IdentityLoginProfile::new(
+            PORTAL_ID_APP_ID,
+            "/do/off/ui/auth/login/form/{appId}/0",
+            LoginFormProfile::new(
+                "/do/off/ui/auth/login/check",
+                FormEncoding::UrlEncoded,
+                LoginFormFields::common(),
+            ),
+            second_auth,
+        );
+        let id_client = IdentityClient::new(
+            IdentityClientConfig::new(format!("http://{id_addr}"), profile).unwrap(),
+        )
+        .unwrap();
+        let exec = IdentityExecutionClient::new(id_client, DEFAULT_USER_AGENT).unwrap();
+        runtime.identity = crate::identity_session::IdentitySessionOrchestrator::new(exec);
+        prove_test_identity(&mut runtime, "2023010009");
+        runtime.trust_device_requested = true;
+        runtime.service_second_factor = Some(PendingServiceSecondFactor {
+            target: ServiceSecondFactorTarget::CampusCard,
+            challenge: crate::protocol::SecondFactorChallenge {
+                methods: vec![crate::protocol::SecondFactorMethod::Mobile],
+                masked_phone: Some("138****0000".to_owned()),
+                expires_at: None,
+            },
+        });
+
+        let err = runtime
+            .complete_service_second_factor_with_method(
+                SecondAuthMethod::Mobile,
+                "123456".to_owned(),
+            )
+            .await
+            .expect_err("service 2FA must fail when saveFinger hits limit under trust_device");
+        assert!(
+            err.starts_with("trusted_device_limit_reached"),
+            "expected trusted_device_limit_reached error, got: {err}"
+        );
+        assert_eq!(
+            runtime.status().trusted_device_status.as_deref(),
+            Some("limit_reached")
+        );
+
+        id_server.abort();
+        let _ = fs::remove_dir_all(&base);
+    }
+
 }
