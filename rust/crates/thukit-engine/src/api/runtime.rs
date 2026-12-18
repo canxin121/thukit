@@ -33387,6 +33387,7 @@ mod semester_schedule_cache_sync_tests {
 
     #[test]
     fn device_fingerprint_migrates_from_cache_root_to_persistence_root() {
+        let _guard = terminal_device::DisablePlatformSeedGuard::new();
         let base = std::env::temp_dir().join(format!("thukit-fp-migrate-{}", Uuid::new_v4()));
         let data_dir = base.join("data");
         let cache_dir = base.join("cache");
