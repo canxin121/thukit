@@ -948,88 +948,183 @@ impl ReservesAdapter {
             .text()
             .await
             .map_err(|e| ReservesAdapterError::Transport(TransportError::Decode(e)))?;
-        let json: serde_json::Value = serde_json::from_str(&body)
-            .map_err(|_| ReservesAdapterError::Parse(ReservesParseError::Malformed { context: "ereserves_detail_json" }))?;
-        let code = json.get("code").and_then(|v| v.as_i64()).unwrap_or(0);
-        if (-30..=-21).contains(&code) {
-            return Err(ReservesAdapterError::SessionExpired);
-        }
-        if code != 1 {
-            return Err(ReservesAdapterError::Parse(ReservesParseError::MissingResults));
-        }
-        let vo = json
-            .get("data")
-            .and_then(|d| d.get("jc_ebook_vo"))
-            .and_then(|v| v.as_object())
-            .ok_or(ReservesAdapterError::Parse(ReservesParseError::MissingResults))?;
-        let str_field = |keys: &[&str]| -> String {
-            keys.iter()
-                .find_map(|k| vo.get(*k).and_then(|v| v.as_str()))
-                .unwrap_or("")
-                .trim()
-                .to_owned()
-        };
-        let title = str_field(&["EBOOKNAME"]);
-        let image_url = {
-            let raw = str_field(&["COVER"]);
-            if raw.starts_with('/') {
-                format!("https://ereserves.lib.tsinghua.edu.cn{raw}")
+        let mut parsed = parse_ereserves_detail_json(&body, &book_id)?;
+        let fallback_page = format!("https://ereserves.lib.tsinghua.edu.cn/bookDetail/{book_id}");
+
+        // Resolve real reader/resource URLs via `ereserves.lib.tsinghua.edu.cn`'s
+        // ReadBook endpoints (matching `js/218.bec3b50f.js`):
+        // - TYPE 1 -> POST /userapi/ReadBook/GetPDFUrl { id: entry.ID }
+        // - TYPE 2/3 -> direct entry.READURL
+        // - TYPE 5 ("数字资源平台") -> POST /userapi/ReadBook/GetResourcesUrl { id: entry.READURL }
+        // - Fallback -> POST /userapi/ReadBook/GetLoginUrl { id, ebookid, page: "" }
+        let mut resolved_sources: Vec<ReservesChapter> = Vec::new();
+        for (idx, source) in parsed.sources.iter().enumerate() {
+            let resolved_url = self
+                .resolve_ereserves_source_url(token, source)
+                .await
+                .unwrap_or_default();
+            let final_url = if is_http_url(&resolved_url) {
+                resolved_url
+            } else if is_http_url(&source.read_url) {
+                source.read_url.clone()
             } else {
-                raw
-            }
-        };
-        let author = str_field(&["AUTHOR"]);
-        let publisher = str_field(&["PUBLISHER"]);
-        let isbn = str_field(&["ISBN", "ISBNY"]);
-        let version = str_field(&["EDITION"]);
-        let volume = str_field(&["VOLUME"]);
-        let mut chapters = Vec::new();
-        if let Some(urls) = vo.get("urls").and_then(|v| v.as_array()) {
-            for (idx, entry) in urls.iter().enumerate() {
-                if let Some(obj) = entry.as_object() {
-                    let ch_title = obj
-                        .get("SOURCE_NAME")
-                        .or_else(|| obj.get("TITLE"))
-                        .and_then(|v| v.as_str())
-                        .map(str::trim)
-                        .filter(|s| !s.is_empty())
-                        .map(str::to_owned)
-                        .unwrap_or_else(|| format!("阅读源 {}", idx + 1));
-                    let ch_url = obj
-                        .get("READURL")
-                        .or_else(|| obj.get("URL"))
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("")
-                        .trim()
-                        .to_owned();
-                    chapters.push(ReservesChapter {
-                        title: ch_title,
-                        url: if ch_url.is_empty() {
-                            format!("https://ereserves.lib.tsinghua.edu.cn/bookDetail/{book_id}")
-                        } else {
-                            ch_url
-                        },
+                fallback_page.clone()
+            };
+            let label = format_ereserves_source_label(
+                &parsed.detail.title,
+                &source.source_name,
+                idx,
+            );
+            resolved_sources.push(ReservesChapter {
+                title: label,
+                url: final_url,
+            });
+        }
+
+        if resolved_sources.is_empty()
+            || resolved_sources.iter().all(|c| c.url == fallback_page)
+        {
+            if let Some(login_read_url) = self
+                .resolve_ereserves_login_url(token, &parsed.vo_id, &parsed.ebook_id)
+                .await
+            {
+                if resolved_sources.is_empty() {
+                    let label = format_ereserves_source_label(&parsed.detail.title, "", 0);
+                    resolved_sources.push(ReservesChapter {
+                        title: label,
+                        url: login_read_url,
                     });
+                } else {
+                    for entry in &mut resolved_sources {
+                        if entry.url == fallback_page {
+                            entry.url = login_read_url.clone();
+                        }
+                    }
                 }
             }
         }
+
+        let primary_url = resolved_sources
+            .first()
+            .map(|c| c.url.clone())
+            .unwrap_or_else(|| fallback_page.clone());
+
+        if parsed.detail.chapters.is_empty() {
+            // If a resolved URL points to a reserves detail HTML page containing real
+            // chapter links, extract them; otherwise surface the resolved reader links.
+            let mut fetched_chapters = Vec::new();
+            for source in &resolved_sources {
+                if source.url.contains("reserves.lib.tsinghua.edu.cn")
+                    && !source.url.contains("/bookDetail/")
+                {
+                    if let Ok(resp) = self
+                        .transport
+                        .send(self.transport.client().get(&source.url))
+                        .await
+                    {
+                        if resp.status().is_success() {
+                            if let Ok(html) = resp.text().await {
+                                let extracted = extract_html_chapter_links(&html);
+                                if !extracted.is_empty() {
+                                    fetched_chapters = extracted;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if !fetched_chapters.is_empty() {
+                parsed.detail.chapters = fetched_chapters;
+            } else {
+                parsed.detail.chapters = resolved_sources;
+            }
+        } else {
+            // Backfill any TOC chapters that lacked a direct URL with the resolved reader URL.
+            for ch in &mut parsed.detail.chapters {
+                if ch.url.is_empty() || ch.url == fallback_page {
+                    ch.url = primary_url.clone();
+                }
+            }
+        }
+
         Ok(ReservesDetailRead {
-            value: ReservesBookDetail {
-                title,
-                image_url,
-                author,
-                publisher,
-                isbn,
-                version,
-                volume,
-                chapters,
-            },
+            value: parsed.detail,
             proof: ReservesBusinessProof {
                 adapter_binding: self.binding,
                 generation: self.catalogue().generation,
                 operation: ReservesOperation::ReadDetail,
             },
         })
+    }
+
+    async fn resolve_ereserves_source_url(
+        &self,
+        token: &str,
+        source: &EreservesReadSource,
+    ) -> Option<String> {
+        match source.source_type {
+            Some(1) if !source.id.is_empty() => {
+                let req = self
+                    .transport
+                    .client()
+                    .post("https://ereserves.lib.tsinghua.edu.cn/userapi/ReadBook/GetPDFUrl")
+                    .header("JCClient", token)
+                    .json(&serde_json::json!({ "id": source.id }));
+                let resp = self.transport.send(req).await.ok()?;
+                if !resp.status().is_success() {
+                    return None;
+                }
+                let text = resp.text().await.ok()?;
+                parse_ereserves_url_envelope(&text)
+            }
+            Some(5) if !source.read_url.is_empty() => {
+                if is_http_url(&source.read_url) {
+                    return Some(source.read_url.clone());
+                }
+                let req = self
+                    .transport
+                    .client()
+                    .post("https://ereserves.lib.tsinghua.edu.cn/userapi/ReadBook/GetResourcesUrl")
+                    .header("JCClient", token)
+                    .json(&serde_json::json!({ "id": source.read_url }));
+                let resp = self.transport.send(req).await.ok()?;
+                if !resp.status().is_success() {
+                    return None;
+                }
+                let text = resp.text().await.ok()?;
+                parse_ereserves_url_envelope(&text)
+            }
+            Some(2) | Some(3) => is_http_url(&source.read_url).then(|| source.read_url.clone()),
+            _ => is_http_url(&source.read_url).then(|| source.read_url.clone()),
+        }
+    }
+
+    async fn resolve_ereserves_login_url(
+        &self,
+        token: &str,
+        vo_id: &str,
+        ebook_id: &str,
+    ) -> Option<String> {
+        if vo_id.is_empty() && ebook_id.is_empty() {
+            return None;
+        }
+        let req = self
+            .transport
+            .client()
+            .post("https://ereserves.lib.tsinghua.edu.cn/userapi/ReadBook/GetLoginUrl")
+            .header("JCClient", token)
+            .json(&serde_json::json!({
+                "id": vo_id,
+                "ebookid": ebook_id,
+                "page": ""
+            }));
+        let resp = self.transport.send(req).await.ok()?;
+        if !resp.status().is_success() {
+            return None;
+        }
+        let text = resp.text().await.ok()?;
+        parse_ereserves_url_envelope(&text)
     }
 
     /// Checks that a business proof came from this adapter instance.
@@ -1480,18 +1575,17 @@ pub fn parse_reserves_detail_html(body: &str) -> Result<ReservesBookDetail, Rese
 
     let mut chapters = Vec::new();
     // The reference reads the chapter anchors out of the second paragraph of
-    // the result region, so that paragraph is the one this module reads too.
+    // the result region, so that paragraph is checked first; generic portal
+    // navigation links (such as "数字资源平台") are skipped, and if the second
+    // paragraph contains only navigation links we scan subsequent paragraphs.
     if let Some(paragraph) = paragraphs.get(1) {
-        for anchor in campus_html::scan(paragraph.inner(), "a").map_err(map_scan_error)? {
-            let Some(url) = anchor.attr("href").and_then(mapped_asset_url) else {
-                continue;
-            };
-            let Some(title) = bounded_text(&anchor.text(), MAX_TEXT_CHARS) else {
-                continue;
-            };
-            chapters.push(ReservesChapter { title, url });
-            if chapters.len() > MAX_CHAPTERS {
-                return Err(ReservesParseError::TooManyChapters);
+        collect_reserves_html_chapters(paragraph.inner(), &mut chapters)?;
+    }
+    if chapters.is_empty() {
+        for paragraph in paragraphs.iter().skip(2) {
+            collect_reserves_html_chapters(paragraph.inner(), &mut chapters)?;
+            if !chapters.is_empty() {
+                break;
             }
         }
     }
@@ -1811,6 +1905,379 @@ fn hex_value(value: u8) -> Option<u8> {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct EreservesReadSource {
+    source_type: Option<i64>,
+    id: String,
+    source_name: String,
+    read_url: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct EreservesParsedDetail {
+    detail: ReservesBookDetail,
+    vo_id: String,
+    ebook_id: String,
+    sources: Vec<EreservesReadSource>,
+}
+
+fn is_http_url(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    trimmed.starts_with("http://") || trimmed.starts_with("https://")
+}
+
+fn normalize_ereserves_url(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if is_http_url(trimmed) {
+        trimmed.to_owned()
+    } else if trimmed.starts_with('/') {
+        format!("https://ereserves.lib.tsinghua.edu.cn{trimmed}")
+    } else {
+        trimmed.to_owned()
+    }
+}
+
+fn is_reserves_nav_label(label: &str) -> bool {
+    let normalized = label.trim();
+    matches!(
+        normalized,
+        "数字资源平台"
+            | "教参平台"
+            | "电子教参"
+            | "首页"
+            | "返回首页"
+            | "登录"
+            | "退出"
+            | "帮助"
+            | "清华大学图书馆"
+    )
+}
+
+fn collect_reserves_html_chapters(
+    html_fragment: &str,
+    chapters: &mut Vec<ReservesChapter>,
+) -> Result<(), ReservesParseError> {
+    for anchor in campus_html::scan(html_fragment, "a").map_err(map_scan_error)? {
+        let Some(url) = anchor.attr("href").and_then(mapped_asset_url) else {
+            continue;
+        };
+        let Some(title) = bounded_text(&anchor.text(), MAX_TEXT_CHARS) else {
+            continue;
+        };
+        if is_reserves_nav_label(&title) {
+            continue;
+        }
+        chapters.push(ReservesChapter { title, url });
+        if chapters.len() > MAX_CHAPTERS {
+            return Err(ReservesParseError::TooManyChapters);
+        }
+    }
+    Ok(())
+}
+
+fn format_ereserves_source_label(book_title: &str, source_name: &str, index: usize) -> String {
+    let trimmed_source = source_name.trim();
+    let trimmed_title = book_title.trim();
+    if !trimmed_source.is_empty() && !is_reserves_nav_label(trimmed_source) {
+        return trimmed_source.to_owned();
+    }
+    let suffix = if trimmed_source == "数字资源平台" {
+        if index == 0 {
+            "电子全文（在线阅读）".to_owned()
+        } else {
+            format!("电子全文（在线阅读 {}）", index + 1)
+        }
+    } else if index == 0 {
+        "电子全文".to_owned()
+    } else {
+        format!("电子全文 {}", index + 1)
+    };
+    if trimmed_title.is_empty() {
+        suffix
+    } else {
+        format!("{trimmed_title} - {suffix}")
+    }
+}
+
+fn json_string_field(obj: &serde_json::Map<String, serde_json::Value>, keys: &[&str]) -> String {
+    for key in keys {
+        if let Some(val) = obj.get(*key) {
+            if let Some(s) = val.as_str() {
+                let trimmed = s.trim();
+                if !trimmed.is_empty() {
+                    return trimmed.to_owned();
+                }
+            } else if let Some(n) = val.as_i64() {
+                return n.to_string();
+            } else if let Some(n) = val.as_u64() {
+                return n.to_string();
+            }
+        }
+    }
+    String::new()
+}
+
+fn parse_ereserves_url_envelope(body: &str) -> Option<String> {
+    let json: serde_json::Value = serde_json::from_str(body).ok()?;
+    if let Some(code) = json.get("code").and_then(|v| v.as_i64()) {
+        if code != 1 && code != 200 && code != 0 {
+            return None;
+        }
+    }
+    let data = json.get("data")?;
+    if let Some(raw) = data.as_str() {
+        let normalized = normalize_ereserves_url(raw);
+        return is_http_url(&normalized).then_some(normalized);
+    }
+    let obj = data.as_object()?;
+    let candidate = json_string_field(
+        obj,
+        &[
+            "readurl", "readUrl", "READURL", "url", "URL", "pdfUrl", "pdfurl", "loginurl",
+            "loginUrl", "LOGINURL",
+        ],
+    );
+    let normalized = normalize_ereserves_url(&candidate);
+    is_http_url(&normalized).then_some(normalized)
+}
+
+fn parse_ereserves_toc_entries(
+    vo: &serde_json::Map<String, serde_json::Value>,
+    data: &serde_json::Map<String, serde_json::Value>,
+) -> Vec<ReservesChapter> {
+    let mut chapters = Vec::new();
+    let array_keys = [
+        "chapters",
+        "chapterList",
+        "chaptersList",
+        "catalogList",
+        "catalog",
+        "CATALOG",
+        "toc",
+        "TOC",
+        "ebookChapters",
+        "jc_ebook_chapters",
+    ];
+    for container in [vo, data] {
+        for key in array_keys {
+            let Some(val) = container.get(key) else {
+                continue;
+            };
+            if let Some(arr) = val.as_array() {
+                for item in arr {
+                    if let Some(obj) = item.as_object() {
+                        let title = json_string_field(
+                            obj,
+                            &[
+                                "title",
+                                "TITLE",
+                                "name",
+                                "NAME",
+                                "chapterName",
+                                "CHAPTERNAME",
+                                "catalogName",
+                                "CATALOGNAME",
+                            ],
+                        );
+                        if title.is_empty() || is_reserves_nav_label(&title) {
+                            continue;
+                        }
+                        let raw_url = json_string_field(
+                            obj,
+                            &["url", "URL", "readurl", "readUrl", "READURL", "href"],
+                        );
+                        let url = normalize_ereserves_url(&raw_url);
+                        chapters.push(ReservesChapter {
+                            title,
+                            url: if is_http_url(&url) { url } else { String::new() },
+                        });
+                    } else if let Some(line) = item.as_str() {
+                        let title = line.trim();
+                        if !title.is_empty() && !is_reserves_nav_label(title) {
+                            chapters.push(ReservesChapter {
+                                title: title.to_owned(),
+                                url: String::new(),
+                            });
+                        }
+                    }
+                    if chapters.len() >= MAX_CHAPTERS {
+                        return chapters;
+                    }
+                }
+                if !chapters.is_empty() {
+                    return chapters;
+                }
+            } else if let Some(raw_text) = val.as_str() {
+                for line in raw_text.lines() {
+                    let title = line.trim();
+                    if !title.is_empty() && !is_reserves_nav_label(title) {
+                        chapters.push(ReservesChapter {
+                            title: title.to_owned(),
+                            url: String::new(),
+                        });
+                        if chapters.len() >= MAX_CHAPTERS {
+                            return chapters;
+                        }
+                    }
+                }
+                if !chapters.is_empty() {
+                    return chapters;
+                }
+            }
+        }
+    }
+    chapters
+}
+
+fn parse_ereserves_detail_json(
+    body: &str,
+    book_id: &str,
+) -> Result<EreservesParsedDetail, ReservesAdapterError> {
+    let json: serde_json::Value = serde_json::from_str(body).map_err(|_| {
+        ReservesAdapterError::Parse(ReservesParseError::Malformed {
+            context: "ereserves_detail_json",
+        })
+    })?;
+    let code = json.get("code").and_then(|v| v.as_i64()).unwrap_or(0);
+    if (-30..=-21).contains(&code) {
+        return Err(ReservesAdapterError::SessionExpired);
+    }
+    if code != 1 {
+        return Err(ReservesAdapterError::Parse(
+            ReservesParseError::MissingDetailField,
+        ));
+    }
+    let data = json.get("data").and_then(|v| v.as_object()).ok_or(
+        ReservesAdapterError::Parse(ReservesParseError::MissingDetailField),
+    )?;
+    let vo = data
+        .get("jc_ebook_vo")
+        .and_then(|v| v.as_object())
+        .unwrap_or(data);
+
+    let title = json_string_field(vo, &["EBOOKNAME", "bookName", "title", "COURSENAME"]);
+    if title.is_empty() {
+        return Err(ReservesAdapterError::Parse(
+            ReservesParseError::MissingDetailField,
+        ));
+    }
+    let author = json_string_field(vo, &["AUTHOR", "author"]);
+    let publisher = json_string_field(vo, &["PUBLISHER", "publisher"]);
+    let isbn = json_string_field(vo, &["ISBN", "ISBNY", "isbn"]);
+    let version = json_string_field(vo, &["EDITION", "PUBLISHTIME", "version"]);
+    let volume = json_string_field(vo, &["VOLUME", "volume"]);
+    let image_url = normalize_ereserves_url(&json_string_field(vo, &["COVER", "cover"]));
+    let vo_id = json_string_field(vo, &["ID", "id"]);
+    let ebook_id = {
+        let found = json_string_field(vo, &["EBOOKID", "ebookId", "ebookid"]);
+        if found.is_empty() {
+            book_id.to_owned()
+        } else {
+            found
+        }
+    };
+
+    let mut sources = Vec::new();
+    let raw_urls = vo
+        .get("urls")
+        .or_else(|| data.get("urls"))
+        .or_else(|| vo.get("readUrls"))
+        .and_then(|v| v.as_array());
+    if let Some(arr) = raw_urls {
+        for entry in arr {
+            let Some(obj) = entry.as_object() else {
+                continue;
+            };
+            let source_type = obj.get("TYPE").or_else(|| obj.get("type")).and_then(|v| {
+                v.as_i64()
+                    .or_else(|| v.as_str().and_then(|s| s.trim().parse::<i64>().ok()))
+            });
+            let id = json_string_field(obj, &["ID", "id"]);
+            let source_name = json_string_field(obj, &["SOURCE_NAME", "sourceName", "name"]);
+            let read_url = json_string_field(obj, &["READURL", "readUrl", "readurl", "url"]);
+            if id.is_empty() && read_url.is_empty() {
+                continue;
+            }
+            sources.push(EreservesReadSource {
+                source_type,
+                id,
+                source_name,
+                read_url,
+            });
+        }
+    }
+
+    let chapters = parse_ereserves_toc_entries(vo, data);
+
+    Ok(EreservesParsedDetail {
+        detail: ReservesBookDetail {
+            title,
+            image_url,
+            author,
+            publisher,
+            isbn,
+            version,
+            volume,
+            chapters,
+        },
+        vo_id,
+        ebook_id,
+        sources,
+    })
+}
+
+fn extract_html_chapter_links(html: &str) -> Vec<ReservesChapter> {
+    let mut chapters = Vec::new();
+    if let Ok(blocks) = scan_by_class(html, DETAIL_RESULT_CLASS) {
+        for block in blocks {
+            if let Ok(paragraphs) = campus_html::scan(block.inner(), "p") {
+                for paragraph in paragraphs.iter().skip(1) {
+                    let _ = collect_reserves_html_chapters(paragraph.inner(), &mut chapters);
+                }
+            }
+        }
+    }
+    if !chapters.is_empty() {
+        return chapters;
+    }
+    let Ok(anchors) = campus_html::scan(html, "a") else {
+        return chapters;
+    };
+    let mut seen = BTreeSet::new();
+    for anchor in anchors {
+        let Some(href) = anchor.attr("href") else {
+            continue;
+        };
+        let trimmed_href = href.trim();
+        if trimmed_href.is_empty()
+            || trimmed_href.starts_with('#')
+            || trimmed_href.to_ascii_lowercase().starts_with("javascript:")
+        {
+            continue;
+        }
+        let url = if is_http_url(trimmed_href) {
+            trimmed_href.to_owned()
+        } else if let Some(mapped) = mapped_asset_url(trimmed_href) {
+            mapped
+        } else {
+            continue;
+        };
+        let Some(title) = bounded_text(&anchor.text(), MAX_TEXT_CHARS) else {
+            continue;
+        };
+        if is_reserves_nav_label(&title) {
+            continue;
+        }
+        if seen.insert((title.clone(), url.clone())) {
+            chapters.push(ReservesChapter { title, url });
+            if chapters.len() >= MAX_CHAPTERS {
+                break;
+            }
+        }
+    }
+    chapters
+}
+
 #[cfg(test)]
 mod upstream_classification_tests {
     use super::*;
@@ -1874,5 +2341,118 @@ mod upstream_classification_tests {
         assert!(is_tls_or_connect_message("tcp connect error: Connection refused"));
         assert!(is_tls_or_connect_message("unexpected EOF during handshake"));
         assert!(!is_tls_or_connect_message("invalid JSON payload"));
+    }
+
+    #[test]
+    fn parses_ereserves_detail_json_with_type5_opaque_id_and_toc() {
+        let body = r#"{
+            "code": 1,
+            "data": {
+                "jc_ebook_vo": {
+                    "ID": "vo-101",
+                    "EBOOKID": "eb-202",
+                    "EBOOKNAME": "微积分的力量",
+                    "AUTHOR": "史蒂夫·斯托加茨",
+                    "PUBLISHER": "中信出版社",
+                    "ISBN": "978-7-5217-2377-9",
+                    "EDITION": "第1版",
+                    "VOLUME": "全1册",
+                    "COVER": "/covers/calc.jpg",
+                    "urls": [
+                        {
+                            "TYPE": 5,
+                            "ID": "src-5",
+                            "SOURCE_NAME": "数字资源平台",
+                            "READURL": "opaque-resource-id-99"
+                        },
+                        {
+                            "TYPE": 1,
+                            "ID": "pdf-88",
+                            "SOURCE_NAME": "PDF在线阅读",
+                            "READURL": ""
+                        }
+                    ],
+                    "catalog": [
+                        {"title": "第1章 无穷的魔力", "url": ""},
+                        {"title": "第2章 曲线的斜率", "url": "https://ereserves.lib.tsinghua.edu.cn/read/ch2"}
+                    ]
+                }
+            }
+        }"#;
+        let parsed = parse_ereserves_detail_json(body, "eb-202").expect("detail json should parse");
+        assert_eq!(parsed.detail.title, "微积分的力量");
+        assert_eq!(parsed.vo_id, "vo-101");
+        assert_eq!(parsed.ebook_id, "eb-202");
+        assert_eq!(parsed.sources.len(), 2);
+        assert_eq!(parsed.sources[0].source_type, Some(5));
+        assert_eq!(parsed.sources[0].read_url, "opaque-resource-id-99");
+        assert_eq!(parsed.sources[1].source_type, Some(1));
+        assert_eq!(parsed.sources[1].id, "pdf-88");
+        assert_eq!(parsed.detail.chapters.len(), 2);
+        assert_eq!(parsed.detail.chapters[0].title, "第1章 无穷的魔力");
+        assert_eq!(
+            parsed.detail.chapters[1].url,
+            "https://ereserves.lib.tsinghua.edu.cn/read/ch2"
+        );
+    }
+
+    #[test]
+    fn parses_ereserves_readbook_url_envelopes() {
+        let str_resp = r#"{"code":1,"data":"https://reserves.lib.tsinghua.edu.cn/book/reader?id=42"}"#;
+        assert_eq!(
+            parse_ereserves_url_envelope(str_resp).as_deref(),
+            Some("https://reserves.lib.tsinghua.edu.cn/book/reader?id=42")
+        );
+
+        let obj_resp = r#"{"code":1,"data":{"readurl":"/reader/view/99"}}"#;
+        assert_eq!(
+            parse_ereserves_url_envelope(obj_resp).as_deref(),
+            Some("https://ereserves.lib.tsinghua.edu.cn/reader/view/99")
+        );
+
+        let err_resp = r#"{"code":-25,"data":null}"#;
+        assert_eq!(parse_ereserves_url_envelope(err_resp), None);
+    }
+
+    #[test]
+    fn formats_ereserves_source_label_without_bare_portal_name() {
+        assert_eq!(
+            format_ereserves_source_label("微积分的力量", "数字资源平台", 0),
+            "微积分的力量 - 电子全文（在线阅读）"
+        );
+        assert_eq!(
+            format_ereserves_source_label("微积分的力量", "PDF在线阅读", 1),
+            "PDF在线阅读"
+        );
+    }
+
+    #[test]
+    fn detail_html_parser_skips_digital_resource_platform_nav_link() {
+        let html = r#"
+        <html><body>
+        <table><tbody>
+            <tr><td><font>题名</font></td><td><font>微积分原理</font></td></tr>
+            <tr><td><font>责任者</font></td><td><font>张三</font></td></tr>
+            <tr><td><font>出版项</font></td><td><font>清华大学出版社</font></td></tr>
+            <tr><td><font>ISBN</font></td><td><font>978-7-302-00000-1</font></td></tr>
+            <tr><td><font>版次</font></td><td><font>第2版</font></td></tr>
+            <tr><td><font>卷册</font></td><td><font>上册</font></td></tr>
+        </tbody></table>
+        <div class="p-result">
+            <img src="/cover/1.jpg" />
+            <p>摘要</p>
+            <p><a href="/portal">数字资源平台</a></p>
+            <p>
+                <a href="/book/ch1.pdf">第1章 极限与连续</a>
+                <a href="/book/ch2.pdf">第2章 导数与微分</a>
+            </p>
+        </div>
+        </body></html>
+        "#;
+        let detail = parse_reserves_detail_html(html).expect("detail html should parse");
+        assert_eq!(detail.title, "微积分原理");
+        assert_eq!(detail.chapters.len(), 2);
+        assert_eq!(detail.chapters[0].title, "第1章 极限与连续");
+        assert_eq!(detail.chapters[1].title, "第2章 导数与微分");
     }
 }

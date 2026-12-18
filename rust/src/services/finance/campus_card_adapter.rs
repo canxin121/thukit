@@ -1070,7 +1070,18 @@ fn decode_success_envelope(
     body: &str,
     operation: CampusCardReadOperation,
 ) -> Result<String, CampusCardAdapterError> {
-    let result_data = decode_result_data(body)?;
+    let result_data = match decode_result_data(body) {
+        Ok(data) => data,
+        // Empty custom date ranges may return `{"success": true, "resultData": null}`
+        // from the card backend; treat that as an empty transaction page rather
+        // than a protocol error.
+        Err(CampusCardAdapterError::Parse(CampusCardParseError::MissingResultData))
+            if operation == CampusCardReadOperation::ReadTransactions =>
+        {
+            json!({ "rows": [] })
+        }
+        Err(err) => return Err(err),
+    };
     Ok(json!({
         "success": true,
         "resultData": result_data,
@@ -1355,4 +1366,26 @@ fn gf_mul(mut left: u8, mut right: u8) -> u8 {
         right >>= 1;
     }
     result
+}
+
+#[cfg(test)]
+mod campus_card_adapter_regression_tests {
+    use super::*;
+
+    #[test]
+    fn decode_success_envelope_accepts_null_result_data_for_empty_transactions() {
+        let body = r#"{"success":true,"resultData":null}"#;
+        let envelope =
+            decode_success_envelope(body, CampusCardReadOperation::ReadTransactions)
+                .expect("empty transactions envelope");
+        let report = parse_card_transactions_response(&envelope).expect("empty report");
+        assert!(report.is_empty());
+
+        let account_err = decode_success_envelope(body, CampusCardReadOperation::ReadAccount)
+            .expect_err("account read still requires resultData");
+        assert!(matches!(
+            account_err,
+            CampusCardAdapterError::Parse(CampusCardParseError::MissingResultData)
+        ));
+    }
 }

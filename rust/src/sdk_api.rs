@@ -2170,6 +2170,7 @@ fn learn_course_discussions_result(
                 .items()
                 .iter()
                 .map(|discussion| LearnCourseDiscussionDto {
+                    selector: discussion.selector().to_owned(),
                     title: discussion.title().to_owned(),
                     publisher: discussion.publisher().to_owned(),
                     published_at_label: discussion.published_at_label().to_owned(),
@@ -2575,11 +2576,77 @@ pub struct LearnCourseFileCategoriesResultDto {
 /// One topic from the live course discussion list.
 #[derive(Clone, PartialEq, Eq)]
 pub struct LearnCourseDiscussionDto {
+    pub selector: String,
     pub title: String,
     pub publisher: String,
     pub published_at_label: String,
     pub last_reply_at_label: Option<String>,
     pub reply_count: u32,
+}
+
+/// One reply inside a Learn course discussion thread.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LearnDiscussionReplyDto {
+    pub selector: String,
+    pub floor: Option<u32>,
+    pub author_name: String,
+    pub published_at: String,
+    pub content: String,
+}
+
+/// Full detail and replies for one Learn course discussion topic.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LearnDiscussionDetailDto {
+    pub course_id: String,
+    pub selector: String,
+    pub title: String,
+    pub board_name: Option<String>,
+    pub author_name: String,
+    pub published_at: String,
+    pub content: String,
+    pub reply_count: u32,
+    pub view_count: u32,
+    pub replies: Vec<LearnDiscussionReplyDto>,
+}
+
+/// Authenticated Yuketang user info.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct YuketangUserInfoDto {
+    pub user_id: u64,
+    pub name: String,
+    pub school_number: Option<String>,
+    pub school_name: Option<String>,
+    pub avatar_url: Option<String>,
+    pub email: Option<String>,
+}
+
+/// Started Yuketang WeChat / app QR code login session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct YuketangQrLoginSessionDto {
+    pub qr_content: String,
+    pub qr_image: Option<String>,
+    pub token: String,
+    pub expires_at: Option<String>,
+}
+
+/// Result of one Yuketang QR login poll request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct YuketangQrLoginPollDto {
+    /// `"pending"`, `"authenticated"`, `"totp_required"`, or `"expired"`.
+    pub status: String,
+    pub user_id: Option<u64>,
+    pub has_session_cookie: bool,
+    pub totp_flow: Option<String>,
+    pub totp_token: Option<String>,
+    pub message: Option<String>,
+}
+
+/// Current Yuketang authentication state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct YuketangLoginStatusDto {
+    pub authenticated: bool,
+    pub has_session_cookie: bool,
+    pub user: Option<YuketangUserInfoDto>,
 }
 
 impl fmt::Debug for LearnCourseDiscussionDto {
@@ -6190,6 +6257,41 @@ impl ClientHandle {
         };
         let result = self.inner.learn().discussions(&course).await?;
         Ok(learn_course_discussions_result(result))
+    }
+
+    /// Reads one Learn course discussion topic and its replies.
+    pub async fn learn_discussion_detail(
+        &mut self,
+        course_id: String,
+        discussion_selector: String,
+    ) -> Result<LearnDiscussionDetailDto, SdkErrorDto> {
+        let detail = self
+            .inner
+            .learn()
+            .discussion_detail(&course_id, &discussion_selector)
+            .await?;
+        Ok(LearnDiscussionDetailDto {
+            course_id: detail.course_id,
+            selector: detail.selector,
+            title: detail.title,
+            board_name: detail.board_name,
+            author_name: detail.author_name,
+            published_at: detail.published_at,
+            content: detail.content,
+            reply_count: detail.reply_count,
+            view_count: detail.view_count,
+            replies: detail
+                .replies
+                .into_iter()
+                .map(|r| LearnDiscussionReplyDto {
+                    selector: r.selector,
+                    floor: r.floor,
+                    author_name: r.author_name,
+                    published_at: r.published_at,
+                    content: r.content,
+                })
+                .collect(),
+        })
     }
 
     /// Saves a file selected from this Client's latest file read to an
@@ -9810,6 +9912,86 @@ impl ClientHandle {
     ) -> Result<String, SdkErrorDto> {
         let value = self.inner.yuketang().replay_info(lesson_id).await?;
         serialize_sdk_json("yuketang", &value)
+    }
+
+    /// Starts a WeChat / Yuketang app QR code login session on `pro.yuketang.cn`.
+    pub async fn yuketang_start_qr_login(&mut self) -> Result<YuketangQrLoginSessionDto, SdkErrorDto> {
+        let session = self.inner.yuketang().start_qr_login().await?;
+        Ok(YuketangQrLoginSessionDto {
+            qr_content: session.qr_content,
+            qr_image: session.qr_image,
+            token: session.token,
+            expires_at: session.expires_at.map(|dt| dt.to_rfc3339()),
+        })
+    }
+
+    /// Long-polls QR login confirmation for `token` up to `timeout_secs` seconds.
+    pub async fn yuketang_poll_qr_login(
+        &mut self,
+        token: String,
+        timeout_secs: u32,
+    ) -> Result<YuketangQrLoginPollDto, SdkErrorDto> {
+        let timeout = std::time::Duration::from_secs(u64::from(timeout_secs.clamp(1, 180)));
+        let poll = self.inner.yuketang().poll_qr_login(&token, timeout).await?;
+        Ok(match poll {
+            crate::yuketang_read::YuketangQrLoginPollResult::Pending => YuketangQrLoginPollDto {
+                status: String::from("pending"),
+                user_id: None,
+                has_session_cookie: false,
+                totp_flow: None,
+                totp_token: None,
+                message: None,
+            },
+            crate::yuketang_read::YuketangQrLoginPollResult::Authenticated {
+                user_id,
+                has_session_cookie,
+                ..
+            } => YuketangQrLoginPollDto {
+                status: String::from("authenticated"),
+                user_id,
+                has_session_cookie,
+                totp_flow: None,
+                totp_token: None,
+                message: None,
+            },
+            crate::yuketang_read::YuketangQrLoginPollResult::TotpRequired { flow, token } => {
+                YuketangQrLoginPollDto {
+                    status: String::from("totp_required"),
+                    user_id: None,
+                    has_session_cookie: false,
+                    totp_flow: Some(flow),
+                    totp_token: Some(token),
+                    message: None,
+                }
+            }
+            crate::yuketang_read::YuketangQrLoginPollResult::Expired { message } => {
+                YuketangQrLoginPollDto {
+                    status: String::from("expired"),
+                    user_id: None,
+                    has_session_cookie: false,
+                    totp_flow: None,
+                    totp_token: None,
+                    message: Some(message),
+                }
+            }
+        })
+    }
+
+    /// Checks whether the shared client holds an active Yuketang session.
+    pub async fn yuketang_check_login_status(&mut self) -> Result<YuketangLoginStatusDto, SdkErrorDto> {
+        let status = self.inner.yuketang().check_login_status().await?;
+        Ok(YuketangLoginStatusDto {
+            authenticated: status.authenticated,
+            has_session_cookie: status.has_session_cookie,
+            user: status.user.map(|u| YuketangUserInfoDto {
+                user_id: u.user_id,
+                name: u.name,
+                school_number: u.school_number,
+                school_name: u.school_name,
+                avatar_url: u.avatar_url,
+                email: u.email,
+            }),
+        })
     }
 
     // -----------------------------------------------------------------------

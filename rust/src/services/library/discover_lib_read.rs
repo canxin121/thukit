@@ -746,14 +746,32 @@ impl DiscoverLibAdapter {
         let mut submitted_check_single = false;
         let mut visited_get_urls = std::collections::HashSet::<String>::new();
 
-        for _hop in 0..20 {
+        for _hop in 0..25 {
             if let Some(token) = self.try_resolve_jwt_from_url(&current_url).await? {
                 return Ok(token);
             }
 
             let sent_post = pending_post.take();
-            if sent_post.is_none() && !visited_get_urls.insert(current_url.as_str().to_owned()) {
-                break;
+            if sent_post.is_some() {
+                // Submitting a SAML/Shibboleth form advances server-side flow state,
+                // so previously visited GET URLs may legitimately be revisited.
+                visited_get_urls.clear();
+            } else {
+                // Shibboleth's external-auth callback (`/idp/Authn/External/info?ticket=...`)
+                // redirects back to the same `/idp/profile/SAML2/POST/SSO?execution=e1s2`
+                // URL visited before external auth. Clear the GET-cycle set on that
+                // state-advancing callback while still breaking pure GET redirect cycles.
+                let path_lower = current_url.path().to_ascii_lowercase();
+                if path_lower.contains("/authn/external")
+                    || (path_lower.contains("/idp/")
+                        && current_url
+                            .query_pairs()
+                            .any(|(k, _)| k.eq_ignore_ascii_case("ticket")))
+                {
+                    visited_get_urls.clear();
+                } else if !visited_get_urls.insert(current_url.as_str().to_owned()) {
+                    break;
+                }
             }
             let req = if let Some(ref form_pairs) = sent_post {
                 self.transport
@@ -841,15 +859,39 @@ impl DiscoverLibAdapter {
                         {
                             Ok(Some(post_resp)) => {
                                 submitted_check_single = true;
-                                let next = post_resp.redirect_location.clone().or_else(|| {
-                                    idp_origin.as_ref().and_then(|idp| {
-                                        identity_client.first_static_redirect_url_for_origin(
+                                visited_get_urls.clear();
+                                if let Some(token) =
+                                    self.try_resolve_jwt_from_url(&post_resp.final_url).await?
+                                {
+                                    return Ok(token);
+                                }
+                                if let Some((action_url, form_pairs)) =
+                                    extract_saml_post_form(&post_resp.final_url, post_resp.body())
+                                {
+                                    if saml_hop_allowed(&self.base_url, &action_url) {
+                                        current_url = action_url;
+                                        pending_post = Some(form_pairs);
+                                        continue;
+                                    }
+                                }
+                                let next = post_resp
+                                    .redirect_location
+                                    .clone()
+                                    .or_else(|| {
+                                        idp_origin.as_ref().and_then(|idp| {
+                                            identity_client.first_static_redirect_url_for_origin(
+                                                &post_resp.final_url,
+                                                post_resp.body(),
+                                                idp,
+                                            )
+                                        })
+                                    })
+                                    .or_else(|| {
+                                        crate::webview_session::extract_html_redirect_url(
                                             &post_resp.final_url,
                                             post_resp.body(),
-                                            idp,
                                         )
-                                    })
-                                });
+                                    });
                                 if let Some(next_url) = next {
                                     if saml_hop_allowed(&self.base_url, &next_url) {
                                         current_url = next_url;
@@ -1600,11 +1642,25 @@ pub fn parse_loans_page(
     bulk: u32,
 ) -> Result<LibraryLoanPage, DiscoverLibError> {
     let data = parse_envelope_data(body)?;
-    let loans_obj = data
+    let Some(loans_obj) = data
         .pointer("/data/loans")
         .or_else(|| data.pointer("/loans"))
         .and_then(Value::as_object)
-        .ok_or_else(|| DiscoverLibError::Parse("loans payload missing data.loans".to_owned()))?;
+    else {
+        // Primo returns `data: {"data": {"loans": null}}` or omits `loans` when
+        // the authenticated user currently has zero active/historical loans.
+        if data.is_object() {
+            return Ok(LibraryLoanPage {
+                loans: Vec::new(),
+                has_more: false,
+                offset,
+                bulk,
+            });
+        }
+        return Err(DiscoverLibError::Parse(
+            "loans payload missing data.loans".to_owned(),
+        ));
+    };
 
     let has_more = loans_obj
         .get("showmore")
@@ -2652,5 +2708,112 @@ mod tests {
             hits.load(Ordering::SeqCst)
         );
         server.abort();
+    }
+
+    #[tokio::test]
+    async fn saml_auth_allows_shibboleth_execution_revisit_after_external_callback() {
+        use std::sync::{
+            Arc,
+            atomic::{AtomicUsize, Ordering},
+        };
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let sample_jwt = "eyJhbGciOiJIUzI1NiJ9.eyJ1c2VyIjoiMjAyNDAwMDAwMSJ9.c2lnbmF0dXJlMTIz";
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let e1s2_visits = Arc::new(AtomicUsize::new(0));
+        let e1s2_server = e1s2_visits.clone();
+        let server = tokio::spawn(async move {
+            for _ in 0..16 {
+                let Ok((mut stream, _)) = listener.accept().await else {
+                    break;
+                };
+                let mut buf = [0u8; 4096];
+                let n = stream.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let first_line = req.lines().next().unwrap_or("");
+                let resp = if first_line.starts_with("GET /samlsp/redirectLogin")
+                    || first_line.starts_with("GET /samlsp/login")
+                {
+                    format!(
+                        "HTTP/1.1 302 Found\r\nLocation: http://{addr}/samlsp/user.html\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    )
+                } else if first_line.starts_with("GET /samlsp/user.html") {
+                    let body = format!(
+                        r#"<html><body><form action="http://{addr}/idp/profile/SAML2/POST/SSO" method="post"><input type="hidden" name="SAMLRequest" value="REQ123"/></form></body></html>"#
+                    );
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    )
+                } else if first_line.starts_with("POST /idp/profile/SAML2/POST/SSO ") {
+                    format!(
+                        "HTTP/1.1 302 Found\r\nLocation: http://{addr}/idp/profile/SAML2/POST/SSO?execution=e1s2\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    )
+                } else if first_line.starts_with("GET /idp/profile/SAML2/POST/SSO?execution=e1s2") {
+                    let visit = e1s2_server.fetch_add(1, Ordering::SeqCst);
+                    if visit == 0 {
+                        // First visit: Shibboleth redirects to external auth flow.
+                        format!(
+                            "HTTP/1.1 302 Found\r\nLocation: http://{addr}/idp/external.jsp?conversation=e1s2\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        )
+                    } else {
+                        // Second visit (after External/info?ticket=...): returns SAMLResponse POST form.
+                        let body = format!(
+                            r#"<html><body><form action="http://{addr}/samlsp/acs" method="post"><input type="hidden" name="SAMLResponse" value="RESP456"/></form></body></html>"#
+                        );
+                        format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                            body.len()
+                        )
+                    }
+                } else if first_line.starts_with("GET /idp/external.jsp") {
+                    format!(
+                        "HTTP/1.1 302 Found\r\nLocation: http://{addr}/idp/Authn/External/info?ticket=ST-98765\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    )
+                } else if first_line.starts_with("GET /idp/Authn/External/info?ticket=ST-98765") {
+                    // Live Shibboleth returns to the exact same execution=e1s2 URL.
+                    format!(
+                        "HTTP/1.1 302 Found\r\nLocation: http://{addr}/idp/profile/SAML2/POST/SSO?execution=e1s2\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    )
+                } else if first_line.starts_with("POST /samlsp/acs") {
+                    format!(
+                        "HTTP/1.1 302 Found\r\nLocation: http://{addr}/transition?ticket=SAML-TKT-1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    )
+                } else if first_line.starts_with("GET /tsinghuasearch/primo/samlTicket?ticket=SAML-TKT-1") {
+                    let body = format!(
+                        r#"{{"code":200,"msg":"ok","data":{{"returnflag":true,"jwt":"{sample_jwt}"}}}}"#
+                    );
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    )
+                } else {
+                    "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        .to_owned()
+                };
+                let _ = stream.write_all(resp.as_bytes()).await;
+            }
+        });
+
+        let transport = CampusHttpTransport::new("thukit-test").unwrap();
+        let adapter =
+            DiscoverLibAdapter::with_transport(transport, &format!("http://{addr}")).unwrap();
+        let jwt = adapter
+            .authenticate_via_saml()
+            .await
+            .expect("Shibboleth execution=e1s2 round-trip should succeed");
+        assert_eq!(jwt, sample_jwt);
+        assert_eq!(e1s2_visits.load(Ordering::SeqCst), 2);
+        server.abort();
+    }
+
+    #[test]
+    fn parses_empty_loans_envelope_without_error() {
+        let body = r#"{"code":200,"msg":"请求成功","data":{"data":{"loans":null}}}"#;
+        let page = parse_loans_page(body, 1, 10).expect("null loans should parse as empty page");
+        assert!(page.loans.is_empty());
+        assert!(!page.has_more);
     }
 }

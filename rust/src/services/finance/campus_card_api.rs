@@ -266,8 +266,12 @@ impl CampusCardTransaction {
             .map_err(|_| invalid())?;
         let end = chrono::NaiveDate::parse_from_str(&range.end_date, "%Y-%m-%d")
             .map_err(|_| invalid())?;
-        if date < start
-            || date > end
+        // Match `campus_card_adapter::read_transactions` ±1 day tolerance for
+        // campus-time/UTC and settlement-boundary rows returned by the backend.
+        let min_allowed = start.pred_opt().unwrap_or(start);
+        let max_allowed = end.succ_opt().unwrap_or(end);
+        if date < min_allowed
+            || date > max_allowed
             || !safe_text(&value.summary, false)
             || !safe_text(&value.occurred_at, false)
             || !safe_text(&value.merchant_address, true)
@@ -640,4 +644,45 @@ fn safe_text(value: &str, empty: bool) -> bool {
     (empty || !value.trim().is_empty())
         && value.chars().count() <= 4096
         && !value.chars().any(char::is_control)
+}
+
+#[cfg(test)]
+mod campus_card_api_regression_tests {
+    use super::*;
+
+    #[test]
+    fn from_runtime_allows_boundary_day_and_empty_meraddr() {
+        let range = CampusCardTransactionRange::new(
+            "2026-11-19",
+            "2026-12-18",
+            CampusCardTransactionType::Any,
+        )
+        .expect("30-day range");
+
+        let boundary_tx = crate::campus_card_read::CampusCardTransaction {
+            transaction_id: "tx-boundary".to_owned(),
+            summary: "微信充值".to_owned(),
+            occurred_at: "2026-11-18 23:59:50".to_owned(),
+            post_balance_cents: 10000,
+            amount_cents: 5000,
+            merchant_address: String::new(),
+            merchant_name: None,
+            transaction_name: "微信充值".to_owned(),
+        };
+        let dto = CampusCardTransaction::from_runtime(boundary_tx, &range)
+            .expect("boundary day within ±1 day must be accepted");
+        assert_eq!(dto.merchant_address(), "");
+
+        let far_outside = crate::campus_card_read::CampusCardTransaction {
+            transaction_id: "tx-old".to_owned(),
+            summary: "食堂消费".to_owned(),
+            occurred_at: "2026-10-01 12:00:00".to_owned(),
+            post_balance_cents: 10000,
+            amount_cents: -1200,
+            merchant_address: "桃李园".to_owned(),
+            merchant_name: Some("桃李园".to_owned()),
+            transaction_name: "消费".to_owned(),
+        };
+        assert!(CampusCardTransaction::from_runtime(far_outside, &range).is_err());
+    }
 }

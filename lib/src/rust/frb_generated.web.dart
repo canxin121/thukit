@@ -207,6 +207,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BigInt dco_decode_box_autoadd_u_64(dynamic raw);
 
   @protected
+  YuketangUserInfoDto dco_decode_box_autoadd_yuketang_user_info_dto(
+      dynamic raw);
+
+  @protected
   CacheFreshnessDto dco_decode_cache_freshness_dto(dynamic raw);
 
   @protected
@@ -459,6 +463,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   LearnCourseFilesResultDto dco_decode_learn_course_files_result_dto(
       dynamic raw);
+
+  @protected
+  LearnDiscussionDetailDto dco_decode_learn_discussion_detail_dto(dynamic raw);
+
+  @protected
+  LearnDiscussionReplyDto dco_decode_learn_discussion_reply_dto(dynamic raw);
 
   @protected
   LearnHomeworkAttachmentDto dco_decode_learn_homework_attachment_dto(
@@ -718,6 +728,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<LearnCourseFileDto> dco_decode_list_learn_course_file_dto(dynamic raw);
+
+  @protected
+  List<LearnDiscussionReplyDto> dco_decode_list_learn_discussion_reply_dto(
+      dynamic raw);
 
   @protected
   List<LearnHomeworkAttachmentDto>
@@ -983,6 +997,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BigInt? dco_decode_opt_box_autoadd_u_64(dynamic raw);
 
   @protected
+  YuketangUserInfoDto? dco_decode_opt_box_autoadd_yuketang_user_info_dto(
+      dynamic raw);
+
+  @protected
   OverviewScheduleDto dco_decode_overview_schedule_dto(dynamic raw);
 
   @protected
@@ -1232,6 +1250,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   WaterUserDto dco_decode_water_user_dto(dynamic raw);
 
   @protected
+  YuketangLoginStatusDto dco_decode_yuketang_login_status_dto(dynamic raw);
+
+  @protected
+  YuketangQrLoginPollDto dco_decode_yuketang_qr_login_poll_dto(dynamic raw);
+
+  @protected
+  YuketangQrLoginSessionDto dco_decode_yuketang_qr_login_session_dto(
+      dynamic raw);
+
+  @protected
+  YuketangUserInfoDto dco_decode_yuketang_user_info_dto(dynamic raw);
+
+  @protected
   AnyhowException sse_decode_AnyhowException(SseDeserializer deserializer);
 
   @protected
@@ -1419,6 +1450,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BigInt sse_decode_box_autoadd_u_64(SseDeserializer deserializer);
+
+  @protected
+  YuketangUserInfoDto sse_decode_box_autoadd_yuketang_user_info_dto(
+      SseDeserializer deserializer);
 
   @protected
   CacheFreshnessDto sse_decode_cache_freshness_dto(
@@ -1713,6 +1748,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   LearnCourseFilesResultDto sse_decode_learn_course_files_result_dto(
+      SseDeserializer deserializer);
+
+  @protected
+  LearnDiscussionDetailDto sse_decode_learn_discussion_detail_dto(
+      SseDeserializer deserializer);
+
+  @protected
+  LearnDiscussionReplyDto sse_decode_learn_discussion_reply_dto(
       SseDeserializer deserializer);
 
   @protected
@@ -2011,6 +2054,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<LearnCourseFileDto> sse_decode_list_learn_course_file_dto(
+      SseDeserializer deserializer);
+
+  @protected
+  List<LearnDiscussionReplyDto> sse_decode_list_learn_discussion_reply_dto(
       SseDeserializer deserializer);
 
   @protected
@@ -2320,6 +2367,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BigInt? sse_decode_opt_box_autoadd_u_64(SseDeserializer deserializer);
 
   @protected
+  YuketangUserInfoDto? sse_decode_opt_box_autoadd_yuketang_user_info_dto(
+      SseDeserializer deserializer);
+
+  @protected
   OverviewScheduleDto sse_decode_overview_schedule_dto(
       SseDeserializer deserializer);
 
@@ -2610,6 +2661,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   WaterUserDto sse_decode_water_user_dto(SseDeserializer deserializer);
 
   @protected
+  YuketangLoginStatusDto sse_decode_yuketang_login_status_dto(
+      SseDeserializer deserializer);
+
+  @protected
+  YuketangQrLoginPollDto sse_decode_yuketang_qr_login_poll_dto(
+      SseDeserializer deserializer);
+
+  @protected
+  YuketangQrLoginSessionDto sse_decode_yuketang_qr_login_session_dto(
+      SseDeserializer deserializer);
+
+  @protected
+  YuketangUserInfoDto sse_decode_yuketang_user_info_dto(
+      SseDeserializer deserializer);
+
+  @protected
   void sse_encode_AnyhowException(
       AnyhowException self, SseSerializer serializer);
 
@@ -2803,6 +2870,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_box_autoadd_u_64(BigInt self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_yuketang_user_info_dto(
+      YuketangUserInfoDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_cache_freshness_dto(
@@ -3108,6 +3179,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       LearnCourseFilesResultDto self, SseSerializer serializer);
 
   @protected
+  void sse_encode_learn_discussion_detail_dto(
+      LearnDiscussionDetailDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_learn_discussion_reply_dto(
+      LearnDiscussionReplyDto self, SseSerializer serializer);
+
+  @protected
   void sse_encode_learn_homework_attachment_dto(
       LearnHomeworkAttachmentDto self, SseSerializer serializer);
 
@@ -3407,6 +3486,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_learn_course_file_dto(
       List<LearnCourseFileDto> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_learn_discussion_reply_dto(
+      List<LearnDiscussionReplyDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_learn_homework_attachment_dto(
@@ -3715,6 +3798,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_opt_box_autoadd_u_64(BigInt? self, SseSerializer serializer);
 
   @protected
+  void sse_encode_opt_box_autoadd_yuketang_user_info_dto(
+      YuketangUserInfoDto? self, SseSerializer serializer);
+
+  @protected
   void sse_encode_overview_schedule_dto(
       OverviewScheduleDto self, SseSerializer serializer);
 
@@ -4008,6 +4095,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_water_user_dto(WaterUserDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_yuketang_login_status_dto(
+      YuketangLoginStatusDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_yuketang_qr_login_poll_dto(
+      YuketangQrLoginPollDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_yuketang_qr_login_session_dto(
+      YuketangQrLoginSessionDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_yuketang_user_info_dto(
+      YuketangUserInfoDto self, SseSerializer serializer);
 }
 
 // Section: wire_class

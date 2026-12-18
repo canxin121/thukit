@@ -281,6 +281,7 @@ class LearnCourseFileCategories {
 /// One topic in a course's discussion list.
 class LearnCourseDiscussion {
   const LearnCourseDiscussion({
+    this.selector = '',
     required this.title,
     required this.publisher,
     required this.publishedAtLabel,
@@ -288,6 +289,8 @@ class LearnCourseDiscussion {
     this.lastReplyAtLabel,
   });
 
+  /// Topic selector passed to [LearnClient.discussionDetail].
+  final String selector;
   final String title;
   final String publisher;
 
@@ -298,6 +301,50 @@ class LearnCourseDiscussion {
   final String? lastReplyAtLabel;
 
   final int replyCount;
+}
+
+/// One reply inside a Learn course discussion thread.
+class LearnDiscussionReply {
+  const LearnDiscussionReply({
+    required this.selector,
+    this.floor,
+    required this.authorName,
+    required this.publishedAt,
+    required this.content,
+  });
+
+  final String selector;
+  final int? floor;
+  final String authorName;
+  final String publishedAt;
+  final String content;
+}
+
+/// Full detail and replies for one Learn course discussion topic.
+class LearnDiscussionDetail {
+  LearnDiscussionDetail({
+    required this.courseId,
+    required this.selector,
+    required this.title,
+    this.boardName,
+    required this.authorName,
+    required this.publishedAt,
+    required this.content,
+    required this.replyCount,
+    required this.viewCount,
+    required List<LearnDiscussionReply> replies,
+  }) : replies = List.unmodifiable(replies);
+
+  final String courseId;
+  final String selector;
+  final String title;
+  final String? boardName;
+  final String authorName;
+  final String publishedAt;
+  final String content;
+  final int replyCount;
+  final int viewCount;
+  final List<LearnDiscussionReply> replies;
 }
 
 /// Course discussions and their bounded-read completeness.
@@ -391,6 +438,42 @@ class LearnClient {
       _sdkCall(() async => _learnCourseDiscussionsResult(
             await _handle.learnDiscussions(courseReferenceId: course._id),
           ));
+
+  /// Reads one course discussion topic and its replies.
+  ///
+  /// [discussionSelector] matches [LearnCourseDiscussion.selector].
+  Future<LearnDiscussionDetail> discussionDetail({
+    required String courseId,
+    required String discussionSelector,
+  }) =>
+      _sdkCall(() async {
+        final dto = await _handle.learnDiscussionDetail(
+          courseId: courseId,
+          discussionSelector: discussionSelector,
+        );
+        return LearnDiscussionDetail(
+          courseId: dto.courseId,
+          selector: dto.selector,
+          title: dto.title,
+          boardName: dto.boardName,
+          authorName: dto.authorName,
+          publishedAt: dto.publishedAt,
+          content: dto.content,
+          replyCount: dto.replyCount,
+          viewCount: dto.viewCount,
+          replies: dto.replies
+              .map(
+                (r) => LearnDiscussionReply(
+                  selector: r.selector,
+                  floor: r.floor,
+                  authorName: r.authorName,
+                  publishedAt: r.publishedAt,
+                  content: r.content,
+                ),
+              )
+              .toList(growable: false),
+        );
+      });
 
   /// Saves a file from this Client's current file list to an explicitly
   /// selected destination. Rust validates the path and will not overwrite.
@@ -739,6 +822,7 @@ ReadResult<LearnCourseDiscussions> _learnCourseDiscussionsResult(
         items: value.data.items
             .map(
               (discussion) => LearnCourseDiscussion(
+                selector: discussion.selector,
                 title: discussion.title,
                 publisher: discussion.publisher,
                 publishedAtLabel: discussion.publishedAtLabel,

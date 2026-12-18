@@ -124,6 +124,17 @@ pub struct MailUserProfile {
     pub display_name: Option<String>,
 }
 
+/// Compact inbox overview combining unread/total counts and latest messages
+/// (suited for dashboard glance cards).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MailInboxSummary {
+    pub inbox_folder_id: i64,
+    pub inbox_name: String,
+    pub unread_count: u64,
+    pub total_count: u64,
+    pub latest_messages: Vec<MailMessageSummary>,
+}
+
 /// Errors returned by [`MailAdapter`] and its Coremail parsers.
 #[derive(Debug, Error)]
 pub enum MailAdapterError {
@@ -288,6 +299,38 @@ impl MailAdapter {
         });
         let body = self.rpc_post(FUNC_GET_USER_ATTRS, &payload).await?;
         parse_user_profile_response(&body)
+    }
+
+    /// Builds a compact inbox summary (unread count, total count, and latest messages)
+    /// by querying `mbox:getAllFolders` and `mbox:listMessages` on the inbox folder
+    /// (Coremail folder `id == 1`, falling back to the first folder named `"收件箱"`/`"INBOX"`).
+    pub async fn inbox_summary(
+        &self,
+        latest_limit: u32,
+    ) -> Result<MailInboxSummary, MailAdapterError> {
+        let folders = self.list_folders().await?;
+        let inbox = folders
+            .iter()
+            .find(|f| f.id == 1)
+            .or_else(|| {
+                folders.iter().find(|f| {
+                    f.name == "收件箱" || f.name.eq_ignore_ascii_case("inbox")
+                })
+            });
+        let (inbox_folder_id, inbox_name, unread_count, folder_total) = match inbox {
+            Some(f) => (f.id, f.name.clone(), f.unread_count, Some(f.message_count)),
+            None => (1, String::from("收件箱"), 0, None),
+        };
+        let page = self
+            .list_messages(inbox_folder_id, 0, latest_limit.clamp(1, 50))
+            .await?;
+        Ok(MailInboxSummary {
+            inbox_folder_id,
+            inbox_name,
+            unread_count,
+            total_count: folder_total.unwrap_or(page.total),
+            latest_messages: page.messages,
+        })
     }
 
     fn join_path(&self, path: &str) -> Result<Url, MailAdapterError> {

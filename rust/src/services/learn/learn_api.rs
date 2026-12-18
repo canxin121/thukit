@@ -522,6 +522,7 @@ impl SavedCourseFile {
 /// One discussion topic in a course's live discussion-list observation.
 #[derive(Clone, PartialEq, Eq)]
 pub struct CourseDiscussion {
+    selector: String,
     title: String,
     publisher: String,
     published_at_label: String,
@@ -531,6 +532,7 @@ pub struct CourseDiscussion {
 
 impl CourseDiscussion {
     pub(crate) fn new(
+        selector: String,
         title: String,
         publisher: String,
         published_at_label: String,
@@ -538,12 +540,18 @@ impl CourseDiscussion {
         reply_count: u32,
     ) -> Self {
         Self {
+            selector,
             title,
             publisher,
             published_at_label,
             last_reply_at_label,
             reply_count,
         }
+    }
+
+    /// Returns the discussion topic selector used to load detail and replies.
+    pub fn selector(&self) -> &str {
+        &self.selector
     }
 
     /// Returns the discussion title.
@@ -576,6 +584,7 @@ impl fmt::Debug for CourseDiscussion {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("CourseDiscussion")
+            .field("selector_present", &!self.selector.is_empty())
             .field("title_present", &!self.title.is_empty())
             .field("publisher_present", &!self.publisher.is_empty())
             .field("published_at_present", &!self.published_at_label.is_empty())
@@ -583,6 +592,46 @@ impl fmt::Debug for CourseDiscussion {
             .field("reply_count", &self.reply_count)
             .finish()
     }
+}
+
+/// One reply inside a Learn course discussion thread.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CourseDiscussionReply {
+    /// Reply identifier / selector.
+    pub selector: String,
+    /// Optional 1-based floor number.
+    pub floor: Option<u32>,
+    /// Display name of the reply author.
+    pub author_name: String,
+    /// Source's displayed publication timestamp.
+    pub published_at: String,
+    /// Reply body text (or HTML/plain content as returned by Learn).
+    pub content: String,
+}
+
+/// Full detail and replies for one Learn course discussion topic.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CourseDiscussionDetail {
+    /// Course identifier.
+    pub course_id: String,
+    /// Discussion topic selector.
+    pub selector: String,
+    /// Discussion topic title.
+    pub title: String,
+    /// Optional board / forum name.
+    pub board_name: Option<String>,
+    /// Display name of the topic author.
+    pub author_name: String,
+    /// Source's displayed publication timestamp.
+    pub published_at: String,
+    /// Topic body content.
+    pub content: String,
+    /// Total reply count.
+    pub reply_count: u32,
+    /// Total view count.
+    pub view_count: u32,
+    /// Replies in thread order.
+    pub replies: Vec<CourseDiscussionReply>,
 }
 
 /// Discussion topics returned for one course.

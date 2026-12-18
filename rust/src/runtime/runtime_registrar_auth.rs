@@ -138,6 +138,7 @@ impl CampusRuntime {
                 {
                     Ok(()) => {
                         self.stage_detected = true;
+                        self.sync_fast_cache_context();
                         self.last_error = None;
                         Ok(())
                     }
@@ -353,6 +354,27 @@ pub(super) fn grade_error_code(
     }
 }
 
+fn is_grade_access_denied(error: &crate::registrar_client::RegistrarClientError) -> bool {
+    use crate::registrar_academic::RegistrarGradesParseError as P;
+    use crate::registrar_client::RegistrarClientError as E;
+    matches!(
+        error,
+        E::InvalidGradeResponse {
+            source: P::BusinessFailure { message }
+        } if message == "upstream grade access denied"
+    )
+}
+
+fn alternate_grade_profile(profile: RegistrarGradesProfile) -> RegistrarGradesProfile {
+    let base = match alternate_stage(profile.stage()) {
+        AcademicStage::Graduate => RegistrarGradesProfile::graduate(),
+        AcademicStage::Undergraduate => {
+            RegistrarGradesProfile::undergraduate(UndergraduateReportKind::FirstDegree)
+        }
+    };
+    base.with_source(profile.source())
+}
+
 fn report_needs_target_handoff(error: &crate::registrar_client::RegistrarClientError) -> bool {
     use crate::registrar_academic::RegistrarGradesParseError as P;
     use crate::registrar_client::RegistrarClientError as E;
@@ -362,7 +384,7 @@ fn report_needs_target_handoff(error: &crate::registrar_client::RegistrarClientE
             | E::InvalidGradeResponse {
                 source: P::SessionExpired | P::MissingGradeTable
             }
-    ) || matches!(error, E::InvalidGradeResponse {source:P::BusinessFailure {message}} if message == "upstream grade access denied")
+    ) || is_grade_access_denied(error)
 }
 
 impl CampusRuntime {
@@ -442,43 +464,96 @@ impl CampusRuntime {
             self.registrar_grade_handoff_failure = Some("registrar_session_binding");
             return Err(self.grade_read_failure("registrar_session_binding"));
         }
+        let original_access_denied = is_grade_access_denied(&error);
+        let can_retry_alternate_stage =
+            self.stage_auto_detection && !self.stage_selection_explicit;
         tracing::info!(target:"thukit::auth",event="registrar_handoff",service="registrar",business_stage="registrar_grade_roaming");
-        let target = match info.additional_roaming(profile.roaming_selector()).await {
-            Ok(target) => target,
-            Err(error) => {
-                let code = info_failure_code(&error);
-                self.registrar_grade_handoff_failure = Some(code);
-                return Err(self.grade_read_failure(code));
+        let primary_roam = info.additional_roaming(profile.roaming_selector()).await;
+        let primary_failure_code = match primary_roam {
+            Ok(target) => {
+                if !Url::parse(target.as_str())
+                    .is_ok_and(|target| crate::webvpn_url::endpoint_is_allowed(&base, &target))
+                {
+                    self.registrar_grade_handoff_failure = Some("registrar_origin_rejected");
+                    return Err(self.grade_read_failure("registrar_origin_rejected"));
+                }
+                match registrar.fetch_grades(profile).await {
+                    Ok(report) => {
+                        self.registrar_grade_handoff_failure = None;
+                        return Ok(report);
+                    }
+                    Err(fetch_error) => {
+                        let code = grade_error_code(&fetch_error);
+                        if !(can_retry_alternate_stage && is_grade_access_denied(&fetch_error)) {
+                            self.registrar_grade_handoff_failure = Some(code);
+                            // Retain independently valid calendar proof on format or
+                            // permission errors; explicit login loss invalidates it.
+                            if matches!(
+                                fetch_error,
+                                crate::registrar_client::RegistrarClientError::LoginExpired { .. }
+                                    | crate::registrar_client::RegistrarClientError::InvalidGradeResponse {
+                                        source:
+                                            crate::registrar_academic::RegistrarGradesParseError::SessionExpired
+                                    }
+                            ) {
+                                self.invalidate_registrar_session();
+                            }
+                            return Err(self.grade_read_failure(code));
+                        }
+                        code
+                    }
+                }
+            }
+            Err(roam_error) => {
+                let code = info_failure_code(&roam_error);
+                if !(can_retry_alternate_stage
+                    && (may_retry_for_stage_detection(code) || original_access_denied))
+                {
+                    self.registrar_grade_handoff_failure = Some(code);
+                    return Err(self.grade_read_failure(code));
+                }
+                code
             }
         };
-        if !Url::parse(target.as_str())
-            .is_ok_and(|target| crate::webvpn_url::endpoint_is_allowed(&base, &target))
+
+        // One-shot alternate-stage retry when stage auto-detection is active
+        // and the primary stage was explicitly denied by INFO or zhjw
+        // (e.g., graduate student hitting bks_cjdcx -> cgnbdnkf / "此功能暂未开放").
+        let alt_profile = alternate_grade_profile(profile);
+        tracing::info!(
+            target: "thukit::auth",
+            event = "registrar_handoff",
+            service = "registrar",
+            business_stage = "registrar_grade_roaming_alternate_stage",
+            alternate_stage = ?alt_profile.stage()
+        );
+        if let Ok(alt_target) = info.additional_roaming(alt_profile.roaming_selector()).await
+            && Url::parse(alt_target.as_str())
+                .is_ok_and(|target| crate::webvpn_url::endpoint_is_allowed(&base, &target))
         {
-            self.registrar_grade_handoff_failure = Some("registrar_origin_rejected");
-            return Err(self.grade_read_failure("registrar_origin_rejected"));
-        }
-        match registrar.fetch_grades(profile).await {
-            Ok(report) => {
-                self.registrar_grade_handoff_failure = None;
-                Ok(report)
-            }
-            Err(error) => {
-                let code = grade_error_code(&error);
-                self.registrar_grade_handoff_failure = Some(code);
-                // Retain independently valid calendar proof on format or
-                // permission errors; explicit login loss invalidates it.
-                if matches!(
-                    error,
-                    crate::registrar_client::RegistrarClientError::LoginExpired { .. }
-                        | crate::registrar_client::RegistrarClientError::InvalidGradeResponse {
-                            source:
-                                crate::registrar_academic::RegistrarGradesParseError::SessionExpired
-                        }
-                ) {
-                    self.invalidate_registrar_session();
+            match registrar.fetch_grades(alt_profile).await {
+                Ok(report) => {
+                    self.stage = alt_profile.stage();
+                    self.stage_detected = true;
+                    self.sync_fast_cache_context();
+                    self.registrar_grade_handoff_failure = None;
+                    return Ok(report);
                 }
-                Err(self.grade_read_failure(code))
+                Err(alt_error) => {
+                    if matches!(
+                        alt_error,
+                        crate::registrar_client::RegistrarClientError::LoginExpired { .. }
+                            | crate::registrar_client::RegistrarClientError::InvalidGradeResponse {
+                                source:
+                                    crate::registrar_academic::RegistrarGradesParseError::SessionExpired
+                            }
+                    ) {
+                        self.invalidate_registrar_session();
+                    }
+                }
             }
         }
+        self.registrar_grade_handoff_failure = Some(primary_failure_code);
+        Err(self.grade_read_failure(primary_failure_code))
     }
 }

@@ -857,18 +857,53 @@ impl SportsAdapter {
             // `/api/site/scene/list` returns top-level scene descriptors (`uuid`,
             // `sceneName`) without `siteVoList`. Query `/api/reserve/current/page`
             // directly by `sceneUuid` first, matching the production frontend.
-            let direct_payload = serde_json::json!({
+            let site_type = scene
+                .get("relatedType")
+                .or_else(|| scene.get("siteType"))
+                .and_then(|v| v.as_str())
+                .unwrap_or_default();
+            let mut direct_payload = serde_json::json!({
                 "sceneUuid": scene_uuid,
                 "reserveDate": date,
-                "pageSize": 20,
+                "pageSize": 100,
                 "pageNum": 1,
                 "resvKind": "CURRENT_RESERVE",
+                "searchValue": "",
+                "siteKindId": "",
             });
+            if !site_type.is_empty() {
+                direct_payload["siteType"] = serde_json::Value::String(site_type.to_owned());
+            }
+            if let Some(use_type) = scene.get("sceneUseType").and_then(|v| v.as_str())
+                && !use_type.is_empty()
+            {
+                direct_payload["sceneUseType"] = serde_json::Value::String(use_type.to_owned());
+            }
             if let Ok(page_json) = self
                 .venue_api_post("/api/reserve/current/page", token, &direct_payload)
                 .await
             {
                 data.extend(parse_venue_page_items(&page_json, gym_id, item_id, date));
+                if !data.is_empty() {
+                    break;
+                }
+            }
+            // Retry with explicit SPORT_GROUP / SPORT_PERSON sceneUseType if the
+            // deployment requires it to populate `sessionVo` slots.
+            if direct_payload.get("sceneUseType").is_none() {
+                for use_type in ["SPORT_GROUP", "SPORT_PERSON"] {
+                    let mut typed_payload = direct_payload.clone();
+                    typed_payload["sceneUseType"] = serde_json::Value::String(use_type.to_owned());
+                    if let Ok(page_json) = self
+                        .venue_api_post("/api/reserve/current/page", token, &typed_payload)
+                        .await
+                    {
+                        data.extend(parse_venue_page_items(&page_json, gym_id, item_id, date));
+                        if !data.is_empty() {
+                            break;
+                        }
+                    }
+                }
                 if !data.is_empty() {
                     break;
                 }
@@ -2722,6 +2757,10 @@ fn extract_optional_cost(obj: &serde_json::Value) -> Option<String> {
     obj.get("price")
         .or_else(|| obj.get("fee"))
         .or_else(|| obj.get("cost"))
+        .or_else(|| {
+            obj.get("userFeeDetails")
+                .and_then(|u| u.get("chargingUnitPrice"))
+        })
         .and_then(|v| {
             if v.is_null() {
                 None
@@ -2732,6 +2771,76 @@ fn extract_optional_cost(obj: &serde_json::Value) -> Option<String> {
                 Some(v.to_string())
             }
         })
+}
+
+fn format_hm_clock(raw: &str) -> String {
+    if let Some(mins) = parse_clock_minutes(raw) {
+        let normalized = if mins == 1439 { 1440 } else { mins };
+        format_clock_minutes(normalized)
+    } else {
+        raw.trim().to_owned()
+    }
+}
+
+fn is_synthetic_full_day_range(start_raw: &str, end_raw: &str) -> bool {
+    matches!(
+        (parse_clock_minutes(start_raw), parse_clock_minutes(end_raw)),
+        (Some(0), Some(1439 | 1440))
+    )
+}
+
+fn slot_reserve_status_code(slot: &serde_json::Value) -> Option<i64> {
+    let code = slot.get("reserveStatus")?.get("code")?;
+    code.as_i64()
+        .or_else(|| code.as_str().and_then(|s| s.trim().parse::<i64>().ok()))
+}
+
+fn parse_explicit_slot_bookable(slot: &serde_json::Value, base_bookable: bool) -> bool {
+    if let Some(b) = slot
+        .get("canBook")
+        .or_else(|| slot.get("available"))
+        .or_else(|| slot.get("isFree"))
+        .and_then(|v| v.as_bool())
+    {
+        return b;
+    }
+
+    // Check capacity exhaustion (`allowUserNum` vs `resvUserNum`) when present.
+    if let (Some(allow), Some(resv)) = (
+        slot.get("allowUserNum").and_then(|v| v.as_i64()),
+        slot.get("resvUserNum").and_then(|v| v.as_i64()),
+    ) && allow > 0
+        && resv >= allow
+    {
+        return false;
+    }
+
+    // `sessionVo` slots carry numeric `state` (0=disabled, 1=bookable, 2=booked)
+    // and nested `reserveStatus.reserveStatus` ("Y"/"N").
+    let state_bookable = slot.get("state").and_then(|v| {
+        if let Some(n) = v.as_i64() {
+            Some(n == 1)
+        } else {
+            v.as_str()
+                .map(|s| matches!(s.trim(), "1" | "Y" | "FREE" | "AVAILABLE"))
+        }
+    });
+    let nested_status_bookable = slot
+        .get("reserveStatus")
+        .and_then(|r| r.get("reserveStatus"))
+        .and_then(|v| v.as_str())
+        .map(|s| s.eq_ignore_ascii_case("Y"));
+
+    match (state_bookable, nested_status_bookable) {
+        (Some(s), Some(r)) => s && r,
+        (Some(s), None) => s,
+        (None, Some(r)) => r,
+        (None, None) => slot
+            .get("status")
+            .and_then(|v| v.as_str())
+            .map(|s| matches!(s, "Y" | "1" | "FREE" | "AVAILABLE"))
+            .unwrap_or(base_bookable),
+    }
 }
 
 fn parse_flat_range(raw: &str) -> Option<(String, String)> {
@@ -2795,11 +2904,15 @@ fn parse_venue_page_items(
         let item_cost = extract_optional_cost(item);
 
         // 1. Prefer explicit pre-split slot arrays when provided by the deployment.
+        // Production `www.sports.tsinghua.edu.cn/venue/` returns `sessionVo` on each
+        // venue item with `beginTime`/`endTime`, numeric `state` (0/1/2), and
+        // per-slot `reserveStatus`.
         let explicit_slots = [item.get("reserveStatus"), Some(item)]
             .into_iter()
             .flatten()
             .find_map(|container| {
                 [
+                    "sessionVo",
                     "timeSlotList",
                     "timeSectionList",
                     "periodList",
@@ -2813,12 +2926,32 @@ fn parse_venue_page_items(
                         .get(key)
                         .and_then(|v| v.as_array())
                         .filter(|arr| !arr.is_empty())
+                        .map(|arr| (key == "sessionVo", arr))
                 })
             });
 
-        if let Some(slot_arr) = explicit_slots {
+        if let Some((is_session_vo, slot_arr)) = explicit_slots {
+            // Production frontend marks a venue closed when `sessionVo` has a
+            // single placeholder entry with `beginTime == endTime` and bit 0 of
+            // `property` unset.
+            if is_session_vo && slot_arr.len() == 1 {
+                let s0 = &slot_arr[0];
+                let b0 = s0.get("beginTime").and_then(|v| v.as_str()).map(str::trim);
+                let e0 = s0.get("endTime").and_then(|v| v.as_str()).map(str::trim);
+                let prop = s0.get("property").and_then(|v| v.as_i64()).unwrap_or(0);
+                if b0.is_some() && b0 == e0 && (prop & 1) == 0 {
+                    continue;
+                }
+            }
+
             let mut slice_idx = 0usize;
             for slot in slot_arr {
+                // Skip non-open time slots filtered out by the production frontend.
+                if is_session_vo
+                    && matches!(slot_reserve_status_code(slot), Some(401000137 | 40100060))
+                {
+                    continue;
+                }
                 let start = slot
                     .get("startTime")
                     .or_else(|| slot.get("beginTime"))
@@ -2831,20 +2964,10 @@ fn parse_venue_page_items(
                     .and_then(|v| v.as_str())
                     .map(str::trim)
                     .unwrap_or_default();
-                if start.is_empty() || end.is_empty() {
+                if start.is_empty() || end.is_empty() || start == end {
                     continue;
                 }
-                let slot_bookable = slot
-                    .get("canBook")
-                    .or_else(|| slot.get("available"))
-                    .or_else(|| slot.get("isFree"))
-                    .and_then(|v| v.as_bool())
-                    .or_else(|| {
-                        slot.get("status")
-                            .and_then(|v| v.as_str())
-                            .map(|s| matches!(s, "Y" | "1" | "FREE" | "AVAILABLE"))
-                    })
-                    .unwrap_or(base_bookable);
+                let slot_bookable = parse_explicit_slot_bookable(slot, base_bookable);
                 let slot_cost = extract_optional_cost(slot).or_else(|| item_cost.clone());
                 let slot_base_id = slot
                     .get("uuid")
@@ -2852,7 +2975,21 @@ fn parse_venue_page_items(
                     .and_then(|v| v.as_str())
                     .filter(|s| !s.is_empty())
                     .unwrap_or(&base_id);
-                for (session, bounds) in slice_time_range(start, end, step_minutes) {
+
+                let slices = if is_session_vo {
+                    let bounds = match (parse_clock_minutes(start), parse_clock_minutes(end)) {
+                        (Some(sm), Some(em)) => Some((sm, if em == 1439 { 1440 } else { em })),
+                        _ => None,
+                    };
+                    vec![(
+                        format!("{}-{}", format_hm_clock(start), format_hm_clock(end)),
+                        bounds,
+                    )]
+                } else {
+                    slice_time_range(start, end, step_minutes)
+                };
+
+                for (session, bounds) in slices {
                     let is_occupied =
                         bounds.is_some_and(|(sm, em)| overlaps_any(sm, em, &occupied));
                     let can_book = slot_bookable && !is_occupied;
@@ -2877,7 +3014,7 @@ fn parse_venue_page_items(
                     });
                 }
             }
-            if slice_idx > 0 {
+            if slice_idx > 0 || is_session_vo {
                 continue;
             }
         }
@@ -2921,6 +3058,9 @@ fn parse_venue_page_items(
         }
 
         // 3. Fall back to `openRule.openTime` ranges, also sliced into bookable intervals.
+        if open_status != "Y" {
+            continue;
+        }
         let open_ranges = extract_range_pairs(
             item.get("openRule").and_then(|r| r.get("openTime")),
         );
@@ -2928,6 +3068,11 @@ fn parse_venue_page_items(
         if !open_ranges.is_empty() {
             let mut slice_idx = 0usize;
             for (start, end) in open_ranges {
+                // Do not fabricate 00:00-01:00..23:00-24:00 midnight slots when a venue
+                // only carries a placeholder 24h openRule and is not bookable.
+                if !base_bookable && is_synthetic_full_day_range(&start, &end) {
+                    continue;
+                }
                 for (session, bounds) in slice_time_range_with_cap(&start, &end, step_minutes, later_line_cap) {
                     let is_occupied =
                         bounds.is_some_and(|(sm, em)| overlaps_any(sm, em, &occupied));
@@ -3131,6 +3276,97 @@ mod venue_page_parser_tests {
         assert!(slots[2].can_net_book);
         assert_eq!(slots[3].time_session, "15:30-16:00");
         assert!(slots[3].can_net_book);
+    }
+
+    #[test]
+    fn parses_session_vo_slots_with_real_hours_states_and_prices() {
+        let payload = serde_json::json!({
+            "code": 0,
+            "data": [
+                {
+                    "uuid": "site-qimo-1",
+                    "siteName": "气膜馆1号羽毛球场",
+                    "openRule": {
+                        "openStatus": "Y",
+                        "openTime": [{"startTime": "00:00:00", "endTime": "23:59:59"}]
+                    },
+                    "reserveStatus": {
+                        "reserveStatus": "Y",
+                        "availableRange": []
+                    },
+                    "sessionVo": [
+                        {
+                            "uuid": "sess-closed",
+                            "beginTime": "07:00",
+                            "endTime": "08:00",
+                            "state": 0,
+                            "reserveStatus": {"reserveStatus": "N", "code": 401000137}
+                        },
+                        {
+                            "uuid": "sess-1",
+                            "beginTime": "08:00",
+                            "endTime": "09:00",
+                            "state": 1,
+                            "reserveStatus": {"reserveStatus": "Y", "code": 0},
+                            "userFeeDetails": {"chargingMode": 1, "chargingUnitPrice": 40}
+                        },
+                        {
+                            "uuid": "sess-2",
+                            "beginTime": "09:00",
+                            "endTime": "10:00",
+                            "state": 2,
+                            "reserveStatus": {"reserveStatus": "N", "code": 0},
+                            "userFeeDetails": {"chargingMode": 1, "chargingUnitPrice": 40}
+                        },
+                        {
+                            "uuid": "sess-3",
+                            "beginTime": "10:00:00",
+                            "endTime": "11:30:00",
+                            "state": 1,
+                            "reserveStatus": {"reserveStatus": "Y", "code": 0},
+                            "userFeeDetails": {"chargingMode": 1, "chargingUnitPrice": 60}
+                        }
+                    ]
+                }
+            ]
+        });
+        let slots = parse_venue_page_items(&payload, "3998000", "4045681", "2026-12-18");
+        assert_eq!(slots.len(), 3);
+        assert_eq!(slots[0].time_session, "08:00-09:00");
+        assert!(slots[0].can_net_book);
+        assert_eq!(slots[0].locked, Some(false));
+        assert_eq!(slots[0].cost.as_deref(), Some("40"));
+
+        assert_eq!(slots[1].time_session, "09:00-10:00");
+        assert!(!slots[1].can_net_book);
+        assert_eq!(slots[1].locked, Some(true));
+
+        assert_eq!(slots[2].time_session, "10:00-11:30");
+        assert!(slots[2].can_net_book);
+        assert_eq!(slots[2].cost.as_deref(), Some("60"));
+    }
+
+    #[test]
+    fn skips_synthetic_24h_unbookable_open_rule_midnight_slots() {
+        let payload = serde_json::json!({
+            "code": 0,
+            "data": [
+                {
+                    "uuid": "site-closed-24h",
+                    "siteName": "综合体育馆3号场",
+                    "openRule": {
+                        "openStatus": "Y",
+                        "openTime": [{"startTime": "00:00:00", "endTime": "23:59:59"}]
+                    },
+                    "reserveStatus": {
+                        "reserveStatus": "N",
+                        "availableRange": []
+                    }
+                }
+            ]
+        });
+        let slots = parse_venue_page_items(&payload, "4797914", "4797899", "2026-12-18");
+        assert!(slots.is_empty(), "must not fabricate 00:00-01:00 unbookable slots");
     }
 
     #[test]

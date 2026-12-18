@@ -881,7 +881,34 @@ impl LibraryReadAdapter {
     }
 
     async fn execute(&self, plan: &LibraryReadRequestPlan) -> Result<String, LibraryAdapterError> {
-        let endpoint = self.endpoint(&plan.path)?;
+        match self.execute_at(&self.base_url, plan).await {
+            Ok(body) => Ok(body),
+            Err(webvpn_err)
+                if self
+                    .base_url
+                    .host_str()
+                    .is_some_and(|h| h.eq_ignore_ascii_case("webvpn.tsinghua.edu.cn")) =>
+            {
+                // All five seat-inventory read endpoints on `seat.lib.tsinghua.edu.cn`
+                // are publicly readable JSON routes. When the WebVPN proxy returns an
+                // error or unexpected redirect, fall back to direct HTTPS origin.
+                if let Ok(direct_base) = Url::parse("https://seat.lib.tsinghua.edu.cn/") {
+                    if let Ok(body) = self.execute_at(&direct_base, plan).await {
+                        return Ok(body);
+                    }
+                }
+                Err(webvpn_err)
+            }
+            Err(err) => Err(err),
+        }
+    }
+
+    async fn execute_at(
+        &self,
+        base_url: &Url,
+        plan: &LibraryReadRequestPlan,
+    ) -> Result<String, LibraryAdapterError> {
+        let endpoint = Self::endpoint_for(base_url, &plan.path)?;
         let expected_path = endpoint.path().to_owned();
         let response = self
             .transport
@@ -928,16 +955,15 @@ impl LibraryReadAdapter {
         let blocked_login_redirect = login_redirect_location
             .as_deref()
             .is_some_and(|location| looks_like_login_location(&response.final_url, location));
-        let cross_origin_response = !same_origin(&self.base_url, &response.final_url)
+        let cross_origin_response = !same_origin(base_url, &response.final_url)
             || login_redirect_location.as_deref().is_some_and(|location| {
-                redirect_leaves_origin(&self.base_url, &response.final_url, location)
+                redirect_leaves_origin(base_url, &response.final_url, location)
             });
         let location_outside_mapping = login_redirect_location
             .as_deref()
             .and_then(|location| resolve_location(&response.final_url, location))
             .is_some_and(|location| {
-                same_origin(&self.base_url, &location)
-                    && !path_within_base(&self.base_url, &location)
+                same_origin(base_url, &location) && !path_within_base(base_url, &location)
             });
         if response.status == StatusCode::UNAUTHORIZED
             || response.status == StatusCode::FORBIDDEN
@@ -966,7 +992,7 @@ impl LibraryReadAdapter {
         {
             return Err(LibraryAdapterError::UnexpectedPath);
         }
-        if !path_within_base(&self.base_url, &response.final_url) || location_outside_mapping {
+        if !path_within_base(base_url, &response.final_url) || location_outside_mapping {
             return Err(LibraryAdapterError::UnexpectedPath);
         }
         if looks_like_html(&response.body) {
@@ -975,7 +1001,7 @@ impl LibraryReadAdapter {
         Ok(response.body)
     }
 
-    fn endpoint(&self, relative_path: &str) -> Result<Url, LibraryAdapterError> {
+    fn endpoint_for(base_url: &Url, relative_path: &str) -> Result<Url, LibraryAdapterError> {
         if !relative_path.starts_with('/')
             || relative_path.contains("://")
             || relative_path.contains(['?', '#'])
@@ -984,7 +1010,7 @@ impl LibraryReadAdapter {
         {
             return Err(LibraryAdapterError::InvalidBaseUrl);
         }
-        let mut endpoint = self.base_url.clone();
+        let mut endpoint = base_url.clone();
         let base_path = endpoint.path().trim_end_matches('/');
         let path = format!("{base_path}{relative_path}");
         endpoint.set_path(&path);
@@ -1883,14 +1909,18 @@ fn parse_area(value: &Value, index: usize) -> Result<LibraryArea, LibraryReadPar
         _ => None,
     };
 
-    let child_areas = match object.get("childArea") {
-        None => Vec::new(),
+    let (child_field, child_val) = match object.get("childArea") {
+        Some(v) => ("childArea", Some(v)),
+        None => ("_child", object.get("_child")),
+    };
+    let child_areas = match child_val {
+        None | Some(Value::Null) => Vec::new(),
         Some(Value::Array(values)) => parse_area_values(values)?,
         Some(_) => {
             return Err(invalid_record(
                 LibraryRecordKind::Area,
                 index,
-                "childArea",
+                child_field,
                 LibraryRecordIssue::WrongType { expected: "array" },
             ));
         }
@@ -2518,6 +2548,12 @@ pub(crate) fn query_matches(expected: &[(String, String)], candidate: &Url) -> b
         .collect::<Vec<_>>();
     let mut actual = candidate
         .query_pairs()
+        .filter(|(key, value)| {
+            // WebVPN proxies append `?vpn-12-o2-...` (empty value) to proxied responses.
+            !(value.is_empty()
+                && key.starts_with("vpn-")
+                && !expected.iter().any(|(ek, _)| ek == key.as_ref()))
+        })
         .map(|(key, value)| (key.into_owned(), value.into_owned()))
         .collect::<Vec<_>>();
     expected.sort_unstable();
@@ -2617,4 +2653,81 @@ pub(crate) fn looks_like_html(body: &str) -> bool {
         || lower.starts_with("<tbody")
         || lower.starts_with("<tr")
         || lower.starts_with("<div")
+}
+
+#[cfg(test)]
+mod seat_booking_fix_tests {
+    use super::*;
+
+    #[test]
+    fn parse_area_tree_reads_live_underscore_child_hierarchy() {
+        let live_json = r#"{
+            "status": 1,
+            "msg": "获取区域信息",
+            "data": {
+                "list": [
+                    {
+                        "id": 35,
+                        "name": "北馆(李文正馆)",
+                        "enname": "Main Library North Section",
+                        "nameMerge": "北馆(李文正馆)",
+                        "ennameMerge": "Main Library North Section",
+                        "isValid": 1,
+                        "_child": [
+                            {
+                                "id": 36,
+                                "name": "一层",
+                                "isValid": 0,
+                                "_child": [
+                                    {
+                                        "id": 45,
+                                        "name": "北馆一层A区",
+                                        "isValid": 1,
+                                        "TotalCount": 50,
+                                        "UnavailableSpace": 12
+                                    }
+                                ]
+                            }
+                        ]
+                    }
+                ]
+            }
+        }"#;
+        let tree = parse_area_tree(live_json).expect("live area tree with _child");
+        assert_eq!(tree.areas.len(), 1);
+        assert_eq!(tree.areas[0].id, 35);
+        assert_eq!(tree.areas[0].child_areas.len(), 1);
+        assert_eq!(tree.areas[0].child_areas[0].id, 36);
+        assert_eq!(tree.areas[0].child_areas[0].child_areas.len(), 1);
+        assert_eq!(tree.areas[0].child_areas[0].child_areas[0].id, 45);
+        assert_eq!(
+            tree.areas[0].child_areas[0].child_areas[0].available_count,
+            Some(38)
+        );
+    }
+
+    #[test]
+    fn query_matches_ignores_webvpn_injected_vpn_param() {
+        let with_vpn = Url::parse(
+            "https://webvpn.tsinghua.edu.cn/https/token/api.php/areas/1/tree/1?vpn-12-o2-info.tsinghua.edu.cn",
+        )
+        .expect("url");
+        assert!(query_matches(&[], &with_vpn));
+
+        let with_params_and_vpn = Url::parse(
+            "https://webvpn.tsinghua.edu.cn/https/token/api.php/spaces_old?area=45&segment=1682914&vpn-12-o2-info.tsinghua.edu.cn",
+        )
+        .expect("url");
+        let expected = vec![
+            ("area".to_owned(), "45".to_owned()),
+            ("segment".to_owned(), "1682914".to_owned()),
+        ];
+        assert!(query_matches(&expected, &with_params_and_vpn));
+
+        let with_foreign = Url::parse(
+            "https://webvpn.tsinghua.edu.cn/https/token/api.php/areas/1/tree/1?extra=1",
+        )
+        .expect("url");
+        assert!(!query_matches(&[], &with_foreign));
+    }
 }

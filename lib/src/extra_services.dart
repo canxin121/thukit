@@ -421,6 +421,138 @@ class YuketangClient {
     );
     return jsonDecode(raw) as Map<String, dynamic>;
   }
+
+  /// Starts a WeChat / Yuketang app QR code login session on `pro.yuketang.cn`.
+  Future<YuketangQrLoginSession> startQrLogin() => _sdkCall(() async {
+        final dto = await _handle.yuketangStartQrLogin();
+        return YuketangQrLoginSession(
+          qrContent: dto.qrContent,
+          qrImage: dto.qrImage,
+          token: dto.token,
+          expiresAt: dto.expiresAt == null
+              ? null
+              : DateTime.tryParse(dto.expiresAt!),
+        );
+      });
+
+  /// Long-polls QR login confirmation for [token] up to [timeoutSecs] seconds.
+  Future<YuketangQrLoginPoll> pollQrLogin({
+    required String token,
+    int timeoutSecs = 10,
+  }) =>
+      _sdkCall(() async {
+        final dto = await _handle.yuketangPollQrLogin(
+          token: token,
+          timeoutSecs: timeoutSecs,
+        );
+        return YuketangQrLoginPoll(
+          status: dto.status,
+          userId: dto.userId,
+          hasSessionCookie: dto.hasSessionCookie,
+          totpFlow: dto.totpFlow,
+          totpToken: dto.totpToken,
+          message: dto.message,
+        );
+      });
+
+  /// Checks whether the client currently holds an active Yuketang session.
+  Future<YuketangLoginStatus> checkLoginStatus() => _sdkCall(() async {
+        final dto = await _handle.yuketangCheckLoginStatus();
+        final user = dto.user;
+        return YuketangLoginStatus(
+          authenticated: dto.authenticated,
+          hasSessionCookie: dto.hasSessionCookie,
+          user: user == null
+              ? null
+              : YuketangUserInfo(
+                  userId: user.userId,
+                  name: user.name,
+                  schoolNumber: user.schoolNumber,
+                  schoolName: user.schoolName,
+                  avatarUrl: user.avatarUrl,
+                  email: user.email,
+                ),
+        );
+      });
+}
+
+/// Authenticated Yuketang user summary.
+class YuketangUserInfo {
+  const YuketangUserInfo({
+    required this.userId,
+    required this.name,
+    this.schoolNumber,
+    this.schoolName,
+    this.avatarUrl,
+    this.email,
+  });
+
+  final BigInt userId;
+  final String name;
+  final String? schoolNumber;
+  final String? schoolName;
+  final String? avatarUrl;
+  final String? email;
+}
+
+/// Started Yuketang WeChat / app QR code login session.
+class YuketangQrLoginSession {
+  const YuketangQrLoginSession({
+    required this.qrContent,
+    this.qrImage,
+    required this.token,
+    this.expiresAt,
+  });
+
+  /// URL payload to render as a QR code for WeChat / Yuketang app scanning.
+  final String qrContent;
+
+  /// Optional pre-rendered QR image URL/data URI if supplied by upstream.
+  final String? qrImage;
+
+  /// Signed JWT login token passed to [YuketangClient.pollQrLogin].
+  final String token;
+
+  /// Best-effort expiration timestamp decoded from the JWT `exp` claim.
+  final DateTime? expiresAt;
+}
+
+/// Result of one [YuketangClient.pollQrLogin] call.
+class YuketangQrLoginPoll {
+  const YuketangQrLoginPoll({
+    required this.status,
+    this.userId,
+    required this.hasSessionCookie,
+    this.totpFlow,
+    this.totpToken,
+    this.message,
+  });
+
+  /// `"pending"`, `"authenticated"`, `"totp_required"`, or `"expired"`.
+  final String status;
+  final BigInt? userId;
+  final bool hasSessionCookie;
+  final String? totpFlow;
+  final String? totpToken;
+  final String? message;
+
+  bool get isPending => status == 'pending';
+  bool get isAuthenticated => status == 'authenticated';
+  bool get isTotpRequired => status == 'totp_required';
+  bool get isExpired => status == 'expired';
+}
+
+/// Current Yuketang authentication state.
+class YuketangLoginStatus {
+  const YuketangLoginStatus({
+    required this.authenticated,
+    required this.hasSessionCookie,
+    this.user,
+  });
+
+  final bool authenticated;
+  final bool hasSessionCookie;
+  final YuketangUserInfo? user;
 }
 
 List<Map<String, dynamic>> _decodeJsonMapList(dynamic raw) {

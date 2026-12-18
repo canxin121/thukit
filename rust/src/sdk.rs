@@ -406,7 +406,8 @@ pub mod learn {
     pub use crate::api::extra_services::LearnIcsEventInputDto;
     pub use crate::learn_api::{
         Course, CourseAnnouncement, CourseAnnouncements, CourseCatalog, CourseDiscussion,
-        CourseDiscussions, CourseFile, CourseFileCategories, CourseFileCategory, CourseFileRef,
+        CourseDiscussionDetail, CourseDiscussionReply, CourseDiscussions, CourseFile,
+        CourseFileCategories, CourseFileCategory, CourseFileRef,
         CourseFiles, CourseRef, Homework, HomeworkAttachment, HomeworkAttachmentKind,
         HomeworkDetail, HomeworkGradeReport, HomeworkList, HomeworkRef, HomeworkState, SavedCourseFile,
     };

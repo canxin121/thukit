@@ -242,10 +242,26 @@ fn extract_medicine_array<'a>(
 }
 
 /// Parses the JSON payload returned by `/a/weChat/medicine/medicineListDateByWeChat`.
+///
+/// The upstream WeChat endpoint returns HTTP 200 with an empty body (`""`) when
+/// a query matches zero medicines in the requested category (for example
+/// searching a Chinese patent medicine under the Western medicine category).
 pub fn parse_hospital_medicine_list_json(
     body: &str,
 ) -> Result<Vec<HospitalMedicineItem>, HospitalMedicineAdapterError> {
-    let root: Value = serde_json::from_str(body)?;
+    let trimmed = body.strip_prefix('\u{feff}').unwrap_or(body).trim();
+    if trimmed.is_empty() {
+        return Ok(Vec::new());
+    }
+    if trimmed.starts_with('<') {
+        return Err(HospitalMedicineAdapterError::Parse(
+            "unexpected HTML response from hospital medicine endpoint".to_owned(),
+        ));
+    }
+    let root: Value = serde_json::from_str(trimmed)?;
+    if root.is_null() {
+        return Ok(Vec::new());
+    }
     let items = extract_medicine_array(&root)?;
     let mut out = Vec::with_capacity(items.len());
     for item in items {
@@ -374,5 +390,31 @@ mod tests {
     fn exposes_webview_constants() {
         assert!(HOSPITAL_REGISTRATION_WEBVIEW_URL.starts_with("https://wx.pt.tsinghua.edu.cn"));
         assert!(HOSPITAL_REIMBURSEMENT_WEBVIEW_URL.starts_with("https://wx.pt.tsinghua.edu.cn"));
+    }
+
+    #[test]
+    fn treats_empty_body_and_json_null_as_empty_medicine_list() {
+        assert!(parse_hospital_medicine_list_json("").unwrap().is_empty());
+        assert!(parse_hospital_medicine_list_json("   \r\n\t ").unwrap().is_empty());
+        assert!(parse_hospital_medicine_list_json("\u{feff}").unwrap().is_empty());
+        assert!(parse_hospital_medicine_list_json("null").unwrap().is_empty());
+    }
+
+    #[test]
+    fn rejects_html_error_page_from_medicine_endpoint() {
+        let err = parse_hospital_medicine_list_json("<!doctype html><html><body>502</body></html>")
+            .expect_err("HTML must still fail");
+        assert!(matches!(err, HospitalMedicineAdapterError::Parse(_)));
+    }
+
+    #[test]
+    fn parses_live_lianhua_qingwen_chinese_patent_response() {
+        let fixture = r#"[{"sflbid":"6","sflbmc":"中成药","xmid":"3000149801","xmmc":"连花清瘟颗粒","gg":"6g*10袋","cd":"衡水以岭药业有限公司","dw":"袋","dj":"2.33"}]"#;
+        let items = parse_hospital_medicine_list_json(fixture).expect("live response");
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].sflbid, "6");
+        assert_eq!(items[0].sflbmc, "中成药");
+        assert_eq!(items[0].xmmc, "连花清瘟颗粒");
+        assert_eq!(items[0].price_yuan(), Some(2.33));
     }
 }

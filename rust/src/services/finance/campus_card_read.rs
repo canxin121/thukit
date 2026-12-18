@@ -1156,12 +1156,39 @@ fn required_account_date(
 fn parse_transactions_result(
     result_data: &Value,
 ) -> Result<CampusCardTransactionReport, CampusCardParseError> {
-    let Some(result) = result_data.as_object() else {
+    if result_data.is_null() {
+        return Ok(CampusCardTransactionReport {
+            transactions: Vec::new(),
+        });
+    }
+    let rows: &[Value] = if let Some(arr) = result_data.as_array() {
+        arr.as_slice()
+    } else if let Some(result) = result_data.as_object() {
+        match result.get("rows") {
+            Some(Value::Array(arr)) => arr.as_slice(),
+            Some(Value::Null) => &[],
+            None if result.is_empty()
+                || result.get("total").and_then(Value::as_i64) == Some(0) =>
+            {
+                &[]
+            }
+            None => {
+                return Err(CampusCardParseError::MissingField {
+                    field: CampusCardField::Rows,
+                });
+            }
+            Some(_) => {
+                return Err(CampusCardParseError::InvalidShape {
+                    field: CampusCardField::Rows,
+                });
+            }
+        }
+    } else {
         return Err(CampusCardParseError::UnexpectedResultData {
             operation: CampusCardReadOperation::ReadTransactions,
         });
     };
-    let rows = required_array(result, "rows", CampusCardField::Rows)?;
+
     let mut transactions = Vec::with_capacity(rows.len());
 
     for (row_index, value) in rows.iter().enumerate() {
@@ -1169,17 +1196,23 @@ fn parse_transactions_result(
             return Err(CampusCardParseError::InvalidTransactionRow { row: row_index });
         };
         let transaction_id = required_identifier(row, "id", CampusCardField::TransactionId)?;
-        let summary = required_text(row, "summary", CampusCardField::Summary)?;
-        let occurred_at = required_text(row, "txdate", CampusCardField::OccurredAt)?;
-        // Validate the original timestamp before display normalization can
-        // collapse whitespace or discard a control character.
-        let raw_date = row
-            .get("txdate")
-            .and_then(Value::as_str)
-            .ok_or(CampusCardParseError::InvalidTransactionDate { row: row_index })?;
-        if transaction_local_date(raw_date).is_none() {
-            return Err(CampusCardParseError::InvalidTransactionDate { row: row_index });
-        }
+        let raw_summary = optional_text(row, "summary", CampusCardField::Summary)?;
+        let raw_txname = optional_text(row, "txname", CampusCardField::TransactionName)?;
+        // Non-consumption rows (recharges, subsidies, adjustments) may omit or
+        // leave `summary` or `txname` empty/null; fall back between the two
+        // so a single non-canteen row in a 30-day or custom range does not fail
+        // the entire query.
+        let (summary, transaction_name) = match (raw_summary, raw_txname) {
+            (Some(s), Some(t)) => (s, t),
+            (Some(s), None) => (s.clone(), s),
+            (None, Some(t)) => (t.clone(), t),
+            (None, None) => {
+                return Err(CampusCardParseError::MissingField {
+                    field: CampusCardField::Summary,
+                });
+            }
+        };
+        let occurred_at = parse_transaction_date(row, row_index)?;
         let post_balance_cents = required_cents(
             row,
             "balance",
@@ -1192,10 +1225,12 @@ fn parse_transactions_result(
         // signed transaction field or ordinary consumption rows disappear.
         let amount_cents =
             required_signed_cents(row, "txamt", CampusCardField::AmountCents, Some(row_index))?;
+        // Online top-ups, subsidies, and card-service rows frequently return
+        // `meraddr: null` or omit `meraddr`. Treat missing/null as empty string
+        // while still rejecting control characters or non-string shapes.
         let merchant_address =
-            required_display_text_allow_empty(row, "meraddr", CampusCardField::MerchantAddress)?;
+            optional_text(row, "meraddr", CampusCardField::MerchantAddress)?.unwrap_or_default();
         let merchant_name = optional_text(row, "mername", CampusCardField::MerchantName)?;
-        let transaction_name = required_text(row, "txname", CampusCardField::TransactionName)?;
 
         transactions.push(CampusCardTransaction {
             transaction_id,
@@ -1212,6 +1247,33 @@ fn parse_transactions_result(
     Ok(CampusCardTransactionReport { transactions })
 }
 
+fn parse_transaction_date(
+    row: &Map<String, Value>,
+    row_index: usize,
+) -> Result<String, CampusCardParseError> {
+    match row.get("txdate") {
+        Some(Value::String(raw_date)) => {
+            if transaction_local_date(raw_date).is_none() {
+                return Err(CampusCardParseError::InvalidTransactionDate { row: row_index });
+            }
+            normalize_text(raw_date)
+                .ok_or(CampusCardParseError::InvalidTransactionDate { row: row_index })
+        }
+        Some(Value::Number(value)) => {
+            let millis = value
+                .as_i64()
+                .filter(|ms| ms.unsigned_abs() <= 8_640_000_000_000_000)
+                .ok_or(CampusCardParseError::InvalidTransactionDate { row: row_index })?;
+            let time = chrono::DateTime::<chrono::Utc>::from_timestamp_millis(millis)
+                .ok_or(CampusCardParseError::InvalidTransactionDate { row: row_index })?;
+            Ok(time
+                .with_timezone(&FixedOffset::east_opt(8 * 3600).expect("campus timezone"))
+                .to_rfc3339_opts(chrono::SecondsFormat::Millis, false))
+        }
+        _ => Err(CampusCardParseError::InvalidTransactionDate { row: row_index }),
+    }
+}
+
 /// Resolve the transaction's campus-local date without modifying the DTO's
 /// original display value. Naive ledger timestamps are campus wall time;
 /// explicit RFC3339 offsets are converted before checking date selectors.
@@ -1224,13 +1286,25 @@ pub(crate) fn transaction_local_date(value: &str) -> Option<NaiveDate> {
         let campus = FixedOffset::east_opt(8 * 60 * 60)?;
         return Some(instant.with_timezone(&campus).date_naive());
     }
-    for format in ["%Y-%m-%d %H:%M:%S%.f", "%Y-%m-%dT%H:%M:%S%.f"] {
+    for format in [
+        "%Y-%m-%d %H:%M:%S%.f",
+        "%Y-%m-%dT%H:%M:%S%.f",
+        "%Y-%m-%d %H:%M",
+        "%Y/%m/%d %H:%M:%S%.f",
+        "%Y/%m/%d %H:%M",
+    ] {
         if let Ok(time) = NaiveDateTime::parse_from_str(value, format) {
             return Some(time.date());
         }
     }
-    let date = NaiveDate::parse_from_str(value, "%Y-%m-%d").ok()?;
-    (date.to_string() == value).then_some(date)
+    for format in ["%Y-%m-%d", "%Y/%m/%d"] {
+        if let Ok(date) = NaiveDate::parse_from_str(value, format) {
+            if date.format(format).to_string() == value {
+                return Some(date);
+            }
+        }
+    }
+    None
 }
 
 fn required_object<'a>(
@@ -1463,3 +1537,56 @@ pub type CampusCardAccount = CampusCardAccountDto;
 
 /// Compatibility name for the protocol DTO; the public SDK owns a distinct domain type.
 pub type CampusCardTransaction = CampusCardTransactionDto;
+
+#[cfg(test)]
+mod campus_card_read_regression_tests {
+    use super::*;
+
+    #[test]
+    fn parses_recharge_and_subsidy_rows_with_null_meraddr_and_empty_summary() {
+        let body = serde_json::json!({
+            "success": true,
+            "resultData": {
+                "rows": [
+                    {
+                        "id": "tx-1",
+                        "summary": null,
+                        "txdate": "2026-11-25 14:20:05",
+                        "balance": 12500,
+                        "txamt": 10000,
+                        "meraddr": null,
+                        "mername": null,
+                        "txname": "微信充值"
+                    },
+                    {
+                        "id": 2002,
+                        "summary": "餐费补助",
+                        "txdate": 1795579200000_i64,
+                        "balance": 15000,
+                        "txamt": 2500,
+                        "txname": ""
+                    }
+                ]
+            }
+        })
+        .to_string();
+
+        let report = parse_card_transactions_response(&body).expect("should parse 30-day rows");
+        assert_eq!(report.len(), 2);
+        assert_eq!(report.transactions[0].summary, "微信充值");
+        assert_eq!(report.transactions[0].transaction_name, "微信充值");
+        assert_eq!(report.transactions[0].merchant_address, "");
+        assert_eq!(report.transactions[1].summary, "餐费补助");
+        assert_eq!(report.transactions[1].transaction_name, "餐费补助");
+        assert!(transaction_local_date(&report.transactions[1].occurred_at).is_some());
+    }
+
+    #[test]
+    fn parses_empty_custom_range_with_null_rows_or_zero_total() {
+        let null_rows = r#"{"success":true,"resultData":{"rows":null,"total":0}}"#;
+        assert!(parse_card_transactions_response(null_rows).unwrap().is_empty());
+
+        let zero_total = r#"{"success":true,"resultData":{"total":0}}"#;
+        assert!(parse_card_transactions_response(zero_total).unwrap().is_empty());
+    }
+}

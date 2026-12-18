@@ -5,7 +5,7 @@
 //! [`CLOUD_SYNC_REMOTE_DIR`] (`/THUdo/sync`) inside a writable Seafile library.
 
 use std::{
-    collections::{BTreeMap, BTreeSet, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     fmt::Write as _,
     fs,
     io::Write as _,
@@ -23,7 +23,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::{
-    cloud_read::{CLOUD_BASE_URL, CloudAdapter, CloudAdapterError, CloudAuth, CloudLibrary},
+    cloud_read::{CLOUD_BASE_URL, CloudAdapter, CloudAdapterError, CloudAuth, CloudDirEntry, CloudLibrary},
     cloud_write::{CloudWriteAdapter, CloudWriteError},
     telemetry::timing::{BoundedStreamError, stream_bounded_to_writer},
 };
@@ -237,7 +237,8 @@ pub async fn push_cloud_sync(
         validated
     };
 
-    let mut ensured_dirs = HashSet::new();
+    let mut dir_cache: HashMap<String, Vec<CloudDirEntry>> = HashMap::new();
+    let mut resolved_dirs: HashMap<String, String> = HashMap::new();
     let mut items = Vec::with_capacity(targets.len());
 
     for rel_path in targets {
@@ -257,10 +258,17 @@ pub async fn push_cloud_sync(
         };
 
         let (remote_parent, filename) = split_remote_parent_and_name(&rel_path);
-        match ensure_remote_dir_chain(write_adapter, &library.id, &remote_parent, &mut ensured_dirs)
-            .await
+        let resolved_parent = match ensure_remote_dir_chain(
+            read_adapter,
+            write_adapter,
+            &library.id,
+            &remote_parent,
+            &mut dir_cache,
+            &mut resolved_dirs,
+        )
+        .await
         {
-            Ok(()) => {}
+            Ok(path) => path,
             Err(EnsureDirError::Unauthorized) => return Err(UNAUTHORIZED_MSG.to_owned()),
             Err(EnsureDirError::Other(err)) => {
                 items.push(CloudSyncTransferItem {
@@ -272,10 +280,10 @@ pub async fn push_cloud_sync(
                 });
                 continue;
             }
-        }
+        };
 
         let upload_link = match write_adapter
-            .get_upload_link(&library.id, &remote_parent)
+            .get_upload_link(&library.id, &resolved_parent)
             .await
         {
             Ok(link) => link,
@@ -293,7 +301,7 @@ pub async fn push_cloud_sync(
         };
 
         match write_adapter
-            .upload_file_bytes(&upload_link, &remote_parent, filename, &bytes, true)
+            .upload_file_bytes(&upload_link, &resolved_parent, filename, &bytes, true)
             .await
         {
             Ok(_) => {
@@ -529,9 +537,13 @@ async fn list_remote_sync_files(
     read_adapter: &CloudAdapter,
     repo_id: &str,
 ) -> Result<BTreeMap<String, RemoteSyncFile>, String> {
+    let Some(resolved_root) =
+        resolve_existing_remote_dir_chain(read_adapter, repo_id, CLOUD_SYNC_REMOTE_DIR).await?
+    else {
+        return Ok(BTreeMap::new());
+    };
     let mut files = BTreeMap::new();
-    let mut stack: Vec<(String, String, usize)> =
-        vec![(CLOUD_SYNC_REMOTE_DIR.to_owned(), String::new(), 0)];
+    let mut stack: Vec<(String, String, usize)> = vec![(resolved_root.clone(), String::new(), 0)];
 
     while let Some((remote_dir, rel_prefix, depth)) = stack.pop() {
         if depth > MAX_DIR_DEPTH {
@@ -540,7 +552,7 @@ async fn list_remote_sync_files(
         let entries = match read_adapter.list_directory(repo_id, &remote_dir).await {
             Ok(list) => list,
             Err(CloudAdapterError::NotFound { .. }) => {
-                if remote_dir == CLOUD_SYNC_REMOTE_DIR {
+                if remote_dir == resolved_root {
                     return Ok(BTreeMap::new());
                 }
                 continue;
@@ -659,51 +671,183 @@ fn verify_cloud_download_url(url: &Url) -> Result<(), String> {
     Ok(())
 }
 
+#[derive(Debug)]
 enum EnsureDirError {
     Unauthorized,
     Other(String),
 }
 
+fn find_matching_dir_name(entries: &[CloudDirEntry], target_segment: &str) -> Option<String> {
+    let needle = target_segment.trim();
+    if needle.is_empty() {
+        return None;
+    }
+    let mut ci_match: Option<String> = None;
+    for entry in entries {
+        if entry.entry_type != "dir" {
+            continue;
+        }
+        let candidate = entry.name.trim();
+        if candidate == needle {
+            return Some(candidate.to_owned());
+        }
+        if ci_match.is_none() && candidate.eq_ignore_ascii_case(needle) {
+            ci_match = Some(candidate.to_owned());
+        }
+    }
+    ci_match
+}
+
+async fn resolve_existing_remote_dir_chain(
+    read_adapter: &CloudAdapter,
+    repo_id: &str,
+    remote_dir: &str,
+) -> Result<Option<String>, String> {
+    let trimmed = remote_dir.trim().trim_matches('/');
+    if trimmed.is_empty() {
+        return Ok(Some(String::from("/")));
+    }
+    let mut current = String::new();
+    for segment in trimmed.split('/').filter(|s| !s.trim().is_empty()) {
+        let parent = if current.is_empty() {
+            "/"
+        } else {
+            current.as_str()
+        };
+        let entries = match read_adapter.list_directory(repo_id, parent).await {
+            Ok(list) => list,
+            Err(CloudAdapterError::NotFound { .. }) => return Ok(None),
+            Err(err) => return Err(map_read_error(err)),
+        };
+        let Some(existing_name) = find_matching_dir_name(&entries, segment) else {
+            return Ok(None);
+        };
+        current.push('/');
+        current.push_str(&existing_name);
+    }
+    Ok(Some(current))
+}
+
+async fn list_parent_dir_cached<'a>(
+    read_adapter: &CloudAdapter,
+    repo_id: &str,
+    parent_dir: &str,
+    dir_cache: &'a mut HashMap<String, Vec<CloudDirEntry>>,
+) -> Result<&'a Vec<CloudDirEntry>, EnsureDirError> {
+    if !dir_cache.contains_key(parent_dir) {
+        let entries = match read_adapter.list_directory(repo_id, parent_dir).await {
+            Ok(list) => list,
+            Err(CloudAdapterError::NotFound { .. }) => Vec::new(),
+            Err(CloudAdapterError::Unauthorized) => return Err(EnsureDirError::Unauthorized),
+            Err(err) => return Err(EnsureDirError::Other(map_read_error(err))),
+        };
+        dir_cache.insert(parent_dir.to_owned(), entries);
+    }
+    Ok(dir_cache
+        .get(parent_dir)
+        .expect("parent_dir inserted into cache"))
+}
+
+/// Ensures every directory segment in `remote_dir` exists without triggering
+/// Seafile's auto-rename (`THUdo (1)`, `THUdo (2)`, `sync (1)`).
+///
+/// Seafile Pro 11 treats `POST /api2/repos/{repo_id}/dir/?p=/THUdo` with
+/// `operation=mkdir` as auto-renaming when the directory already exists, so
+/// each segment must be checked via `list_directory` first and reused
+/// (exact or case-insensitive trimmed match) before calling `create_dir`.
 async fn ensure_remote_dir_chain(
+    read_adapter: &CloudAdapter,
     write_adapter: &CloudWriteAdapter,
     repo_id: &str,
     remote_dir: &str,
-    ensured_dirs: &mut HashSet<String>,
-) -> Result<(), EnsureDirError> {
+    dir_cache: &mut HashMap<String, Vec<CloudDirEntry>>,
+    resolved_dirs: &mut HashMap<String, String>,
+) -> Result<String, EnsureDirError> {
     let trimmed = remote_dir.trim().trim_matches('/');
     if trimmed.is_empty() {
-        return Ok(());
+        return Ok(String::from("/"));
     }
 
-    let mut current = String::new();
-    for segment in trimmed.split('/') {
+    let mut canonical_key = String::new();
+    let mut resolved_path = String::new();
+
+    for raw_segment in trimmed.split('/') {
+        let segment = raw_segment.trim();
         if segment.is_empty() {
             continue;
         }
-        current.push('/');
-        current.push_str(segment);
-        if ensured_dirs.contains(&current) {
+        canonical_key.push('/');
+        canonical_key.push_str(&segment.to_ascii_lowercase());
+
+        if let Some(cached_path) = resolved_dirs.get(&canonical_key) {
+            resolved_path = cached_path.clone();
             continue;
         }
-        match write_adapter.create_dir(repo_id, &current).await {
+
+        let parent_dir = if resolved_path.is_empty() {
+            String::from("/")
+        } else {
+            resolved_path.clone()
+        };
+
+        let existing_name = {
+            let entries =
+                list_parent_dir_cached(read_adapter, repo_id, &parent_dir, dir_cache).await?;
+            find_matching_dir_name(entries, segment)
+        };
+
+        if let Some(matched) = existing_name {
+            resolved_path.push('/');
+            resolved_path.push_str(&matched);
+            resolved_dirs.insert(canonical_key.clone(), resolved_path.clone());
+            continue;
+        }
+
+        let candidate = format!("{resolved_path}/{segment}");
+        match write_adapter.create_dir(repo_id, &candidate).await {
             Ok(_) => {
-                ensured_dirs.insert(current.clone());
+                if let Some(entries) = dir_cache.get_mut(&parent_dir) {
+                    entries.push(CloudDirEntry {
+                        id: String::new(),
+                        name: segment.to_owned(),
+                        entry_type: String::from("dir"),
+                        size: None,
+                        mtime: 0,
+                        permission: None,
+                        modifier_email: None,
+                        modifier_name: None,
+                        parent_dir: Some(parent_dir.clone()),
+                    });
+                }
+                resolved_path = candidate;
+                resolved_dirs.insert(canonical_key.clone(), resolved_path.clone());
             }
             Err(CloudWriteError::Unauthorized) => return Err(EnsureDirError::Unauthorized),
             Err(CloudWriteError::HttpStatus { status, detail })
                 if is_dir_already_exists_status(status, detail.as_deref()) =>
             {
-                ensured_dirs.insert(current.clone());
+                // Concurrent create race: refresh parent listing so we reuse the
+                // exact remote casing if another client just created it.
+                dir_cache.remove(&parent_dir);
+                let matched = list_parent_dir_cached(read_adapter, repo_id, &parent_dir, dir_cache)
+                    .await
+                    .ok()
+                    .and_then(|entries| find_matching_dir_name(entries, segment));
+                resolved_path = match matched {
+                    Some(name) => format!("{resolved_path}/{name}"),
+                    None => candidate,
+                };
+                resolved_dirs.insert(canonical_key.clone(), resolved_path.clone());
             }
             Err(err) => {
                 return Err(EnsureDirError::Other(format!(
-                    "创建云盘目录 {current} 失败: {err}"
+                    "创建云盘目录 {candidate} 失败: {err}"
                 )));
             }
         }
     }
 
-    Ok(())
+    Ok(resolved_path)
 }
 
 fn is_dir_already_exists_status(status: StatusCode, detail: Option<&str>) -> bool {
@@ -1229,5 +1373,162 @@ mod tests {
         assert!(leftover_tmps.is_empty());
 
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn find_matching_dir_name_reuses_exact_or_case_insensitive_and_ignores_suffixed_duplicates() {
+        let dir = |name: &str| CloudDirEntry {
+            id: String::new(),
+            name: name.to_owned(),
+            entry_type: String::from("dir"),
+            size: None,
+            mtime: 0,
+            permission: None,
+            modifier_email: None,
+            modifier_name: None,
+            parent_dir: None,
+        };
+        let file = |name: &str| CloudDirEntry {
+            id: String::new(),
+            name: name.to_owned(),
+            entry_type: String::from("file"),
+            size: Some(12),
+            mtime: 0,
+            permission: None,
+            modifier_email: None,
+            modifier_name: None,
+            parent_dir: None,
+        };
+
+        let entries = vec![
+            file("THUdo"),
+            dir("THUdo (1)"),
+            dir("THUdo (2)"),
+            dir(" thudo "),
+        ];
+        assert_eq!(
+            find_matching_dir_name(&entries, "THUdo").as_deref(),
+            Some("thudo")
+        );
+
+        let entries_with_exact = vec![dir("thudo"), dir("THUdo"), dir("THUdo (1)")];
+        assert_eq!(
+            find_matching_dir_name(&entries_with_exact, "THUdo").as_deref(),
+            Some("THUdo")
+        );
+
+        let only_dupes = vec![dir("THUdo (1)"), dir("THUdo (2)"), file("thudo")];
+        assert_eq!(find_matching_dir_name(&only_dupes, "THUdo"), None);
+    }
+
+    #[tokio::test]
+    async fn ensure_remote_dir_chain_reuses_existing_dirs_without_calling_mkdir() {
+        use std::sync::{
+            Arc,
+            atomic::{AtomicUsize, Ordering},
+        };
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("local_addr");
+        let mkdir_calls = Arc::new(AtomicUsize::new(0));
+        let mkdir_calls_srv = Arc::clone(&mkdir_calls);
+
+        let server = tokio::spawn(async move {
+            for _ in 0..8 {
+                let Ok((mut stream, _)) = listener.accept().await else {
+                    break;
+                };
+                let mut buf = vec![0u8; 4096];
+                let n = stream.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let first_line = req.lines().next().unwrap_or("");
+                let (status, body) = if first_line.starts_with("POST ") {
+                    mkdir_calls_srv.fetch_add(1, Ordering::SeqCst);
+                    ("201 Created", r#""success""#)
+                } else if first_line.contains("p=%2Fthudo%2Fsync") || first_line.contains("p=/thudo/sync") {
+                    ("200 OK", r#"[]"#)
+                } else if first_line.contains("p=%2Fthudo") || first_line.contains("p=/thudo") {
+                    (
+                        "200 OK",
+                        r#"[{"type":"dir","name":"sync"},{"type":"dir","name":"sync (1)"}]"#,
+                    )
+                } else {
+                    (
+                        "200 OK",
+                        r#"[{"type":"dir","name":"thudo"},{"type":"dir","name":"THUdo (1)"}]"#,
+                    )
+                };
+                let resp = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(resp.as_bytes()).await;
+            }
+        });
+
+        let base_url = format!("http://{addr}");
+        let transport = crate::transport::CampusHttpTransport::new("thukit-test")
+            .expect("transport");
+        let read_adapter = CloudAdapter::with_transport(
+            transport.clone(),
+            &base_url,
+            CloudAuth::Token(String::from("test-token")),
+        )
+        .expect("read_adapter");
+        let write_adapter = CloudWriteAdapter::with_transport(
+            transport,
+            &base_url,
+            CloudAuth::Token(String::from("test-token")),
+        )
+        .expect("write_adapter");
+
+        let mut dir_cache = HashMap::new();
+        let mut resolved_dirs = HashMap::new();
+
+        // Both /thudo and /thudo/sync already exist -> zero mkdir calls!
+        let resolved1 = ensure_remote_dir_chain(
+            &read_adapter,
+            &write_adapter,
+            "repo-1",
+            "/THUdo/sync",
+            &mut dir_cache,
+            &mut resolved_dirs,
+        )
+        .await
+        .expect("first ensure");
+        assert_eq!(resolved1, "/thudo/sync");
+        assert_eq!(mkdir_calls.load(Ordering::SeqCst), 0);
+
+        // Nested subdir only creates the missing leaf, reusing /thudo/sync!
+        let resolved2 = ensure_remote_dir_chain(
+            &read_adapter,
+            &write_adapter,
+            "repo-1",
+            "/THUdo/sync/notes",
+            &mut dir_cache,
+            &mut resolved_dirs,
+        )
+        .await
+        .expect("second ensure");
+        assert_eq!(resolved2, "/thudo/sync/notes");
+        assert_eq!(mkdir_calls.load(Ordering::SeqCst), 1);
+
+        // Calling again for the same nested subdir uses cache -> still 1 mkdir!
+        let resolved3 = ensure_remote_dir_chain(
+            &read_adapter,
+            &write_adapter,
+            "repo-1",
+            "/THUdo/sync/notes",
+            &mut dir_cache,
+            &mut resolved_dirs,
+        )
+        .await
+        .expect("third ensure");
+        assert_eq!(resolved3, "/thudo/sync/notes");
+        assert_eq!(mkdir_calls.load(Ordering::SeqCst), 1);
+
+        server.abort();
     }
 }

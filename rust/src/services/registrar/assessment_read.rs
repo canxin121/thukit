@@ -2477,6 +2477,7 @@ fn parse_question_row(row: &RawElement) -> Result<Option<AssessedQuestion>, Asse
     .map(RawElement::text)
     .unwrap_or_default();
     let mut score_name = None;
+    let mut score_value = None;
     for list in campus_html::scan(row.inner(), "ul")? {
         for input in campus_html::direct_children(list.inner(), "input")? {
             let Some(name) = input.attr("name").filter(|name| !name.is_empty()) else {
@@ -2486,11 +2487,17 @@ fn parse_question_row(row: &RawElement) -> Result<Option<AssessedQuestion>, Asse
                 return Err(AssessmentParseError::UnrecognizedField);
             }
             score_name = Some(name.to_owned());
+            score_value = input.attr("value").map(str::to_owned);
         }
     }
     let Some(score_name) = score_name else {
         return Ok(None);
     };
+    let score = score_value
+        .as_deref()
+        .and_then(parse_score)
+        .filter(|value| (ASSESSMENT_MIN_SCORE..=ASSESSMENT_MAX_SCORE).contains(value))
+        .unwrap_or(ASSESSMENT_MIN_SCORE);
     let mut suggestion = None;
     let mut others = Vec::new();
     for input in campus_html::scan(row.inner(), "input")? {
@@ -2529,7 +2536,7 @@ fn parse_question_row(row: &RawElement) -> Result<Option<AssessedQuestion>, Asse
     }
     Ok(Some(AssessedQuestion {
         text,
-        score: ASSESSMENT_MIN_SCORE,
+        score,
         score_name,
         others,
         suggestion,
@@ -3089,5 +3096,42 @@ mod tests {
             parse_history_evaluations_html("<html><body><div>no table here</div></body></html>"),
             Err(AssessmentParseError::MissingTable)
         );
+    }
+
+    #[test]
+    fn parse_question_row_preserves_evaluated_full_marks_and_defaults_zero_to_min() {
+        let evaluated_row = r#"<table><tr>
+            <td>1</td>
+            <td>我对本门课程的教学效果满意</td>
+            <td>
+              <ul class="star">
+                <input type="hidden" name="jskcpgjgbDtos[0].fs" value="7" avgfs="avgfs">
+                <li></li><li></li><li></li><li></li><li></li><li></li><li></li>
+              </ul>
+            </td>
+        </tr></table>"#;
+        let rows = campus_html::scan(evaluated_row, "tr").expect("row");
+        let q = parse_question_row(&rows[0])
+            .expect("parse evaluated")
+            .expect("question");
+        assert_eq!(q.score_name, "jskcpgjgbDtos[0].fs");
+        assert_eq!(q.score, 7);
+
+        let unevaluated_row = r#"<table><tr>
+            <td>1</td>
+            <td>我对助教辅导满意</td>
+            <td>
+              <ul class="star">
+                <input type="hidden" name="zjpgjgbDtos[0].fs" value="0" zjavgfs="zjavgfs">
+                <li></li>
+              </ul>
+            </td>
+        </tr></table>"#;
+        let rows = campus_html::scan(unevaluated_row, "tr").expect("row");
+        let q0 = parse_question_row(&rows[0])
+            .expect("parse unevaluated")
+            .expect("question");
+        assert_eq!(q0.score_name, "zjpgjgbDtos[0].fs");
+        assert_eq!(q0.score, ASSESSMENT_MIN_SCORE);
     }
 }

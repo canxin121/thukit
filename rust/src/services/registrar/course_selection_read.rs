@@ -53,8 +53,12 @@ pub const BKS_WISH_LIST_PATH: &str = "/xkBks.vxkBksXkbBs.do";
 pub const BKS_WISH_LIST_METHOD: &str = "zySearch";
 
 /// Graduate selected-courses path and query.
+///
+/// The graduate list view (`列表显示`) is served directly by
+/// `/xkYjs.vxkYjsXkbBs.do?p_xnxq=<term>` without an `m=` parameter (`m=xkqkSearch`
+/// is the university-wide remaining-seats query, not the student's selected courses).
 pub const YJS_SELECTED_COURSES_PATH: &str = "/xkYjs.vxkYjsXkbBs.do";
-pub const YJS_SELECTED_COURSES_METHOD: &str = "xkqkSearch";
+pub const YJS_SELECTED_COURSES_METHOD: &str = "";
 
 /// Graduate course catalog search path and query.
 pub const YJS_CATALOG_SEARCH_PATH: &str = "/xkYjs.vxkYjsJxjhBs.do";
@@ -451,10 +455,14 @@ impl CourseSelectionAdapter {
             return Err(CourseSelectionError::InvalidQuery("term must not be empty"));
         }
         let mut endpoint = self.resolve(self.stage.selected_courses_path())?;
-        endpoint
-            .query_pairs_mut()
-            .append_pair("m", self.stage.selected_courses_method())
-            .append_pair("p_xnxq", term);
+        {
+            let mut pairs = endpoint.query_pairs_mut();
+            let method = self.stage.selected_courses_method();
+            if !method.is_empty() {
+                pairs.append_pair("m", method);
+            }
+            pairs.append_pair("p_xnxq", term);
+        }
 
         let html = self.get_html(endpoint).await?;
         parse_selected_courses_html(&html, self.stage).map_err(Self::map_parse_error)
@@ -645,9 +653,9 @@ fn parse_selected_or_wish_html(
     let col_location = find_column(&headers, &["上课地点", "教室", "地点"]);
     let col_dept = find_column(&headers, &["开课系", "开课单位", "开课院系"]);
     let col_category = find_column(&headers, &["课程属性", "课程性质", "课程类别", "选课属性"]);
-    let col_priority = find_column(&headers, &["志愿", "优先级", "志愿级别"]);
+    let col_priority = find_column(&headers, &["选课志愿", "志愿", "优先级", "志愿级别", "是否优先"]);
     let col_status = find_column(&headers, &["选课状态", "状态", "抽签结果", "处理结果"]);
-    let col_remark = find_column(&headers, &["选课说明", "备注", "说明"]);
+    let col_remark = find_column(&headers, &["选课文字说明", "选课说明", "备注", "说明"]);
 
     let mut records = Vec::new();
     for cells in rows {
@@ -1284,5 +1292,80 @@ mod tests {
         let selected = parse_selected_courses_html(closed_html, CourseSelectionStage::Undergraduate)
             .expect("closed window page should return empty vec");
         assert!(selected.is_empty());
+    }
+
+    #[test]
+    fn parses_live_graduate_selected_courses_list_and_omits_method_param() {
+        assert_eq!(YJS_SELECTED_COURSES_METHOD, "");
+
+        let live_yjs_html = r#"<html><body>
+        <table border="0" cellpadding="0" cellspacing="1">
+          <tr class="trr1">
+            <td><span class="trunk">学号</span></td>
+            <td><span class="trunk">姓名</span></td>
+            <td><span class="trunk">课程名</span></td>
+            <td><span class="trunk">课程号</span></td>
+            <td><span class="trunk">课序号</span></td>
+            <td><span class="trunk">课程性质</span></td>
+            <td><span class="trunk">选课状态</span></td>
+            <td><span class="trunk">任课教师</span></td>
+            <td><span class="trunk">上课时间</span></td>
+            <td><span class="trunk">学分</span></td>
+            <td><span class="trunk">是否优先</span></td>
+            <td><span class="trunk">重修重考标志</span></td>
+            <td><span class="trunk">选课文字说明</span></td>
+          </tr>
+          <tr class="trr2">
+            <td>2026213469</td>
+            <td>张旭东</td>
+            <td>软件需求工程</td>
+            <td>84100102</td>
+            <td>0</td>
+            <td>学位课</td>
+            <td></td>
+            <td>刘璘</td>
+            <td>3-6(全周)</td>
+            <td>2</td>
+            <td>是</td>
+            <td></td>
+            <td>优先:软件学院学生选课</td>
+          </tr>
+        </table>
+        </body></html>"#;
+
+        let records = parse_selected_courses_html(live_yjs_html, CourseSelectionStage::Graduate)
+            .expect("live graduate selected courses list should parse");
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].course_code, "84100102");
+        assert_eq!(records[0].course_sequence, "0");
+        assert_eq!(records[0].course_name, "软件需求工程");
+        assert_eq!(records[0].instructor.as_deref(), Some("刘璘"));
+        assert_eq!(records[0].credits, Some(2.0));
+        assert_eq!(records[0].priority_tier.as_deref(), Some("是"));
+        assert_eq!(records[0].remark.as_deref(), Some("优先:软件学院学生选课"));
+
+        let empty_next_term = r#"<html><body>
+        <table border="0" cellpadding="0" cellspacing="1">
+          <tr class="trr1">
+            <td><span class="trunk">学号</span></td>
+            <td><span class="trunk">姓名</span></td>
+            <td><span class="trunk">课程名</span></td>
+            <td><span class="trunk">课程号</span></td>
+            <td><span class="trunk">课序号</span></td>
+            <td><span class="trunk">课程性质</span></td>
+            <td><span class="trunk">选课志愿</span></td>
+            <td><span class="trunk">任课教师</span></td>
+            <td><span class="trunk">上课时间</span></td>
+            <td><span class="trunk">学分</span></td>
+            <td><span class="trunk">是否优先</span></td>
+            <td><span class="trunk">重修重考标志</span></td>
+            <td><span class="trunk">选课文字说明</span></td>
+          </tr>
+        </table>
+        </body></html>"#;
+        let empty_records =
+            parse_selected_courses_html(empty_next_term, CourseSelectionStage::Graduate)
+                .expect("empty next-term graduate table should parse as empty");
+        assert!(empty_records.is_empty());
     }
 }

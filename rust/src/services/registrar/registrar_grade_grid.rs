@@ -226,7 +226,7 @@ fn term_header_kind(label: &str, source: RegistrarGradesSource) -> &'static str 
     }
     // Only punctuation separating YEAR and TERM is normalized here; a year
     // or date column alone never becomes a semester, and values are untouched.
-    let label = token(label).replace(['、', '，', ',', '/', '／'], "");
+    let label = token(label).replace(['、', '，', ',', '/', '／', '-', '－', '–', '—'], "");
     match label.as_str() {
         "学期" | "开课学期" | "修读学期" | "修课学期" => "standard_term",
         "学年学期" | "学年度学期" => "academic_year_term",
@@ -246,7 +246,7 @@ fn term_header_kind(label: &str, source: RegistrarGradesSource) -> &'static str 
 // legacy year/term label from an unrelated trailing context column without
 // writing the actual upstream header text to the log.
 fn term_header_shape(label: &str, source: RegistrarGradesSource) -> &'static str {
-    let normalized = token(label).replace(['、', '，', ',', '/', '／'], "");
+    let normalized = token(label).replace(['、', '，', ',', '/', '／', '-', '－', '–', '—'], "");
     match term_header_kind(label, source) {
         "unrecognized" if normalized == "学年" || normalized == "年度" => "year_only",
         "unrecognized" if normalized.contains("学期") => "term_with_context",

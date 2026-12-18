@@ -749,6 +749,12 @@ fn grade_business_failure_reason(body: &str) -> Option<String> {
         ("系统异常", "upstream grade system exception"),
         ("无权访问", "upstream grade access denied"),
         ("没有权限", "upstream grade access denied"),
+        ("此功能不对", "upstream grade access denied"),
+        ("此功能暂未开放", "upstream grade access denied"),
+        ("不对您开放", "upstream grade access denied"),
+        ("不对你开放", "upstream grade access denied"),
+        ("cgnbdnkf", "upstream grade access denied"),
+        ("accessdenied", "upstream grade access denied"),
         ("service unavailable", "upstream grade service unavailable"),
         ("服务不可用", "upstream grade service unavailable"),
         ("暂时不可用", "upstream grade service unavailable"),
@@ -1334,5 +1340,62 @@ mod tests {
         assert_eq!(report.courses[2].course_name, "分布式系统");
         assert_eq!(report.courses[2].grade, "F");
         assert_eq!(report.courses[2].grade_point, None);
+    }
+
+    #[test]
+    fn parses_live_graduate_chinese_and_english_transcripts_and_access_denied() {
+        let zw_html = r#"<html><body>
+        <table cellspacing="1">
+          <tr>
+            <th>课程号</th><th>课程名</th><th>学分</th><th>是否学位课</th>
+            <th>成绩</th><th>绩点</th><th>学年-学期</th><th>备注</th>
+          </tr>
+          <tr>
+            <td>64200012</td><td>硕士生英语</td><td>2</td><td>是</td>
+            <td>EX</td><td>N/A</td><td>2026-夏</td><td></td>
+          </tr>
+        </table>
+        </body></html>"#;
+        let zw = RegistrarGradesProfile::graduate()
+            .with_source(RegistrarGradesSource::ChineseTranscript)
+            .parse_html(zw_html)
+            .expect("live yjs_cjdcx zw should parse");
+        assert_eq!(zw.courses.len(), 1);
+        assert_eq!(zw.courses[0].course_name, "硕士生英语");
+        assert_eq!(zw.courses[0].grade, "EX");
+        assert_eq!(zw.courses[0].grade_point, None);
+        assert_eq!(zw.courses[0].semester, "2026-夏");
+
+        let yw_html = r#"<html><body>
+        <table cellspacing="1">
+          <tr>
+            <th>Course Number</th><th>Course Title</th><th>Credit</th><th>Degree Course</th>
+            <th>Grade</th><th>Grade Point Average</th><th>Year-Semester</th><th>Remark</th>
+          </tr>
+          <tr>
+            <td>64200012</td><td>Academic English for Master Students</td><td>2</td><td>Y</td>
+            <td>EX</td><td>N/A</td><td>2026-Summer</td><td></td>
+          </tr>
+        </table>
+        </body></html>"#;
+        let yw = RegistrarGradesProfile::graduate()
+            .with_source(RegistrarGradesSource::EnglishTranscript)
+            .parse_html(yw_html)
+            .expect("live yjs_cjdcx yw should parse");
+        assert_eq!(yw.courses.len(), 1);
+        assert_eq!(yw.courses[0].course_name, "Academic English for Master Students");
+        assert_eq!(yw.courses[0].semester, "2026-Summer");
+
+        let denied_html = r#"<html><head><title>???jsp.error???</title></head><body>???jsp.accessDenied.cgnbdnkf???</body></html>"#;
+        let err = RegistrarGradesProfile::undergraduate(UndergraduateReportKind::FirstDegree)
+            .with_source(RegistrarGradesSource::ChineseTranscript)
+            .parse_html(denied_html)
+            .expect_err("cgnbdnkf should return BusinessFailure");
+        assert_eq!(
+            err,
+            RegistrarGradesParseError::BusinessFailure {
+                message: "upstream grade access denied".to_owned()
+            }
+        );
     }
 }

@@ -54,7 +54,8 @@ use crate::{
     },
     learn_api::{
         Course, CourseAnnouncement, CourseAnnouncements, CourseCatalog, CourseDiscussion,
-        CourseDiscussions, CourseFile, CourseFileCategories, CourseFileCategory, CourseFileRef,
+        CourseDiscussionDetail, CourseDiscussionReply, CourseDiscussions, CourseFile,
+        CourseFileCategories, CourseFileCategory, CourseFileRef,
         CourseFiles, CourseRef, Homework, HomeworkAttachment, HomeworkAttachmentKind,
         HomeworkDetail, HomeworkGradeReport, HomeworkList, HomeworkRef, HomeworkState, SavedCourseFile,
         parse_optional_time, parse_required_time, valid_selector,
@@ -4982,6 +4983,7 @@ fn map_course_discussions(
                 return Err(Error::new(Service::Learn, ErrorCode::InvalidResponse));
             }
             Ok(CourseDiscussion::new(
+                item.selector,
                 item.title,
                 item.publisher_name,
                 item.published_at,
@@ -5299,6 +5301,47 @@ impl LearnClient<'_> {
             .await
             .map_err(|_| learn_failure(self.runtime))?;
         map_course_discussions(dto, course)
+    }
+
+    /// Reads one course discussion topic and its replies from the current
+    /// Learn session. `discussion_selector` matches `CourseDiscussion::selector`.
+    pub async fn discussion_detail(
+        &mut self,
+        course_id: &str,
+        discussion_selector: &str,
+    ) -> Result<CourseDiscussionDetail, Error> {
+        let course_id = course_id.trim();
+        let selector = discussion_selector.trim();
+        if course_id.is_empty() || selector.is_empty() {
+            return Err(Error::new(Service::Learn, ErrorCode::InvalidInput));
+        }
+        let detail = self
+            .runtime
+            .load_learn_discussion_detail(course_id.to_owned(), selector.to_owned())
+            .await
+            .map_err(|_| learn_failure(self.runtime))?;
+        Ok(CourseDiscussionDetail {
+            course_id: detail.course_id,
+            selector: detail.selector,
+            title: detail.title,
+            board_name: detail.board_name,
+            author_name: detail.author_name,
+            published_at: detail.published_at,
+            content: detail.content,
+            reply_count: detail.reply_count,
+            view_count: detail.view_count,
+            replies: detail
+                .replies
+                .into_iter()
+                .map(|r| CourseDiscussionReply {
+                    selector: r.selector,
+                    floor: r.floor,
+                    author_name: r.author_name,
+                    published_at: r.published_at,
+                    content: r.content,
+                })
+                .collect(),
+        })
     }
 
     /// Saves a file selected from this client's latest course-file observation

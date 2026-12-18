@@ -85,7 +85,8 @@ use crate::{
     },
     yuketang_read::{
         YuketangActivityPage, YuketangAdapter, YuketangAdapterError, YuketangCardDetail,
-        YuketangCourse, YuketangPresentationDetail, YuketangReplayInfo, YuketangUserInfo,
+        YuketangCourse, YuketangLoginStatus, YuketangPresentationDetail, YuketangQrLoginPollResult,
+        YuketangQrLoginSession, YuketangReplayInfo, YuketangUserInfo,
     },
 };
 
@@ -1202,6 +1203,40 @@ impl YuketangClient<'_> {
             }
             other => other.map_err(map_yuketang_error),
         }
+    }
+
+    /// Starts a WeChat / Yuketang app QR code login session on `pro.yuketang.cn`.
+    pub async fn start_qr_login(&mut self) -> Result<YuketangQrLoginSession, Error> {
+        let adapter = YuketangAdapter::new(self.runtime.shared_transport())
+            .map_err(map_yuketang_error)?;
+        adapter.start_qr_login().await.map_err(map_yuketang_error)
+    }
+
+    /// Polls QR login confirmation for `token` with a bounded wait duration.
+    ///
+    /// On confirmation, exchanges `UserID`+`Auth` via `/pc/web_login` so the
+    /// `sessionid` cookie is stored in the shared transport jar.
+    pub async fn poll_qr_login(
+        &mut self,
+        token: &str,
+        timeout: std::time::Duration,
+    ) -> Result<YuketangQrLoginPollResult, Error> {
+        let adapter = YuketangAdapter::new(self.runtime.shared_transport())
+            .map_err(map_yuketang_error)?;
+        adapter
+            .poll_qr_login(token, timeout)
+            .await
+            .map_err(map_yuketang_error)
+    }
+
+    /// Checks whether the shared transport holds an active Yuketang session.
+    pub async fn check_login_status(&mut self) -> Result<YuketangLoginStatus, Error> {
+        let adapter = YuketangAdapter::new(self.runtime.shared_transport())
+            .map_err(map_yuketang_error)?;
+        adapter
+            .check_login_status()
+            .await
+            .map_err(map_yuketang_error)
     }
 }
 

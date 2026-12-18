@@ -109,11 +109,25 @@ pub const LIBRARY_ROOM_SEARCH_MEMBERS_PATH: &str = "/ic-web/account/getMembers";
 
 /// The status filter, ordering column and direction the service is asked for.
 ///
-/// They are the service's own values, not caller preferences, so they stay
-/// constants instead of parameters.
-const RECORDS_STATUS_FILTER: &str = "8454";
+/// CAB's `needStatus` is a bitmask of reservation states (verified against
+/// `cab.lib.tsinghua.edu.cn` `config.js` & `chunk-a1fdd30a`):
+/// - `2`: 待生效 (notEffect)
+/// - `4`: 已生效 (effective)
+/// - `16`: 已违约 (breakedPromise)
+/// - `128`: 已结束 (finished)
+/// - `256`: 待审核 (checking)
+/// - `512`: 审核未通过 (auditFailed)
+/// - `1024`: 审核通过 (auditPass)
+/// - `2048`: 已暂离 (temporarily)
+/// - `8192`: 待同意 (waitAgree)
+///
+/// Including all active and historical states (`12182`) ensures both upcoming
+/// and past/completed/violated study-room reservations are returned.
+const RECORDS_STATUS_FILTER: &str = "12182";
 const RECORDS_ORDER_COLUMN: &str = "gmt_create";
 const RECORDS_ORDER_MODEL: &str = "desc";
+const RECORDS_PAGE: u32 = 1;
+const RECORDS_PAGE_NUM: u32 = 100;
 
 /// The furthest ahead the reservation window may reach.
 ///
@@ -213,7 +227,8 @@ impl LibraryRoomProfile {
             path: LIBRARY_ROOM_RECORDS_PATH,
             query: Some(format!(
                 "needStatus={RECORDS_STATUS_FILTER}&orderKey={RECORDS_ORDER_COLUMN}\
-                 &orderModel={RECORDS_ORDER_MODEL}&beginDate={begin}&endDate={end}"
+                 &orderModel={RECORDS_ORDER_MODEL}&beginDate={begin}&endDate={end}\
+                 &page={RECORDS_PAGE}&pageNum={RECORDS_PAGE_NUM}"
             )),
             webvpn_target: LIBRARY_ROOM_WEBVPN_TARGET,
             session_prerequisite: LibraryRoomSessionPrerequisite::ExistingIdentitySession,
@@ -1038,7 +1053,7 @@ impl LibraryRoomAdapter {
         }
         if !status.is_redirection()
             && (final_url.path() != expected_path
-                || final_url.query().map(str::to_owned) != expected_query
+                || !query_matches_ignoring_webvpn(expected_query.as_deref(), final_url.query())
                 || final_url.fragment().is_some()
                 || !path_within_base(&self.base_url, &final_url))
         {
@@ -1383,23 +1398,27 @@ fn parse_record(
         .first()
         .and_then(serde_json::Value::as_object)
         .ok_or(LibraryRoomParseError::MissingField { row: index })?;
-    let members_json = object
+    let mut members = Vec::new();
+    if let Some(members_json) = object
         .get("resvMemberInfoList")
         .and_then(serde_json::Value::as_array)
-        .ok_or(LibraryRoomParseError::MissingField { row: index })?;
-    if members_json.len() > MAX_MEMBERS {
-        return Err(LibraryRoomParseError::TooManyEntries);
-    }
-    let mut members = Vec::with_capacity(members_json.len());
-    for member in members_json {
-        let member = member
-            .as_object()
-            .ok_or(LibraryRoomParseError::Malformed { context: "member" })?;
-        members.push(LibraryRoomMember {
-            // Only the printed name is projected; the service's account
-            // identifier for this person is deliberately dropped here.
-            name: required_text(member.get("trueName"), index)?,
-        });
+    {
+        if members_json.len() > MAX_MEMBERS {
+            return Err(LibraryRoomParseError::TooManyEntries);
+        }
+        members.reserve(members_json.len());
+        for member in members_json {
+            let member = member
+                .as_object()
+                .ok_or(LibraryRoomParseError::Malformed { context: "member" })?;
+            if let Some(name) = optional_clean_text(member.get("trueName")) {
+                members.push(LibraryRoomMember {
+                    // Only the printed name is projected; the service's account
+                    // identifier for this person is deliberately dropped here.
+                    name,
+                });
+            }
+        }
     }
     let uuid = optional_clean_text(object.get("uuid"));
     let resv_id = object.get("resvId").and_then(|v| {
@@ -1410,10 +1429,14 @@ fn parse_record(
     let status = object
         .get("resvStatus")
         .and_then(|v| v.as_i64().or_else(|| v.as_str().and_then(|s| s.trim().parse::<i64>().ok())));
+    let device_name = required_text(device.get("devName"), index)?;
+    let kind_name = optional_clean_text(device.get("kindName")).unwrap_or_default();
+    let name = optional_clean_text(object.get("resvName"))
+        .unwrap_or_else(|| device_name.clone());
     Ok(LibraryRoomRecord {
-        name: required_text(object.get("resvName"), index)?,
-        device_name: required_text(device.get("devName"), index)?,
-        kind_name: required_text(device.get("kindName"), index)?,
+        name,
+        device_name,
+        kind_name,
         date: required_text(object.get("resvDate"), index)?,
         begin_time: required_text(object.get("resvBeginTime"), index)?,
         end_time: required_text(object.get("resvEndTime"), index)?,
@@ -1827,6 +1850,36 @@ fn hex_value(value: u8) -> Option<u8> {
 }
 
 
+fn query_matches_ignoring_webvpn(expected: Option<&str>, actual: Option<&str>) -> bool {
+    if expected == actual {
+        return true;
+    }
+    let parse_pairs = |q: Option<&str>| -> Vec<(String, String)> {
+        let Some(raw) = q else {
+            return Vec::new();
+        };
+        let Ok(parsed) = Url::parse(&format!("http://localhost/?{raw}")) else {
+            return Vec::new();
+        };
+        parsed
+            .query_pairs()
+            .map(|(k, v)| (k.into_owned(), v.into_owned()))
+            .collect()
+    };
+    let mut expected_pairs = parse_pairs(expected);
+    let mut actual_pairs: Vec<(String, String)> = parse_pairs(actual)
+        .into_iter()
+        .filter(|(k, v)| {
+            !(v.is_empty()
+                && k.starts_with("vpn-")
+                && !expected_pairs.iter().any(|(ek, _)| ek == k))
+        })
+        .collect();
+    expected_pairs.sort_unstable();
+    actual_pairs.sort_unstable();
+    expected_pairs == actual_pairs
+}
+
 #[cfg(test)]
 mod single_user_filter_tests {
     use super::*;
@@ -1937,5 +1990,90 @@ mod single_user_filter_tests {
         assert_eq!(recs[0].uuid.as_deref(), Some("uuid-abc-123"));
         assert_eq!(recs[0].resv_id, Some(98765));
         assert_eq!(recs[0].status, Some(1027));
+    }
+
+    #[test]
+    fn records_request_includes_historical_statuses_and_pagination() {
+        let plan = LibraryRoomProfile::standard()
+            .records_request("2026-12-01", "2026-12-20")
+            .expect("records plan");
+        let query = plan.query.as_deref().expect("records query");
+        assert!(query.contains("needStatus=12182"), "query was: {query}");
+        assert!(query.contains("page=1"), "query was: {query}");
+        assert!(query.contains("pageNum=100"), "query was: {query}");
+        // Bitmask 12182 covers both active (2, 4, 256, 8192) and historical (16, 128, 512, 1024, 2048).
+        let mask: u32 = 12182;
+        assert_ne!(mask & 2, 0);
+        assert_ne!(mask & 4, 0);
+        assert_ne!(mask & 16, 0);
+        assert_ne!(mask & 128, 0);
+        assert_ne!(mask & 1024, 0);
+        assert_ne!(mask & 8192, 0);
+    }
+
+    #[test]
+    fn parses_active_and_historical_records_with_missing_optional_fields() {
+        let rec_json = r#"{
+            "code": 0,
+            "data": [
+                {
+                    "uuid": "uuid-active",
+                    "resvId": 1001,
+                    "resvStatus": 1027,
+                    "resvName": "小组讨论",
+                    "resvDate": "2026-12-19",
+                    "resvBeginTime": "09:00",
+                    "resvEndTime": "11:00",
+                    "resvDevInfoList": [{"devName": "北馆G层单人研读间01", "kindName": "单人研读间"}],
+                    "resvMemberInfoList": [{"trueName": "张三"}]
+                },
+                {
+                    "uuid": "uuid-history-finished",
+                    "resvId": 1000,
+                    "resvStatus": 128,
+                    "resvName": "",
+                    "resvDate": "2026-12-10",
+                    "resvBeginTime": "14:00",
+                    "resvEndTime": "16:00",
+                    "resvDevInfoList": [{"devName": "北馆3层研读间05", "kindName": "多人研读间"}],
+                    "resvMemberInfoList": null
+                },
+                {
+                    "uuid": "uuid-history-violated",
+                    "resvId": 999,
+                    "resvStatus": 16,
+                    "resvDate": "2026-12-08",
+                    "resvBeginTime": "10:00",
+                    "resvEndTime": "12:00",
+                    "resvDevInfoList": [{"devName": "西馆研读间02"}]
+                }
+            ]
+        }"#;
+        let recs = parse_library_room_records_json(rec_json).expect("active + historical records");
+        assert_eq!(recs.len(), 3);
+        assert_eq!(recs[0].status, Some(1027));
+        assert_eq!(recs[1].status, Some(128));
+        assert_eq!(recs[1].name, "北馆3层研读间05");
+        assert!(recs[1].members.is_empty());
+        assert_eq!(recs[2].status, Some(16));
+        assert_eq!(recs[2].name, "西馆研读间02");
+        assert_eq!(recs[2].kind_name, "");
+        assert!(recs[2].members.is_empty());
+    }
+
+    #[test]
+    fn query_matching_ignores_webvpn_injected_parameters() {
+        assert!(query_matches_ignoring_webvpn(
+            Some("needStatus=12182&beginDate=2026-12-01&endDate=2026-12-20"),
+            Some("needStatus=12182&beginDate=2026-12-01&endDate=2026-12-20&vpn-12-o2-cab.lib.tsinghua.edu.cn")
+        ));
+        assert!(query_matches_ignoring_webvpn(
+            None,
+            Some("vpn-12-o2-cab.lib.tsinghua.edu.cn")
+        ));
+        assert!(!query_matches_ignoring_webvpn(
+            Some("needStatus=12182"),
+            Some("needStatus=12182&unexpected=1")
+        ));
     }
 }

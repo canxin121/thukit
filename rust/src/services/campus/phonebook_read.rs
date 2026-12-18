@@ -133,6 +133,10 @@ pub struct PhonebookSubUnit {
 pub struct PhonebookEntry {
     pub one_company_name: Option<String>,
     pub two_company_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub three_company_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub four_company_name: Option<String>,
     pub company_alias: Option<String>,
     pub phone1: Option<String>,
     pub phone2: Option<String>,
@@ -187,6 +191,10 @@ impl PhonebookAdapter {
 
     /// Lists sub-units belonging to `one_company_name`
     /// (`GET /ivrapi/WeChatTwoCompanyName?oneCompanyName=<encoded>`).
+    ///
+    /// Note: The live 93001 WAF rejects top-level unit names containing `-`
+    /// (e.g. `学生部-（学生处）`). When that happens, this method falls back to
+    /// deriving distinct sub-units from [`Self::list_by_unit`].
     pub async fn list_sub_units(
         &self,
         one_company_name: &str,
@@ -200,7 +208,28 @@ impl PhonebookAdapter {
         let endpoint = format!("{}{}", self.base_url, PHONEBOOK_TWO_COMPANY_PATH);
         let query = [("oneCompanyName", unit)];
         let body = self.transport.get_text_with_query(&endpoint, &query).await?;
-        parse_phonebook_sub_units_json(&body, Some(unit))
+        match parse_phonebook_sub_units_json(&body, Some(unit)) {
+            Ok(subs) => Ok(subs),
+            Err(PhonebookAdapterError::ApiError { ref code, .. })
+                if code == "WAF_REJECTED" && waf_alias_prefix(unit).is_some() =>
+            {
+                let entries = self.list_by_unit_via_alias_fallback(unit, None, None).await?;
+                let mut seen = std::collections::BTreeSet::new();
+                let mut subs = Vec::new();
+                for entry in entries {
+                    if let Some(sub_name) = entry.two_company_name
+                        && seen.insert(sub_name.clone())
+                    {
+                        subs.push(PhonebookSubUnit {
+                            name: sub_name,
+                            parent_unit: Some(unit.to_owned()),
+                        });
+                    }
+                }
+                Ok(subs)
+            }
+            Err(err) => Err(err),
+        }
     }
 
     /// Searches phonebook entries by keyword alias
@@ -231,6 +260,10 @@ impl PhonebookAdapter {
     /// Lists phonebook entries for a top-level unit and optional sub-unit
     /// (`GET /ivrapi/WeChatList?oneCompanyName=<>&twoCompanyName=<>` with
     /// optional `campusCard`).
+    ///
+    /// Live 93001 requires `twoCompanyName` to always be present (as an empty
+    /// string `""` when listing all sub-units under `one_company_name`); omitting
+    /// `twoCompanyName` causes the upstream API to return `[]`.
     pub async fn list_by_unit(
         &self,
         one_company_name: &str,
@@ -243,11 +276,10 @@ impl PhonebookAdapter {
                 "one_company_name must not be empty",
             ));
         }
+        let two = two_company_name.map(str::trim).unwrap_or("");
         let endpoint = format!("{}{}", self.base_url, PHONEBOOK_LIST_PATH);
-        let mut params: Vec<(&str, &str)> = vec![("oneCompanyName", one)];
-        if let Some(two) = two_company_name.map(str::trim).filter(|s| !s.is_empty()) {
-            params.push(("twoCompanyName", two));
-        }
+        let mut params: Vec<(&str, &str)> =
+            vec![("oneCompanyName", one), ("twoCompanyName", two)];
         if let Some(card) = campus_card.map(str::trim).filter(|c| !c.is_empty()) {
             params.push(("campusCard", card));
         }
@@ -255,7 +287,43 @@ impl PhonebookAdapter {
             .transport
             .get_text_with_query(&endpoint, &params)
             .await?;
-        parse_phonebook_entries_json(&body)
+        match parse_phonebook_entries_json(&body) {
+            Ok(entries) => Ok(entries),
+            Err(PhonebookAdapterError::ApiError { ref code, .. })
+                if code == "WAF_REJECTED" && waf_alias_prefix(one).is_some() =>
+            {
+                self.list_by_unit_via_alias_fallback(
+                    one,
+                    (!two.is_empty()).then_some(two),
+                    campus_card,
+                )
+                .await
+            }
+            Err(err) => Err(err),
+        }
+    }
+
+    async fn list_by_unit_via_alias_fallback(
+        &self,
+        one_company_name: &str,
+        two_company_name: Option<&str>,
+        campus_card: Option<&str>,
+    ) -> Result<Vec<PhonebookEntry>, PhonebookAdapterError> {
+        let Some(prefix) = waf_alias_prefix(one_company_name) else {
+            return Err(PhonebookAdapterError::ApiError {
+                code: "WAF_REJECTED".to_owned(),
+                message: "upstream rejected query parameter".to_owned(),
+            });
+        };
+        let entries = self.search_by_alias(prefix, campus_card).await?;
+        Ok(entries
+            .into_iter()
+            .filter(|e| e.one_company_name.as_deref() == Some(one_company_name))
+            .filter(|e| match two_company_name {
+                Some(two) => e.two_company_name.as_deref() == Some(two),
+                None => true,
+            })
+            .collect())
     }
 }
 
@@ -324,11 +392,32 @@ fn extract_array<'a>(root: &'a Value) -> Result<&'a [Value], PhonebookAdapterErr
     ))
 }
 
+fn waf_alias_prefix(unit: &str) -> Option<&str> {
+    if !unit.contains('-') {
+        return None;
+    }
+    unit.split('-')
+        .next()
+        .map(str::trim)
+        .filter(|prefix| !prefix.is_empty())
+}
+
+fn parse_phonebook_root(body: &str) -> Result<Value, PhonebookAdapterError> {
+    let trimmed = body.trim();
+    if trimmed.contains("非法字符") {
+        return Err(PhonebookAdapterError::ApiError {
+            code: "WAF_REJECTED".to_owned(),
+            message: trimmed.to_owned(),
+        });
+    }
+    Ok(serde_json::from_str(body)?)
+}
+
 /// Parses the JSON payload returned by `/ivrapi/WeChatOneCompanyName`.
 pub fn parse_phonebook_top_units_json(
     body: &str,
 ) -> Result<Vec<PhonebookTopUnit>, PhonebookAdapterError> {
-    let root: Value = serde_json::from_str(body)?;
+    let root = parse_phonebook_root(body)?;
     let items = extract_array(&root)?;
     let mut out = Vec::with_capacity(items.len());
     for item in items {
@@ -364,7 +453,7 @@ pub fn parse_phonebook_sub_units_json(
     body: &str,
     parent_unit: Option<&str>,
 ) -> Result<Vec<PhonebookSubUnit>, PhonebookAdapterError> {
-    let root: Value = serde_json::from_str(body)?;
+    let root = parse_phonebook_root(body)?;
     let items = extract_array(&root)?;
     let mut out = Vec::with_capacity(items.len());
     for item in items {
@@ -404,7 +493,7 @@ pub fn parse_phonebook_sub_units_json(
 pub fn parse_phonebook_entries_json(
     body: &str,
 ) -> Result<Vec<PhonebookEntry>, PhonebookAdapterError> {
-    let root: Value = serde_json::from_str(body)?;
+    let root = parse_phonebook_root(body)?;
     let items = extract_array(&root)?;
     let mut out = Vec::with_capacity(items.len());
     for item in items {
@@ -413,6 +502,8 @@ pub fn parse_phonebook_entries_json(
         };
         let one_company_name = pick_string(obj, &["oneCompanyName", "one_company_name"]);
         let two_company_name = pick_string(obj, &["twoCompanyName", "two_company_name"]);
+        let three_company_name = pick_string(obj, &["threeCompanyName", "three_company_name"]);
+        let four_company_name = pick_string(obj, &["fourCompanyName", "four_company_name"]);
         let company_alias = pick_string(obj, &["companyAlias", "company_alias", "alias"]);
         let phone1 = pick_string(obj, &["phone1", "phone_1", "tel1", "phone"]);
         let phone2 = pick_string(obj, &["phone2", "phone_2", "tel2"]);
@@ -427,6 +518,7 @@ pub fn parse_phonebook_entries_json(
 
         if one_company_name.is_none()
             && two_company_name.is_none()
+            && three_company_name.is_none()
             && company_alias.is_none()
             && phone1.is_none()
             && phone2.is_none()
@@ -437,6 +529,8 @@ pub fn parse_phonebook_entries_json(
         out.push(PhonebookEntry {
             one_company_name,
             two_company_name,
+            three_company_name,
+            four_company_name,
             company_alias,
             phone1,
             phone2,
@@ -590,5 +684,33 @@ mod tests {
             serde_json::to_string(&PhonebookCompanyType::LifeService).unwrap(),
             r#""life_service""#
         );
+    }
+
+    #[test]
+    fn detects_waf_rejection_and_parses_three_four_company_names() {
+        let waf_err = parse_phonebook_entries_json("您发送请求中的参数中含有非法字符\n")
+            .expect_err("should detect WAF rejection");
+        assert!(matches!(
+            waf_err,
+            PhonebookAdapterError::ApiError { ref code, .. } if code == "WAF_REJECTED"
+        ));
+        assert_eq!(waf_alias_prefix("学生部-（学生处）"), Some("学生部"));
+        assert_eq!(waf_alias_prefix("教务处"), None);
+
+        let nested = r#"[{
+            "one_company_name": "教务处",
+            "two_company_name": "招生办公室",
+            "three_company_name": "港澳台学生招生 、咨询",
+            "four_company_name": "接待室",
+            "phone1": "62799279",
+            "company_type": "1"
+        }]"#;
+        let entries = parse_phonebook_entries_json(nested).expect("parse nested");
+        assert_eq!(entries.len(), 1);
+        assert_eq!(
+            entries[0].three_company_name.as_deref(),
+            Some("港澳台学生招生 、咨询")
+        );
+        assert_eq!(entries[0].four_company_name.as_deref(), Some("接待室"));
     }
 }

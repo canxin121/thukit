@@ -21,13 +21,16 @@
 //! Authentication relies on the `sessionid` cookie on `pro.yuketang.cn` (obtained via
 //! Tsinghua / Yuketang web login) plus the `xtbz: ykt` header used by the PC web frontend.
 
+use std::time::Duration;
+
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::{DateTime, Utc};
 use reqwest::{
     StatusCode, Url,
-    header::{ACCEPT, HeaderValue, LOCATION, REFERER},
+    header::{ACCEPT, CONTENT_TYPE, HeaderValue, LOCATION, REFERER},
 };
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 use thiserror::Error;
 
 use crate::telemetry::timing::read_text;
@@ -35,8 +38,16 @@ use crate::transport::{CampusHttpTransport, TransportError};
 
 /// Default origin for Tsinghua Hetang Yuketang.
 pub const YUKETANG_BASE_URL: &str = "https://pro.yuketang.cn";
+/// Web login landing path (used as `Referer` during QR login).
+pub const YUKETANG_WEB_LOGIN_PATH: &str = "/web";
 /// Web shell entry path (used as the `Referer` header on API calls).
 pub const YUKETANG_WEB_INDEX_PATH: &str = "/v2/web/index";
+/// v3 QR code pre-info endpoint (`GET`, returns `qrContent` + signed JWT `token`).
+pub const YUKETANG_QR_PRE_INFO_PATH: &str = "/api/v3/user/login/app-web-pre-info";
+/// v3 QR code long-poll confirmation endpoint (`POST {"token": "..."}`).
+pub const YUKETANG_QR_LOGIN_CONFIRM_PATH: &str = "/api/v3/user/login/app-web-login";
+/// Legacy PC web login cookie-exchange endpoint (`POST {"UserID": ..., "Auth": "..."}`).
+pub const YUKETANG_PC_WEB_LOGIN_PATH: &str = "/pc/web_login";
 /// v2 session and user info endpoint.
 pub const YUKETANG_USERINFO_PATH: &str = "/v2/api/web/userinfo";
 /// v3 basic user info endpoint.
@@ -82,6 +93,55 @@ pub struct YuketangUserInfo {
     pub school_name: Option<String>,
     pub avatar_url: Option<String>,
     pub email: Option<String>,
+}
+
+/// QR code login session returned by `GET /api/v3/user/login/app-web-pre-info`.
+///
+/// The client renders `qr_content` as a QR code for the user to scan with WeChat
+/// or the Yuketang app, and passes `token` to [`YuketangAdapter::poll_qr_login`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct YuketangQrLoginSession {
+    /// URL payload to encode into the QR code (`data.qrContent`).
+    pub qr_content: String,
+    /// Optional pre-rendered QR image URL/data URI if returned (`data.qrImage`).
+    pub qr_image: Option<String>,
+    /// Signed JWT login token passed to `POST /api/v3/user/login/app-web-login`.
+    pub token: String,
+    /// Best-effort expiration timestamp decoded from the JWT `exp` claim.
+    pub expires_at: Option<DateTime<Utc>>,
+}
+
+/// Outcome of one [`YuketangAdapter::poll_qr_login`] call.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum YuketangQrLoginPollResult {
+    /// User has not yet scanned/confirmed before the poll timeout elapsed.
+    Pending,
+    /// QR scan succeeded and session cookies have been stored in the shared cookie jar.
+    Authenticated {
+        user_id: Option<u64>,
+        auth: Option<String>,
+        has_session_cookie: bool,
+    },
+    /// Upstream requires secondary TOTP verification (`50201`) or binding (`50202`).
+    TotpRequired {
+        /// `"verify"` (code `50201`) or `"bind"` (code `50202`).
+        flow: String,
+        /// `challengeToken` or `bindToken` returned by upstream.
+        token: String,
+    },
+    /// The QR login token expired or was rejected; caller should start a fresh session.
+    Expired {
+        message: String,
+    },
+}
+
+/// Current Yuketang authentication state returned by [`YuketangAdapter::check_login_status`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct YuketangLoginStatus {
+    pub authenticated: bool,
+    pub has_session_cookie: bool,
+    pub user: Option<YuketangUserInfo>,
 }
 
 /// A student-enrolled classroom / course returned by `/v2/api/web/courses/list?identity=2`.
@@ -331,6 +391,226 @@ impl YuketangAdapter {
             .flatten()
     }
 
+    /// Starts a WeChat / Yuketang app QR code login session via
+    /// `GET /api/v3/user/login/app-web-pre-info`.
+    ///
+    /// Render the returned `qr_content` URL as a QR code and pass `token` to
+    /// [`Self::poll_qr_login`].
+    pub async fn start_qr_login(&self) -> Result<YuketangQrLoginSession, YuketangAdapterError> {
+        let url = self.endpoint_url(YUKETANG_QR_PRE_INFO_PATH, &[])?;
+        let referer = self.login_referer_header()?;
+        let req = self
+            .transport
+            .client()
+            .get(url)
+            .header(ACCEPT, "application/json, text/plain, */*")
+            .header(YUKETANG_XTBZ_HEADER, YUKETANG_XTBZ_VALUE)
+            .header(REFERER, referer);
+        let response = self
+            .transport
+            .send(req)
+            .await
+            .map_err(|err| YuketangAdapterError::Transport(TransportError::Request(err)))?;
+        let status = response.status();
+        let final_url = response.url().clone();
+        if !same_origin(&self.base_url, &final_url) {
+            return Err(YuketangAdapterError::UnexpectedOrigin);
+        }
+        let body = read_text(response)
+            .await
+            .map_err(|err| YuketangAdapterError::Transport(TransportError::Decode(err)))?;
+        if body.len() > MAX_BODY_BYTES || looks_like_html(&body) {
+            return Err(YuketangAdapterError::UnexpectedResponse);
+        }
+        if status != StatusCode::OK {
+            return Err(YuketangAdapterError::HttpStatus { status });
+        }
+        parse_qr_pre_info(&body)
+    }
+
+    /// Long-polls `POST /api/v3/user/login/app-web-login` with the JWT `token`
+    /// returned by [`Self::start_qr_login`].
+    ///
+    /// If `timeout` elapses before the user scans and confirms, returns
+    /// `Ok(YuketangQrLoginPollResult::Pending)` so UI callers can retry cleanly.
+    /// When confirmation succeeds and upstream returns `UserID` + `Auth`, this
+    /// method automatically calls [`Self::complete_web_login`] (`POST /pc/web_login`)
+    /// so the `sessionid` cookie is stored in the shared cookie jar.
+    pub async fn poll_qr_login(
+        &self,
+        token: &str,
+        timeout: Duration,
+    ) -> Result<YuketangQrLoginPollResult, YuketangAdapterError> {
+        let trimmed = token.trim();
+        if trimmed.is_empty() {
+            return Err(YuketangAdapterError::Parse(String::from(
+                "QR login token must not be empty",
+            )));
+        }
+        let url = self.endpoint_url(YUKETANG_QR_LOGIN_CONFIRM_PATH, &[])?;
+        let referer = self.login_referer_header()?;
+        let payload = serde_json::to_string(&json!({ "token": trimmed }))
+            .map_err(|err| YuketangAdapterError::Parse(err.to_string()))?;
+
+        let req = self
+            .transport
+            .client()
+            .post(url)
+            .timeout(timeout)
+            .header(ACCEPT, "application/json, text/plain, */*")
+            .header(CONTENT_TYPE, "application/json")
+            .header(YUKETANG_XTBZ_HEADER, YUKETANG_XTBZ_VALUE)
+            .header(REFERER, referer)
+            .body(payload);
+
+        let response = match self.transport.send(req).await {
+            Ok(resp) => resp,
+            Err(err) if err.is_timeout() => return Ok(YuketangQrLoginPollResult::Pending),
+            Err(err) => return Err(YuketangAdapterError::Transport(TransportError::Request(err))),
+        };
+
+        let status = response.status();
+        let final_url = response.url().clone();
+        if !same_origin(&self.base_url, &final_url) {
+            return Err(YuketangAdapterError::UnexpectedOrigin);
+        }
+        let body = read_text(response)
+            .await
+            .map_err(|err| YuketangAdapterError::Transport(TransportError::Decode(err)))?;
+        if body.len() > MAX_BODY_BYTES || looks_like_html(&body) {
+            return Err(YuketangAdapterError::UnexpectedResponse);
+        }
+        if status != StatusCode::OK && status != StatusCode::BAD_REQUEST {
+            return Err(YuketangAdapterError::HttpStatus { status });
+        }
+
+        let parsed = parse_qr_login_confirm(&body)?;
+        match parsed {
+            YuketangQrLoginPollResult::Authenticated {
+                user_id,
+                auth,
+                ..
+            } => {
+                if let (Some(uid), Some(auth_token)) = (user_id, auth.as_deref()) {
+                    self.complete_web_login(uid, auth_token).await?;
+                }
+                Ok(YuketangQrLoginPollResult::Authenticated {
+                    user_id,
+                    auth,
+                    has_session_cookie: self.has_session_cookie(),
+                })
+            }
+            other => Ok(other),
+        }
+    }
+
+    /// Exchanges `UserID` + `Auth` from QR login confirmation for a persistent
+    /// `sessionid` cookie via `POST /pc/web_login`.
+    ///
+    /// Returns `true` when the shared cookie jar holds an unexpired `sessionid`
+    /// cookie after the exchange.
+    pub async fn complete_web_login(
+        &self,
+        user_id: u64,
+        auth: &str,
+    ) -> Result<bool, YuketangAdapterError> {
+        let auth_trimmed = auth.trim();
+        if auth_trimmed.is_empty() {
+            return Err(YuketangAdapterError::Parse(String::from(
+                "Yuketang web_login auth token must not be empty",
+            )));
+        }
+        let url = self.endpoint_url(YUKETANG_PC_WEB_LOGIN_PATH, &[])?;
+        let referer = self.login_referer_header()?;
+        let payload = serde_json::to_string(&json!({
+            "UserID": user_id,
+            "Auth": auth_trimmed,
+        }))
+        .map_err(|err| YuketangAdapterError::Parse(err.to_string()))?;
+
+        let req = self
+            .transport
+            .client()
+            .post(url)
+            .header(ACCEPT, "application/json, text/plain, */*")
+            .header(CONTENT_TYPE, "application/json")
+            .header(YUKETANG_XTBZ_HEADER, YUKETANG_XTBZ_VALUE)
+            .header(REFERER, referer)
+            .body(payload);
+        let response = self
+            .transport
+            .send(req)
+            .await
+            .map_err(|err| YuketangAdapterError::Transport(TransportError::Request(err)))?;
+        let status = response.status();
+        let final_url = response.url().clone();
+        if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
+            return Err(YuketangAdapterError::SessionExpired);
+        }
+        if !same_origin(&self.base_url, &final_url) {
+            return Err(YuketangAdapterError::UnexpectedOrigin);
+        }
+        let body = read_text(response)
+            .await
+            .map_err(|err| YuketangAdapterError::Transport(TransportError::Decode(err)))?;
+        if body.len() > MAX_BODY_BYTES {
+            return Err(YuketangAdapterError::UnexpectedResponse);
+        }
+        if !parse_pc_web_login_response(&body)? {
+            return Err(YuketangAdapterError::SessionExpired);
+        }
+        Ok(self.has_session_cookie())
+    }
+
+    /// Checks whether the current Yuketang session is authenticated.
+    ///
+    /// Returns immediately with `authenticated: false` if no `sessionid` cookie is
+    /// present; otherwise verifies the cookie live against `GET /v2/api/web/userinfo`
+    /// (falling back to `GET /api/v3/user/basic-info`).
+    pub async fn check_login_status(&self) -> Result<YuketangLoginStatus, YuketangAdapterError> {
+        if !self.has_session_cookie() {
+            return Ok(YuketangLoginStatus {
+                authenticated: false,
+                has_session_cookie: false,
+                user: None,
+            });
+        }
+        match self.user_info().await {
+            Ok(user) => Ok(YuketangLoginStatus {
+                authenticated: true,
+                has_session_cookie: true,
+                user: Some(user),
+            }),
+            Err(YuketangAdapterError::SessionExpired) => Ok(YuketangLoginStatus {
+                authenticated: false,
+                has_session_cookie: self.has_session_cookie(),
+                user: None,
+            }),
+            Err(_) => match self.basic_user_info().await {
+                Ok(user) => Ok(YuketangLoginStatus {
+                    authenticated: true,
+                    has_session_cookie: true,
+                    user: Some(user),
+                }),
+                Err(YuketangAdapterError::SessionExpired) => Ok(YuketangLoginStatus {
+                    authenticated: false,
+                    has_session_cookie: self.has_session_cookie(),
+                    user: None,
+                }),
+                Err(err) => Err(err),
+            },
+        }
+    }
+
+    fn login_referer_header(&self) -> Result<HeaderValue, YuketangAdapterError> {
+        let referer = self
+            .base_url
+            .join(YUKETANG_WEB_LOGIN_PATH)
+            .map_err(|err| YuketangAdapterError::InvalidBaseUrl(err.to_string()))?;
+        HeaderValue::from_str(referer.as_str())
+            .map_err(|err| YuketangAdapterError::InvalidBaseUrl(err.to_string()))
+    }
+
     /// Verifies the current session and fetches user info via `GET /v2/api/web/userinfo`.
     pub async fn user_info(&self) -> Result<YuketangUserInfo, YuketangAdapterError> {
         let url = self.endpoint_url(YUKETANG_USERINFO_PATH, &[])?;
@@ -507,6 +787,110 @@ impl YuketangAdapter {
 
         Ok(body)
     }
+}
+
+/// Parses `GET /api/v3/user/login/app-web-pre-info` into a [`YuketangQrLoginSession`].
+pub fn parse_qr_pre_info(body: &str) -> Result<YuketangQrLoginSession, YuketangAdapterError> {
+    let data = unwrap_v3_data(body)?;
+    let qr_content = json_str(&data, &["qrContent", "qr_content"]).ok_or_else(|| {
+        YuketangAdapterError::Parse(String::from("app-web-pre-info missing qrContent"))
+    })?;
+    let token = json_str(&data, &["token"]).ok_or_else(|| {
+        YuketangAdapterError::Parse(String::from("app-web-pre-info missing token"))
+    })?;
+    let qr_image = json_str(&data, &["qrImage", "qr_image"]);
+    let expires_at = decode_jwt_exp(&token);
+    Ok(YuketangQrLoginSession {
+        qr_content,
+        qr_image,
+        token,
+        expires_at,
+    })
+}
+
+/// Parses `POST /api/v3/user/login/app-web-login` JSON into a [`YuketangQrLoginPollResult`].
+pub fn parse_qr_login_confirm(body: &str) -> Result<YuketangQrLoginPollResult, YuketangAdapterError> {
+    let root: Value =
+        serde_json::from_str(body).map_err(|err| YuketangAdapterError::Parse(err.to_string()))?;
+    let code = root.get("code").and_then(Value::as_i64).unwrap_or(-1);
+    let msg = json_str(&root, &["msg", "message"]).unwrap_or_default();
+
+    if code == 50_201 {
+        let token = root
+            .get("data")
+            .and_then(|d| json_str(d, &["challengeToken", "challenge_token"]))
+            .ok_or_else(|| {
+                YuketangAdapterError::Parse(String::from(
+                    "app-web-login 50201 response missing challengeToken",
+                ))
+            })?;
+        return Ok(YuketangQrLoginPollResult::TotpRequired {
+            flow: String::from("verify"),
+            token,
+        });
+    }
+    if code == 50_202 {
+        let token = root
+            .get("data")
+            .and_then(|d| json_str(d, &["bindToken", "bind_token"]))
+            .ok_or_else(|| {
+                YuketangAdapterError::Parse(String::from(
+                    "app-web-login 50202 response missing bindToken",
+                ))
+            })?;
+        return Ok(YuketangQrLoginPollResult::TotpRequired {
+            flow: String::from("bind"),
+            token,
+        });
+    }
+    if code == 0 {
+        let data = root.get("data").unwrap_or(&Value::Null);
+        let user_id = json_u64(data, &["UserID", "user_id", "userId"]);
+        let auth = json_str(data, &["Auth", "auth"]);
+        return Ok(YuketangQrLoginPollResult::Authenticated {
+            user_id,
+            auth,
+            has_session_cookie: false,
+        });
+    }
+
+    let message = if msg.is_empty() {
+        format!("QR login expired or failed (code {code})")
+    } else {
+        msg
+    };
+    Ok(YuketangQrLoginPollResult::Expired { message })
+}
+
+/// Parses `POST /pc/web_login` response body.
+///
+/// Upstream returns `{"success": true, ...}` on valid `UserID`+`Auth`, or an HTML
+/// `data-status_code="401"` page / `{"success": false}` on invalid credentials.
+pub fn parse_pc_web_login_response(body: &str) -> Result<bool, YuketangAdapterError> {
+    if looks_like_html(body) {
+        return Err(YuketangAdapterError::SessionExpired);
+    }
+    let root: Value =
+        serde_json::from_str(body).map_err(|err| YuketangAdapterError::Parse(err.to_string()))?;
+    if let Some(success) = root.get("success").and_then(Value::as_bool) {
+        return Ok(success);
+    }
+    if let Some(code) = root.get("code").and_then(Value::as_i64) {
+        return Ok(code == 0);
+    }
+    if let Some(errcode) = root.get("errcode").and_then(Value::as_i64) {
+        return Ok(errcode == 0);
+    }
+    Err(YuketangAdapterError::Parse(String::from(
+        "pc/web_login response missing success/code field",
+    )))
+}
+
+fn decode_jwt_exp(token: &str) -> Option<DateTime<Utc>> {
+    let payload_b64 = token.split('.').nth(1)?;
+    let decoded = URL_SAFE_NO_PAD.decode(payload_b64.as_bytes()).ok()?;
+    let claims: Value = serde_json::from_slice(&decoded).ok()?;
+    claims.get("exp").and_then(parse_yuketang_timestamp)
 }
 
 /// Parses a `GET /v2/api/web/userinfo` JSON body.
@@ -1148,5 +1532,94 @@ mod tests {
         ));
         assert!(is_yuketang_host(&Url::parse("https://pro.yuketang.cn/v2/web/index").unwrap()));
         assert!(!is_yuketang_host(&Url::parse("https://evil-yuketang.cn/").unwrap()));
+    }
+
+    #[test]
+    fn parses_qr_pre_info_and_jwt_exp() {
+        // JWT payload: {"id":"410f73d7","iat":1797609023,"exp":1797609323}
+        let body = r#"{
+            "code": 0,
+            "msg": "",
+            "data": {
+                "qrContent": "https://pro.yuketang.cn/api/v3/user/login/app-web-qr?u=410f73d7&t=1797609023&s=B7411824&v=1",
+                "qrImage": "",
+                "token": "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpZCI6IjQxMGY3M2Q3IiwiaWF0IjoxNzk3NjA5MDIzLCJleHAiOjE3OTc2MDkzMjN9.sig"
+            }
+        }"#;
+        let session = parse_qr_pre_info(body).expect("qr pre-info should parse");
+        assert!(session.qr_content.contains("app-web-qr"));
+        assert_eq!(session.qr_image, None);
+        assert!(session.token.starts_with("eyJ"));
+        assert_eq!(
+            session.expires_at,
+            DateTime::from_timestamp(1_797_609_323, 0)
+        );
+    }
+
+    #[test]
+    fn parses_qr_login_confirm_states() {
+        let ok_upper = r#"{"code":0,"msg":"","data":{"UserID":123456,"Auth":"auth_tok_1"}}"#;
+        assert_eq!(
+            parse_qr_login_confirm(ok_upper).expect("ok_upper"),
+            YuketangQrLoginPollResult::Authenticated {
+                user_id: Some(123456),
+                auth: Some("auth_tok_1".to_owned()),
+                has_session_cookie: false,
+            }
+        );
+
+        let ok_lower = r#"{"code":0,"msg":"","data":{"user_id":654321,"auth":"auth_tok_2"}}"#;
+        assert_eq!(
+            parse_qr_login_confirm(ok_lower).expect("ok_lower"),
+            YuketangQrLoginPollResult::Authenticated {
+                user_id: Some(654321),
+                auth: Some("auth_tok_2".to_owned()),
+                has_session_cookie: false,
+            }
+        );
+
+        let totp_verify = r#"{"code":50201,"msg":"TOTP","data":{"challengeToken":"chal_abc"}}"#;
+        assert_eq!(
+            parse_qr_login_confirm(totp_verify).expect("totp_verify"),
+            YuketangQrLoginPollResult::TotpRequired {
+                flow: "verify".to_owned(),
+                token: "chal_abc".to_owned(),
+            }
+        );
+
+        let totp_bind = r#"{"code":50202,"msg":"TOTP_BIND","data":{"bindToken":"bind_xyz"}}"#;
+        assert_eq!(
+            parse_qr_login_confirm(totp_bind).expect("totp_bind"),
+            YuketangQrLoginPollResult::TotpRequired {
+                flow: "bind".to_owned(),
+                token: "bind_xyz".to_owned(),
+            }
+        );
+
+        let expired = r#"{"code":50400,"msg":"BAD_REQUEST","data":null}"#;
+        assert!(matches!(
+            parse_qr_login_confirm(expired).expect("expired"),
+            YuketangQrLoginPollResult::Expired { .. }
+        ));
+    }
+
+    #[test]
+    fn parses_pc_web_login_json_and_html_401() {
+        assert!(parse_pc_web_login_response(r#"{"success":true}"#).expect("true"));
+        assert!(!parse_pc_web_login_response(r#"{"success":false}"#).expect("false"));
+        assert!(matches!(
+            parse_pc_web_login_response("<!DOCTYPE html><html><body data-status_code=\"401\"></body></html>"),
+            Err(YuketangAdapterError::SessionExpired)
+        ));
+    }
+
+    #[tokio::test]
+    async fn check_login_status_without_cookie_is_unauthenticated() {
+        let transport = CampusHttpTransport::new("thukit-test/0.1").expect("transport");
+        let adapter = YuketangAdapter::new(transport).expect("adapter");
+        let status = adapter.check_login_status().await.expect("status");
+        assert!(!status.authenticated);
+        assert!(!status.has_session_cookie);
+        assert!(status.user.is_none());
     }
 }
