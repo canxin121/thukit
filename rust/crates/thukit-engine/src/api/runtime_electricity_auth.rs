@@ -393,7 +393,7 @@ impl CampusRuntime {
         user: &UserIdentity,
         flow: &ElectricityFlow,
     ) -> Result<(), String> {
-        self.allow_new_identity_handoff()?;
+        self.require_new_identity_handoff()?;
         if !self.recovery.target_handoffs.insert(ServiceSecondFactorTarget::Electricity) {
             return Err(self.record_error("服务会话自动续接未完成，请重新建立服务会话"));
         }

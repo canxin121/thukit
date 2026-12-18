@@ -5332,6 +5332,7 @@ impl CampusRuntime {
                 restored_session && metadata.self_service_resume_allowed;
             runtime.remember_credentials = metadata.credentials_saved;
             runtime.credentials_persisted = metadata.credentials_saved;
+            runtime.trust_device_requested = metadata.credentials_saved;
             runtime.credential_username = metadata
                 .credentials_saved
                 .then(|| metadata.username.clone());
@@ -6157,7 +6158,7 @@ impl CampusRuntime {
             user.username.clone(),
             stored.password,
             graduate,
-            false,
+            true,
             true,
             true,
             stage_selection_explicit,
@@ -6183,8 +6184,21 @@ impl CampusRuntime {
             && status.state == "authenticated"
             && self.service_session_is_proven(ServiceId::Identity)
         {
-            if let Err(error) = self.ensure_portal_bootstrap(user).await {
-                self.last_error = Some(error);
+            match self.ensure_portal_bootstrap(user).await {
+                Ok(()) => {
+                    let _ = self.ensure_info_session(user).await;
+                    self.thos.reset_handoff_gate();
+                    if self.sdk_identity_snapshot_once
+                        && self.portal_bootstrapped
+                        && !self.service_session_is_proven(ServiceId::Usereg)
+                    {
+                        self.identity_snapshot_written = false;
+                        let _ = self.persist_resume_state(user);
+                    }
+                }
+                Err(error) => {
+                    self.last_error = Some(error);
+                }
             }
         }
         Ok(Some(self.status()))
@@ -6695,11 +6709,19 @@ impl CampusRuntime {
         Ok(())
     }
 
+    pub(super) fn require_new_identity_handoff(&mut self) -> Result<(), String> {
+        if let Err(err) = self.allow_new_identity_handoff() {
+            self.last_error = Some(err.clone());
+            return Err(err);
+        }
+        Ok(())
+    }
+
     async fn pause_for_service_second_factor(
         &mut self,
         target: ServiceSecondFactorTarget,
     ) -> Result<(), String> {
-        self.allow_new_identity_handoff()?;
+        self.require_new_identity_handoff()?;
         if !self.service_session_is_proven(ServiceId::Identity) {
             return self.fail("请先完成统一认证");
         }
@@ -6872,6 +6894,7 @@ impl CampusRuntime {
                 )
                 .ok_or_else(|| self.record_error("WebVPN 门户未返回目标服务跳转"))?;
                 self.finish_portal_target(&user, target).await?;
+                self.thos.reset_handoff_gate();
             }
             ServiceSecondFactorTarget::Electricity => {
                 let flow = self.configured_electricity_flow()?;
@@ -6918,6 +6941,13 @@ impl CampusRuntime {
                     .await?;
             }
         }
+        if self.sdk_identity_snapshot_once
+            && target == ServiceSecondFactorTarget::Portal
+            && self.portal_bootstrapped
+            && !self.service_session_is_proven(ServiceId::Usereg)
+        {
+            self.identity_snapshot_written = false;
+        }
         self.persist_resume_state(&user)?;
         self.release_completed_interaction();
         self.last_error = None;
@@ -6960,7 +6990,39 @@ impl CampusRuntime {
             let recovery_only = self.recovery_only_pending_second_factor;
             self.recovery_only_pending_second_factor = false;
             let finish = if recovery_only {
-                self.finish_authenticated_identity_only(result).await
+                match self.finish_authenticated_identity_only(result).await {
+                    Ok(()) => {
+                        if self.persist_sessions && !crate::live_validation::enabled() {
+                            if let Some(user) = self
+                                .coordinator
+                                .registry()
+                                .snapshot_for(ServiceId::Identity)
+                                .user
+                            {
+                                match self.ensure_portal_bootstrap(&user).await {
+                                    Ok(()) => {
+                                        let _ = self.ensure_info_session(&user).await;
+                                        self.thos.reset_handoff_gate();
+                                        if self.sdk_identity_snapshot_once
+                                            && self.portal_bootstrapped
+                                            && !self.service_session_is_proven(ServiceId::Usereg)
+                                        {
+                                            self.identity_snapshot_written = false;
+                                            let _ = self.persist_resume_state(&user);
+                                        }
+                                        Ok(())
+                                    }
+                                    Err(error) => Err(error),
+                                }
+                            } else {
+                                Ok(())
+                            }
+                        } else {
+                            Ok(())
+                        }
+                    }
+                    Err(error) => Err(error),
+                }
             } else {
                 self.finish_authenticated(result).await
             };
@@ -15800,6 +15862,7 @@ impl CampusRuntime {
                     .remove(&ServiceSecondFactorTarget::LibraryBooking);
             }
             if service == "info" {
+                self.thos.reset_handoff_gate();
                 for target in [
                     ServiceSecondFactorTarget::Reserves,
                     ServiceSecondFactorTarget::LibraryRoom,
@@ -16463,7 +16526,7 @@ impl CampusRuntime {
         if self.current_recovery_portal_proof != CurrentRecoveryPortalProof::CookieRevalidated {
             // Never wipe an active portal proof if a pending target 2FA would
             // immediately reject a fresh portal handoff.
-            self.allow_new_identity_handoff()?;
+            self.require_new_identity_handoff()?;
             self.portal_bootstrapped = false;
             self.portal_csrf = None;
         }
@@ -16559,7 +16622,7 @@ impl CampusRuntime {
                 if self.current_recovery_portal_proof
                     != CurrentRecoveryPortalProof::CookieRevalidated
                 {
-                    self.allow_new_identity_handoff()?;
+                    self.require_new_identity_handoff()?;
                     self.portal_bootstrapped = false;
                     self.portal_csrf = None;
                     self.portal_failure = None;
@@ -16984,7 +17047,7 @@ impl CampusRuntime {
             Err(reason) => reason,
         };
         if !handoff_allowed {
-            return self.allow_new_identity_handoff();
+            return self.require_new_identity_handoff();
         }
         self.portal_password_required = portal_probe_requires_login(&reason);
         let mut boundary = crate::portal_resume::recovery_boundary(&reason);
@@ -17276,7 +17339,7 @@ impl CampusRuntime {
             } else {
                 return self.fail("WebVPN 门户目标跳转被拒绝，请稍后重试");
             };
-        crate::portal_resume::navigate_portal_target(
+        if let Err(reason) = crate::portal_resume::navigate_portal_target(
             self.identity.identity(),
             &self.fingerprint,
             portal_config,
@@ -17284,12 +17347,29 @@ impl CampusRuntime {
             &oauth,
         )
         .await
-        .map_err(|reason| {
+        {
             tracing::warn!(target:"thukit::auth",event="portal_navigation_failure",service="webvpn",reason);
-            let message=format!("{}（{}）",portal_resume_handoff_error_message(reason),reason);
-            self.last_error=Some(message.clone());
-            message
-        })?;
+            // Earlier allowlisted hops can already set valid WebVPN/INFO
+            // cookies before INFO redirects to an unallowlisted landing page.
+            // Verify strictly via cookie-only account-bound proof without ever
+            // following the rejected redirect.
+            if reason == "portal_navigation_target_rejected"
+                && self
+                    .probe_existing_portal_with_adapter_and_config(
+                        user,
+                        false,
+                        adapter,
+                        portal_config,
+                    )
+                    .await
+                    .is_ok()
+            {
+                return Ok(());
+            }
+            let message = format!("{}（{}）", portal_resume_handoff_error_message(reason), reason);
+            self.last_error = Some(message.clone());
+            return Err(message);
+        }
         // Navigation alone is not an authenticated INFO capability. INFO must
         // still prove CSRF and a parsed, account-bound business response.
         self.probe_existing_portal_with_adapter_and_config(user, false, adapter, portal_config)
@@ -21168,7 +21248,7 @@ impl CampusRuntime {
         let card_login_path = format!("/do/off/ui/auth/login/form/{CAMPUS_CARD_SSO_TARGET}");
         let card_origin = self.configured_card_origin()?;
 
-        self.allow_new_identity_handoff()?;
+        self.require_new_identity_handoff()?;
         // Claim before the first request; cancellation/unknown outcomes must
         // not trigger another automatic target login or ticket consumption.
         self.card_auth_attempted = true;
@@ -32735,6 +32815,79 @@ mod semester_schedule_cache_sync_tests {
             "optional downstream target must not wipe portal_bootstrapped"
         );
         assert_eq!(runtime.portal_csrf.as_ref().map(crate::protocol::CsrfToken::as_str), Some("portal-csrf"));
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn restored_runtime_with_saved_credentials_restores_trust_device_requested() {
+        let base = std::env::temp_dir().join(format!("thukit-trust-restore-{}", Uuid::new_v4()));
+        let data_dir = base.join("data");
+        let cache_dir = base.join("cache");
+        let cache_file = cache_dir.join("overview.json");
+        {
+            let mut first = create_sdk_runtime_with_identity_persistence(
+                &cache_file,
+                data_dir.clone(),
+                cache_dir.clone(),
+            )
+            .unwrap();
+            prove_test_identity(&mut first, "2023010004");
+            first.credentials_persisted = true;
+            first.remember_credentials = true;
+            let user = UserIdentity {
+                username: "2023010004".to_owned(),
+                display_name: None,
+            };
+            first.persist_resume_state(&user).unwrap();
+        }
+
+        let restored = create_sdk_runtime_with_identity_persistence(
+            &cache_file,
+            data_dir,
+            cache_dir,
+        )
+        .unwrap();
+        assert!(
+            restored.trust_device_requested,
+            "restored sessions with saved credentials must retain trust_device_requested so saveFinger runs on 2FA"
+        );
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn blocked_sibling_handoff_records_last_error_and_maps_to_interaction_required() {
+        let base = std::env::temp_dir().join(format!("thukit-handoff-block-{}", Uuid::new_v4()));
+        let mut runtime = make_test_runtime(&base, "2023010005", "2025-2026-2", AcademicStage::Undergraduate);
+        prove_test_identity(&mut runtime, "2023010005");
+        runtime.service_second_factor = Some(PendingServiceSecondFactor {
+            target: ServiceSecondFactorTarget::Electricity,
+            challenge: crate::protocol::SecondFactorChallenge {
+                methods: vec![crate::protocol::SecondFactorMethod::Sms],
+                masked_phone: Some("138****0000".to_owned()),
+                expires_at: None,
+            },
+        });
+
+        // Before any blocked handoff, an unrelated CampusCard error stays distinct.
+        assert!(!runtime.has_pending_service_second_factor_for(Some(
+            ServiceSecondFactorTarget::CampusCard
+        )));
+
+        // Once CampusCard hits require_new_identity_handoff, last_error is recorded so
+        // callers map the blocked handoff to InteractionRequired rather than ServiceUnavailable.
+        let err = runtime.require_new_identity_handoff().unwrap_err();
+        assert!(err.contains("请先完成当前服务的二次认证"));
+        assert!(runtime.has_pending_service_second_factor_for(Some(
+            ServiceSecondFactorTarget::CampusCard
+        )));
+        assert!(runtime.has_pending_service_second_factor_for(None));
+
+        assert!(runtime.cancel_service_second_factor());
+        assert!(!runtime.has_pending_service_second_factor_for(Some(
+            ServiceSecondFactorTarget::CampusCard
+        )));
 
         let _ = fs::remove_dir_all(&base);
     }

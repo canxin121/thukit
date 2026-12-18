@@ -52,6 +52,10 @@ impl ThosRuntimeState {
         self.phase_steps.clear();
         // A failed/consumed handoff remains consumed until the login boundary.
     }
+
+    pub(super) fn reset_handoff_gate(&mut self) {
+        self.handoff_attempted = false;
+    }
 }
 
 pub(super) fn cached(runtime: &CampusRuntime) -> Option<ReadResult<PendingTasks>> {
@@ -177,7 +181,13 @@ pub(super) async fn read(
     runtime
         .ensure_info_reader_session(&user)
         .await
-        .map_err(|_| service_hall_error(ErrorCode::ServiceUnavailable))?;
+        .map_err(|_| {
+            service_hall_error(if runtime.has_pending_service_second_factor_for(None) {
+                ErrorCode::InteractionRequired
+            } else {
+                ErrorCode::ServiceUnavailable
+            })
+        })?;
     if !runtime.service_session_is_proven(ServiceId::Identity)
         || !runtime.service_session_is_proven(ServiceId::Info)
         || runtime
@@ -217,6 +227,9 @@ pub(super) async fn read(
     }
     // A failed refresh must not leave a previously live-looking memory result.
     runtime.thos.invalidate_snapshot();
+    if force_refresh {
+        runtime.thos.reset_handoff_gate();
+    }
     let client = ThosClient::new(&info.config().webvpn_base_url, transport)
         .map_err(|_| service_hall_error(ErrorCode::InvalidResponse))?;
     let counts = match client.counts().await {
@@ -397,6 +410,9 @@ pub(super) async fn read_services(
         }
     }
     runtime.thos.services_snapshot = None;
+    if force_refresh {
+        runtime.thos.reset_handoff_gate();
+    }
     let client = ThosClient::new(&info.config().webvpn_base_url, transport)
         .map_err(|e| e.message().to_owned())?;
     let _counts = match client.counts().await {
@@ -476,6 +492,9 @@ pub(super) async fn read_task_list(
     if kind == ThosListKind::Phases {
         runtime.thos.phase_selectors.clear();
         runtime.thos.phase_steps.clear();
+    }
+    if force_refresh {
+        runtime.thos.reset_handoff_gate();
     }
     let client = ThosClient::new(&info.config().webvpn_base_url, transport)
         .map_err(|error| error.message().to_owned())?;
@@ -569,6 +588,9 @@ pub(super) async fn read_phase_steps(
         }
     }
     runtime.thos.phase_steps.remove(&task_id);
+    if force_refresh {
+        runtime.thos.reset_handoff_gate();
+    }
     let client = ThosClient::new(&info.config().webvpn_base_url, transport)
         .map_err(|error| error.message().to_owned())?;
     match client.counts().await {
@@ -785,7 +807,13 @@ async fn ensure_thos_client(runtime: &mut CampusRuntime) -> Result<(UserIdentity
     runtime
         .ensure_info_reader_session(&user)
         .await
-        .map_err(|_| service_hall_error(ErrorCode::SessionExpired))?;
+        .map_err(|_| {
+            service_hall_error(if runtime.has_pending_service_second_factor_for(None) {
+                ErrorCode::InteractionRequired
+            } else {
+                ErrorCode::SessionExpired
+            })
+        })?;
     let info = runtime
         .info_adapter
         .as_ref()

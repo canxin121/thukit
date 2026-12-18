@@ -101,7 +101,7 @@ impl CampusRuntime {
         password: &str,
         public_key: String,
     ) -> Result<Url, String> {
-        self.allow_new_identity_handoff()?;
+        self.require_new_identity_handoff()?;
         let identity_client = self.identity.identity().client().clone();
         let card_origin = self.configured_card_origin()?;
         let wire_password =

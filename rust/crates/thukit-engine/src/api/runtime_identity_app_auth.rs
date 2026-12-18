@@ -953,7 +953,7 @@ impl CampusRuntime {
         {
             return Err(self.record_business_failure(service, stage, "identity_account_binding"));
         }
-        self.allow_new_identity_handoff()?;
+        self.require_new_identity_handoff()?;
         if self.recovery.target_handoffs.contains(&target) {
             return Err(self.record_business_failure(
                 service,
