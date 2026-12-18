@@ -88,19 +88,20 @@ final webviewFlows = await CampusWebViewCatalog.entries();
 
 - [能力清单与 WebView 安全边界](docs/capabilities-and-webview-boundaries.md)
 - [双账号 Auth 与本地校园网连接设计](docs/auth-account-network-design.md)
-- [Rust 工作区说明](rust/README.md)
+- [Rust 库说明](rust/README.md)
 
 本地预览 Rustdoc：
 
 ```bash
-cargo doc --manifest-path rust/Cargo.toml -p thukit --no-deps --open
+cargo doc --manifest-path rust/Cargo.toml --no-deps --open
 ```
 
 ## 仓库结构
 
-- `rust/crates/thukit/` — 面向外部调用者的公开 Rust SDK
-- `rust/crates/thukit-engine/` — 核心协议适配、会话与缓存引擎
-- `rust/`（`thukit_ffi`） — `flutter_rust_bridge` FFI 桥接层与终端验收工具 `thukit-check`
+- `rust/`（单库 crate `thukit`） — 面向外部调用者的公开 Rust SDK、核心协议/会话与缓存引擎及 `flutter_rust_bridge` FFI 桥接层
+  - `rust/src/{core,auth,runtime,services}/` — 核心基础层、认证会话、运行时调度与校园业务服务模块
+  - `rust/tests/` — 集成测试与 FFI 契约测试（在 `rust/` 下通过 `cargo test --tests` 运行；单元测试通过 `cargo test --lib` 运行）
+  - `rust/examples/thukit_check/` — 终端真实验收工具（通过 `cargo build --example thukit_check` 构建）
 - `lib/` — Flutter Dart 公共封装与 `CampusWebViewCatalog`
 - `android/`、`ios/`、`macos/`、`windows/`、`linux/` — Flutter 五端插件胶水代码
 

@@ -96,7 +96,7 @@ def main() -> int:
                     if line.startswith("host: "))
         build = subprocess.run([
             "cargo", "build", "--offline", "--locked", "--manifest-path", str(rust_root() / "Cargo.toml"),
-            "--example", "backend_live", "--features", "terminal-check", "--target", host,
+            "--example", "backend_live", "--target", host,
             "--target-dir", str(TARGET),
         ], cwd=ROOT, text=True, capture_output=True, timeout=1200)
         (STATE / "build.log").write_text(build.stdout + build.stderr)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build and run thukit-check. Credentials from env go only to the Rust verifier,
+"""Build and run thukit_check. Credentials from env go only to the Rust verifier,
 never to Cargo, build logs, or argv."""
 from pathlib import Path
 from thukit_source import rust_root
@@ -30,7 +30,7 @@ def source_revision() -> str:
     """Fingerprint compiled Rust and embedded source-owned JSON policies."""
     digest = hashlib.sha256()
     source = rust_root()
-    roots = [source / 'src', source / 'examples', source / 'crates']
+    roots = [source / 'src', source / 'examples']
     inputs = sorted({
         path for root in roots if root.exists() for path in root.rglob('*')
         if path.is_file() and path.suffix in {'.rs', '.json'}
@@ -38,7 +38,6 @@ def source_revision() -> str:
     manifests = [
         source / 'Cargo.toml',
         source / 'Cargo.lock',
-        *source.joinpath('crates').rglob('Cargo.toml'),
     ]
     for path in inputs + sorted(set(manifests)):
         digest.update(str(path.relative_to(source)).encode())
@@ -78,8 +77,7 @@ def main() -> int:
         command = [
             'cargo', 'build', '--locked',
             '--manifest-path', str(manifest),
-            '--bin', 'thukit-check',
-            '--features', 'terminal-check',
+            '--example', 'thukit_check',
             '--target', host,
             '--target-dir', str(TARGET),
         ]
@@ -106,7 +104,7 @@ def main() -> int:
             print('构建失败，未运行旧二进制。详情：' + str(STATE / 'build.log'), file=sys.stderr)
             return 2
 
-    binary = TARGET / host / 'debug' / ('thukit-check.exe' if os.name == 'nt' else 'thukit-check')
+    binary = TARGET / host / 'debug' / 'examples' / ('thukit_check.exe' if os.name == 'nt' else 'thukit_check')
     env = dict(os.environ)
     env.update(runtime_credentials)
     runtime_credentials.clear()

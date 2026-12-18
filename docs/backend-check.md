@@ -1,6 +1,6 @@
 # Rust 后端全量真实验收
 
-`backend-check.command` 会先构建当前源码对应的 `thukit-check`，再直接启动真实账号的线上全量验收（不会回退到旧二进制）。全量验收覆盖 **132 项**（全部只读业务模块 + 隔离自清理的安全写操作闭环）。账号与密码直接通过环境变量传入，仅在触发二次验证或图片验证码时在终端交互输入。
+`backend-check.command` 会先通过 `cargo build --example thukit_check` 构建当前源码对应的 `thukit_check` 示例程序（位于 `rust/examples/thukit_check/`），再直接启动真实账号的线上全量验收（不会回退到旧二进制）。全量验收覆盖 **132 项**（全部只读业务模块 + 隔离自清理的安全写操作闭环）。账号与密码直接通过环境变量传入，仅在触发二次验证或图片验证码时在终端交互输入。
 
 ## 使用方式
 
@@ -68,4 +68,4 @@ export THUKIT_PASSWORD="你的密码"
 - 启用 `reqs=0` 硬性防线：所有需要实网验收的用例强制使用 `Refresh` 策略且校验真实 HTTP 请求数 > 0，消除空 `Passed(None)` 与本地缓存假通过。
 - 新增 8 个只读用例：`learn_homework_grades`、`info_workbench_previews`、`info_search_facets`、`info_student_news_extras`、`info_events_wave2`、`info_portal_apps_wave2`、`info_xjg_and_meeting_rooms`、`academic_graduate_personal_plan`。
 - 严禁在线上测试 `library_set_socket_state`（修改公共座位物理电源开关状态）；详细接口覆盖矩阵及未在线上实测接口的排除/跳过原因见 [`docs/testing-coverage.md`](./testing-coverage.md)。
-- 离线单元测试位于 `rust/crates/thukit-engine`（共 **405** 个 Rust `#[test]` / `#[tokio::test]` 用例），另含 `rust/tests/sdk_api_contract.rs`（共 **5** 个 FFI 契约测试）。
+- 离线单元测试位于单库 `thukit` crate 的 `rust/src/{core,auth,runtime,services}/`（在 `rust/` 目录下通过 `cargo test --lib` 运行），另含 `rust/tests/` 下的集成与 FFI 契约测试（通过 `cargo test --tests` 运行）。

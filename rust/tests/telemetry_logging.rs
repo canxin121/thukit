@@ -4,7 +4,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use thukit_engine::telemetry::{
+use thukit::telemetry::{
     EngineLogLevel, EngineLogRecord, LogConfig, LogSession, attach_app_log_sink,
     detach_app_log_sink, is_app_log_sink_attached, is_sensitive_log_key, normalize_log_target,
     scrub_log_value, set_app_log_level,

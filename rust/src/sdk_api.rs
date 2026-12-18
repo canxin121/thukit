@@ -6,7 +6,7 @@
 
 use std::{collections::HashMap, fmt, path::PathBuf};
 
-use thukit_sdk::{
+use crate::sdk::{
     Client as SdkClient, ClientBuilder, Error as SdkError,
     assessment::{
         AssessmentAnswers, AssessmentFormView, AssessmentList, AssessmentPersonAnswers,
@@ -178,7 +178,7 @@ impl From<LoginStageDto> for LoginStage {
 /// Suggests the Identity login-stage preference without creating a Client or
 /// performing authentication/network I/O.
 pub fn suggest_identity_login_stage(username: String) -> Option<LoginStageDto> {
-    thukit_sdk::auth::suggest_login_stage(&username).and_then(|stage| match stage {
+    crate::sdk::auth::suggest_login_stage(&username).and_then(|stage| match stage {
         LoginStage::Auto => Some(LoginStageDto::Auto),
         LoginStage::Undergraduate => Some(LoginStageDto::Undergraduate),
         LoginStage::Graduate => Some(LoginStageDto::Graduate),
@@ -1685,7 +1685,7 @@ fn library_directory_result(
 }
 
 fn library_floors_result(
-    value: ReadResult<thukit_sdk::library::LibraryFloors>,
+    value: ReadResult<crate::sdk::library::LibraryFloors>,
     references: &mut HashMap<String, FloorRef>,
 ) -> LibraryFloorsResultDto {
     let (floors, metadata) = value.into_parts();
@@ -1716,7 +1716,7 @@ fn library_floors_result(
 }
 
 fn library_sections_result(
-    value: ReadResult<thukit_sdk::library::LibrarySections>,
+    value: ReadResult<crate::sdk::library::LibrarySections>,
     references: &mut HashMap<String, SectionRef>,
 ) -> LibrarySectionsResultDto {
     let (sections, metadata) = value.into_parts();
@@ -6781,7 +6781,7 @@ impl ClientHandle {
         email: Option<String>,
         phone: Option<String>,
     ) -> Result<(), SdkErrorDto> {
-        let request = thukit_engine::library_room_write::LibraryRoomUpdateContactRequest {
+        let request = crate::library_room_write::LibraryRoomUpdateContactRequest {
             email,
             phone,
         };
@@ -7496,7 +7496,7 @@ impl ClientHandle {
 
     /// Pure RFC 5545 `.ics` export for an `InfoEventItem` supplied as JSON.
     pub fn export_info_event_ics(&mut self, event_json: String) -> Result<String, SdkErrorDto> {
-        let event: thukit_sdk::info_events::InfoEventItem =
+        let event: crate::sdk::info_events::InfoEventItem =
             serde_json::from_str(&event_json).map_err(|_| invalid_input("info"))?;
         Ok(self.inner.info_portal().export_event_ics(&event))
     }
@@ -7876,7 +7876,7 @@ impl ClientHandle {
         department_code: Option<String>,
         order_by: Option<String>,
     ) -> Result<String, SdkErrorDto> {
-        let query = thukit_sdk::info_service_hall::InfoServiceHallQuery {
+        let query = crate::sdk::info_service_hall::InfoServiceHallQuery {
             current_page,
             per_page_num,
             keyword,
@@ -8540,7 +8540,7 @@ impl ClientHandle {
         page_size: Option<u32>,
         order: Option<String>,
     ) -> Result<u64, SdkErrorDto> {
-        let query = thukit_sdk::info_portal_apps::PortalAppListQuery {
+        let query = crate::sdk::info_portal_apps::PortalAppListQuery {
             category_codes,
             department_codes,
             subcategory_codes,
@@ -8610,7 +8610,7 @@ impl ClientHandle {
         category_code: Option<String>,
         department_code: Option<String>,
     ) -> Result<String, SdkErrorDto> {
-        let filter = thukit_sdk::info_events::InfoEventFilter {
+        let filter = crate::sdk::info_events::InfoEventFilter {
             cjf,
             category_code,
             department_code,
@@ -8721,10 +8721,10 @@ impl ClientHandle {
             .submit_ai_translate_feedback(&ywid, &results, suggestion.as_deref())
             .await?;
         let label = match outcome {
-            thukit_sdk::info_news::NewsWriteOutcome::Accepted => "accepted",
-            thukit_sdk::info_news::NewsWriteOutcome::Refused => "refused",
-            thukit_sdk::info_news::NewsWriteOutcome::LoginRequired => "login_required",
-            thukit_sdk::info_news::NewsWriteOutcome::Unrecognized => "unrecognized",
+            crate::sdk::info_news::NewsWriteOutcome::Accepted => "accepted",
+            crate::sdk::info_news::NewsWriteOutcome::Refused => "refused",
+            crate::sdk::info_news::NewsWriteOutcome::LoginRequired => "login_required",
+            crate::sdk::info_news::NewsWriteOutcome::Unrecognized => "unrecognized",
         };
         Ok(label.to_owned())
     }
@@ -8759,8 +8759,8 @@ impl ClientHandle {
         window: String,
     ) -> Result<u64, SdkErrorDto> {
         let parsed = match window.trim().to_ascii_lowercase().as_str() {
-            "future" => thukit_sdk::info_workbench::InfoFavoriteEventWindow::Future,
-            "past" => thukit_sdk::info_workbench::InfoFavoriteEventWindow::Past,
+            "future" => crate::sdk::info_workbench::InfoFavoriteEventWindow::Future,
+            "past" => crate::sdk::info_workbench::InfoFavoriteEventWindow::Past,
             _ => {
                 return Err(SdkErrorDto {
                     service: "info_portal".to_owned(),
@@ -8798,13 +8798,13 @@ impl ClientHandle {
         let trimmed = homepage.trim();
         let pref = match trimmed.to_ascii_lowercase().as_str() {
             "my_workbench" | "wdgzt" => {
-                thukit_sdk::info_workbench::InfoHomepagePreference::MyWorkbench
+                crate::sdk::info_workbench::InfoHomepagePreference::MyWorkbench
             }
             "student_services" | "xsyyfw" => {
-                thukit_sdk::info_workbench::InfoHomepagePreference::StudentServices
+                crate::sdk::info_workbench::InfoHomepagePreference::StudentServices
             }
-            "default" | "1" => thukit_sdk::info_workbench::InfoHomepagePreference::Default,
-            _ => thukit_sdk::info_workbench::InfoHomepagePreference::Custom(trimmed.to_owned()),
+            "default" | "1" => crate::sdk::info_workbench::InfoHomepagePreference::Default,
+            _ => crate::sdk::info_workbench::InfoHomepagePreference::Custom(trimmed.to_owned()),
         };
         self.inner
             .info_portal()
@@ -9008,13 +9008,13 @@ impl ClientHandle {
     ) -> Result<String, SdkErrorDto> {
         let cat = match category.trim().to_ascii_lowercase().as_str() {
             "western_medicine" | "western" | "5" => {
-                thukit_sdk::hospital_medicine::HospitalMedicineCategory::WesternMedicine
+                crate::sdk::hospital_medicine::HospitalMedicineCategory::WesternMedicine
             }
             "chinese_patent_medicine" | "chinese_patent" | "6" => {
-                thukit_sdk::hospital_medicine::HospitalMedicineCategory::ChinesePatentMedicine
+                crate::sdk::hospital_medicine::HospitalMedicineCategory::ChinesePatentMedicine
             }
             "chinese_herbal_medicine" | "chinese_herbal" | "7" => {
-                thukit_sdk::hospital_medicine::HospitalMedicineCategory::ChineseHerbalMedicine
+                crate::sdk::hospital_medicine::HospitalMedicineCategory::ChineseHerbalMedicine
             }
             _ => return Err(invalid_input("public_campus")),
         };
@@ -9035,7 +9035,7 @@ impl ClientHandle {
         page_num: u32,
         page_size: u32,
     ) -> Result<String, SdkErrorDto> {
-        let query = thukit_sdk::ecollection::EcollectionJournalQuery {
+        let query = crate::sdk::ecollection::EcollectionJournalQuery {
             keyword,
             subject_id,
             letter,
@@ -9080,7 +9080,7 @@ impl ClientHandle {
         page_num: u32,
         page_size: u32,
     ) -> Result<String, SdkErrorDto> {
-        let query = thukit_sdk::ecollection::EcollectionDatabaseQuery {
+        let query = crate::sdk::ecollection::EcollectionDatabaseQuery {
             letter,
             keyword,
             subject_id,
@@ -9173,7 +9173,7 @@ impl ClientHandle {
         member_kind: u32,
         resv_property: u32,
     ) -> Result<LibraryRoomBookReceiptDto, SdkErrorDto> {
-        let request = thukit_engine::library_room_write::LibraryRoomBookRequest {
+        let request = crate::library_room_write::LibraryRoomBookRequest {
             device_id,
             applicant_acc_no,
             member_acc_nos,
@@ -9199,7 +9199,7 @@ impl ClientHandle {
         uuid: String,
         resv_id: Option<u64>,
     ) -> Result<LibraryRoomCancelReceiptDto, SdkErrorDto> {
-        let request = thukit_engine::library_room_write::LibraryRoomCancelRequest { uuid, resv_id };
+        let request = crate::library_room_write::LibraryRoomCancelRequest { uuid, resv_id };
         let receipt = self
             .inner
             .library_room()
@@ -9248,7 +9248,7 @@ impl ClientHandle {
         calendar_name: String,
         events_json: String,
     ) -> Result<String, SdkErrorDto> {
-        let events: Vec<thukit_engine::api::extra_services::LearnIcsEventInputDto> =
+        let events: Vec<crate::api::extra_services::LearnIcsEventInputDto> =
             serde_json::from_str(&events_json).map_err(|_| invalid_input("learn"))?;
         self.inner
             .learn()
@@ -9359,7 +9359,7 @@ impl ClientHandle {
         ignore_error: Option<u32>,
         captcha: Option<String>,
     ) -> Result<VenueAddReserveReceiptDto, SdkErrorDto> {
-        let req = thukit_engine::sports_write::VenueAddReserveRequest {
+        let req = crate::sports_write::VenueAddReserveRequest {
             scene_uuid,
             scene_use_type,
             site_uuid,
@@ -9368,7 +9368,7 @@ impl ClientHandle {
             resv_member,
             reserve_time: reserve_time
                 .into_iter()
-                .map(|r| thukit_engine::sports_write::VenueReserveTimeRange {
+                .map(|r| crate::sports_write::VenueReserveTimeRange {
                     start_time: r.start_time,
                     end_time: r.end_time,
                 })
@@ -9432,7 +9432,7 @@ impl ClientHandle {
         open_only: bool,
         force_refresh: bool,
     ) -> Result<ServiceHallDirectoryResultDto, SdkErrorDto> {
-        let filter = thukit_sdk::service_hall::ThosServiceFilter {
+        let filter = crate::sdk::service_hall::ThosServiceFilter {
             keyword,
             category_ids,
             unit_id,
@@ -9479,12 +9479,12 @@ impl ClientHandle {
         top: u32,
     ) -> Result<String, SdkErrorDto> {
         let ch = match channel.trim().to_ascii_lowercase().as_str() {
-            "performance" | "190" => thukit_sdk::hall::HallChannel::Performance,
-            "movie" | "191" => thukit_sdk::hall::HallChannel::Movie,
-            "art_jungle" | "artjungle" | "193" => thukit_sdk::hall::HallChannel::ArtJungle,
-            "lecture" | "194" => thukit_sdk::hall::HallChannel::Lecture,
+            "performance" | "190" => crate::sdk::hall::HallChannel::Performance,
+            "movie" | "191" => crate::sdk::hall::HallChannel::Movie,
+            "art_jungle" | "artjungle" | "193" => crate::sdk::hall::HallChannel::ArtJungle,
+            "lecture" | "194" => crate::sdk::hall::HallChannel::Lecture,
             other => match other.parse::<u32>() {
-                Ok(id) => thukit_sdk::hall::HallChannel::Custom(id),
+                Ok(id) => crate::sdk::hall::HallChannel::Custom(id),
                 Err(_) => return Err(invalid_input("hall")),
             },
         };
@@ -9532,7 +9532,7 @@ impl ClientHandle {
         degree: Option<String>,
         page: u32,
     ) -> Result<String, SdkErrorDto> {
-        let query = thukit_sdk::career::CareerJobQuery {
+        let query = crate::sdk::career::CareerJobQuery {
             keyword,
             employer,
             location,
@@ -9640,7 +9640,7 @@ impl ClientHandle {
         offset: u32,
         page_size: u32,
     ) -> Result<String, SdkErrorDto> {
-        let options = thukit_sdk::discover_lib::DiscoverSearchOptions {
+        let options = crate::sdk::discover_lib::DiscoverSearchOptions {
             scope,
             sort,
             q_include,
@@ -9735,7 +9735,7 @@ impl ClientHandle {
         page: Option<u32>,
     ) -> Result<String, SdkErrorDto> {
         let parsed_stage = parse_course_selection_stage(&stage)?;
-        let query = thukit_sdk::course_selection::CourseCatalogQuery {
+        let query = crate::sdk::course_selection::CourseCatalogQuery {
             term,
             course_code,
             course_sequence,
@@ -10085,7 +10085,7 @@ impl ClientHandle {
             cloud = cloud.with_csrf_token(csrf);
         }
         let permissions = if can_edit.is_some() || can_download.is_some() || can_upload.is_some() {
-            Some(thukit_sdk::cloud::CloudSharePermissions {
+            Some(crate::sdk::cloud::CloudSharePermissions {
                 can_edit: can_edit.unwrap_or(false),
                 can_download: can_download.unwrap_or(false),
                 can_upload: can_upload.unwrap_or(false),
@@ -10244,7 +10244,7 @@ impl ClientHandle {
         is_html: bool,
         draft_id: Option<String>,
     ) -> Result<String, SdkErrorDto> {
-        let req = thukit_sdk::mail::MailComposeRequest {
+        let req = crate::sdk::mail::MailComposeRequest {
             account,
             to,
             cc,
@@ -10455,7 +10455,7 @@ impl ClientHandle {
         member_ids: Vec<String>,
         remark: Option<String>,
     ) -> Result<String, SdkErrorDto> {
-        let req = thukit_engine::TeachingStudyRoomAddReserveRequest {
+        let req = crate::TeachingStudyRoomAddReserveRequest {
             scene_uuid,
             site_uuid,
             reserve_date,
@@ -10513,7 +10513,7 @@ impl ClientHandle {
     /// Creates or edits a local schedule event from a `ScheduleEditDto` JSON
     /// payload and returns the updated `ScheduleWorkspaceDto` as JSON.
     pub fn schedule_save_event_json(&mut self, edit_json: String) -> Result<String, SdkErrorDto> {
-        let edit: thukit_engine::api::schedule::ScheduleEditDto =
+        let edit: crate::api::schedule::ScheduleEditDto =
             serde_json::from_str(&edit_json).map_err(|_| SdkErrorDto {
                 service: "registrar".to_owned(),
                 code: "invalid_input".to_owned(),
@@ -10594,8 +10594,8 @@ impl ClientHandle {
         stage: AcademicStageDto,
     ) -> Result<AcademicStageDto, SdkErrorDto> {
         let engine_stage = match stage {
-            AcademicStageDto::Undergraduate => thukit_engine::protocol::AcademicStage::Undergraduate,
-            AcademicStageDto::Graduate => thukit_engine::protocol::AcademicStage::Graduate,
+            AcademicStageDto::Undergraduate => crate::protocol::AcademicStage::Undergraduate,
+            AcademicStageDto::Graduate => crate::protocol::AcademicStage::Graduate,
             AcademicStageDto::Unknown => {
                 return Err(SdkErrorDto {
                     service: "registrar".to_owned(),
@@ -10615,10 +10615,10 @@ impl ClientHandle {
         self.learn_homework_references.clear();
         self.learn_course_file_references.clear();
         Ok(match updated {
-            thukit_engine::protocol::AcademicStage::Undergraduate => {
+            crate::protocol::AcademicStage::Undergraduate => {
                 AcademicStageDto::Undergraduate
             }
-            thukit_engine::protocol::AcademicStage::Graduate => AcademicStageDto::Graduate,
+            crate::protocol::AcademicStage::Graduate => AcademicStageDto::Graduate,
         })
     }
 
@@ -10645,7 +10645,7 @@ impl ClientHandle {
         verification_code: String,
     ) -> Result<AuthStatusDto, SdkErrorDto> {
         let wire = second_factor_method_wire(method);
-        let engine_method = thukit_engine::identity::SecondAuthMethod::from_wire(wire);
+        let engine_method = crate::identity::SecondAuthMethod::from_wire(wire);
         self.inner
             .runtime_mut()
             .complete_service_second_factor_with_method(engine_method, verification_code)
@@ -10912,7 +10912,7 @@ pub struct CampusWebViewEntryDto {
 
 /// Returns all 78 canonical WebView-only entries for high-risk campus flows.
 pub fn canonical_webview_entries() -> Vec<CampusWebViewEntryDto> {
-    thukit_sdk::webview::canonical_webview_entries()
+    crate::sdk::webview::canonical_webview_entries()
         .iter()
         .map(|entry| CampusWebViewEntryDto {
             key: entry.key.to_owned(),
@@ -10926,42 +10926,42 @@ pub fn canonical_webview_entries() -> Vec<CampusWebViewEntryDto> {
 
 /// Resolves the canonical WebView-only URL for a high-risk campus flow key.
 pub fn canonical_webview_url(flow_key: String) -> Option<String> {
-    thukit_sdk::webview::canonical_webview_entry_by_key(flow_key.trim())
+    crate::sdk::webview::canonical_webview_entry_by_key(flow_key.trim())
         .map(|entry| entry.url.to_owned())
 }
 
 /// Builds the validated canonical THOS WebView URL for one service ID.
 pub fn thos_service_webview_url(service_id: String) -> Result<String, SdkErrorDto> {
-    thukit_sdk::service_hall::thos_service_webview_url(&service_id)
+    crate::sdk::service_hall::thos_service_webview_url(&service_id)
         .map(|url| url.to_string())
         .map_err(|_| invalid_input("service_hall"))
 }
 
 /// Builds the validated canonical detail URL for a 师生综合服务大厅 item (`sxid`).
 pub fn info_service_hall_detail_url(sxid: String) -> Result<String, SdkErrorDto> {
-    thukit_sdk::info_service_hall::info_service_hall_detail_url(&sxid)
+    crate::sdk::info_service_hall::info_service_hall_detail_url(&sxid)
         .map_err(|_| invalid_input("info_service_hall"))
 }
 
 fn map_sports_write_outcome(
-    outcome: thukit_engine::sports_write::SportsWriteOutcome,
+    outcome: crate::sports_write::SportsWriteOutcome,
 ) -> &'static str {
     match outcome {
-        thukit_engine::sports_write::SportsWriteOutcome::Accepted => "accepted",
-        thukit_engine::sports_write::SportsWriteOutcome::Refused => "refused",
-        thukit_engine::sports_write::SportsWriteOutcome::LoginRequired => "login_required",
-        thukit_engine::sports_write::SportsWriteOutcome::Unrecognized => "unrecognized",
+        crate::sports_write::SportsWriteOutcome::Accepted => "accepted",
+        crate::sports_write::SportsWriteOutcome::Refused => "refused",
+        crate::sports_write::SportsWriteOutcome::LoginRequired => "login_required",
+        crate::sports_write::SportsWriteOutcome::Unrecognized => "unrecognized",
     }
 }
 
 fn parse_course_selection_stage(
     stage: &str,
-) -> Result<thukit_sdk::course_selection::CourseSelectionStage, SdkErrorDto> {
+) -> Result<crate::sdk::course_selection::CourseSelectionStage, SdkErrorDto> {
     match stage.trim().to_ascii_lowercase().as_str() {
         "undergraduate" | "ug" => {
-            Ok(thukit_sdk::course_selection::CourseSelectionStage::Undergraduate)
+            Ok(crate::sdk::course_selection::CourseSelectionStage::Undergraduate)
         }
-        "graduate" | "grad" => Ok(thukit_sdk::course_selection::CourseSelectionStage::Graduate),
+        "graduate" | "grad" => Ok(crate::sdk::course_selection::CourseSelectionStage::Graduate),
         _ => Err(invalid_input("course_selection")),
     }
 }
@@ -10969,24 +10969,24 @@ fn parse_course_selection_stage(
 fn parse_cloud_auth(
     auth_mode: Option<&str>,
     auth_token: Option<&str>,
-) -> Result<thukit_sdk::cloud::CloudAuth, SdkErrorDto> {
+) -> Result<crate::sdk::cloud::CloudAuth, SdkErrorDto> {
     let trimmed_token = auth_token.map(str::trim).filter(|token| !token.is_empty());
     match auth_mode.map(|mode| mode.trim().to_ascii_lowercase()) {
         None => Ok(match trimmed_token {
-            Some(token) => thukit_sdk::cloud::CloudAuth::Token(token.to_owned()),
-            None => thukit_sdk::cloud::CloudAuth::SessionCookie,
+            Some(token) => crate::sdk::cloud::CloudAuth::Token(token.to_owned()),
+            None => crate::sdk::cloud::CloudAuth::SessionCookie,
         }),
         Some(mode) if mode.is_empty() || mode == "session_cookie" || mode == "session" => {
-            Ok(thukit_sdk::cloud::CloudAuth::SessionCookie)
+            Ok(crate::sdk::cloud::CloudAuth::SessionCookie)
         }
         Some(mode) if mode == "anonymous" || mode == "anon" => {
-            Ok(thukit_sdk::cloud::CloudAuth::Anonymous)
+            Ok(crate::sdk::cloud::CloudAuth::Anonymous)
         }
         Some(mode) if mode == "token" => trimmed_token
-            .map(|token| thukit_sdk::cloud::CloudAuth::Token(token.to_owned()))
+            .map(|token| crate::sdk::cloud::CloudAuth::Token(token.to_owned()))
             .ok_or_else(|| invalid_input("cloud")),
         Some(mode) if mode == "bearer" => trimmed_token
-            .map(|token| thukit_sdk::cloud::CloudAuth::Bearer(token.to_owned()))
+            .map(|token| crate::sdk::cloud::CloudAuth::Bearer(token.to_owned()))
             .ok_or_else(|| invalid_input("cloud")),
         Some(_) => Err(invalid_input("cloud")),
     }
@@ -11065,16 +11065,16 @@ fn build_info_search_query(
     department_name: Option<String>,
     department_code: Option<String>,
     current_page: u32,
-) -> thukit_sdk::info_workbench::InfoSearchQuery {
+) -> crate::sdk::info_workbench::InfoSearchQuery {
     let parsed_type = match search_type
         .as_deref()
         .map(|s| s.trim().to_ascii_lowercase())
         .as_deref()
     {
-        Some("title") | Some("btsearch") => thukit_sdk::info_workbench::InfoSearchType::Title,
-        _ => thukit_sdk::info_workbench::InfoSearchType::FullText,
+        Some("title") | Some("btsearch") => crate::sdk::info_workbench::InfoSearchType::Title,
+        _ => crate::sdk::info_workbench::InfoSearchType::FullText,
     };
-    thukit_sdk::info_workbench::InfoSearchQuery {
+    crate::sdk::info_workbench::InfoSearchQuery {
         keyword,
         match_exact,
         search_type: parsed_type,
@@ -11230,7 +11230,7 @@ pub fn laundry_providers() -> Vec<LaundryOptionDto> {
 
 /// The laundry machine states and their display labels.
 pub fn laundry_statuses() -> Vec<LaundryOptionDto> {
-    thukit_engine::laundry_api::LAUNDRY_STATUSES
+    crate::laundry_api::LAUNDRY_STATUSES
         .iter()
         .map(|(key, label)| LaundryOptionDto {
             key: (*key).to_owned(),
@@ -11312,16 +11312,16 @@ fn laundry_vendor_code(error: &LaundryError) -> &'static str {
     match error {
         LaundryError::UnknownProvider => "invalid_input",
         LaundryError::Vendor(vendor) => match vendor {
-            thukit_engine::washer_read::WasherError::InvalidBaseUrl
-            | thukit_engine::washer_read::WasherError::InvalidBuildingId => "invalid_input",
-            thukit_engine::washer_read::WasherError::Transport(_) => "network_unavailable",
-            thukit_engine::washer_read::WasherError::HttpStatus { .. } => {
+            crate::washer_read::WasherError::InvalidBaseUrl
+            | crate::washer_read::WasherError::InvalidBuildingId => "invalid_input",
+            crate::washer_read::WasherError::Transport(_) => "network_unavailable",
+            crate::washer_read::WasherError::HttpStatus { .. } => {
                 "service_unavailable"
             }
-            thukit_engine::washer_read::WasherError::UnexpectedOrigin => "redirect_refused",
-            thukit_engine::washer_read::WasherError::UnexpectedDeployment
-            | thukit_engine::washer_read::WasherError::NotJson
-            | thukit_engine::washer_read::WasherError::BusinessFailure => "invalid_response",
+            crate::washer_read::WasherError::UnexpectedOrigin => "redirect_refused",
+            crate::washer_read::WasherError::UnexpectedDeployment
+            | crate::washer_read::WasherError::NotJson
+            | crate::washer_read::WasherError::BusinessFailure => "invalid_response",
         },
     }
 }
@@ -11331,15 +11331,15 @@ fn water_error(error: &WaterLookupError) -> SdkErrorDto {
         service: "water".to_owned(),
         code: match error {
             WaterLookupError::Vendor(vendor) => match vendor {
-                thukit_engine::water_read::WaterError::InvalidBaseUrl
-                | thukit_engine::water_read::WaterError::InvalidDeliveryId => "invalid_input",
-                thukit_engine::water_read::WaterError::Transport(_) => "network_unavailable",
-                thukit_engine::water_read::WaterError::HttpStatus { .. } => {
+                crate::water_read::WaterError::InvalidBaseUrl
+                | crate::water_read::WaterError::InvalidDeliveryId => "invalid_input",
+                crate::water_read::WaterError::Transport(_) => "network_unavailable",
+                crate::water_read::WaterError::HttpStatus { .. } => {
                     "service_unavailable"
                 }
-                thukit_engine::water_read::WaterError::UnexpectedOrigin => "redirect_refused",
-                thukit_engine::water_read::WaterError::UnexpectedDeployment
-                | thukit_engine::water_read::WaterError::NotJson => "invalid_response",
+                crate::water_read::WaterError::UnexpectedOrigin => "redirect_refused",
+                crate::water_read::WaterError::UnexpectedDeployment
+                | crate::water_read::WaterError::NotJson => "invalid_response",
             },
         }
         .to_owned(),
@@ -11431,7 +11431,7 @@ pub enum LogLevelDto {
     Error,
 }
 
-impl From<LogLevelDto> for thukit_engine::telemetry::EngineLogLevel {
+impl From<LogLevelDto> for crate::telemetry::EngineLogLevel {
     fn from(value: LogLevelDto) -> Self {
         match value {
             LogLevelDto::Trace => Self::Trace,
@@ -11443,14 +11443,14 @@ impl From<LogLevelDto> for thukit_engine::telemetry::EngineLogLevel {
     }
 }
 
-impl From<thukit_engine::telemetry::EngineLogLevel> for LogLevelDto {
-    fn from(value: thukit_engine::telemetry::EngineLogLevel) -> Self {
+impl From<crate::telemetry::EngineLogLevel> for LogLevelDto {
+    fn from(value: crate::telemetry::EngineLogLevel) -> Self {
         match value {
-            thukit_engine::telemetry::EngineLogLevel::Trace => Self::Trace,
-            thukit_engine::telemetry::EngineLogLevel::Debug => Self::Debug,
-            thukit_engine::telemetry::EngineLogLevel::Info => Self::Info,
-            thukit_engine::telemetry::EngineLogLevel::Warn => Self::Warn,
-            thukit_engine::telemetry::EngineLogLevel::Error => Self::Error,
+            crate::telemetry::EngineLogLevel::Trace => Self::Trace,
+            crate::telemetry::EngineLogLevel::Debug => Self::Debug,
+            crate::telemetry::EngineLogLevel::Info => Self::Info,
+            crate::telemetry::EngineLogLevel::Warn => Self::Warn,
+            crate::telemetry::EngineLogLevel::Error => Self::Error,
         }
     }
 }
@@ -11467,8 +11467,8 @@ pub struct LogRecordDto {
     pub fields_json: Option<String>,
 }
 
-impl From<thukit_engine::telemetry::EngineLogRecord> for LogRecordDto {
-    fn from(value: thukit_engine::telemetry::EngineLogRecord) -> Self {
+impl From<crate::telemetry::EngineLogRecord> for LogRecordDto {
+    fn from(value: crate::telemetry::EngineLogRecord) -> Self {
         Self {
             seq: value.seq,
             timestamp_ms: value.timestamp_ms,
@@ -11487,7 +11487,7 @@ pub fn init_rust_logging(
     level: LogLevelDto,
     sink: crate::frb_generated::StreamSink<LogRecordDto>,
 ) -> Result<(), SdkErrorDto> {
-    thukit_engine::telemetry::attach_app_log_sink(
+    crate::telemetry::attach_app_log_sink(
         level.into(),
         Box::new(move |record| {
             let _ = sink.add(LogRecordDto::from(record));
@@ -11503,9 +11503,9 @@ pub fn set_rust_log_level(
 ) -> Result<(), SdkErrorDto> {
     let overrides = module_overrides.map(|map| {
         map.into_iter()
-            .map(|(k, v)| (k, thukit_engine::telemetry::EngineLogLevel::from(v)))
+            .map(|(k, v)| (k, crate::telemetry::EngineLogLevel::from(v)))
             .collect()
     });
-    thukit_engine::telemetry::set_app_log_level(level.into(), overrides);
+    crate::telemetry::set_app_log_level(level.into(), overrides);
     Ok(())
 }

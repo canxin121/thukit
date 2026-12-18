@@ -438,10 +438,10 @@ mod tests {
         }
 
         for required in [
-            "api/identity_sso_broker.rs",
-            "api/runtime.rs",
-            "discover_lib_read.rs",
-            "transport.rs",
+            "runtime/identity_sso_broker.rs",
+            "runtime/runtime.rs",
+            "services/library/discover_lib_read.rs",
+            "core/transport.rs",
         ] {
             assert!(
                 scanned.contains_key(required),
@@ -459,14 +459,14 @@ mod tests {
         }
         assert_eq!(
             identity_client_new_hits,
-            vec![("api/runtime.rs".to_owned(), 1)],
-            "IdentityClient::new must be constructed ONLY once in api/runtime.rs, got: {identity_client_new_hits:?}"
+            vec![("runtime/runtime.rs".to_owned(), 1)],
+            "IdentityClient::new must be constructed ONLY once in runtime/runtime.rs, got: {identity_client_new_hits:?}"
         );
 
         // 2. `IdentityExecutionClient::with_transport` must never appear outside `identity_execution.rs`.
         let mut ad_hoc_exec_hits: Vec<String> = Vec::new();
         for (rel, code) in &scanned {
-            if rel != "identity_execution.rs"
+            if rel != "auth/identity_execution.rs"
                 && code.contains("IdentityExecutionClient::with_transport")
             {
                 ad_hoc_exec_hits.push(rel.clone());
@@ -479,10 +479,10 @@ mod tests {
 
         // 3. Low-level `id.tsinghua.edu.cn` SSO primitives must appear ONLY in the allowlisted core/broker files.
         let sso_allowlist = [
-            "api/identity_sso_broker.rs",
-            "identity_execution.rs",
-            "identity_session.rs",
-            "portal_resume.rs",
+            "runtime/identity_sso_broker.rs",
+            "auth/identity_execution.rs",
+            "auth/identity_session.rs",
+            "auth/portal_resume.rs",
         ];
         let guarded_sso_symbols = [
             "fetch_login_page_at_path",
@@ -511,7 +511,7 @@ mod tests {
         // 4. `reqwest::Client::new` / `reqwest::Client::builder` must appear ONLY in `transport.rs`.
         let mut raw_reqwest_violations: Vec<String> = Vec::new();
         for (rel, code) in &scanned {
-            if rel == "transport.rs" {
+            if rel == "core/transport.rs" {
                 continue;
             }
             for sym in ["reqwest::Client::new", "reqwest::Client::builder"] {

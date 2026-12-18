@@ -1,31 +1,24 @@
 [package]
-name = "thukit_ffi"
+name = "thukit"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.85"
-description = "Flutter FFI bridge and compatibility runtime for ThuKit"
+description = "Public Rust SDK and campus protocol library for Tsinghua University services"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/canxin121/thukit"
 
 [lib]
-test = false
-doctest = false
 name = "thukit"
 path = "src/lib.rs"
 crate-type = ["cdylib", "staticlib", "rlib"]
-
-[workspace]
-members = ["crates/thukit", "crates/thukit-engine"]
-resolver = "3"
+test = true
+doctest = false
 
 [dependencies]
-thukit_engine = { path = "crates/thukit-engine", features = ["ffi-compat"] }
 async-trait = "0.1.92"
 base64 = "0.23.1"
-chrono = { version = "0.4.46", default-features = false, features = ["clock", "serde"] }
+chrono = { version = "0.4.46", default-features = false, features = ["clock", "serde", "std"] }
 cookie_store = "0.22.1"
-thukit_sdk = { package = "thukit", path = "crates/thukit", features = ["ffi-compat"] }
-
 hmac = "0.13.0"
 flutter_rust_bridge = { version = "=2.13.0", optional = true }
 md-5 = "0.11.0"
@@ -59,21 +52,18 @@ tracing-subscriber = { version = "0.3.23", default-features = false, features = 
 tracing-appender = "0.2.5"
 fs2 = "0.4.3"
 ring = "0.17.14"
-rpassword = { version = "7.5.5", optional = true }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "1.0"
 zeroize = "1.9.2"
 libc = "0.2.191"
 
+[dev-dependencies]
+rpassword = "7.5.5"
+tokio = { version = "1.54.2", features = ["signal", "macros"] }
+
 [features]
 default = ["ffi-bridge"]
-ffi-bridge = ["dep:flutter_rust_bridge", "thukit_engine/ffi-bridge"]
-terminal-check = [
-    "dep:rpassword",
-    "tokio/signal",
-    "tokio/macros",
-    "thukit_engine/terminal-check",
-]
-
-[[bin]]
-test = false
-name = "thukit-check"
-path = "src/bin/thukit_check.rs"
+ffi-bridge = ["dep:flutter_rust_bridge"]
+ffi-compat = ["internal-sdk"]
+internal-sdk = []
+terminal-check = []

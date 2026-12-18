@@ -186,11 +186,11 @@ pub mod config {
     //! ([`NetworkProfileStoragePolicy`]) are configured independently so hosts
     //! can choose exact persistence boundaries.
 
-    pub use thukit_engine::api::runtime::{CacheTtlConfig, MAX_CACHE_TTL_SECS, MIN_CACHE_TTL_SECS};
-    pub use thukit_engine::client::{
+    pub use crate::api::runtime::{CacheTtlConfig, MAX_CACHE_TTL_SECS, MIN_CACHE_TTL_SECS};
+    pub use crate::client::{
         ClientCachePolicy, CredentialStoragePolicy, IdentitySessionStoragePolicy,
     };
-    pub use thukit_engine::network::NetworkProfileStoragePolicy;
+    pub use crate::network::NetworkProfileStoragePolicy;
 }
 
 pub mod auth {
@@ -208,14 +208,14 @@ pub mod auth {
     //! - [`suggest_login_stage`] offers a non-authoritative UI hint for selecting
     //!   undergraduate vs. graduate academic routes.
 
-    pub use thukit_engine::auth_client::{
+    pub use crate::auth_client::{
         AuthClient, IdentityAuthClient, SelfServiceAuthClient, SelfServiceLoginRequest,
     };
-    pub use thukit_engine::auth::{
+    pub use crate::auth::{
         AccountAuthState, AccountAuthStatus, AuthDomain, AuthStatus, SecondFactorMethod,
         SelfServiceLoginPhase,
     };
-    pub use thukit_engine::client::{
+    pub use crate::client::{
         IdentityLoginOutcome, IdentityLoginRequest, LoginStage, SelfServiceCaptcha,
         SelfServiceLoginOutcome,
     };
@@ -226,7 +226,7 @@ pub mod auth {
     /// the caller may still choose another stage, and successful service
     /// responses remain the authority for academic data.
     pub fn suggest_login_stage(username: &str) -> Option<LoginStage> {
-        match thukit_engine::api::runtime::infer_academic_stage(username.to_owned())? {
+        match crate::api::runtime::infer_academic_stage(username.to_owned())? {
             false => Some(LoginStage::Undergraduate),
             true => Some(LoginStage::Graduate),
         }
@@ -241,9 +241,9 @@ pub mod calendar {
     //! ([`SchoolCalendarImage`]) selected via typed [`SchoolCalendarQuery`]
     //! values.
 
-    pub use thukit_engine::client::CalendarClient;
+    pub use crate::client::CalendarClient;
     pub use chrono::NaiveDate;
-    pub use thukit_engine::calendar_api::{
+    pub use crate::calendar_api::{
         AcademicTerm, LearnTermCalendar, SchoolCalendarImage, SchoolCalendarLanguage,
         SchoolCalendarQuery, SchoolCalendarSemester,
     };
@@ -259,13 +259,13 @@ pub mod campus_card {
     //! surfaces [`CampusCardInteraction`] rather than modeling a third account
     //! domain.
 
-    pub use thukit_engine::client::CampusCardClient;
-    pub use thukit_engine::campus_card_api::{
+    pub use crate::client::CampusCardClient;
+    pub use crate::campus_card_api::{
         CampusCardAccount, CampusCardInteraction, CampusCardPasswordRequest, CampusCardTransaction,
         CampusCardTransactionRange, CampusCardTransactionType, CampusCardTransactions,
         CampusCardWriteRequest, campus_card_qr_topup_webview_url,
     };
-    pub use thukit_engine::campus_card_write::{
+    pub use crate::campus_card_write::{
         CARD_BANK_TOPUP_PATH, CARD_CANCEL_LOSS_PATH, CARD_CHANGE_PASSWORD_PATH,
         CARD_MODIFY_LIMIT_PATH, CARD_QR_TOPUP_PATH, CARD_QR_TOPUP_WEBVIEW_URL,
         CARD_REPORT_LOSS_PATH, MAX_CARD_LIMIT_CENTS,
@@ -281,9 +281,9 @@ pub mod classrooms {
     //! matrices are validated for seven Monday-first dates and explicit
     //! [`ClassroomSlotStatus`] values.
 
-    pub use thukit_engine::client::ClassroomsClient;
+    pub use crate::client::ClassroomsClient;
     pub use chrono::NaiveDate;
-    pub use thukit_engine::classrooms_api::{
+    pub use crate::classrooms_api::{
         BuildingRef, ClassroomAvailability, ClassroomBuilding, ClassroomBuildings,
         ClassroomRoomAvailability, ClassroomSlotStatus, ClassroomWeek, ClassroomWeekSelection,
     };
@@ -296,7 +296,7 @@ pub mod error {
     //! originating [`Service`] without retaining raw response bodies, URLs,
     //! cookies, tickets, CSRF tokens, or passwords.
 
-    pub use thukit_engine::error::{Error, ErrorCode, Service};
+    pub use crate::error::{Error, ErrorCode, Service};
 }
 
 /// Account-scoped dashboard and residence preferences.
@@ -304,7 +304,7 @@ pub mod error {
 /// These choices are stored with the owning Identity account and are not
 /// shared across accounts using the same app installation.
 pub mod experience {
-    pub use thukit_engine::api::experience::{
+    pub use crate::api::experience::{
         DormitoryLocationPreferenceDto, ExperiencePreferencesDto, LaundryBuildingPreferenceDto,
     };
 }
@@ -316,12 +316,12 @@ pub mod experience {
 /// and reports [`error::ErrorCode::OutcomeUnconfirmed`] when the service's answer
 /// carries no affirmative acceptance — the ordinary outcome for this route.
 pub mod electricity {
-    pub use thukit_engine::client::ElectricityClient;
-    pub use thukit_engine::dorm_password_write::{
+    pub use crate::client::ElectricityClient;
+    pub use crate::dorm_password_write::{
         DORM_CHANGE_PASSWORD_ANCHOR, DORM_CHANGE_PASSWORD_PATH, MAX_DORM_PASSWORD_CHARS,
     };
-    pub use thukit_engine::dorm_electricity_read::ELECTRICITY_RECHARGE_WEBVIEW_URL;
-    pub use thukit_engine::electricity_api::{
+    pub use crate::dorm_electricity_read::ELECTRICITY_RECHARGE_WEBVIEW_URL;
+    pub use crate::electricity_api::{
         ElectricityPaymentHistory, ElectricityPaymentRecord, ElectricityRemainder,
         electricity_recharge_webview_url,
     };
@@ -330,16 +330,16 @@ pub mod electricity {
 /// Physical-education test results, with the App-side reference total
 /// explicitly labelled as a local recomputation.
 pub mod physical_exam {
-    pub use thukit_engine::client::PhysicalExamClient;
-    pub use thukit_engine::physical_exam_read::{
+    pub use crate::client::PhysicalExamClient;
+    pub use crate::physical_exam_read::{
         PhysicalExamItem, PhysicalExamItems, PhysicalExamReport,
     };
 }
 
 /// Degree-program completion, read from the live service on every call.
 pub mod program {
-    pub use thukit_engine::client::ProgramClient;
-    pub use thukit_engine::program_read::{
+    pub use crate::client::ProgramClient;
+    pub use crate::program_read::{
         CourseCompletion, CourseFull, CourseSetCompletion, CourseSetFull, CourseSetKind,
         CourseState, FullProgram, GraduatePersonalPlan, GraduatePersonalPlanCourse,
         ProgramCompletion,
@@ -356,8 +356,8 @@ pub mod assessment {
     //! the body a submission sends is always the service's page with the caller's
     //! answers filled in.
 
-    pub use thukit_engine::client::AssessmentClient;
-    pub use thukit_engine::assessment_read::{
+    pub use crate::client::AssessmentClient;
+    pub use crate::assessment_read::{
         ASSESSMENT_MAX_SCORE, ASSESSMENT_MIN_SCORE, AssessmentAnswers, AssessmentFormView,
         AssessmentInputError, AssessmentItem, AssessmentList, AssessmentPersonAnswers,
         AssessmentPersonRole, AssessmentPersonView, AssessmentQuestionAnswer,
@@ -371,8 +371,8 @@ pub mod invoice {
     //! Each row carries an opaque [`InvoiceRef`]; the service's own record
     //! identifier and every payer-identifying field stay inside Rust.
 
-    pub use thukit_engine::client::InvoiceClient;
-    pub use thukit_engine::invoice_read::{
+    pub use crate::client::InvoiceClient;
+    pub use crate::invoice_read::{
         INVOICE_PAGE_SIZE, InvoiceDocument, InvoiceListFilter, InvoicePage, InvoiceRecord,
         InvoiceRef, MAX_INVOICE_PAGE,
     };
@@ -384,8 +384,8 @@ pub mod invoice {
 /// never has to round a decimal to read an earned or transferred figure. The
 /// two payroll ledgers are separate reads on one campus host.
 pub mod bank {
-    pub use thukit_engine::client::BankClient;
-    pub use thukit_engine::{
+    pub use crate::client::BankClient;
+    pub use crate::{
         BankLedger, BankPaymentLedger, BankReceiptMonth, BankReceiptRow, GraduateIncomePage,
         GraduateIncomeRecord,
     };
@@ -401,16 +401,16 @@ pub mod learn {
     //! invalidated when the parent list is refreshed or the Identity session
     //! changes.
 
-    pub use thukit_engine::client::LearnClient;
+    pub use crate::client::LearnClient;
     pub use chrono::{DateTime, Utc};
-    pub use thukit_engine::api::extra_services::LearnIcsEventInputDto;
-    pub use thukit_engine::learn_api::{
+    pub use crate::api::extra_services::LearnIcsEventInputDto;
+    pub use crate::learn_api::{
         Course, CourseAnnouncement, CourseAnnouncements, CourseCatalog, CourseDiscussion,
         CourseDiscussions, CourseFile, CourseFileCategories, CourseFileCategory, CourseFileRef,
         CourseFiles, CourseRef, Homework, HomeworkAttachment, HomeworkAttachmentKind,
         HomeworkDetail, HomeworkGradeReport, HomeworkList, HomeworkRef, HomeworkState, SavedCourseFile,
     };
-    pub use thukit_engine::learn_write::{
+    pub use crate::learn_write::{
         LearnAnnouncementReadReceipt, LearnCreateDiscussionRequest, LearnHomeworkSubmission,
         LearnReplyDiscussionRequest, LearnWriteReceipt,
     };
@@ -425,15 +425,15 @@ pub mod library {
     //! client-bound references ([`LibraryRef`], [`FloorRef`], [`SectionRef`],
     //! [`SeatWindowRef`], [`SeatRef`], [`LibraryReservationRef`]).
 
-    pub use thukit_engine::client::LibraryClient;
+    pub use crate::client::LibraryClient;
     pub use chrono::{NaiveDate, NaiveTime};
-    pub use thukit_engine::library_api::{
+    pub use crate::library_api::{
         FloorRef, LibraryAvailability, LibraryDay, LibraryDirectory, LibraryFloor, LibraryFloors,
         LibraryPlace, LibraryRef, LibraryReservation, LibraryReservationRef, LibraryReservations,
         LibrarySeat, LibrarySeatSocket, LibrarySection, LibrarySections, LibrarySocketAvailability,
         LibraryTimeWindow, LibraryTimeWindows, SeatRef, SeatWindowRef, SectionRef,
     };
-    pub use thukit_engine::library_read::LibrarySocketState;
+    pub use crate::library_read::LibrarySocketState;
 }
 
 pub mod network {
@@ -446,9 +446,9 @@ pub mod network {
     //! connection are local network operations and remain independent of Identity
     //! and SelfService authentication sessions.
 
-    pub use thukit_engine::client::NetworkClient;
-    pub use thukit_engine::client::NetworkProfilesClient;
-    pub use thukit_engine::network::{
+    pub use crate::client::NetworkClient;
+    pub use crate::client::NetworkProfilesClient;
+    pub use crate::network::{
         NetworkAccessMethod, NetworkProfileId, NetworkProfileInput, NetworkProfilePassword,
         NetworkProfileSummary, PortalAddressRegistration, PortalConnectionResult,
         PortalConnectionState, PortalObservation, PreparedNetworkInput,
@@ -464,8 +464,8 @@ pub mod news {
     //! handles returned by [`NewsClient::catalog()`], and fetch full articles via
     //! [`ArticleRef`].
 
-    pub use thukit_engine::client::NewsClient;
-    pub use thukit_engine::news::{
+    pub use crate::client::NewsClient;
+    pub use crate::news::{
         ArticleDetail, ArticleRef, NewsArticle, NewsAttachment, NewsCatalog, NewsCatalogCoverage,
         NewsChannel, NewsChannelRef, NewsFavorites, NewsPage, NewsQuery, NewsSource, NewsSourceRef,
         NewsSubscription, NewsSubscriptionRef, NewsSubscriptions,
@@ -496,9 +496,9 @@ pub mod overview {
     //! # }
     //! ```
 
-    pub use thukit_engine::overview_api::OverviewClient;
+    pub use crate::overview_api::OverviewClient;
     pub use chrono::{NaiveDate, Utc};
-    pub use thukit_engine::overview_api::{
+    pub use crate::overview_api::{
         DailyOverview, OverviewSchedule, OverviewScheduleKind, OverviewSectionFailures,
         OverviewTodo,
     };
@@ -512,7 +512,7 @@ pub mod read {
     //! whether cached data is fresh or stale ([`CacheFreshness`]), and whether a
     //! bounded list is provably complete ([`ReadCoverage`]).
 
-    pub use thukit_engine::read::{
+    pub use crate::read::{
         CacheFreshness, IncompleteReason, ReadCoverage, ReadMetadata, ReadPolicy, ReadResult,
         ReadSource,
     };
@@ -524,9 +524,9 @@ pub mod read {
 /// and graduate stage routing while preserving live/cache provenance in
 /// [`read::ReadResult`].
 pub mod registrar {
-    pub use thukit_engine::client::RegistrarClient;
+    pub use crate::client::RegistrarClient;
     pub use chrono::{DateTime, NaiveDate, Utc};
-    pub use thukit_engine::registrar_api::{
+    pub use crate::registrar_api::{
         AcademicStage, CourseGrade, Exam, ExamReport, ExamWeekday, GradeReport, GradeReportKind,
         GradeSource,
         ScheduleEvent, ScheduleEventKind, SemesterSchedule,
@@ -541,13 +541,13 @@ pub mod service_hall {
     //! require an opaque [`WorkflowTaskRef`] obtained from the client's latest
     //! complete phase list.
 
-    pub use thukit_engine::client::ServiceHallClient;
-    pub use thukit_engine::service_hall::{
+    pub use crate::client::ServiceHallClient;
+    pub use crate::service_hall::{
         PendingReadPolicy, PendingTasks, PhaseDetails, PhaseStep, PhaseStepItem, ServiceDirectory,
         ServiceEntry, ServiceHallReadPolicy, Task, TaskReference, TaskView, WorkflowTask,
         WorkflowTaskList, WorkflowTaskRef,
     };
-    pub use thukit_engine::{
+    pub use crate::{
         THOS_WEBVIEW_ORIGIN, ThosServiceFilter, build_services_page_params, filter_thos_services,
         thos_service_webview_url,
     };
@@ -559,8 +559,8 @@ pub mod service_hall {
 /// derived inside Rust from the proven identity; it is never an argument, a
 /// result field, or a log field.
 pub mod course_score {
-    pub use thukit_engine::client::CourseScoreClient;
-    pub use thukit_engine::CourseScore;
+    pub use crate::client::CourseScoreClient;
+    pub use crate::CourseScore;
 }
 
 pub mod self_service {
@@ -572,8 +572,8 @@ pub mod self_service {
     //! Disconnecting an online device requires an opaque [`DeviceRef`] from the
     //! client's latest complete device table.
 
-    pub use thukit_engine::client::SelfServiceClient;
-    pub use thukit_engine::self_service::{AccountProfile, DeviceRef, OnlineDevice, UsageBalance};
+    pub use crate::client::SelfServiceClient;
+    pub use crate::self_service::{AccountProfile, DeviceRef, OnlineDevice, UsageBalance};
 }
 
 /// Dormitory laundry rooms served by the three third-party vendors the
@@ -585,7 +585,7 @@ pub mod self_service {
 /// Only building lists and device status are reachable; no ordering,
 /// payment, or other write is modelled.
 pub mod laundry {
-    pub use thukit_engine::laundry_api::{
+    pub use crate::laundry_api::{
         LAUNDRY_PROVIDERS, LAUNDRY_STATUSES, LaundryBuilding, LaundryBuildingGroup, LaundryError,
         LaundryMachine, LaundryRoom, LaundryRoomsReport, read_laundry_buildings,
         read_laundry_rooms,
@@ -599,14 +599,14 @@ pub mod laundry {
 /// number and receives the vendor's record. The vendor's ordering endpoint
 /// places a real order and is deliberately not modelled here.
 pub mod water {
-    pub use thukit_engine::laundry_api::{WaterLookupError, read_water_user};
-    pub use thukit_engine::water_read::{
+    pub use crate::laundry_api::{WaterLookupError, read_water_user};
+    pub use crate::water_read::{
         WATER_BRANDS, WATER_ORIGIN, WaterAdapter, WaterError, WaterUser, water_brand_name,
     };
 }
 
-pub use thukit_engine::api::runtime::CacheTtlConfig;
-pub use thukit_engine::client::{Client, ClientBuilder};
+pub use crate::api::runtime::CacheTtlConfig;
+pub use crate::client::{Client, ClientBuilder};
 pub use error::Error;
 
 /// Sports-venue resources, reservation records, and the venue's own state
@@ -621,16 +621,16 @@ pub use error::Error;
 ///
 /// The funding-settlement payment chain that follows an order is deliberately
 /// not reachable. Its mapping token, host and routes are recorded as boundary
-/// constants in `thukit_engine::sports_write`, and no write in this module
+/// constants in `crate::sports_write`, and no write in this module
 /// can address them, so a caller cannot move money through this SDK.
 pub mod sports {
-    pub use thukit_engine::client::SportsClient;
-    pub use thukit_engine::sports_read::{
+    pub use crate::client::SportsClient;
+    pub use crate::sports_read::{
         PAID_METHOD, SPORTS_MAPPING_TOKEN, SPORTS_WEBVPN_TARGET, SportsLimits,
         SportsReservationRecord, SportsResource, SportsResources, VenueCreditRecord,
         VenueHistoryRecord, VenuePeriodSlot,
     };
-    pub use thukit_engine::sports_write::{
+    pub use crate::sports_write::{
         SportsCaptcha, SportsWriteOutcome, VenueAddReserveReceipt, VenueAddReserveRequest,
         VenueCancelReserveReceipt,
     };
@@ -639,8 +639,8 @@ pub mod sports {
 /// The course-reserve textbook catalogue, reached through the INFO WebVPN
 /// session the client already holds.
 pub mod reserves {
-    pub use thukit_engine::client::ReservesClient;
-    pub use thukit_engine::reserves_read::{
+    pub use crate::client::ReservesClient;
+    pub use crate::reserves_read::{
         MAX_RESERVES_PAGE, RESERVES_DETAIL_PATH, RESERVES_LOGIN_MARKER, RESERVES_SEARCH_PATH,
         ReservesBook, ReservesBookDetail, ReservesChapter, ReservesRef, ReservesSearch,
         ReservesSearchRow,
@@ -655,13 +655,13 @@ pub mod reserves {
 /// second campus login. An expired session is reported as an authentication
 /// failure rather than answered with an empty catalogue.
 pub mod library_room {
-    pub use thukit_engine::client::LibraryRoomClient;
-    pub use thukit_engine::library_room_read::{
+    pub use crate::client::LibraryRoomClient;
+    pub use crate::library_room_read::{
         LIBRARY_ROOM_CATALOG_PATH, LIBRARY_ROOM_MAX_WINDOW_DAYS, LIBRARY_ROOM_RECORDS_PATH,
         LIBRARY_ROOM_USER_INFO_PATH, LibraryRoom, LibraryRoomCatalog, LibraryRoomKind,
         LibraryRoomMember, LibraryRoomRecord,
     };
-    pub use thukit_engine::library_room_write::{
+    pub use crate::library_room_write::{
         LibraryRoomBookReceipt, LibraryRoomBookRequest, LibraryRoomCancelReceipt,
         LibraryRoomCancelRequest,
     };
@@ -673,8 +673,8 @@ pub mod library_room {
 /// Access through [`Client::hall()`] to browse recent performances, monthly
 /// calendars, paginated schedules, and event details.
 pub mod hall {
-    pub use thukit_engine::client_extra::HallClient;
-    pub use thukit_engine::hall_read::*;
+    pub use crate::client_extra::HallClient;
+    pub use crate::hall_read::*;
 }
 
 /// Student Career Development Center talks, fairs, and recruitment postings
@@ -683,8 +683,8 @@ pub mod hall {
 /// Access through [`Client::career()`] for daily recruitment talks and job
 /// listings.
 pub mod career {
-    pub use thukit_engine::career_read::*;
-    pub use thukit_engine::client_extra::CareerClient;
+    pub use crate::career_read::*;
+    pub use crate::client_extra::CareerClient;
 }
 
 /// Real-time Tsinghua Library occupancy and building seat availability.
@@ -692,8 +692,8 @@ pub mod career {
 /// Access through [`Client::library_traffic()`] for live headcounts and
 /// per-building seat overviews.
 pub mod library_traffic {
-    pub use thukit_engine::client_extra::LibraryTrafficClient;
-    pub use thukit_engine::library_traffic_read::*;
+    pub use crate::client_extra::LibraryTrafficClient;
+    pub use crate::library_traffic_read::*;
 }
 
 /// Shuimu Discover Library search and My Library loans, holds, and fines
@@ -701,8 +701,8 @@ pub mod library_traffic {
 ///
 /// Access through [`Client::discover_lib()`].
 pub mod discover_lib {
-    pub use thukit_engine::client_extra::DiscoverLibClient;
-    pub use thukit_engine::discover_lib_read::*;
+    pub use crate::client_extra::DiscoverLibClient;
+    pub use crate::discover_lib_read::*;
 }
 
 /// Tsinghua Cloud (Seafile Pro) read and write adapters
@@ -711,11 +711,11 @@ pub mod discover_lib {
 /// Access through [`Client::cloud()`] to list libraries, inspect directories,
 /// search files, generate download links, and inspect share links.
 pub mod cloud {
-    pub use thukit_engine::api::runtime::CloudFileDownloadResultDto;
-    pub use thukit_engine::client_extra::CloudClient;
-    pub use thukit_engine::cloud_read::*;
-    pub use thukit_engine::cloud_sync::*;
-    pub use thukit_engine::cloud_write::*;
+    pub use crate::api::runtime::CloudFileDownloadResultDto;
+    pub use crate::client_extra::CloudClient;
+    pub use crate::cloud_read::*;
+    pub use crate::cloud_sync::*;
+    pub use crate::cloud_write::*;
 }
 
 /// Rain Classroom / Hetang Yuketang read-only course and lesson views
@@ -724,8 +724,8 @@ pub mod cloud {
 /// Access through [`Client::yuketang()`] for user info, courses, learning logs,
 /// presentations, and replay metadata.
 pub mod yuketang {
-    pub use thukit_engine::client_extra::YuketangClient;
-    pub use thukit_engine::yuketang_read::*;
+    pub use crate::client_extra::YuketangClient;
+    pub use crate::yuketang_read::*;
 }
 
 /// Tsinghua Student Mail (Coremail XT5) read and write adapters
@@ -733,9 +733,9 @@ pub mod yuketang {
 ///
 /// Access through [`Client::mail()`].
 pub mod mail {
-    pub use thukit_engine::client_extra::MailClient;
-    pub use thukit_engine::mail_read::*;
-    pub use thukit_engine::mail_write::*;
+    pub use crate::client_extra::MailClient;
+    pub use crate::mail_read::*;
+    pub use crate::mail_write::*;
 }
 
 /// Web Learning write operations and RFC 5545 `.ics` calendar export.
@@ -743,10 +743,10 @@ pub mod mail {
 /// Access write operations through [`Client::learn_write()`] and `.ics` export
 /// helpers directly from this module.
 pub mod learn_extra {
-    pub use thukit_engine::api::extra_services::LearnIcsEventInputDto;
-    pub use thukit_engine::client_extra::LearnWriteClient;
-    pub use thukit_engine::learn_ics::*;
-    pub use thukit_engine::learn_write::*;
+    pub use crate::api::extra_services::LearnIcsEventInputDto;
+    pub use crate::client_extra::LearnWriteClient;
+    pub use crate::learn_ics::*;
+    pub use crate::learn_write::*;
 }
 
 /// CAB study-room (`cab.lib.tsinghua.edu.cn`) reservation and cancellation
@@ -754,134 +754,134 @@ pub mod learn_extra {
 ///
 /// Access through [`Client::library_room_write()`].
 pub mod library_room_write {
-    pub use thukit_engine::client_extra::LibraryRoomWriteClient;
-    pub use thukit_engine::library_room_write::*;
+    pub use crate::client_extra::LibraryRoomWriteClient;
+    pub use crate::library_room_write::*;
 }
 
 /// Course selection and catalog reader (`zhjwxk` / `yjsy`).
 pub mod course_selection {
-    pub use thukit_engine::client_extra::CourseSelectionClient;
-    pub use thukit_engine::course_selection_read::*;
+    pub use crate::client_extra::CourseSelectionClient;
+    pub use crate::course_selection_read::*;
 }
 
 /// Campus shuttle timetable and surrounding transit reader.
 pub mod campus_bus {
-    pub use thukit_engine::client_extra::CampusBusClient;
-    pub use thukit_engine::campus_bus_read::*;
+    pub use crate::client_extra::CampusBusClient;
+    pub use crate::campus_bus_read::*;
 }
 
 /// Unified two-tier (memory + disk) Stale-While-Revalidate cache engine and
 /// domain TTL tiers.
 pub mod service_cache {
-    pub use thukit_engine::client_cached::{cache_keys, cache_tiers};
-    pub use thukit_engine::service_cache::*;
+    pub use crate::client_cached::{cache_keys, cache_tiers};
+    pub use crate::service_cache::*;
 }
 
 /// INFO Portal workbench types and parsers.
 pub mod info_workbench {
-    pub use thukit_engine::info_workbench::*;
+    pub use crate::info_workbench::*;
 }
 
 /// INFO Portal campus events types, parsers, and RFC 5545 `.ics` exporter.
 pub mod info_events {
-    pub use thukit_engine::info_events::*;
+    pub use crate::info_events::*;
 }
 
 /// INFO Portal app directory, unified search, and department guide types and parsers.
 pub mod info_portal_apps {
-    pub use thukit_engine::info_portal_apps::*;
+    pub use crate::info_portal_apps::*;
 }
 
 /// INFO Portal news enhancements and graduate `zhjw` read-only types and parsers.
 pub mod info_extras_read {
-    pub use thukit_engine::info_extras_read::*;
+    pub use crate::info_extras_read::*;
 }
 
 /// INFO department sub-sites (`info_department`) read/write types and parsers.
 pub mod info_department {
-    pub use thukit_engine::info_department::*;
+    pub use crate::info_department::*;
 }
 
 /// Campus extras (`campus_extras_read`) read-only types and parsers.
 pub mod campus_extras_read {
-    pub use thukit_engine::campus_extras_read::*;
+    pub use crate::campus_extras_read::*;
 }
 
 /// INFO Portal 师生综合服务大厅 (`/b/service/yzs_sxb/*`), app description,
 /// search history, and filter tree types, URL helpers, and parsers.
 pub mod info_service_hall {
-    pub use thukit_engine::info_service_hall::*;
+    pub use crate::info_service_hall::*;
 }
 
 /// INFO Portal news column, office notice, and write-outcome types.
 pub mod info_news {
-    pub use thukit_engine::info_news::*;
+    pub use crate::info_news::*;
 }
 
 /// Tsinghua university administration service guide & directory (`xjgfwxx.tsinghua.edu.cn`).
 pub mod xjgfwxx_read {
-    pub use thukit_engine::xjgfwxx_read::*;
+    pub use crate::xjgfwxx_read::*;
 }
 
 /// INFO Portal read-only meeting room directory types.
 
 /// Official INFO school calendar article & notice types.
 pub mod school_calendar {
-    pub use thukit_engine::school_calendar::{
+    pub use crate::school_calendar::{
         OfficialSchoolCalendarInfo, OfficialSchoolCalendarNotice,
     };
 }
 
 /// INFO Portal client facade.
 pub mod info_portal {
-    pub use thukit_engine::client::InfoPortalClient;
-    pub use thukit_engine::info_session::{
+    pub use crate::client::InfoPortalClient;
+    pub use crate::info_session::{
         InfoUserProfile, extract_app_redirect_yyfw_id, parse_portal_user_profile,
     };
-    pub use thukit_engine::registrar_academic::{RegistrarCourseGrade, RegistrarGradeReport};
+    pub use crate::registrar_academic::{RegistrarCourseGrade, RegistrarGradeReport};
 }
 
 /// 93001 Campus Phonebook (`kf.93001.tsinghua.edu.cn:9000`) read-only types and parsers.
 pub mod phonebook {
-    pub use thukit_engine::phonebook_read::*;
+    pub use crate::phonebook_read::*;
 }
 
 /// Tsinghua Hospital medicine search (`wx.pt.tsinghua.edu.cn`) read-only types,
 /// parsers, and WebView constants.
 pub mod hospital_medicine {
-    pub use thukit_engine::hospital_medicine_read::*;
+    pub use crate::hospital_medicine_read::*;
 }
 
 /// Tsinghua Library Electronic Resources Navigation (`ecollection.lib.tsinghua.edu.cn`)
 /// read-only types and parsers.
 pub mod ecollection {
-    pub use thukit_engine::ecollection_read::*;
+    pub use crate::ecollection_read::*;
 }
 
 /// Public campus client facade.
 pub mod public_campus {
-    pub use thukit_engine::client::PublicCampusClient;
+    pub use crate::client::PublicCampusClient;
 }
 
 /// The standard result type for public SDK operations.
 pub type Result<T> = std::result::Result<T, Error>;
 
-/// Legacy FFI types are available only to the bridge compatibility package.
-#[cfg(feature = "ffi-compat")]
-#[doc(hidden)]
 /// Canonical WebView-only entry URLs for high-risk campus flows.
 pub mod webview {
-    pub use thukit_engine::service_catalog::{
+    pub use crate::service_catalog::{
         ALL_CAMPUS_WEBVIEW_FLOWS, CANONICAL_WEBVIEW_ENTRIES, CampusWebViewEntry,
         CampusWebViewFlow, canonical_webview_entries, canonical_webview_entry, high_risk_webview_flows,
         canonical_webview_entry_by_key, canonical_webview_url,
     };
 }
 
+/// Legacy FFI types are available only when `ffi-compat` is enabled.
+#[cfg(feature = "ffi-compat")]
+#[doc(hidden)]
 pub mod ffi_compat {
-    pub use thukit_engine::*;
+    pub use crate::*;
 }
 
 pub mod capabilities {
-    pub use thukit_engine::capabilities::*;
+    pub use crate::capabilities::*;
 }

@@ -1,0 +1,16 @@
+pub mod assessment_read;
+pub mod calendar_api;
+pub mod classroom_read;
+pub mod classrooms_api;
+pub(crate) mod course_score;
+pub mod course_selection_read;
+pub mod program_read;
+pub mod registrar;
+pub mod registrar_academic;
+pub mod registrar_api;
+pub mod registrar_client;
+pub mod registrar_session;
+pub mod school_calendar;
+pub mod teaching_study_room;
+pub mod xjgfwxx_read;
+pub mod yuketang_read;

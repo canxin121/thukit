@@ -1046,6 +1046,11 @@ impl Client {
         &self.runtime
     }
 
+    #[cfg(not(feature = "ffi-compat"))]
+    pub(crate) fn runtime(&self) -> &CampusRuntime {
+        &self.runtime
+    }
+
     pub fn runtime_mut(&mut self) -> &mut CampusRuntime {
         &mut self.runtime
     }

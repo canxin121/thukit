@@ -17,9 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use thiserror::Error;
 
-#[path = "webvpn_url.rs"]
-mod webvpn_url;
-use self::webvpn_url::{path_is_within_base, resolve_endpoint as resolve_mapped_endpoint};
+use crate::auth::webvpn_url::{path_is_within_base, resolve_endpoint as resolve_mapped_endpoint};
 
 /// Confirmed undergraduate examination page path.
 pub const REGISTRAR_EXAM_PATH: &str = "/jxmh.do";
