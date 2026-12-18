@@ -636,9 +636,3 @@ fn todo_priority_name(priority: TodoPriority) -> &'static str {
         TodoPriority::Urgent => "urgent",
     }
 }
-
-#[cfg(feature = "ffi-bridge")]
-#[cfg_attr(feature = "ffi-bridge", frb(init))]
-pub fn init_app() {
-    flutter_rust_bridge::setup_default_user_utils();
-}

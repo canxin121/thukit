@@ -220,7 +220,7 @@ impl Drop for PhaseTimer {
         if let Some(collector) = &self.collector {
             collector.phase(self.phase, elapsed);
         }
-        tracing::info!(target:"thukit::api", event="phase_finished", phase=self.phase.key(),
+        tracing::trace!(target:"thukit::api", event="phase_finished", phase=self.phase.key(),
             duration_us=micros(elapsed), duration_ms=elapsed.as_millis() as u64, outcome=self.outcome);
     }
 }
@@ -429,7 +429,7 @@ fn record_body(
             }
         });
     }
-    tracing::info!(target:"thukit::http", event="body_finished",
+    tracing::trace!(target:"thukit::http", event="body_finished",
         request_id=stamp.as_ref().map_or(0, |s| s.request_id),
         endpoint=stamp.as_ref().map_or("unknown", |s| s.endpoint),
         duration_us=micros(duration), duration_ms=duration.as_millis() as u64,

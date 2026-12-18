@@ -52,6 +52,7 @@ part 'src/webview.dart';
 part 'src/extra_services.dart';
 part 'src/cloud.dart';
 part 'src/mail.dart';
+part 'src/logging.dart';
 
 /// A structured, redacted failure returned by the Rust SDK.
 ///

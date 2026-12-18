@@ -40,7 +40,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -496758083;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 146923489;
 
 // Section: executor
 
@@ -22059,6 +22059,43 @@ fn wire__crate__sdk_api__info_service_hall_detail_url_impl(
         },
     )
 }
+fn wire__crate__sdk_api__init_rust_logging_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "init_rust_logging",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_level = <crate::sdk_api::LogLevelDto>::sse_decode(&mut deserializer);
+            let api_sink = <StreamSink<
+                crate::sdk_api::LogRecordDto,
+                flutter_rust_bridge::for_generated::SseCodec,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::sdk_api::SdkErrorDto>((move || {
+                    let output_ok = crate::sdk_api::init_rust_logging(api_level, api_sink)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__sdk_api__laundry_providers_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -22117,6 +22154,43 @@ fn wire__crate__sdk_api__laundry_statuses_impl(
             move |context| {
                 transform_result_sse::<_, ()>((move || {
                     let output_ok = Ok::<_, ()>(crate::sdk_api::laundry_statuses())?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__sdk_api__set_rust_log_level_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "set_rust_log_level",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_level = <crate::sdk_api::LogLevelDto>::sse_decode(&mut deserializer);
+            let api_module_overrides = <Option<
+                std::collections::HashMap<String, crate::sdk_api::LogLevelDto>,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::sdk_api::SdkErrorDto>((move || {
+                    let output_ok =
+                        crate::sdk_api::set_rust_log_level(api_level, api_module_overrides)?;
                     std::result::Result::Ok(output_ok)
                 })())
             }
@@ -22237,6 +22311,14 @@ flutter_rust_bridge::frb_generated_moi_arc_impl_value!(
 
 // Section: dart2rust
 
+impl SseDecode for flutter_rust_bridge::for_generated::anyhow::Error {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <String>::sse_decode(deserializer);
+        return flutter_rust_bridge::for_generated::anyhow::anyhow!("{}", inner);
+    }
+}
+
 impl SseDecode for ClientHandle {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -22264,6 +22346,14 @@ impl SseDecode for PreparedNetworkProfile {
             flutter_rust_bridge::for_generated::RustAutoOpaqueInner<PreparedNetworkProfile>,
         >>::sse_decode(deserializer);
         return flutter_rust_bridge::for_generated::rust_auto_opaque_decode_owned(inner);
+    }
+}
+
+impl SseDecode for std::collections::HashMap<String, crate::sdk_api::LogLevelDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <Vec<(String, crate::sdk_api::LogLevelDto)>>::sse_decode(deserializer);
+        return inner.into_iter().collect();
     }
 }
 
@@ -22298,6 +22388,16 @@ impl SseDecode
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut inner = <usize>::sse_decode(deserializer);
         return decode_rust_opaque_moi(inner);
+    }
+}
+
+impl SseDecode
+    for StreamSink<crate::sdk_api::LogRecordDto, flutter_rust_bridge::for_generated::SseCodec>
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <String>::sse_decode(deserializer);
+        return StreamSink::deserialize(inner);
     }
 }
 
@@ -25188,6 +25288,20 @@ impl SseDecode for Vec<crate::sdk_api::ProgramCourseSetDto> {
     }
 }
 
+impl SseDecode for Vec<(String, crate::sdk_api::LogLevelDto)> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<(String, crate::sdk_api::LogLevelDto)>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<crate::sdk_api::ReservesBookDto> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -25349,6 +25463,43 @@ impl SseDecode for Vec<crate::sdk_api::VenueReserveTimeRangeDto> {
             ));
         }
         return ans_;
+    }
+}
+
+impl SseDecode for crate::sdk_api::LogLevelDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::sdk_api::LogLevelDto::Trace,
+            1 => crate::sdk_api::LogLevelDto::Debug,
+            2 => crate::sdk_api::LogLevelDto::Info,
+            3 => crate::sdk_api::LogLevelDto::Warn,
+            4 => crate::sdk_api::LogLevelDto::Error,
+            _ => unreachable!("Invalid variant for LogLevelDto: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for crate::sdk_api::LogRecordDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_seq = <u64>::sse_decode(deserializer);
+        let mut var_timestampMs = <i64>::sse_decode(deserializer);
+        let mut var_level = <crate::sdk_api::LogLevelDto>::sse_decode(deserializer);
+        let mut var_source = <String>::sse_decode(deserializer);
+        let mut var_target = <String>::sse_decode(deserializer);
+        let mut var_message = <String>::sse_decode(deserializer);
+        let mut var_fieldsJson = <Option<String>>::sse_decode(deserializer);
+        return crate::sdk_api::LogRecordDto {
+            seq: var_seq,
+            timestamp_ms: var_timestampMs,
+            level: var_level,
+            source: var_source,
+            target: var_target,
+            message: var_message,
+            fields_json: var_fieldsJson,
+        };
     }
 }
 
@@ -25593,6 +25744,20 @@ impl SseDecode for crate::sdk_api::NewsSubscriptionsResultDto {
             data: var_data,
             metadata: var_metadata,
         };
+    }
+}
+
+impl SseDecode for Option<std::collections::HashMap<String, crate::sdk_api::LogLevelDto>> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<std::collections::HashMap<
+                String,
+                crate::sdk_api::LogLevelDto,
+            >>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
     }
 }
 
@@ -26080,6 +26245,15 @@ impl SseDecode for crate::sdk_api::ReadSourceDto {
             4 => crate::sdk_api::ReadSourceDto::Unknown,
             _ => unreachable!("Invalid variant for ReadSourceDto: {}", inner),
         };
+    }
+}
+
+impl SseDecode for (String, crate::sdk_api::LogLevelDto) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_field0 = <String>::sse_decode(deserializer);
+        let mut var_field1 = <crate::sdk_api::LogLevelDto>::sse_decode(deserializer);
+        return (var_field0, var_field1);
     }
 }
 
@@ -27296,11 +27470,13 @@ fn pde_ffi_dispatcher_primary_impl(
 368 => wire__crate__sdk_api__canonical_webview_entries_impl(port, ptr, rust_vec_len, data_len),
 369 => wire__crate__sdk_api__canonical_webview_url_impl(port, ptr, rust_vec_len, data_len),
 370 => wire__crate__sdk_api__info_service_hall_detail_url_impl(port, ptr, rust_vec_len, data_len),
-371 => wire__crate__sdk_api__laundry_providers_impl(port, ptr, rust_vec_len, data_len),
-372 => wire__crate__sdk_api__laundry_statuses_impl(port, ptr, rust_vec_len, data_len),
-373 => wire__crate__sdk_api__suggest_identity_login_stage_impl(port, ptr, rust_vec_len, data_len),
-374 => wire__crate__sdk_api__thos_service_webview_url_impl(port, ptr, rust_vec_len, data_len),
-375 => wire__crate__sdk_api__water_brands_impl(port, ptr, rust_vec_len, data_len),
+371 => wire__crate__sdk_api__init_rust_logging_impl(port, ptr, rust_vec_len, data_len),
+372 => wire__crate__sdk_api__laundry_providers_impl(port, ptr, rust_vec_len, data_len),
+373 => wire__crate__sdk_api__laundry_statuses_impl(port, ptr, rust_vec_len, data_len),
+374 => wire__crate__sdk_api__set_rust_log_level_impl(port, ptr, rust_vec_len, data_len),
+375 => wire__crate__sdk_api__suggest_identity_login_stage_impl(port, ptr, rust_vec_len, data_len),
+376 => wire__crate__sdk_api__thos_service_webview_url_impl(port, ptr, rust_vec_len, data_len),
+377 => wire__crate__sdk_api__water_brands_impl(port, ptr, rust_vec_len, data_len),
                         _ => unreachable!(),
                     }
 }
@@ -30463,6 +30639,50 @@ impl flutter_rust_bridge::IntoIntoDart<crate::sdk_api::LibraryTimeWindowsResultD
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::sdk_api::LogLevelDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Trace => 0.into_dart(),
+            Self::Debug => 1.into_dart(),
+            Self::Info => 2.into_dart(),
+            Self::Warn => 3.into_dart(),
+            Self::Error => 4.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::sdk_api::LogLevelDto {}
+impl flutter_rust_bridge::IntoIntoDart<crate::sdk_api::LogLevelDto>
+    for crate::sdk_api::LogLevelDto
+{
+    fn into_into_dart(self) -> crate::sdk_api::LogLevelDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::sdk_api::LogRecordDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.seq.into_into_dart().into_dart(),
+            self.timestamp_ms.into_into_dart().into_dart(),
+            self.level.into_into_dart().into_dart(),
+            self.source.into_into_dart().into_dart(),
+            self.target.into_into_dart().into_dart(),
+            self.message.into_into_dart().into_dart(),
+            self.fields_json.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::sdk_api::LogRecordDto {}
+impl flutter_rust_bridge::IntoIntoDart<crate::sdk_api::LogRecordDto>
+    for crate::sdk_api::LogRecordDto
+{
+    fn into_into_dart(self) -> crate::sdk_api::LogRecordDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::sdk_api::LoginStageDto {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         match self {
@@ -32441,6 +32661,13 @@ impl flutter_rust_bridge::IntoIntoDart<crate::sdk_api::WaterUserDto>
     }
 }
 
+impl SseEncode for flutter_rust_bridge::for_generated::anyhow::Error {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(format!("{:?}", self), serializer);
+    }
+}
+
 impl SseEncode for ClientHandle {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -32467,6 +32694,16 @@ impl SseEncode for PreparedNetworkProfile {
             flutter_rust_bridge::for_generated::RustAutoOpaqueInner<PreparedNetworkProfile>,
         >>::sse_encode(
             flutter_rust_bridge::for_generated::rust_auto_opaque_encode::<_, MoiArc<_>>(self),
+            serializer,
+        );
+    }
+}
+
+impl SseEncode for std::collections::HashMap<String, crate::sdk_api::LogLevelDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Vec<(String, crate::sdk_api::LogLevelDto)>>::sse_encode(
+            self.into_iter().collect(),
             serializer,
         );
     }
@@ -32506,6 +32743,15 @@ impl SseEncode
         let (ptr, size) = self.sse_encode_raw();
         <usize>::sse_encode(ptr, serializer);
         <i32>::sse_encode(size, serializer);
+    }
+}
+
+impl SseEncode
+    for StreamSink<crate::sdk_api::LogRecordDto, flutter_rust_bridge::for_generated::SseCodec>
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        unimplemented!("")
     }
 }
 
@@ -34567,6 +34813,16 @@ impl SseEncode for Vec<crate::sdk_api::ProgramCourseSetDto> {
     }
 }
 
+impl SseEncode for Vec<(String, crate::sdk_api::LogLevelDto)> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <(String, crate::sdk_api::LogLevelDto)>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<crate::sdk_api::ReservesBookDto> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -34684,6 +34940,38 @@ impl SseEncode for Vec<crate::sdk_api::VenueReserveTimeRangeDto> {
         for item in self {
             <crate::sdk_api::VenueReserveTimeRangeDto>::sse_encode(item, serializer);
         }
+    }
+}
+
+impl SseEncode for crate::sdk_api::LogLevelDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::sdk_api::LogLevelDto::Trace => 0,
+                crate::sdk_api::LogLevelDto::Debug => 1,
+                crate::sdk_api::LogLevelDto::Info => 2,
+                crate::sdk_api::LogLevelDto::Warn => 3,
+                crate::sdk_api::LogLevelDto::Error => 4,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
+impl SseEncode for crate::sdk_api::LogRecordDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <u64>::sse_encode(self.seq, serializer);
+        <i64>::sse_encode(self.timestamp_ms, serializer);
+        <crate::sdk_api::LogLevelDto>::sse_encode(self.level, serializer);
+        <String>::sse_encode(self.source, serializer);
+        <String>::sse_encode(self.target, serializer);
+        <String>::sse_encode(self.message, serializer);
+        <Option<String>>::sse_encode(self.fields_json, serializer);
     }
 }
 
@@ -34868,6 +35156,18 @@ impl SseEncode for crate::sdk_api::NewsSubscriptionsResultDto {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <crate::sdk_api::NewsSubscriptionsDto>::sse_encode(self.data, serializer);
         <crate::sdk_api::ReadMetadataDto>::sse_encode(self.metadata, serializer);
+    }
+}
+
+impl SseEncode for Option<std::collections::HashMap<String, crate::sdk_api::LogLevelDto>> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <std::collections::HashMap<String, crate::sdk_api::LogLevelDto>>::sse_encode(
+                value, serializer,
+            );
+        }
     }
 }
 
@@ -35259,6 +35559,14 @@ impl SseEncode for crate::sdk_api::ReadSourceDto {
             },
             serializer,
         );
+    }
+}
+
+impl SseEncode for (String, crate::sdk_api::LogLevelDto) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.0, serializer);
+        <crate::sdk_api::LogLevelDto>::sse_encode(self.1, serializer);
     }
 }
 

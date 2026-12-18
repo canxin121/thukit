@@ -31,6 +31,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
           ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPreparedNetworkProfilePtr;
 
   @protected
+  AnyhowException dco_decode_AnyhowException(dynamic raw);
+
+  @protected
   ClientHandle
       dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
           dynamic raw);
@@ -66,6 +69,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
           dynamic raw);
 
   @protected
+  Map<String, LogLevelDto> dco_decode_Map_String_log_level_dto_None(
+      dynamic raw);
+
+  @protected
   ClientHandle
       dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
           dynamic raw);
@@ -79,6 +86,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PreparedNetworkProfile
       dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPreparedNetworkProfile(
           dynamic raw);
+
+  @protected
+  RustStreamSink<LogRecordDto> dco_decode_StreamSink_log_record_dto_Sse(
+      dynamic raw);
 
   @protected
   String dco_decode_String(dynamic raw);
@@ -799,6 +810,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<ProgramCourseSetDto> dco_decode_list_program_course_set_dto(dynamic raw);
 
   @protected
+  List<(String, LogLevelDto)> dco_decode_list_record_string_log_level_dto(
+      dynamic raw);
+
+  @protected
   List<ReservesBookDto> dco_decode_list_reserves_book_dto(dynamic raw);
 
   @protected
@@ -840,6 +855,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   List<VenueReserveTimeRangeDto> dco_decode_list_venue_reserve_time_range_dto(
       dynamic raw);
+
+  @protected
+  LogLevelDto dco_decode_log_level_dto(dynamic raw);
+
+  @protected
+  LogRecordDto dco_decode_log_record_dto(dynamic raw);
 
   @protected
   LoginStageDto dco_decode_login_stage_dto(dynamic raw);
@@ -894,6 +915,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   NewsSubscriptionsResultDto dco_decode_news_subscriptions_result_dto(
+      dynamic raw);
+
+  @protected
+  Map<String, LogLevelDto>? dco_decode_opt_Map_String_log_level_dto_None(
       dynamic raw);
 
   @protected
@@ -1006,6 +1031,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ReadSourceDto dco_decode_read_source_dto(dynamic raw);
+
+  @protected
+  (String, LogLevelDto) dco_decode_record_string_log_level_dto(dynamic raw);
 
   @protected
   ReservesBookDto dco_decode_reserves_book_dto(dynamic raw);
@@ -1193,6 +1221,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   WaterUserDto dco_decode_water_user_dto(dynamic raw);
 
   @protected
+  AnyhowException sse_decode_AnyhowException(SseDeserializer deserializer);
+
+  @protected
   ClientHandle
       sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
           SseDeserializer deserializer);
@@ -1228,6 +1259,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
           SseDeserializer deserializer);
 
   @protected
+  Map<String, LogLevelDto> sse_decode_Map_String_log_level_dto_None(
+      SseDeserializer deserializer);
+
+  @protected
   ClientHandle
       sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
           SseDeserializer deserializer);
@@ -1241,6 +1276,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PreparedNetworkProfile
       sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPreparedNetworkProfile(
           SseDeserializer deserializer);
+
+  @protected
+  RustStreamSink<LogRecordDto> sse_decode_StreamSink_log_record_dto_Sse(
+      SseDeserializer deserializer);
 
   @protected
   String sse_decode_String(SseDeserializer deserializer);
@@ -2076,6 +2115,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  List<(String, LogLevelDto)> sse_decode_list_record_string_log_level_dto(
+      SseDeserializer deserializer);
+
+  @protected
   List<ReservesBookDto> sse_decode_list_reserves_book_dto(
       SseDeserializer deserializer);
 
@@ -2124,6 +2167,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   List<VenueReserveTimeRangeDto> sse_decode_list_venue_reserve_time_range_dto(
       SseDeserializer deserializer);
+
+  @protected
+  LogLevelDto sse_decode_log_level_dto(SseDeserializer deserializer);
+
+  @protected
+  LogRecordDto sse_decode_log_record_dto(SseDeserializer deserializer);
 
   @protected
   LoginStageDto sse_decode_login_stage_dto(SseDeserializer deserializer);
@@ -2188,6 +2237,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   NewsSubscriptionsResultDto sse_decode_news_subscriptions_result_dto(
+      SseDeserializer deserializer);
+
+  @protected
+  Map<String, LogLevelDto>? sse_decode_opt_Map_String_log_level_dto_None(
       SseDeserializer deserializer);
 
   @protected
@@ -2313,6 +2366,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ReadSourceDto sse_decode_read_source_dto(SseDeserializer deserializer);
+
+  @protected
+  (String, LogLevelDto) sse_decode_record_string_log_level_dto(
+      SseDeserializer deserializer);
 
   @protected
   ReservesBookDto sse_decode_reserves_book_dto(SseDeserializer deserializer);
@@ -2531,6 +2588,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   WaterUserDto sse_decode_water_user_dto(SseDeserializer deserializer);
 
   @protected
+  void sse_encode_AnyhowException(
+      AnyhowException self, SseSerializer serializer);
+
+  @protected
   void
       sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
           ClientHandle self, SseSerializer serializer);
@@ -2566,6 +2627,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
           PreparedNetworkProfile self, SseSerializer serializer);
 
   @protected
+  void sse_encode_Map_String_log_level_dto_None(
+      Map<String, LogLevelDto> self, SseSerializer serializer);
+
+  @protected
   void
       sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
           ClientHandle self, SseSerializer serializer);
@@ -2579,6 +2644,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void
       sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPreparedNetworkProfile(
           PreparedNetworkProfile self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_StreamSink_log_record_dto_Sse(
+      RustStreamSink<LogRecordDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_String(String self, SseSerializer serializer);
@@ -3429,6 +3498,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       List<ProgramCourseSetDto> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_record_string_log_level_dto(
+      List<(String, LogLevelDto)> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_reserves_book_dto(
       List<ReservesBookDto> self, SseSerializer serializer);
 
@@ -3475,6 +3548,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_venue_reserve_time_range_dto(
       List<VenueReserveTimeRangeDto> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_log_level_dto(LogLevelDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_log_record_dto(LogRecordDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_login_stage_dto(LoginStageDto self, SseSerializer serializer);
@@ -3544,6 +3623,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_news_subscriptions_result_dto(
       NewsSubscriptionsResultDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_Map_String_log_level_dto_None(
+      Map<String, LogLevelDto>? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_String(String? self, SseSerializer serializer);
@@ -3670,6 +3753,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_read_source_dto(ReadSourceDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_record_string_log_level_dto(
+      (String, LogLevelDto) self, SseSerializer serializer);
 
   @protected
   void sse_encode_reserves_book_dto(

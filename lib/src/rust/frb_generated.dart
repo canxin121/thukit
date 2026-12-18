@@ -68,7 +68,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -496758083;
+  int get rustContentHash => 146923489;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -1642,9 +1642,14 @@ abstract class RustLibApi extends BaseApi {
 
   Future<String> crateSdkApiInfoServiceHallDetailUrl({required String sxid});
 
+  Stream<LogRecordDto> crateSdkApiInitRustLogging({required LogLevelDto level});
+
   Future<List<LaundryOptionDto>> crateSdkApiLaundryProviders();
 
   Future<List<LaundryOptionDto>> crateSdkApiLaundryStatuses();
+
+  Future<void> crateSdkApiSetRustLogLevel(
+      {required LogLevelDto level, Map<String, LogLevelDto>? moduleOverrides});
 
   Future<LoginStageDto?> crateSdkApiSuggestIdentityLoginStage(
       {required String username});
@@ -13382,12 +13387,40 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Stream<LogRecordDto> crateSdkApiInitRustLogging(
+      {required LogLevelDto level}) {
+    final sink = RustStreamSink<LogRecordDto>();
+    unawaited(handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_log_level_dto(level, serializer);
+        sse_encode_StreamSink_log_record_dto_Sse(sink, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 371, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_unit,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiInitRustLoggingConstMeta,
+      argValues: [level, sink],
+      apiImpl: this,
+    )));
+    return sink.stream;
+  }
+
+  TaskConstMeta get kCrateSdkApiInitRustLoggingConstMeta => const TaskConstMeta(
+        debugName: "init_rust_logging",
+        argNames: ["level", "sink"],
+      );
+
+  @override
   Future<List<LaundryOptionDto>> crateSdkApiLaundryProviders() {
     return handler.executeNormal(NormalTask(
       callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 371, port: port_);
+            funcId: 372, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_list_laundry_option_dto,
@@ -13411,7 +13444,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 372, port: port_);
+            funcId: 373, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_list_laundry_option_dto,
@@ -13429,6 +13462,33 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<void> crateSdkApiSetRustLogLevel(
+      {required LogLevelDto level, Map<String, LogLevelDto>? moduleOverrides}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_log_level_dto(level, serializer);
+        sse_encode_opt_Map_String_log_level_dto_None(
+            moduleOverrides, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 374, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_unit,
+        decodeErrorData: sse_decode_sdk_error_dto,
+      ),
+      constMeta: kCrateSdkApiSetRustLogLevelConstMeta,
+      argValues: [level, moduleOverrides],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateSdkApiSetRustLogLevelConstMeta => const TaskConstMeta(
+        debugName: "set_rust_log_level",
+        argNames: ["level", "moduleOverrides"],
+      );
+
+  @override
   Future<LoginStageDto?> crateSdkApiSuggestIdentityLoginStage(
       {required String username}) {
     return handler.executeNormal(NormalTask(
@@ -13436,7 +13496,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(username, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 373, port: port_);
+            funcId: 375, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_opt_box_autoadd_login_stage_dto,
@@ -13461,7 +13521,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(serviceId, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 374, port: port_);
+            funcId: 376, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -13485,7 +13545,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 375, port: port_);
+            funcId: 377, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_list_laundry_option_dto,
@@ -13525,6 +13585,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   RustArcDecrementStrongCountFnType
       get rust_arc_decrement_strong_count_PreparedNetworkProfile => wire
           .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPreparedNetworkProfile;
+
+  @protected
+  AnyhowException dco_decode_AnyhowException(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return AnyhowException(raw as String);
+  }
 
   @protected
   ClientHandle
@@ -13587,6 +13653,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  Map<String, LogLevelDto> dco_decode_Map_String_log_level_dto_None(
+      dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return Map.fromEntries(dco_decode_list_record_string_log_level_dto(raw)
+        .map((e) => MapEntry(e.$1, e.$2)));
+  }
+
+  @protected
   ClientHandle
       dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
           dynamic raw) {
@@ -13610,6 +13684,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return PreparedNetworkProfileImpl.frbInternalDcoDecode(
         raw as List<dynamic>);
+  }
+
+  @protected
+  RustStreamSink<LogRecordDto> dco_decode_StreamSink_log_record_dto_Sse(
+      dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    throw UnimplementedError();
   }
 
   @protected
@@ -15998,6 +16079,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<(String, LogLevelDto)> dco_decode_list_record_string_log_level_dto(
+      dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>)
+        .map(dco_decode_record_string_log_level_dto)
+        .toList();
+  }
+
+  @protected
   List<ReservesBookDto> dco_decode_list_reserves_book_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_reserves_book_dto).toList();
@@ -16090,6 +16180,29 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return (raw as List<dynamic>)
         .map(dco_decode_venue_reserve_time_range_dto)
         .toList();
+  }
+
+  @protected
+  LogLevelDto dco_decode_log_level_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return LogLevelDto.values[raw as int];
+  }
+
+  @protected
+  LogRecordDto dco_decode_log_record_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 7)
+      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    return LogRecordDto(
+      seq: dco_decode_u_64(arr[0]),
+      timestampMs: dco_decode_i_64(arr[1]),
+      level: dco_decode_log_level_dto(arr[2]),
+      source: dco_decode_String(arr[3]),
+      target: dco_decode_String(arr[4]),
+      message: dco_decode_String(arr[5]),
+      fieldsJson: dco_decode_opt_String(arr[6]),
+    );
   }
 
   @protected
@@ -16302,6 +16415,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       data: dco_decode_news_subscriptions_dto(arr[0]),
       metadata: dco_decode_read_metadata_dto(arr[1]),
     );
+  }
+
+  @protected
+  Map<String, LogLevelDto>? dco_decode_opt_Map_String_log_level_dto_None(
+      dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_Map_String_log_level_dto_None(raw);
   }
 
   @protected
@@ -16643,6 +16763,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ReadSourceDto dco_decode_read_source_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return ReadSourceDto.values[raw as int];
+  }
+
+  @protected
+  (String, LogLevelDto) dco_decode_record_string_log_level_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2) {
+      throw Exception('Expected 2 elements, got ${arr.length}');
+    }
+    return (
+      dco_decode_String(arr[0]),
+      dco_decode_log_level_dto(arr[1]),
+    );
   }
 
   @protected
@@ -17351,6 +17484,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  AnyhowException sse_decode_AnyhowException(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_String(deserializer);
+    return AnyhowException(inner);
+  }
+
+  @protected
   ClientHandle
       sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
           SseDeserializer deserializer) {
@@ -17414,6 +17554,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  Map<String, LogLevelDto> sse_decode_Map_String_log_level_dto_None(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_list_record_string_log_level_dto(deserializer);
+    return Map.fromEntries(inner.map((e) => MapEntry(e.$1, e.$2)));
+  }
+
+  @protected
   ClientHandle
       sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
           SseDeserializer deserializer) {
@@ -17438,6 +17586,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return PreparedNetworkProfileImpl.frbInternalSseDecode(
         sse_decode_usize(deserializer), sse_decode_i_32(deserializer));
+  }
+
+  @protected
+  RustStreamSink<LogRecordDto> sse_decode_StreamSink_log_record_dto_Sse(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    throw UnimplementedError('Unreachable ()');
   }
 
   @protected
@@ -20036,6 +20191,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<(String, LogLevelDto)> sse_decode_list_record_string_log_level_dto(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <(String, LogLevelDto)>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_record_string_log_level_dto(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   List<ReservesBookDto> sse_decode_list_reserves_book_dto(
       SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -20191,6 +20359,33 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       ans_.add(sse_decode_venue_reserve_time_range_dto(deserializer));
     }
     return ans_;
+  }
+
+  @protected
+  LogLevelDto sse_decode_log_level_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return LogLevelDto.values[inner];
+  }
+
+  @protected
+  LogRecordDto sse_decode_log_record_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_seq = sse_decode_u_64(deserializer);
+    var var_timestampMs = sse_decode_i_64(deserializer);
+    var var_level = sse_decode_log_level_dto(deserializer);
+    var var_source = sse_decode_String(deserializer);
+    var var_target = sse_decode_String(deserializer);
+    var var_message = sse_decode_String(deserializer);
+    var var_fieldsJson = sse_decode_opt_String(deserializer);
+    return LogRecordDto(
+        seq: var_seq,
+        timestampMs: var_timestampMs,
+        level: var_level,
+        source: var_source,
+        target: var_target,
+        message: var_message,
+        fieldsJson: var_fieldsJson);
   }
 
   @protected
@@ -20382,6 +20577,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_data = sse_decode_news_subscriptions_dto(deserializer);
     var var_metadata = sse_decode_read_metadata_dto(deserializer);
     return NewsSubscriptionsResultDto(data: var_data, metadata: var_metadata);
+  }
+
+  @protected
+  Map<String, LogLevelDto>? sse_decode_opt_Map_String_log_level_dto_None(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_Map_String_log_level_dto_None(deserializer));
+    } else {
+      return null;
+    }
   }
 
   @protected
@@ -20802,6 +21009,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var inner = sse_decode_i_32(deserializer);
     return ReadSourceDto.values[inner];
+  }
+
+  @protected
+  (String, LogLevelDto) sse_decode_record_string_log_level_dto(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_field0 = sse_decode_String(deserializer);
+    var var_field1 = sse_decode_log_level_dto(deserializer);
+    return (var_field0, var_field1);
   }
 
   @protected
@@ -21501,6 +21717,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_AnyhowException(
+      AnyhowException self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.message, serializer);
+  }
+
+  @protected
   void
       sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
           ClientHandle self, SseSerializer serializer) {
@@ -21573,6 +21796,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_Map_String_log_level_dto_None(
+      Map<String, LogLevelDto> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_list_record_string_log_level_dto(
+        self.entries.map((e) => (e.key, e.value)).toList(), serializer);
+  }
+
+  @protected
   void
       sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClientHandle(
           ClientHandle self, SseSerializer serializer) {
@@ -21600,6 +21831,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_usize(
         (self as PreparedNetworkProfileImpl).frbInternalSseEncode(move: null),
+        serializer);
+  }
+
+  @protected
+  void sse_encode_StreamSink_log_record_dto_Sse(
+      RustStreamSink<LogRecordDto> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(
+        self.setupAndSerialize(
+            codec: SseCodec(
+          decodeSuccessData: sse_decode_log_record_dto,
+          decodeErrorData: sse_decode_AnyhowException,
+        )),
         serializer);
   }
 
@@ -23602,6 +23846,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_record_string_log_level_dto(
+      List<(String, LogLevelDto)> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_record_string_log_level_dto(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_list_reserves_book_dto(
       List<ReservesBookDto> self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -23719,6 +23973,24 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     for (final item in self) {
       sse_encode_venue_reserve_time_range_dto(item, serializer);
     }
+  }
+
+  @protected
+  void sse_encode_log_level_dto(LogLevelDto self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_log_record_dto(LogRecordDto self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_64(self.seq, serializer);
+    sse_encode_i_64(self.timestampMs, serializer);
+    sse_encode_log_level_dto(self.level, serializer);
+    sse_encode_String(self.source, serializer);
+    sse_encode_String(self.target, serializer);
+    sse_encode_String(self.message, serializer);
+    sse_encode_opt_String(self.fieldsJson, serializer);
   }
 
   @protected
@@ -23872,6 +24144,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_news_subscriptions_dto(self.data, serializer);
     sse_encode_read_metadata_dto(self.metadata, serializer);
+  }
+
+  @protected
+  void sse_encode_opt_Map_String_log_level_dto_None(
+      Map<String, LogLevelDto>? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_Map_String_log_level_dto_None(self, serializer);
+    }
   }
 
   @protected
@@ -24207,6 +24490,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       ReadSourceDto self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_record_string_log_level_dto(
+      (String, LogLevelDto) self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.$1, serializer);
+    sse_encode_log_level_dto(self.$2, serializer);
   }
 
   @protected

@@ -3,14 +3,14 @@
 use chrono::{SecondsFormat, Utc};
 use serde_json::{Map, Value, json};
 use std::{
-    collections::{BTreeMap, VecDeque},
+    collections::{BTreeMap, HashMap, VecDeque},
     fmt,
     fs::{self, File, OpenOptions},
     future::Future,
     io::{self, BufWriter, Write},
     path::{Path, PathBuf},
     sync::{
-        Arc, Mutex, OnceLock,
+        Arc, Mutex, OnceLock, RwLock,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::Instant,
@@ -22,15 +22,19 @@ use tracing::{
 use tracing_appender::non_blocking::{NonBlocking, NonBlockingBuilder, WorkerGuard};
 use tracing_subscriber::{Layer, layer::Context, prelude::*, registry::LookupSpan};
 
-const MODULES: &[&str] = &[
-    "api",
-    "auth",
-    "http",
-    "session",
-    "security",
-    "storage",
-    "validation",
+const NOISY_THIRD_PARTY_CRATES: &[&str] = &[
+    "hyper",
+    "hyper_util",
+    "reqwest",
+    "rustls",
+    "h2",
+    "mio",
+    "tokio",
+    "want",
+    "tower",
 ];
+
+#[allow(dead_code)]
 #[path = "telemetry_labels.rs"]
 mod labels;
 #[path = "telemetry_timing.rs"]
@@ -123,7 +127,7 @@ impl HttpTrace {
             collector: timing::Collector::current(),
             done: false,
         };
-        tracing::debug!(target:"thukit::http",event="request_queued",request_id=trace.id,endpoint=trace.endpoint,method=trace.method,loopback=crate::request_gate::is_loopback(request.url()));
+        tracing::trace!(target:"thukit::http",event="request_queued",request_id=trace.id,endpoint=trace.endpoint,method=trace.method,loopback=crate::request_gate::is_loopback(request.url()));
         trace
     }
     pub(crate) fn waited(&self, queue: std::time::Duration, rate: std::time::Duration) {
@@ -131,7 +135,7 @@ impl HttpTrace {
             c.phase(timing::Phase::GateQueue, queue);
             c.phase(timing::Phase::RateLimit, rate);
         }
-        tracing::info!(target:"thukit::http",event="request_wait_finished",request_id=self.id,
+        tracing::trace!(target:"thukit::http",event="request_wait_finished",request_id=self.id,
             endpoint=self.endpoint,gate_queue_us=timing::micros(queue),rate_limit_us=timing::micros(rate));
     }
     pub(crate) fn dispatched(&mut self) {
@@ -159,7 +163,7 @@ impl HttpTrace {
                 }
             });
         }
-        tracing::info!(target:"thukit::http",event="request_timing",request_id=self.id,
+        tracing::trace!(target:"thukit::http",event="request_timing",request_id=self.id,
             endpoint=self.endpoint,method=self.method,headers_us=timing::micros(headers),
             duration_us=timing::micros(elapsed),outcome=if result.is_ok() {"success"} else {"failed"});
         match result {
@@ -283,9 +287,139 @@ impl Default for LogConfig {
         }
     }
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum EngineLogLevel {
+    Trace,
+    Debug,
+    Info,
+    Warn,
+    Error,
+}
+
+impl From<EngineLogLevel> for Verbosity {
+    fn from(value: EngineLogLevel) -> Self {
+        match value {
+            EngineLogLevel::Trace => Self::Trace,
+            EngineLogLevel::Debug => Self::Debug,
+            EngineLogLevel::Info => Self::Info,
+            EngineLogLevel::Warn => Self::Warn,
+            EngineLogLevel::Error => Self::Error,
+        }
+    }
+}
+
+impl From<&Level> for EngineLogLevel {
+    fn from(value: &Level) -> Self {
+        match *value {
+            Level::ERROR => Self::Error,
+            Level::WARN => Self::Warn,
+            Level::INFO => Self::Info,
+            Level::DEBUG => Self::Debug,
+            Level::TRACE => Self::Trace,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EngineLogRecord {
+    pub seq: u64,
+    pub timestamp_ms: i64,
+    pub level: EngineLogLevel,
+    pub source: String,
+    pub target: String,
+    pub message: String,
+    pub fields_json: Option<String>,
+}
+
+pub type EngineLogSink = Box<dyn Fn(EngineLogRecord) + Send + Sync + 'static>;
+
+fn is_first_party_target(target: &str) -> bool {
+    matches!(target, "thukit" | "thukit_engine" | "thukit_sdk" | "thukit_ffi")
+        || target.starts_with("thukit::")
+        || target.starts_with("thukit_engine::")
+        || target.starts_with("thukit_sdk::")
+        || target.starts_with("thukit_ffi::")
+}
+
+fn is_noisy_third_party_target(target: &str) -> bool {
+    NOISY_THIRD_PARTY_CRATES.iter().any(|crate_name| {
+        target == *crate_name
+            || target
+                .strip_prefix(crate_name)
+                .is_some_and(|rest| rest.starts_with("::"))
+    })
+}
+
+pub fn normalize_log_target(target: &str) -> String {
+    if let Some(rest) = target.strip_prefix("thukit_engine::") {
+        format!("thukit::{rest}")
+    } else if target == "thukit_engine" {
+        "thukit".to_owned()
+    } else {
+        target.to_owned()
+    }
+}
+
+fn match_override(target: &str, overrides: &BTreeMap<String, Verbosity>) -> Option<Verbosity> {
+    if overrides.is_empty() {
+        return None;
+    }
+    let normalized = normalize_log_target(target);
+    let short_module = normalized.strip_prefix("thukit::");
+
+    let mut best_len = 0usize;
+    let mut best_level = None;
+
+    for (pattern, &level) in overrides {
+        let p = pattern.trim();
+        if p.is_empty() {
+            continue;
+        }
+        let matched = target == p
+            || normalized == p
+            || target
+                .strip_prefix(p)
+                .is_some_and(|rest| rest.starts_with("::"))
+            || normalized
+                .strip_prefix(p)
+                .is_some_and(|rest| rest.starts_with("::"))
+            || short_module.is_some_and(|m| {
+                m == p
+                    || m.strip_prefix(p)
+                        .is_some_and(|rest| rest.starts_with("::"))
+            });
+        if matched && p.len() >= best_len {
+            best_len = p.len();
+            best_level = Some(level);
+        }
+    }
+    best_level
+}
+
+fn target_enabled(
+    target: &str,
+    level: &Level,
+    is_span: bool,
+    default_level: Verbosity,
+    overrides: &BTreeMap<String, Verbosity>,
+) -> bool {
+    if let Some(override_level) = match_override(target, overrides) {
+        if override_level == Verbosity::Off {
+            return false;
+        }
+        return is_span || override_level.permits(level);
+    }
+    if is_noisy_third_party_target(target) || !is_first_party_target(target) {
+        return false;
+    }
+    if default_level == Verbosity::Off {
+        return false;
+    }
+    is_span || default_level.permits(level)
+}
+
 impl LogConfig {
-    /// Examples: `info`, `debug,http=trace,auth=debug`. No dependency targets
-    /// or arbitrary RUST_LOG directives can expose HTTP library internals.
+    /// Examples: `info`, `debug,http=trace,auth=debug`, `info,thukit_engine::service_cache=debug`.
     pub fn parse(spec: &str, console: bool) -> Result<Self, &'static str> {
         let mut config = Self {
             console,
@@ -295,13 +429,19 @@ impl LogConfig {
             return Err("invalid_log_filter");
         }
         for (i, part) in spec.split(',').enumerate() {
+            let part = part.trim();
             if let Some((module, level)) = part.split_once('=') {
-                if !MODULES.contains(&module) {
+                let module = module.trim();
+                if module.is_empty()
+                    || !module
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b':' || b == b'-')
+                {
                     return Err("unknown_log_module");
                 }
                 config
                     .modules
-                    .insert(module.into(), Verbosity::parse(level)?);
+                    .insert(module.into(), Verbosity::parse(level.trim())?);
             } else if i == 0 {
                 config.level = Verbosity::parse(part)?;
             } else {
@@ -310,18 +450,14 @@ impl LogConfig {
         }
         Ok(config)
     }
-    fn enabled(&self, meta: &Metadata<'_>) -> bool {
-        let Some(module) = meta.target().strip_prefix("thukit::") else {
-            return false;
-        };
-        MODULES.contains(&module)
-            && (meta.is_span()
-                || self
-                    .modules
-                    .get(module)
-                    .copied()
-                    .unwrap_or(self.level)
-                    .permits(meta.level()))
+    pub fn enabled(&self, meta: &Metadata<'_>) -> bool {
+        target_enabled(
+            meta.target(),
+            meta.level(),
+            meta.is_span(),
+            self.level,
+            &self.modules,
+        )
     }
 }
 
@@ -454,168 +590,500 @@ impl Write for RollingWriter {
     }
 }
 
+const SENSITIVE_KEY_SUBSTRINGS: &[&str] = &[
+    "password",
+    "passwd",
+    "secret",
+    "token",
+    "cookie",
+    "set_cookie",
+    "authorization",
+    "ticket",
+    "csrf",
+    "session",
+    "jsessionid",
+    "body",
+    "html",
+    "username",
+    "phone",
+    "id_card",
+    "card_no",
+];
+
+const SAFE_METADATA_KEYS: &[&str] = &[
+    "cookie_updated",
+    "csrf_present",
+    "ticket_present",
+    "session_recovery_us",
+    "body_read_us",
+    "binary_body_bytes",
+    "body_shape",
+    "decoded_text_bytes",
+];
+
+const MAX_LOG_VALUE_CHARS: usize = 512;
+
+pub fn is_sensitive_log_key(key: &str) -> bool {
+    let lower = key.to_ascii_lowercase();
+    if SAFE_METADATA_KEYS.contains(&lower.as_str()) {
+        return false;
+    }
+    SENSITIVE_KEY_SUBSTRINGS
+        .iter()
+        .any(|needle| lower.contains(needle))
+}
+
+fn is_query_delimiter(b: u8) -> bool {
+    b.is_ascii_whitespace()
+        || matches!(b, b'#' | b'"' | b'\'' | b')' | b']' | b'}' | b'>' | b',')
+}
+
+fn is_token_delimiter(b: u8) -> bool {
+    b.is_ascii_whitespace()
+        || matches!(
+            b,
+            b';' | b',' | b'"' | b'\'' | b')' | b']' | b'}' | b'>' | b'\r' | b'\n'
+        )
+}
+
+fn strip_url_query_strings(input: &str) -> String {
+    if !input.contains('?') {
+        return input.to_owned();
+    }
+    let bytes = input.as_bytes();
+    let mut out = String::with_capacity(input.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'?' {
+            let query_start = i + 1;
+            let mut query_end = query_start;
+            while query_end < bytes.len() && !is_query_delimiter(bytes[query_end]) {
+                query_end += 1;
+            }
+            let query_slice = &input[query_start..query_end];
+            let preceded_by_url_char = i > 0
+                && !bytes[i - 1].is_ascii_whitespace()
+                && (bytes[i - 1].is_ascii_alphanumeric()
+                    || matches!(bytes[i - 1], b'/' | b'.' | b'-' | b'_'));
+            if !query_slice.is_empty()
+                && query_slice != "[REDACTED]"
+                && (query_slice.contains('=') || preceded_by_url_char)
+            {
+                out.push_str("?[REDACTED]");
+                i = query_end;
+                continue;
+            }
+        }
+        let ch = input[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+fn mask_bearer_tokens(input: &str) -> String {
+    let lower = input.to_ascii_lowercase();
+    if !lower.contains("bearer ") {
+        return input.to_owned();
+    }
+    let bytes = input.as_bytes();
+    let lower_bytes = lower.as_bytes();
+    let mut out = String::with_capacity(input.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let word_boundary = i == 0 || !bytes[i - 1].is_ascii_alphanumeric();
+        if word_boundary && lower_bytes[i..].starts_with(b"bearer ") {
+            out.push_str(&input[i..i + 7]);
+            let mut j = i + 7;
+            while j < bytes.len() && bytes[j] == b' ' {
+                out.push(' ');
+                j += 1;
+            }
+            let token_start = j;
+            while j < bytes.len() && !is_token_delimiter(bytes[j]) {
+                j += 1;
+            }
+            if j > token_start {
+                out.push_str("[REDACTED]");
+            }
+            i = j;
+            continue;
+        }
+        let ch = input[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+fn mask_header_line(input: &str, header_lower: &str, forbid_preceding_hyphen: bool) -> String {
+    let lower = input.to_ascii_lowercase();
+    if !lower.contains(header_lower) {
+        return input.to_owned();
+    }
+    let bytes = input.as_bytes();
+    let lower_bytes = lower.as_bytes();
+    let needle = header_lower.as_bytes();
+    let mut out = String::with_capacity(input.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let boundary_ok = if i == 0 {
+            true
+        } else {
+            let prev = bytes[i - 1];
+            !prev.is_ascii_alphanumeric() && (!forbid_preceding_hyphen || prev != b'-')
+        };
+        if boundary_ok && lower_bytes[i..].starts_with(needle) {
+            out.push_str(&input[i..i + needle.len()]);
+            let mut j = i + needle.len();
+            while j < bytes.len() && bytes[j] != b'\r' && bytes[j] != b'\n' {
+                j += 1;
+            }
+            out.push_str(" [REDACTED]");
+            i = j;
+            continue;
+        }
+        let ch = input[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+pub fn scrub_log_value(raw: &str) -> String {
+    let s = mask_header_line(raw, "set-cookie:", false);
+    let s = mask_header_line(&s, "cookie:", true);
+    let s = mask_bearer_tokens(&s);
+    let s = strip_url_query_strings(&s);
+    if s.chars().count() > MAX_LOG_VALUE_CHARS {
+        let mut truncated: String = s.chars().take(MAX_LOG_VALUE_CHARS - 3).collect();
+        truncated.push_str("...");
+        truncated
+    } else {
+        s
+    }
+}
+
 #[derive(Default, Clone)]
-struct SafeFields {
+struct RedactedFields {
+    message: Option<String>,
     values: Map<String, Value>,
     redacted: usize,
 }
-fn numeric_field(name: &str) -> bool {
-    matches!(
-        name,
-        "operation_id"
-            | "phase_id"
-            | "duration_us"
-            | "queue_wait_us"
-            | "dependency_wait_us"
-            | "execution_us"
-            | "user_input_us"
-            | "body_read_us"
-            | "decode_us"
-            | "cache_read_us"
-            | "cache_write_us"
-            | "auth_bootstrap_us"
-            | "service_handoff_us"
-            | "session_recovery_us"
-            | "cache_hits"
-            | "cache_misses"
-            | "headers_us"
-            | "gate_queue_us"
-            | "rate_limit_us"
-            | "decoded_text_bytes"
-            | "binary_body_bytes"
-            | "configured_concurrency"
-            | "runtime_parallelism"
-            | "queue_depth"
-            | "request_id"
-            | "duration_ms"
-            | "wait_ms"
-            | "http_status"
-            | "hop"
-            | "bytes"
-            | "case_index"
-            | "total"
-            | "count"
-            | "attempt"
-            | "request_count"
-            | "cooldown_ms"
-            | "table_index"
-            | "row_count"
-            | "row_index"
-            | "header_row"
-            | "actual_columns"
-            | "expected_columns"
-            | "header_fields"
-            | "header_mask"
-            | "header_unknown_mask"
-            | "header_role_position_mask"
-    )
-}
-fn text_field(name: &str) -> bool {
-    matches!(
-        name,
-        "event"
-            | "thos_target"
-            | "news_target"
-            | "news_fragment"
-            | "news_query"
-            | "news_mapping_id"
-            | "operation"
-            | "service"
-            | "outcome"
-            | "reason"
-            | "method"
-            | "from"
-            | "to"
-            | "phase"
-            | "endpoint"
-            | "mapping_relation"
-            | "category"
-            | "case"
-            | "evidence_source"
-            | "evidence_marker"
-            | "submission_encoding"
-            | "submission_route"
-            | "response_encoding"
-            | "status_signal"
-            | "observed_state"
-            | "bound_state"
-            | "data_field"
-            | "business_stage"
-            | "reuse_result"
-            | "trust_result"
-            | "route_class"
-            | "route_decision"
-            | "header_term_kind"
-            | "header_term_shape"
-            | "reference_fallback_state"
-            | "header_failure_stage"
-            | "grade_field"
-            | "grade_value_shape"
-            | "bucket"
-            | "parse_reason"
-            | "parse_field"
-            | "body_shape"
-            | "date_shape"
-            | "date_width"
-    )
-}
-fn safe_token(value: &str) -> bool {
-    value.len() <= 96
-        && !value.is_empty()
-        && value
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
-}
-impl Visit for SafeFields {
-    fn record_str(&mut self, field: &Field, value: &str) {
-        // Operations/cases are static source keys. Free text cannot pass this
-        // boundary; message/debug fields are never formatted or persisted.
-        if text_field(field.name()) && safe_token(value) && labels::allowed(field.name(), value) {
-            self.values.insert(field.name().into(), json!(value));
-        } else {
-            self.redacted += 1;
-        }
-    }
-    fn record_u64(&mut self, field: &Field, value: u64) {
-        if numeric_field(field.name()) {
-            self.values.insert(field.name().into(), json!(value));
-        } else {
-            self.redacted += 1;
-        }
-    }
-    fn record_i64(&mut self, field: &Field, value: i64) {
-        if numeric_field(field.name()) {
-            self.values.insert(field.name().into(), json!(value));
-        } else {
-            self.redacted += 1;
-        }
-    }
-    fn record_bool(&mut self, field: &Field, value: bool) {
-        if matches!(
-            field.name(),
-            "redirect_present"
-                | "cookie_updated"
-                | "csrf_present"
-                | "ticket_present"
-                | "loopback"
-                | "persisted"
-                | "login_form_present"
-                | "factor_present"
-                | "handoff_proven"
-                | "verified_flow"
-                | "address_field_present"
-                | "expected_ip_present"
-                | "online_proven"
-                | "offline_proven"
-        ) {
-            self.values.insert(field.name().into(), json!(value));
-        } else {
-            self.redacted += 1;
-        }
-    }
-    fn record_debug(&mut self, _: &Field, _: &dyn fmt::Debug) {
+
+impl RedactedFields {
+    fn record_redacted(&mut self, name: &str) {
+        self.values
+            .insert(name.to_owned(), Value::String("[REDACTED]".to_owned()));
         self.redacted += 1;
     }
+}
+
+impl Visit for RedactedFields {
+    fn record_str(&mut self, field: &Field, value: &str) {
+        if field.name() == "message" {
+            let scrubbed = scrub_log_value(value);
+            if scrubbed != value {
+                self.redacted += 1;
+            }
+            self.message = Some(scrubbed);
+            return;
+        }
+        if is_sensitive_log_key(field.name()) {
+            self.record_redacted(field.name());
+            return;
+        }
+        let scrubbed = scrub_log_value(value);
+        if scrubbed != value {
+            self.redacted += 1;
+        }
+        self.values
+            .insert(field.name().to_owned(), Value::String(scrubbed));
+    }
+
+    fn record_u64(&mut self, field: &Field, value: u64) {
+        if is_sensitive_log_key(field.name()) {
+            self.record_redacted(field.name());
+        } else {
+            self.values.insert(field.name().to_owned(), json!(value));
+        }
+    }
+
+    fn record_i64(&mut self, field: &Field, value: i64) {
+        if is_sensitive_log_key(field.name()) {
+            self.record_redacted(field.name());
+        } else {
+            self.values.insert(field.name().to_owned(), json!(value));
+        }
+    }
+
+    fn record_u128(&mut self, field: &Field, value: u128) {
+        if is_sensitive_log_key(field.name()) {
+            self.record_redacted(field.name());
+        } else {
+            self.values
+                .insert(field.name().to_owned(), json!(value.to_string()));
+        }
+    }
+
+    fn record_i128(&mut self, field: &Field, value: i128) {
+        if is_sensitive_log_key(field.name()) {
+            self.record_redacted(field.name());
+        } else {
+            self.values
+                .insert(field.name().to_owned(), json!(value.to_string()));
+        }
+    }
+
+    fn record_f64(&mut self, field: &Field, value: f64) {
+        if is_sensitive_log_key(field.name()) {
+            self.record_redacted(field.name());
+        } else {
+            self.values.insert(field.name().to_owned(), json!(value));
+        }
+    }
+
+    fn record_bool(&mut self, field: &Field, value: bool) {
+        if is_sensitive_log_key(field.name()) {
+            self.record_redacted(field.name());
+        } else {
+            self.values.insert(field.name().to_owned(), json!(value));
+        }
+    }
+
+    fn record_debug(&mut self, field: &Field, value: &dyn fmt::Debug) {
+        if field.name() == "message" {
+            let formatted = format!("{value:?}");
+            let scrubbed = scrub_log_value(&formatted);
+            if scrubbed != formatted {
+                self.redacted += 1;
+            }
+            self.message = Some(scrubbed);
+            return;
+        }
+        if is_sensitive_log_key(field.name()) {
+            self.record_redacted(field.name());
+            return;
+        }
+        let formatted = format!("{value:?}");
+        let scrubbed = scrub_log_value(&formatted);
+        if scrubbed != formatted {
+            self.redacted += 1;
+        }
+        self.values
+            .insert(field.name().to_owned(), Value::String(scrubbed));
+    }
+}
+
+fn summarize_event_message(
+    explicit_message: Option<String>,
+    fields: &Map<String, Value>,
+    fallback_name: &str,
+) -> String {
+    if let Some(msg) = explicit_message
+        && !msg.is_empty()
+    {
+        return msg;
+    }
+    let Some(event_name) = fields.get("event").and_then(Value::as_str) else {
+        return fallback_name.to_owned();
+    };
+    let mut parts = vec![event_name.to_owned()];
+    for key in [
+        "service",
+        "operation",
+        "endpoint",
+        "method",
+        "http_status",
+        "outcome",
+        "reason",
+        "duration_ms",
+    ] {
+        if let Some(val) = fields.get(key) {
+            match val {
+                Value::String(s) if !s.is_empty() => parts.push(format!("{key}={s}")),
+                Value::Number(n) => parts.push(format!("{key}={n}")),
+                Value::Bool(b) => parts.push(format!("{key}={b}")),
+                _ => {}
+            }
+        }
+    }
+    parts.join(" ")
+}
+
+struct FilterState {
+    level: Verbosity,
+    overrides: BTreeMap<String, Verbosity>,
+}
+
+struct GlobalLogHub {
+    filter: RwLock<FilterState>,
+    sink: Mutex<Option<EngineLogSink>>,
+    sequence: AtomicU64,
+}
+
+impl GlobalLogHub {
+    fn new(level: Verbosity) -> Self {
+        Self {
+            filter: RwLock::new(FilterState {
+                level,
+                overrides: BTreeMap::new(),
+            }),
+            sink: Mutex::new(None),
+            sequence: AtomicU64::new(1),
+        }
+    }
+
+    fn enabled(&self, meta: &Metadata<'_>) -> bool {
+        let guard = self.filter.read().unwrap_or_else(|e| e.into_inner());
+        target_enabled(
+            meta.target(),
+            meta.level(),
+            meta.is_span(),
+            guard.level,
+            &guard.overrides,
+        )
+    }
+
+    fn has_sink(&self) -> bool {
+        self.sink
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_some()
+    }
+}
+
+struct AppBridgeLayer {
+    hub: Arc<GlobalLogHub>,
+}
+
+impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for AppBridgeLayer {
+    fn enabled(&self, meta: &Metadata<'_>, _: Context<'_, S>) -> bool {
+        self.hub.enabled(meta)
+    }
+
+    fn on_new_span(
+        &self,
+        attrs: &tracing::span::Attributes<'_>,
+        id: &tracing::span::Id,
+        ctx: Context<'_, S>,
+    ) {
+        let mut fields = RedactedFields::default();
+        attrs.record(&mut fields);
+        if let Some(span) = ctx.span(id) {
+            span.extensions_mut().insert(fields);
+        }
+    }
+
+    fn on_event(&self, event: &Event<'_>, ctx: Context<'_, S>) {
+        if !self.hub.enabled(event.metadata()) {
+            return;
+        }
+        let mut event_fields = RedactedFields::default();
+        event.record(&mut event_fields);
+
+        let mut merged = Map::new();
+        if let Some(scope) = ctx.event_scope(event) {
+            for span in scope.from_root() {
+                if let Some(span_fields) = span.extensions().get::<RedactedFields>() {
+                    for (k, v) in &span_fields.values {
+                        merged.insert(k.clone(), v.clone());
+                    }
+                }
+            }
+        }
+        for (k, v) in event_fields.values {
+            merged.insert(k, v);
+        }
+
+        let message = summarize_event_message(
+            event_fields.message,
+            &merged,
+            event.metadata().name(),
+        );
+        let fields_json = if merged.is_empty() {
+            None
+        } else {
+            serde_json::to_string(&merged).ok()
+        };
+
+        let record = EngineLogRecord {
+            seq: self.hub.sequence.fetch_add(1, Ordering::Relaxed),
+            timestamp_ms: Utc::now().timestamp_millis(),
+            level: EngineLogLevel::from(event.metadata().level()),
+            source: "rust".to_owned(),
+            target: normalize_log_target(event.metadata().target()),
+            message,
+            fields_json,
+        };
+
+        let sink_guard = self.hub.sink.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(sink) = sink_guard.as_ref() {
+            sink(record);
+        }
+    }
+}
+
+static GLOBAL_HUB: OnceLock<Arc<GlobalLogHub>> = OnceLock::new();
+static GLOBAL_SUBSCRIBER: OnceLock<()> = OnceLock::new();
+
+fn global_hub() -> &'static Arc<GlobalLogHub> {
+    GLOBAL_HUB.get_or_init(|| Arc::new(GlobalLogHub::new(Verbosity::Info)))
+}
+
+/// Attaches (or hot-swaps) the app/Dart log sink and ensures the single
+/// process-wide tracing subscriber is installed.
+pub fn attach_app_log_sink(level: EngineLogLevel, sink: EngineLogSink) {
+    let hub = global_hub();
+    {
+        let mut filter = hub.filter.write().unwrap_or_else(|e| e.into_inner());
+        filter.level = Verbosity::from(level);
+    }
+    {
+        let mut guard = hub.sink.lock().unwrap_or_else(|e| e.into_inner());
+        *guard = Some(sink);
+    }
+    GLOBAL_SUBSCRIBER.get_or_init(|| {
+        let dispatch = Dispatch::new(
+            tracing_subscriber::registry().with(AppBridgeLayer {
+                hub: Arc::clone(hub),
+            }),
+        );
+        let _ = tracing::dispatcher::set_global_default(dispatch);
+    });
+    tracing::callsite::rebuild_interest_cache();
+}
+
+/// Detaches the active app/Dart log sink without removing the global subscriber.
+pub fn detach_app_log_sink() {
+    if let Some(hub) = GLOBAL_HUB.get() {
+        let mut guard = hub.sink.lock().unwrap_or_else(|e| e.into_inner());
+        *guard = None;
+    }
+}
+
+/// Returns true when an app/Dart log sink is currently attached.
+pub fn is_app_log_sink_attached() -> bool {
+    GLOBAL_HUB.get().is_some_and(|hub| hub.has_sink())
+}
+
+/// Dynamically updates the global app log level and optional per-module overrides.
+pub fn set_app_log_level(
+    level: EngineLogLevel,
+    module_overrides: Option<HashMap<String, EngineLogLevel>>,
+) {
+    let hub = global_hub();
+    {
+        let mut filter = hub.filter.write().unwrap_or_else(|e| e.into_inner());
+        filter.level = Verbosity::from(level);
+        if let Some(overrides) = module_overrides {
+            filter.overrides = overrides
+                .into_iter()
+                .map(|(k, v)| (k, Verbosity::from(v)))
+                .collect();
+        }
+    }
+    tracing::callsite::rebuild_interest_cache();
 }
 
 struct SafeLayer {
@@ -623,7 +1091,6 @@ struct SafeLayer {
     config: LogConfig,
     run_id: String,
     events: NonBlocking,
-    errors: NonBlocking,
     sequence: AtomicU64,
     failed: Arc<AtomicBool>,
     failed_reported: AtomicBool,
@@ -638,7 +1105,7 @@ impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for SafeLayer {
         id: &tracing::span::Id,
         ctx: Context<'_, S>,
     ) {
-        let mut fields = SafeFields::default();
+        let mut fields = RedactedFields::default();
         attrs.record(&mut fields);
         if let Some(span) = ctx.span(id) {
             span.extensions_mut().insert(fields);
@@ -648,28 +1115,38 @@ impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for SafeLayer {
         if !self.config.enabled(event.metadata()) {
             return;
         }
-        let mut fields = SafeFields::default();
+        let mut fields = RedactedFields::default();
         event.record(&mut fields);
         let mut spans = Vec::new();
         if let Some(scope) = ctx.event_scope(event) {
             for span in scope.from_root() {
-                if let Some(safe) = span.extensions().get::<SafeFields>() {
+                if let Some(safe) = span.extensions().get::<RedactedFields>() {
                     spans.push(Value::Object(safe.values.clone()));
                 }
             }
         }
-        let module = event
-            .metadata()
-            .target()
-            .strip_prefix("thukit::")
-            .unwrap_or("api");
-        let value = json!({"schema":1,"elapsed_us":timing::micros(self.origin.elapsed()),"version":env!("CARGO_PKG_VERSION"),"timestamp":Utc::now().to_rfc3339_opts(SecondsFormat::Millis,true),"run_id":self.run_id,"sequence":self.sequence.fetch_add(1,Ordering::Relaxed),"pid":std::process::id(),"level":event.metadata().level().as_str(),"module":module,"fields":fields.values,"redacted_fields":fields.redacted,"spans":spans});
+        let target = normalize_log_target(event.metadata().target());
+        let module = target.strip_prefix("thukit::").unwrap_or(target.as_str());
+        let message = summarize_event_message(fields.message, &fields.values, event.metadata().name());
+        let value = json!({
+            "schema": 1,
+            "elapsed_us": timing::micros(self.origin.elapsed()),
+            "version": env!("CARGO_PKG_VERSION"),
+            "timestamp": Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true),
+            "run_id": self.run_id,
+            "sequence": self.sequence.fetch_add(1, Ordering::Relaxed),
+            "pid": std::process::id(),
+            "level": event.metadata().level().as_str(),
+            "target": target,
+            "module": module,
+            "message": message,
+            "fields": fields.values,
+            "redacted_fields": fields.redacted,
+            "spans": spans
+        });
         if let Ok(mut bytes) = serde_json::to_vec(&value) {
             bytes.push(b'\n');
             let _ = self.events.clone().write_all(&bytes);
-            if *event.metadata().level() <= Level::WARN {
-                let _ = self.errors.clone().write_all(&bytes);
-            }
         }
         if self.config.console && *event.metadata().level() <= Level::INFO {
             let f = &value["fields"];
@@ -695,13 +1172,12 @@ impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for SafeLayer {
     }
 }
 
-/// Keep this guard alive until the CLI exits. Dropping flushes the queues;
-/// the App entry point intentionally retains its guard for process lifetime.
+/// Keep this guard alive until the CLI exits. Dropping flushes the queue.
 pub struct LogSession {
     pub directory: PathBuf,
     pub run_id: String,
     pub dispatch: Dispatch,
-    guards: Option<(WorkerGuard, WorkerGuard)>,
+    guard: Option<WorkerGuard>,
     failed: Arc<AtomicBool>,
     _lock: File,
 }
@@ -720,7 +1196,7 @@ impl LogSession {
         fs2::FileExt::try_lock_exclusive(&lock)?;
         prune_sessions(root, &directory, 5)?;
         let failed = Arc::new(AtomicBool::new(false));
-        let (events, eg) = NonBlockingBuilder::default()
+        let (events, guard) = NonBlockingBuilder::default()
             .buffered_lines_limit(4096)
             .lossy(true)
             .thread_name("thudo-log-events")
@@ -730,22 +1206,11 @@ impl LogSession {
                 &config,
                 failed.clone(),
             )?);
-        let (errors, rg) = NonBlockingBuilder::default()
-            .buffered_lines_limit(1024)
-            .lossy(true)
-            .thread_name("thudo-log-errors")
-            .finish(RollingWriter::new(
-                &directory,
-                "errors",
-                &config,
-                failed.clone(),
-            )?);
         let layer = SafeLayer {
             origin: Instant::now(),
             config,
             run_id: run_id.clone(),
             events,
-            errors,
             sequence: AtomicU64::new(1),
             failed: failed.clone(),
             failed_reported: AtomicBool::new(false),
@@ -755,7 +1220,7 @@ impl LogSession {
             directory,
             run_id,
             dispatch,
-            guards: Some((eg, rg)),
+            guard: Some(guard),
             failed,
             _lock: lock,
         })
@@ -764,7 +1229,7 @@ impl LogSession {
         !self.failed.load(Ordering::Relaxed)
     }
     pub fn flush(&mut self) {
-        self.guards.take();
+        self.guard.take();
     }
 }
 
@@ -800,7 +1265,19 @@ fn prune_sessions(root: &Path, current: &Path, keep: usize) -> io::Result<()> {
 
 static APP_LOGGER: OnceLock<Mutex<Option<LogSession>>> = OnceLock::new();
 pub(crate) fn init_app_logging() {
+    if is_app_log_sink_attached() {
+        return;
+    }
+    let standalone_enabled = std::env::var("THUKIT_STANDALONE_FILE_LOG")
+        .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
+        .unwrap_or(false);
+    if !standalone_enabled {
+        return;
+    }
     APP_LOGGER.get_or_init(|| {
+        if is_app_log_sink_attached() {
+            return Mutex::new(None);
+        }
         let root = std::env::var_os("THUDO_LOG_DIR")
             .or_else(|| std::env::var_os("SHUIMULI_LOG_DIR"))
             .or_else(|| std::env::var_os("THYOU_LOG_DIR"))
@@ -828,10 +1305,6 @@ pub(crate) fn init_app_logging() {
                 return Mutex::new(Some(log));
             }
         }
-        let _ = writeln!(
-            io::stderr(),
-            "[WARN][storage] backend_logger_unavailable; authentication behavior unchanged"
-        );
         Mutex::new(None)
     });
 }
@@ -849,52 +1322,91 @@ pub(crate) fn observe<T, E: fmt::Display>(
     let future = Box::pin(future);
     let operation_id = next_id();
     let span =
-        tracing::info_span!(target:"thukit::api","operation",operation,service,operation_id);
-    Box::pin(async move {
-        struct End { id:u64, start:Instant, done:bool }
-        impl Drop for End {
-            fn drop(&mut self) {
-                if !self.done {
-                    tracing::warn!(target:"thukit::api",event="operation_finished",operation_id=self.id,
-                        outcome="cancelled",duration_us=timing::micros(self.start.elapsed()),duration_ms=self.start.elapsed().as_millis() as u64);
+        tracing::info_span!(target:"thukit::api", "operation", operation, service, operation_id);
+    Box::pin(
+        async move {
+            struct End {
+                start: Instant,
+                done: bool,
+            }
+            impl Drop for End {
+                fn drop(&mut self) {
+                    if !self.done {
+                        tracing::warn!(
+                            target: "thukit::api",
+                            event = "operation_finished",
+                            outcome = "cancelled",
+                            duration_ms = self.start.elapsed().as_millis() as u64,
+                        );
+                    }
                 }
             }
-        }
-        let mut end=End { id:operation_id,start:Instant::now(),done:false };
-        tracing::info!(target:"thukit::api",event="operation_started",operation,service,operation_id);
-        let result = if timing::Collector::current().is_some() {
-            future.await
-        } else {
-            let (result, metrics) = timing::capture(future).await;
-            tracing::info!(target:"thukit::api",event="operation_timing",operation,service,operation_id,
-                request_count=metrics.requests,
-                gate_queue_us=metrics.phase_us(timing::Phase::GateQueue),
-                rate_limit_us=metrics.phase_us(timing::Phase::RateLimit),
-                headers_us=metrics.phase_us(timing::Phase::ResponseHeaders),
-                body_read_us=metrics.phase_us(timing::Phase::ResponseBody),
-                decode_us=metrics.phase_us(timing::Phase::Decode),
-                cache_read_us=metrics.phase_us(timing::Phase::CacheRead),
-                cache_write_us=metrics.phase_us(timing::Phase::CacheWrite),
-                auth_bootstrap_us=metrics.phase_us(timing::Phase::AuthBootstrap),
-                service_handoff_us=metrics.phase_us(timing::Phase::ServiceHandoff),
-                session_recovery_us=metrics.phase_us(timing::Phase::SessionRecovery),
-                decoded_text_bytes=metrics.decoded_text_bytes,binary_body_bytes=metrics.binary_body_bytes,
-                cache_hits=metrics.cache_hits,cache_misses=metrics.cache_misses);
-            result
-        };
-        end.done=true;
-        let duration_us=timing::micros(end.start.elapsed());
-        let duration_ms=duration_us/1000;
-        match &result {
-            Ok(_) => tracing::info!(target:"thukit::api",event="operation_finished",operation,service,operation_id,outcome="success",duration_us,duration_ms),
-            Err(error) => {
-                let text=error.to_string();let reason=diagnostic_reason(&text);
-                let category=crate::live_validation::error_category(&text);
-                tracing::warn!(target:"thukit::api",event="operation_finished",operation,service,operation_id,outcome="failed",reason,category,duration_us,duration_ms);
+            let mut end = End {
+                start: Instant::now(),
+                done: false,
+            };
+            tracing::debug!(target: "thukit::api", event = "operation_started");
+            let (result, metrics) = if timing::Collector::current().is_some() {
+                (future.await, None)
+            } else {
+                let (result, metrics) = timing::capture(future).await;
+                tracing::debug!(
+                    target: "thukit::api",
+                    event = "operation_timing",
+                    request_count = metrics.requests,
+                    gate_queue_us = metrics.phase_us(timing::Phase::GateQueue),
+                    rate_limit_us = metrics.phase_us(timing::Phase::RateLimit),
+                    headers_us = metrics.phase_us(timing::Phase::ResponseHeaders),
+                    body_read_us = metrics.phase_us(timing::Phase::ResponseBody),
+                    decode_us = metrics.phase_us(timing::Phase::Decode),
+                    cache_read_us = metrics.phase_us(timing::Phase::CacheRead),
+                    cache_write_us = metrics.phase_us(timing::Phase::CacheWrite),
+                    auth_bootstrap_us = metrics.phase_us(timing::Phase::AuthBootstrap),
+                    service_handoff_us = metrics.phase_us(timing::Phase::ServiceHandoff),
+                    session_recovery_us = metrics.phase_us(timing::Phase::SessionRecovery),
+                    decoded_text_bytes = metrics.decoded_text_bytes,
+                    binary_body_bytes = metrics.binary_body_bytes,
+                    cache_hits = metrics.cache_hits,
+                    cache_misses = metrics.cache_misses,
+                );
+                (result, Some(metrics))
+            };
+            end.done = true;
+            let duration_ms = end.start.elapsed().as_millis() as u64;
+            let request_count = metrics.as_ref().map_or(0, |m| m.requests);
+            let cache_hits = metrics.as_ref().map_or(0, |m| m.cache_hits);
+            let cache_misses = metrics.as_ref().map_or(0, |m| m.cache_misses);
+            match &result {
+                Ok(_) => tracing::info!(
+                    target: "thukit::api",
+                    event = "operation_finished",
+                    outcome = "success",
+                    duration_ms,
+                    request_count,
+                    cache_hits,
+                    cache_misses,
+                ),
+                Err(error) => {
+                    let text = error.to_string();
+                    let reason = diagnostic_reason(&text);
+                    let category = crate::live_validation::error_category(&text);
+                    tracing::warn!(
+                        target: "thukit::api",
+                        event = "operation_finished",
+                        outcome = "failed",
+                        reason,
+                        category,
+                        duration_ms,
+                        request_count,
+                        cache_hits,
+                        cache_misses,
+                    );
+                }
             }
+            result
         }
-        result
-    }.instrument(span))
+        .instrument(span),
+    )
 }
 
 pub(crate) fn endpoint(url: &reqwest::Url) -> &'static str {

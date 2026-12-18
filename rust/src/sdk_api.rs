@@ -11305,3 +11305,92 @@ fn context_mismatch(service: &str) -> SdkErrorDto {
         diagnostic_id: uuid::Uuid::new_v4().to_string(),
     }
 }
+
+/// Structured log severity level for the unified Rust-to-Dart logging bridge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LogLevelDto {
+    Trace,
+    Debug,
+    Info,
+    Warn,
+    Error,
+}
+
+impl From<LogLevelDto> for thukit_engine::telemetry::EngineLogLevel {
+    fn from(value: LogLevelDto) -> Self {
+        match value {
+            LogLevelDto::Trace => Self::Trace,
+            LogLevelDto::Debug => Self::Debug,
+            LogLevelDto::Info => Self::Info,
+            LogLevelDto::Warn => Self::Warn,
+            LogLevelDto::Error => Self::Error,
+        }
+    }
+}
+
+impl From<thukit_engine::telemetry::EngineLogLevel> for LogLevelDto {
+    fn from(value: thukit_engine::telemetry::EngineLogLevel) -> Self {
+        match value {
+            thukit_engine::telemetry::EngineLogLevel::Trace => Self::Trace,
+            thukit_engine::telemetry::EngineLogLevel::Debug => Self::Debug,
+            thukit_engine::telemetry::EngineLogLevel::Info => Self::Info,
+            thukit_engine::telemetry::EngineLogLevel::Warn => Self::Warn,
+            thukit_engine::telemetry::EngineLogLevel::Error => Self::Error,
+        }
+    }
+}
+
+/// One structured, redacted log record emitted by the Rust engine.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LogRecordDto {
+    pub seq: u64,
+    pub timestamp_ms: i64,
+    pub level: LogLevelDto,
+    pub source: String,
+    pub target: String,
+    pub message: String,
+    pub fields_json: Option<String>,
+}
+
+impl From<thukit_engine::telemetry::EngineLogRecord> for LogRecordDto {
+    fn from(value: thukit_engine::telemetry::EngineLogRecord) -> Self {
+        Self {
+            seq: value.seq,
+            timestamp_ms: value.timestamp_ms,
+            level: value.level.into(),
+            source: value.source,
+            target: value.target,
+            message: value.message,
+            fields_json: value.fields_json,
+        }
+    }
+}
+
+/// Attaches (or hot-swaps) the Flutter/Dart stream sink for Rust structured logs.
+#[cfg(feature = "ffi-bridge")]
+pub fn init_rust_logging(
+    level: LogLevelDto,
+    sink: crate::frb_generated::StreamSink<LogRecordDto>,
+) -> Result<(), SdkErrorDto> {
+    thukit_engine::telemetry::attach_app_log_sink(
+        level.into(),
+        Box::new(move |record| {
+            let _ = sink.add(LogRecordDto::from(record));
+        }),
+    );
+    Ok(())
+}
+
+/// Dynamically updates the Rust log level and optional per-module overrides.
+pub fn set_rust_log_level(
+    level: LogLevelDto,
+    module_overrides: Option<HashMap<String, LogLevelDto>>,
+) -> Result<(), SdkErrorDto> {
+    let overrides = module_overrides.map(|map| {
+        map.into_iter()
+            .map(|(k, v)| (k, thukit_engine::telemetry::EngineLogLevel::from(v)))
+            .collect()
+    });
+    thukit_engine::telemetry::set_app_log_level(level.into(), overrides);
+    Ok(())
+}
