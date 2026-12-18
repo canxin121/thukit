@@ -4087,6 +4087,9 @@ pub struct CampusRuntime {
     primary_password: Option<String>,
     // Explicit per-login consent only; never inferred from cookie presence.
     trust_device_requested: bool,
+    // Server-issued `finger3` returned by `saveFinger`, persisted in
+    // `ResumeAccountMetadata` and forwarded via `fingerGenPrint3`.
+    trusted_device_fingerprint3: Option<String>,
     // Standalone validation never restores, overwrites, or exports App cookies.
     persist_sessions: bool,
     // The SDK's opt-in Identity checkpoint is written once per primary
@@ -5002,7 +5005,7 @@ impl CampusRuntime {
         // to that same device.  Fixture-only runtimes retain their historical
         // in-memory fallback because they do not persist sessions.
         let fingerprint = if persist_sessions {
-            terminal_device::resolve_persistent(&cache_path)?
+            terminal_device::resolve_persistent_in_root(&persistence_root, &cache_path)?
         } else {
             resolve_fingerprint(&cache_path)
         };
@@ -5221,6 +5224,7 @@ impl CampusRuntime {
             tunet_connection_target: None,
             primary_password: None,
             trust_device_requested: false,
+            trusted_device_fingerprint3: None,
             persist_sessions,
             sdk_identity_snapshot_once: false,
             identity_snapshot_written: false,
@@ -5325,7 +5329,8 @@ impl CampusRuntime {
                 restored_session && metadata.self_service_resume_allowed;
             runtime.remember_credentials = metadata.credentials_saved;
             runtime.credentials_persisted = metadata.credentials_saved;
-            runtime.trust_device_requested = metadata.credentials_saved;
+            runtime.trust_device_requested = metadata.trust_device_requested;
+            runtime.trusted_device_fingerprint3 = metadata.trusted_device_fingerprint3.clone();
             runtime.credential_username = metadata
                 .credentials_saved
                 .then(|| metadata.username.clone());
@@ -6360,11 +6365,12 @@ impl CampusRuntime {
                 .then(|| self.self_service_account_username.clone())
                 .flatten();
             self.reset_for_login(recovery_only);
-            if recovery_only && !self.sdk_identity_snapshot_once {
-                // Preserve the independent service jars, while rebuilding the
-                // expired authentication context like THU Info's fresh login.
-                // This runs before discovery/submission, never after a POST
-                // whose result is unknown.
+            if recovery_only {
+                // Preserve the independent service jars and trusted-device
+                // cookies, while rebuilding the expired authentication context
+                // like THU Info's fresh login. This runs before
+                // discovery/submission, never after a POST whose result is
+                // unknown.
                 let config = &self.webvpn_identity_config;
                 if self
                     .identity
@@ -6482,12 +6488,16 @@ impl CampusRuntime {
                 username: username.clone(),
                 display_name: None,
             };
+            let fingerprint_v3 = self
+                .trusted_device_fingerprint3
+                .as_deref()
+                .unwrap_or("");
             let input = LoginFormInput::new(&username, PasswordInput::plaintext(&password))
                 .with_hidden_fields(bootstrap.hidden_fields())
                 .with_device_name(DEFAULT_DEVICE_NAME)
                 .with_fingerprint(&self.fingerprint)
                 .with_generated_fingerprint("")
-                .with_generated_fingerprint_v3("")
+                .with_generated_fingerprint_v3(fingerprint_v3)
                 .with_captcha("")
                 // `singleLogin` is the identity service's cross-system SSO
                 // switch. It must be sent for an ordinary login as well as for a
@@ -6876,6 +6886,16 @@ impl CampusRuntime {
             }
         };
         let target = service_second_factor_retry_target(pending.target);
+        if let Some(trusted_device) = completed.trusted_device.as_ref() {
+            self.trusted_device_status =
+                Some(trusted_device_status_name(trusted_device.status).to_owned());
+            if let Some(fp3) = trusted_device
+                .fingerprint3()
+                .filter(|value| !value.trim().is_empty())
+            {
+                self.trusted_device_fingerprint3 = Some(fp3.to_owned());
+            }
+        }
         self.service_second_factor = None;
         self.clear_service_second_factor_blocks();
         let user = self
@@ -6945,11 +6965,11 @@ impl CampusRuntime {
                     .await?;
             }
         }
-        if self.sdk_identity_snapshot_once
-            && target == ServiceSecondFactorTarget::Portal
-            && self.portal_bootstrapped
-            && !self.service_session_is_proven(ServiceId::Usereg)
-        {
+        // Every service 2FA completion may rotate identity or trusted-device
+        // cookies (e.g., after `saveFinger`), so always allow the updated
+        // checkpoint to persist. SDK mode excludes Usereg cookies at snapshot
+        // time so domain isolation is preserved without dropping 2FA updates.
+        if self.sdk_identity_snapshot_once {
             self.identity_snapshot_written = false;
         }
         self.persist_resume_state(&user)?;
@@ -16809,12 +16829,23 @@ impl CampusRuntime {
                 .trusted_device
                 .as_ref()
                 .map(|value| trusted_device_status_name(value.status).to_owned());
+            if let Some(fp3) = result
+                .trusted_device
+                .as_ref()
+                .and_then(|value| value.fingerprint3())
+                .filter(|value| !value.trim().is_empty())
+            {
+                self.trusted_device_fingerprint3 = Some(fp3.to_owned());
+            }
             // A recovery that paused for 2FA has already loaded a matching
             // stored credential, but deliberately dropped its plaintext
             // value. Preserve the prior opt-in metadata without trying to
             // save an unavailable password again.
             if !self.credentials_persisted {
                 self.persist_opt_in_credential(&user);
+            }
+            if self.sdk_identity_snapshot_once {
+                self.identity_snapshot_written = false;
             }
             self.persist_resume_state(&user)?;
             Ok::<(), String>(())
@@ -16843,7 +16874,18 @@ impl CampusRuntime {
             .trusted_device
             .as_ref()
             .map(|value| trusted_device_status_name(value.status).to_owned());
+        if let Some(fp3) = result
+            .trusted_device
+            .as_ref()
+            .and_then(|value| value.fingerprint3())
+            .filter(|value| !value.trim().is_empty())
+        {
+            self.trusted_device_fingerprint3 = Some(fp3.to_owned());
+        }
         self.persist_opt_in_credential(&user);
+        if self.sdk_identity_snapshot_once {
+            self.identity_snapshot_written = false;
+        }
         self.persist_resume_state(&user)?;
 
         // A standalone verifier owns its downstream request plan. Login must
@@ -17258,7 +17300,12 @@ impl CampusRuntime {
             let wire_password = encrypt_password(&password, &public_key)
                 .map_err(|_| self.record_error("WebVPN 门户登录加密失败，请稍后重试"))?;
             let response = self
-                .sso_submit_target_password(PORTAL_ID_APP_ID, &user.username, &wire_password)
+                .sso_submit_target_password(
+                    PORTAL_ID_APP_ID,
+                    &user.username,
+                    &wire_password,
+                    &evidence.hidden_fields,
+                )
                 .await
                 .map_err(|_| self.record_error("WebVPN 门户网络连接失败，请稍后重试"))?;
             if !response.status.is_success() && !response.status.is_redirection() {
@@ -21343,6 +21390,7 @@ impl CampusRuntime {
                     self.pending_card_password = Some(card_auth::CardPasswordBoundary::new(
                         user.clone(),
                         public_key,
+                        page_evidence.hidden_fields,
                         card_origin.clone(),
                     ));
                 }
@@ -21353,7 +21401,12 @@ impl CampusRuntime {
                 Some(password) => password,
                 None => self.load_target_credential(user, ServiceSecondFactorTarget::CampusCard)?,
             });
-            self.submit_card_target_password(user, &password, public_key)
+            self.submit_card_target_password(
+                user,
+                &password,
+                public_key,
+                &page_evidence.hidden_fields,
+            )
                 .await?
         };
         self.finish_card_handoff(user, handoff).await
@@ -23193,12 +23246,15 @@ impl CampusRuntime {
                 )
                 .map_err(|_| self.record_error("登录状态 Cookie 保存边界无效"))?;
         }
-        let cookies = self
-            .identity
-            .transport()
-            .cookie_jar()
-            .snapshot_bytes()
-            .map_err(|error| self.record_error(error))?;
+        let cookies = if self.sdk_identity_snapshot_once {
+            self.identity
+                .transport()
+                .cookie_jar()
+                .snapshot_bytes_excluding_usereg(USEREG_TARGET_PREFIX)
+        } else {
+            self.identity.transport().cookie_jar().snapshot_bytes()
+        }
+        .map_err(|error| self.record_error(error))?;
         let mut snapshot =
             crate::session_persistence::ResumeSnapshot::new(&user.username, &cookies)
                 .map_err(|error| self.record_error(error))?;
@@ -23216,6 +23272,8 @@ impl CampusRuntime {
                 self.stage_selection_explicit,
             )
             .map_err(|_| String::from("账号恢复元数据无效"))?;
+        metadata.trust_device_requested = self.trust_device_requested;
+        metadata.trusted_device_fingerprint3 = self.trusted_device_fingerprint3.clone();
         if !self.sdk_identity_snapshot_once
             && self.self_service_account_owner.as_deref() == Some(user.username.as_str())
         {
@@ -23340,8 +23398,9 @@ impl CampusRuntime {
         }
         let self_service_username = self.self_service_account_username.clone();
         let self_service_owner = self.self_service_account_owner.clone();
-        let preserve_cookies = recovery_only && !self.sdk_identity_snapshot_once;
+        let preserve_cookies = recovery_only;
         let usereg_resume_allowed = preserve_cookies
+            && !self.sdk_identity_snapshot_once
             && (self.usereg_resume_allowed || self.service_session_is_proven(ServiceId::Usereg));
         self.reset_sessions_with_cookie_policy(preserve_cookies);
         self.self_service_account_username = self_service_username;
@@ -23397,6 +23456,7 @@ impl CampusRuntime {
             self.identity.reset_pending_authentication();
         } else {
             let _ = self.identity.reset_transport(DEFAULT_USER_AGENT);
+            self.trusted_device_fingerprint3 = None;
         }
         self.restored_session = false;
         self.resolver = None;
@@ -28793,6 +28853,7 @@ impl CampusRuntime {
                                                 app_id,
                                                 &user.username,
                                                 &wire_pw,
+                                                &evidence.hidden_fields,
                                             )
                                             .await
                                         {
@@ -29120,6 +29181,7 @@ impl CampusRuntime {
                                                     app_id,
                                                     &user.username,
                                                     &wire_pw,
+                                                    &evidence.hidden_fields,
                                                 )
                                                 .await
                                             {
@@ -32910,6 +32972,7 @@ mod semester_schedule_cache_sync_tests {
             prove_test_identity(&mut first, "2023010004");
             first.credentials_persisted = true;
             first.remember_credentials = true;
+            first.trust_device_requested = true;
             let user = UserIdentity {
                 username: "2023010004".to_owned(),
                 display_name: None,
@@ -32963,6 +33026,405 @@ mod semester_schedule_cache_sync_tests {
         assert!(!runtime.has_pending_service_second_factor_for(Some(
             ServiceSecondFactorTarget::CampusCard
         )));
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn sdk_recovery_preserves_service_and_trusted_cookies_while_clearing_primary_auth() {
+        let base = std::env::temp_dir().join(format!("thukit-sdk-recovery-cookies-{}", Uuid::new_v4()));
+        let data_dir = base.join("data");
+        let cache_dir = base.join("cache");
+        let cache_file = cache_dir.join("overview.json");
+        let mut runtime = create_sdk_runtime_with_identity_persistence(
+            &cache_file,
+            data_dir,
+            cache_dir,
+        )
+        .unwrap();
+        assert!(runtime.sdk_identity_snapshot_once);
+
+        let card_url = Url::parse("https://card.tsinghua.edu.cn/").unwrap();
+        let id_url = Url::parse("https://id.tsinghua.edu.cn/").unwrap();
+        let jar = runtime.identity.transport().cookie_jar();
+        jar.add_cookie_str("CARD_SESSION=keep-service; Path=/", &card_url);
+        jar.add_cookie_str("JSESSIONID=old-primary; Path=/", &id_url);
+        runtime.trusted_device_fingerprint3 = Some("fp3-keep-on-recovery".to_owned());
+
+        // Recovery-only reset must NOT wipe the CookieJar in SDK mode.
+        runtime.reset_for_login(true);
+        let after_reset = String::from_utf8(
+            runtime.identity.transport().cookie_jar().snapshot_bytes().unwrap(),
+        )
+        .unwrap();
+        assert!(
+            after_reset.contains("CARD_SESSION") && after_reset.contains("keep-service"),
+            "recovery_only in SDK mode must preserve unrelated service cookies"
+        );
+        assert_eq!(
+            runtime.trusted_device_fingerprint3.as_deref(),
+            Some("fp3-keep-on-recovery")
+        );
+
+        // Clearing primary auth context removes expired id/oauth/gateway cookies while keeping service cookies.
+        let cfg = &runtime.webvpn_identity_config;
+        runtime
+            .identity
+            .transport()
+            .cookie_jar()
+            .clear_primary_authentication_context(
+                cfg.identity_origin(),
+                cfg.oauth_origin(),
+                cfg.webvpn_origin(),
+            )
+            .unwrap();
+        let after_clear = String::from_utf8(
+            runtime.identity.transport().cookie_jar().snapshot_bytes().unwrap(),
+        )
+        .unwrap();
+        assert!(after_clear.contains("CARD_SESSION"));
+        assert!(!after_clear.contains("old-primary"));
+
+        // Non-recovery fresh login resets the jar and clears fingerprint3.
+        runtime.reset_for_login(false);
+        let after_fresh = String::from_utf8(
+            runtime.identity.transport().cookie_jar().snapshot_bytes().unwrap(),
+        )
+        .unwrap();
+        assert!(!after_fresh.contains("CARD_SESSION"));
+        assert!(runtime.trusted_device_fingerprint3.is_none());
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[tokio::test]
+    async fn non_portal_service_second_factor_persists_updated_cookies_and_fp3_in_sdk_mode() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let base = std::env::temp_dir().join(format!("thukit-sdk-service-2fa-persist-{}", Uuid::new_v4()));
+        let data_dir = base.join("data");
+        let cache_dir = base.join("cache");
+        let cache_file = cache_dir.join("overview.json");
+
+        let id_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let id_addr = id_listener.local_addr().unwrap();
+        let card_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let card_addr = card_listener.local_addr().unwrap();
+
+        let id_server = tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = id_listener.accept().await else {
+                    break;
+                };
+                let mut buf = [0u8; 8192];
+                let n = socket.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let first_line = req.lines().next().unwrap_or_default();
+                let path = first_line.split_whitespace().nth(1).unwrap_or_default();
+                let resp = if path.starts_with("/b/doubleAuth/login") {
+                    let body = format!(
+                        r#"{{"result":"success","object":{{"flow":"VERIFIED","redirectUrl":"http://{id_addr}/do/off/ui/auth/login/redirect2Jsp"}}}}"#
+                    );
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nSet-Cookie: POST_2FA_ID=verified-cookie; Path=/\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    )
+                } else if path.starts_with("/b/doubleAuth/personal/saveFinger") {
+                    let body = r#"{"result":"success","object":{"finger3":"fp3-from-card-2fa"}}"#;
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nSet-Cookie: TRUST_DEV_COOKIE=trusted-ok; Path=/\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    )
+                } else if path.starts_with("/do/off/ui/auth/login/redirect2Jsp") {
+                    let body = format!(
+                        r#"<html><body><a href="http://{card_addr}/user/login?ticket=ST-CARD-999">go</a></body></html>"#
+                    );
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    )
+                } else {
+                    "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_owned()
+                };
+                let _ = socket.write_all(resp.as_bytes()).await;
+                let _ = socket.shutdown().await;
+            }
+        });
+
+        let card_server = tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = card_listener.accept().await else {
+                    break;
+                };
+                let mut buf = [0u8; 4096];
+                let n = socket.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let first_line = req.lines().next().unwrap_or_default();
+                let resp = if first_line.starts_with("POST ") {
+                    let body = r#"{"success":true,"resultData":{"loginuser":"2023010006"}}"#;
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    )
+                } else {
+                    let body = "<html><body>card ok</body></html>";
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nSet-Cookie: CARD_SESS=card-ok; Path=/\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    )
+                };
+                let _ = socket.write_all(resp.as_bytes()).await;
+                let _ = socket.shutdown().await;
+            }
+        });
+
+        {
+            let mut runtime = create_sdk_runtime_with_identity_persistence(
+                &cache_file,
+                data_dir.clone(),
+                cache_dir.clone(),
+            )
+            .unwrap();
+            let second_auth = SecondAuthProfile::new(
+                "/b/doubleAuth/login",
+                "type",
+                "action",
+                vec![
+                    SecondAuthMethod::Wechat,
+                    SecondAuthMethod::Sms,
+                    SecondAuthMethod::Mobile,
+                    SecondAuthMethod::Totp,
+                ],
+                SecondAuthActions::new(
+                    Some(SecondAuthAction::FindApproaches),
+                    Some(SecondAuthAction::SendCode),
+                    Some(SecondAuthAction::VerifyCode),
+                    Some(SecondAuthAction::VerifyTotpCode),
+                ),
+            );
+            let profile = IdentityLoginProfile::new(
+                PORTAL_ID_APP_ID,
+                "/do/off/ui/auth/login/form/{appId}/0",
+                LoginFormProfile::new(
+                    "/do/off/ui/auth/login/check",
+                    FormEncoding::UrlEncoded,
+                    LoginFormFields::common(),
+                ),
+                second_auth,
+            );
+            let id_client = IdentityClient::new(
+                IdentityClientConfig::new(format!("http://{id_addr}"), profile).unwrap(),
+            )
+            .unwrap();
+            let exec = IdentityExecutionClient::new(id_client, DEFAULT_USER_AGENT).unwrap();
+            runtime.identity = crate::identity_session::IdentitySessionOrchestrator::new(exec);
+            let card_config = CampusCardAdapterConfig::new(&format!("http://{card_addr}")).unwrap();
+            runtime.card_client = Some(
+                CampusCardClient::new(card_config, runtime.identity.transport().clone()).unwrap(),
+            );
+            prove_test_identity(&mut runtime, "2023010006");
+            runtime.trust_device_requested = true;
+            let user = UserIdentity {
+                username: "2023010006".to_owned(),
+                display_name: None,
+            };
+            // First commit sets `identity_snapshot_written = true`.
+            runtime
+                .identity
+                .transport()
+                .cookie_jar()
+                .add_cookie_str("INITIAL_ID=1; Path=/", &Url::parse(&format!("http://{id_addr}/")).unwrap());
+            runtime.persist_resume_state(&user).unwrap();
+            assert!(runtime.identity_snapshot_written);
+
+            // Add an isolated Usereg cookie that must NOT leak into the SDK snapshot.
+            runtime
+                .identity
+                .transport()
+                .cookie_jar()
+                .add_cookie_str(
+                    "USEREG_SECRET=do-not-persist; Path=/",
+                    &Url::parse("https://usereg.tsinghua.edu.cn/").unwrap(),
+                );
+
+            // Complete non-Portal (CampusCard) service 2FA.
+            runtime.service_second_factor = Some(PendingServiceSecondFactor {
+                target: ServiceSecondFactorTarget::CampusCard,
+                challenge: crate::protocol::SecondFactorChallenge {
+                    methods: vec![crate::protocol::SecondFactorMethod::Mobile],
+                    masked_phone: Some("138****0000".to_owned()),
+                    expires_at: None,
+                },
+            });
+            runtime
+                .complete_second_factor("mobile".to_owned(), "123456".to_owned())
+                .await
+                .expect("CampusCard service 2FA should succeed and persist cookies");
+        }
+
+        id_server.abort();
+        card_server.abort();
+
+        // Restore in a fresh SDK runtime and verify updated cookies + fingerprint3 persisted while Usereg stayed excluded.
+        let restored = create_sdk_runtime_with_identity_persistence(
+            &cache_file,
+            data_dir,
+            cache_dir,
+        )
+        .unwrap();
+        let restored_cookies = String::from_utf8(
+            restored.identity.transport().cookie_jar().snapshot_bytes().unwrap(),
+        )
+        .unwrap();
+        assert!(
+            restored_cookies.contains("POST_2FA_ID") && restored_cookies.contains("verified-cookie"),
+            "non-Portal service 2FA must persist updated identity cookies; got: {restored_cookies}"
+        );
+        assert!(
+            restored_cookies.contains("TRUST_DEV_COOKIE") && restored_cookies.contains("trusted-ok"),
+            "non-Portal service 2FA must persist trusted-device cookies; got: {restored_cookies}"
+        );
+        assert!(
+            !restored_cookies.contains("USEREG_SECRET"),
+            "SDK snapshot must continue excluding Usereg cookies"
+        );
+        assert_eq!(
+            restored.trusted_device_fingerprint3.as_deref(),
+            Some("fp3-from-card-2fa")
+        );
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn trust_device_requested_persists_independently_of_credentials_saved() {
+        let base = std::env::temp_dir().join(format!("thukit-trust-decoupled-{}", Uuid::new_v4()));
+        let data_dir = base.join("data");
+        let cache_dir = base.join("cache");
+        let cache_file = cache_dir.join("overview.json");
+        let user = UserIdentity {
+            username: "2023010007".to_owned(),
+            display_name: None,
+        };
+
+        // Case 1: credentials_saved = false, trust_device_requested = true, fingerprint3 set.
+        {
+            let mut rt = create_sdk_runtime_with_identity_persistence(
+                &cache_file,
+                data_dir.clone(),
+                cache_dir.clone(),
+            )
+            .unwrap();
+            prove_test_identity(&mut rt, &user.username);
+            rt.credentials_persisted = false;
+            rt.remember_credentials = false;
+            rt.trust_device_requested = true;
+            rt.trusted_device_fingerprint3 = Some("fp3-independent-1".to_owned());
+            rt.persist_resume_state(&user).unwrap();
+        }
+        {
+            let restored = create_sdk_runtime_with_identity_persistence(
+                &cache_file,
+                data_dir.clone(),
+                cache_dir.clone(),
+            )
+            .unwrap();
+            assert!(!restored.credentials_persisted);
+            assert!(restored.trust_device_requested);
+            assert_eq!(
+                restored.trusted_device_fingerprint3.as_deref(),
+                Some("fp3-independent-1")
+            );
+        }
+
+        // Case 2: credentials_saved = true, trust_device_requested = false.
+        {
+            let mut rt = create_sdk_runtime_with_identity_persistence(
+                &cache_file,
+                data_dir.clone(),
+                cache_dir.clone(),
+            )
+            .unwrap();
+            prove_test_identity(&mut rt, &user.username);
+            rt.credentials_persisted = true;
+            rt.remember_credentials = true;
+            rt.trust_device_requested = false;
+            rt.identity_snapshot_written = false;
+            rt.persist_resume_state(&user).unwrap();
+        }
+        {
+            let restored = create_sdk_runtime_with_identity_persistence(
+                &cache_file,
+                data_dir.clone(),
+                cache_dir.clone(),
+            )
+            .unwrap();
+            assert!(restored.credentials_persisted);
+            assert!(!restored.trust_device_requested);
+        }
+
+        // Case 3: legacy metadata JSON without `trust_device_requested` defaults to true.
+        let legacy_json = serde_json::json!({
+            "schema": 1,
+            "username": "2023010007",
+            "academic_stage": null,
+            "last_successful_login": chrono::Utc::now(),
+            "credentials_saved": false
+        });
+        let legacy: crate::session_persistence::ResumeAccountMetadata =
+            serde_json::from_value(legacy_json).expect("deserialize legacy metadata");
+        assert!(legacy.trust_device_requested);
+        assert!(legacy.trusted_device_fingerprint3.is_none());
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn device_fingerprint_migrates_from_cache_root_to_persistence_root() {
+        let base = std::env::temp_dir().join(format!("thukit-fp-migrate-{}", Uuid::new_v4()));
+        let data_dir = base.join("data");
+        let cache_dir = base.join("cache");
+        fs::create_dir_all(&cache_dir).unwrap();
+        let legacy_fp = "0123456789abcdef0123456789abcdef";
+        let legacy_path = cache_dir.join(DEVICE_FINGERPRINT_FILE);
+        fs::write(&legacy_path, legacy_fp).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&legacy_path, fs::Permissions::from_mode(0o600)).unwrap();
+        }
+
+        let cache_file = cache_dir.join("overview.json");
+        let first = create_sdk_runtime_with_identity_persistence(
+            &cache_file,
+            data_dir.clone(),
+            cache_dir.clone(),
+        )
+        .expect("first runtime should migrate fingerprint");
+        assert_eq!(first.fingerprint, legacy_fp);
+
+        let migrated_path = data_dir.join(DEVICE_FINGERPRINT_FILE);
+        assert!(
+            migrated_path.exists(),
+            ".thudo-device-fingerprint must be migrated into persistence_root"
+        );
+        assert_eq!(fs::read_to_string(&migrated_path).unwrap().trim(), legacy_fp);
+
+        // Even after wiping cache_dir, subsequent runs retain the exact migrated fingerprint from persistence_root.
+        fs::remove_dir_all(&cache_dir).unwrap();
+        let second = create_sdk_runtime_with_identity_persistence(
+            &cache_file,
+            data_dir,
+            cache_dir,
+        )
+        .expect("second runtime should reuse fingerprint from persistence_root");
+        assert_eq!(second.fingerprint, legacy_fp);
 
         let _ = fs::remove_dir_all(&base);
     }

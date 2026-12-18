@@ -9,19 +9,27 @@
 use super::*;
 use crate::identity_execution::{IdentityExecutionError, IdentityHttpResponse};
 
-/// Exact five-field target-app roam submission contract shared by Portal,
-/// CampusCard, Electricity, Reserves, Library Booking, Cloud, and eReserves.
+/// Target-app roam submission contract shared by Portal, CampusCard,
+/// Electricity, Reserves, Library Booking, Cloud, and eReserves, aligned with
+/// primary login (`singleLogin=on`, `deviceName`, `fingerGenPrint3`, and
+/// dynamic `hidden_fields` from the fetched login page).
 /// Kept private to this module so no caller outside the broker can build a raw
 /// target-roam login input or omit the runtime device fingerprint.
 fn portal_roam_login_input<'a>(
     username: &'a str,
     wire_password: &'a str,
     fingerprint: &'a str,
+    fingerprint_v3: &'a str,
+    hidden_fields: &'a [crate::identity::LoginFormHiddenField],
 ) -> LoginFormInput<'a> {
     LoginFormInput::new(username, PasswordInput::precomputed_wire(wire_password))
+        .with_hidden_fields(hidden_fields)
+        .with_device_name(DEFAULT_DEVICE_NAME)
         .with_fingerprint(fingerprint)
         .with_generated_fingerprint("")
+        .with_generated_fingerprint_v3(fingerprint_v3)
         .with_captcha("")
+        .with_single_login("on")
 }
 
 /// Continues a server-selected trusted-device `checkSingle` form on an
@@ -79,15 +87,28 @@ impl CampusRuntime {
         self.sso_continue_check_single(&page).await
     }
 
-    /// Submits a target-application password roam form using the exact
-    /// five-field wire contract (`portal_roam_login_input`) and `&self.fingerprint`.
+    /// Submits a target-application password roam form aligned with primary
+    /// login (`portal_roam_login_input`), including `&self.fingerprint`,
+    /// persisted `trusted_device_fingerprint3`, `singleLogin=on`,
+    /// `deviceName`, and any dynamic `hidden_fields` from the login page.
     pub(super) async fn sso_submit_target_password(
         &self,
         app_id: &str,
         username: &str,
         wire_password: &str,
+        hidden_fields: &[crate::identity::LoginFormHiddenField],
     ) -> Result<IdentityHttpResponse, IdentityExecutionError> {
-        let input = portal_roam_login_input(username, wire_password, &self.fingerprint);
+        let fingerprint_v3 = self
+            .trusted_device_fingerprint3
+            .as_deref()
+            .unwrap_or("");
+        let input = portal_roam_login_input(
+            username,
+            wire_password,
+            &self.fingerprint,
+            fingerprint_v3,
+            hidden_fields,
+        );
         self.identity
             .identity()
             .submit_login_for_app_id(app_id, input)
@@ -858,5 +879,142 @@ mod tests {
         assert!(ready_sessions.identity.masked_phone.is_none());
 
         let _ = fs::remove_dir_all(&temp_root);
+    }
+
+    #[test]
+    fn portal_roam_login_input_includes_single_login_device_name_fp3_and_hidden_fields() {
+        let hidden = vec![
+            crate::identity::LoginFormHiddenField::new("_csrf", "csrf-tok-123"),
+            crate::identity::LoginFormHiddenField::new("dynamic_key", "dyn-val-456"),
+        ];
+        let input = portal_roam_login_input(
+            "2023010001",
+            "04deadbeef",
+            "0123456789abcdef0123456789abcdef",
+            "persisted-fp3-value",
+            &hidden,
+        );
+        let profile = IdentityLoginProfile::new(
+            PORTAL_ID_APP_ID,
+            "/do/off/ui/auth/login/form/{appId}/0",
+            LoginFormProfile::new(
+                "/do/off/ui/auth/login/check",
+                FormEncoding::UrlEncoded,
+                LoginFormFields::common(),
+            ),
+            SecondAuthProfile::new(
+                "/b/doubleAuth/login",
+                "type",
+                "action",
+                Vec::new(),
+                SecondAuthActions::new(None, None, None, None),
+            ),
+        );
+        let client = IdentityClient::new(
+            IdentityClientConfig::new("https://id.tsinghua.edu.cn", profile)
+                .expect("identity config"),
+        )
+        .expect("identity client");
+        let form = client
+            .build_urlencoded_login_form(input)
+            .expect("urlencoded roam form");
+        let dummy_url = Url::parse(&format!("https://example.invalid/?{}", form.encoded_body()))
+            .expect("parse form query");
+        let parsed: BTreeMap<String, String> = dummy_url
+            .query_pairs()
+            .map(|(k, v)| (k.into_owned(), v.into_owned()))
+            .collect();
+
+        assert_eq!(parsed.get("singleLogin").map(String::as_str), Some("on"));
+        assert_eq!(
+            parsed.get("deviceName").map(String::as_str),
+            Some(DEFAULT_DEVICE_NAME)
+        );
+        assert_eq!(
+            parsed.get("fingerPrint").map(String::as_str),
+            Some("0123456789abcdef0123456789abcdef")
+        );
+        assert_eq!(
+            parsed.get("fingerGenPrint3").map(String::as_str),
+            Some("persisted-fp3-value")
+        );
+        assert_eq!(parsed.get("_csrf").map(String::as_str), Some("csrf-tok-123"));
+        assert_eq!(
+            parsed.get("dynamic_key").map(String::as_str),
+            Some("dyn-val-456")
+        );
+    }
+
+    #[tokio::test]
+    async fn no_redirect_client_uses_transport_user_agent_across_redirects() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let recorded: Arc<Mutex<Vec<RecordedHttpRequest>>> = Arc::new(Mutex::new(Vec::new()));
+        let rec_clone = Arc::clone(&recorded);
+        let server = tokio::spawn(async move {
+            for _ in 0..2 {
+                let Ok((mut socket, _)) = listener.accept().await else {
+                    break;
+                };
+                if let Some(req) = read_http_request(&mut socket).await {
+                    let path = req.path.clone();
+                    rec_clone.lock().unwrap().push(req);
+                    let resp = if path == "/do/off/ui/auth/login/redirect2Jsp" {
+                        format!(
+                            "HTTP/1.1 302 Found\r\nLocation: http://{addr}/do/off/ui/auth/login/form/ALL_ZHJW/0\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        )
+                    } else {
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok".to_owned()
+                    };
+                    let _ = socket.write_all(resp.as_bytes()).await;
+                    let _ = socket.shutdown().await;
+                }
+            }
+        });
+
+        let custom_ua = "Mozilla/5.0 (Test-Consistent-UA)";
+        let profile = IdentityLoginProfile::new(
+            PORTAL_ID_APP_ID,
+            "/do/off/ui/auth/login/form/{appId}/0",
+            LoginFormProfile::new(
+                "/do/off/ui/auth/login/check",
+                FormEncoding::UrlEncoded,
+                LoginFormFields::common(),
+            ),
+            SecondAuthProfile::new(
+                "/b/doubleAuth/login",
+                "type",
+                "action",
+                Vec::new(),
+                SecondAuthActions::new(None, None, None, None),
+            ),
+        );
+        let client = IdentityClient::new(
+            IdentityClientConfig::new(format!("http://{addr}"), profile).expect("identity config"),
+        )
+        .expect("identity client");
+        let exec = IdentityExecutionClient::new(client, custom_ua).expect("exec client");
+        assert_eq!(exec.transport().user_agent(), custom_ua);
+        let resp = exec
+            .fetch_redirect(&format!("http://{addr}/do/off/ui/auth/login/redirect2Jsp"))
+            .await
+            .expect("fetch redirect");
+        assert_eq!(resp.status, reqwest::StatusCode::OK);
+        server.abort();
+
+        let reqs = recorded.lock().unwrap().clone();
+        assert_eq!(reqs.len(), 2);
+        for (idx, req) in reqs.iter().enumerate() {
+            assert!(
+                req.headers_lower
+                    .contains(&format!("user-agent: {}", custom_ua.to_ascii_lowercase())),
+                "request #{idx} should carry transport UA `{custom_ua}`, got headers:\n{}",
+                req.headers_lower
+            );
+            assert!(
+                !req.headers_lower.contains("thyou/identity"),
+                "request #{idx} must not send hardcoded THYou/identity UA"
+            );
+        }
     }
 }

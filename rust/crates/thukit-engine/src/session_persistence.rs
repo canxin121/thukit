@@ -56,6 +56,10 @@ pub(crate) struct ResumeSnapshot {
     cookie_store_json: String,
 }
 
+fn default_trust_device_requested() -> bool {
+    true
+}
+
 /// Non-sensitive account context used to locate an explicitly saved private
 /// credential after the Cookie snapshot has expired.  This file is not an
 /// authentication proof: it contains no password, Cookie, ticket, CSRF token,
@@ -70,6 +74,10 @@ pub(crate) struct ResumeAccountMetadata {
     device_fingerprint: Option<String>,
     #[serde(default)]
     pub(crate) credentials_saved: bool,
+    #[serde(default = "default_trust_device_requested")]
+    pub(crate) trust_device_requested: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) trusted_device_fingerprint3: Option<String>,
     /// A manual LoginPage stage choice is a routing preference, not live
     /// service proof.  Keep its provenance so a later automatic recovery can
     /// preserve the user's explicit override instead of re-running the
@@ -93,6 +101,14 @@ impl fmt::Debug for ResumeAccountMetadata {
             .field("academic_stage", &self.academic_stage)
             .field("last_successful_login", &self.last_successful_login)
             .field("credentials_saved", &self.credentials_saved)
+            .field("trust_device_requested", &self.trust_device_requested)
+            .field(
+                "trusted_device_fingerprint3",
+                &self
+                    .trusted_device_fingerprint3
+                    .as_ref()
+                    .map(|_| "[redacted]"),
+            )
             .field("stage_selection_explicit", &self.stage_selection_explicit)
             .finish()
     }
@@ -140,6 +156,8 @@ impl ResumeAccountMetadata {
             last_successful_login: Utc::now(),
             device_fingerprint,
             credentials_saved,
+            trust_device_requested: true,
+            trusted_device_fingerprint3: None,
             stage_selection_explicit,
             self_service_username: None,
             self_service_resume_allowed: false,
@@ -165,6 +183,11 @@ impl ResumeAccountMetadata {
                 .device_fingerprint
                 .as_deref()
                 .is_none_or(is_valid_device_fingerprint)
+            && self.trusted_device_fingerprint3.as_deref().is_none_or(|value| {
+                !value.trim().is_empty()
+                    && value.len() <= 256
+                    && !value.chars().any(char::is_control)
+            })
             && (!self.stage_selection_explicit || self.academic_stage.is_some())
             && self.self_service_username.as_ref().is_none_or(|username| {
                 !username.trim().is_empty()

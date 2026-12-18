@@ -180,6 +180,10 @@ impl TrustedDeviceResult {
     pub fn is_saved(&self) -> bool {
         self.status == TrustedDeviceStatus::Saved
     }
+
+    pub fn fingerprint3(&self) -> Option<&str> {
+        self.fingerprint3.as_deref()
+    }
 }
 
 /// The result of the primary identity step.  A second-factor challenge keeps
@@ -203,6 +207,7 @@ pub struct IdentitySecondFactorChallenge {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CompletedServiceSecondFactor {
     pub(crate) response: IdentityHttpResponse,
+    pub(crate) trusted_device: Option<TrustedDeviceResult>,
 }
 
 /// Executes the currently verified identity login flow and writes its state to
@@ -1171,13 +1176,17 @@ impl IdentitySessionOrchestrator {
         }
         let redirect = string_field(object, "redirectUrl")
             .ok_or(IdentitySessionError::MissingSecondFactorRedirect)?;
-        if let Some(options) = trusted_device {
+        let trusted_device_result = if let Some(options) = trusted_device {
             // Explicit user consent applies to the first verified MFA in this
             // context, whether primary or service-specific. The shared receipt
-            // prevents repeated registrations on later target challenges.
-            self.save_trusted_device(&OwnedTrustedDeviceOptions::from(options))
+            // prevents repeated registrations once a terminal status is reached.
+            let (result, _) = self
+                .save_trusted_device(&OwnedTrustedDeviceOptions::from(options))
                 .await?;
-        }
+            Some(result)
+        } else {
+            None
+        };
         let redirect_response = self
             .identity
             .fetch_redirect(&redirect)
@@ -1201,6 +1210,7 @@ impl IdentitySessionOrchestrator {
         }
         Ok(CompletedServiceSecondFactor {
             response: followed.response,
+            trusted_device: trusted_device_result,
         })
     }
 
@@ -1708,10 +1718,17 @@ impl IdentitySessionOrchestrator {
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             if let Some(result) = slot.as_ref() {
-                return Ok((result.clone(), false));
+                if matches!(
+                    result.status,
+                    TrustedDeviceStatus::Saved | TrustedDeviceStatus::LimitReached
+                ) {
+                    return Ok((result.clone(), false));
+                }
             }
-            // Includes cancellation and unknown transport outcomes: an
-            // attempt is not repeated in the same authentication context.
+            // Record an in-flight failure placeholder so cancellation does not
+            // leave an uninitialized slot, while still allowing retries on a
+            // subsequent 2FA completion if this attempt does not reach a
+            // terminal Saved/LimitReached outcome.
             *slot = Some(TrustedDeviceResult {
                 status: TrustedDeviceStatus::RequestFailed,
                 fingerprint3: None,
@@ -2222,5 +2239,109 @@ impl From<IdentitySessionError> for crate::error::ServiceError {
         crate::error::ServiceError::Adapter {
             message: error.to_string(),
         }
+    }
+}
+
+#[cfg(test)]
+mod trusted_device_retry_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    #[tokio::test]
+    async fn save_trusted_device_retries_after_request_failed_and_short_circuits_after_saved() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let hits = Arc::new(AtomicUsize::new(0));
+        let hits_clone = Arc::clone(&hits);
+
+        let server = tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = listener.accept().await else {
+                    break;
+                };
+                let mut buf = [0u8; 4096];
+                let _ = socket.read(&mut buf).await;
+                let attempt = hits_clone.fetch_add(1, Ordering::SeqCst) + 1;
+                if attempt == 1 {
+                    // First attempt fails with HTTP 500 -> RequestFailed.
+                    let resp = "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                    let _ = socket.write_all(resp.as_bytes()).await;
+                    let _ = socket.shutdown().await;
+                } else {
+                    // Second attempt succeeds with Saved + finger3.
+                    let body = r#"{"result":"success","object":{"finger3":"fp3-saved-after-retry"}}"#;
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nSet-Cookie: TRUSTED=1; Path=/\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    let _ = socket.write_all(resp.as_bytes()).await;
+                    let _ = socket.shutdown().await;
+                }
+            }
+        });
+
+        let profile = crate::identity::IdentityLoginProfile::new(
+            "ALL_ZHJW",
+            "/do/off/ui/auth/login/form/{appId}/0",
+            crate::identity::LoginFormProfile::new(
+                "/do/off/ui/auth/login/check",
+                crate::identity::FormEncoding::UrlEncoded,
+                crate::identity::LoginFormFields::common(),
+            ),
+            crate::identity::SecondAuthProfile::new(
+                "/b/doubleAuth/login",
+                "type",
+                "action",
+                Vec::new(),
+                crate::identity::SecondAuthActions::new(None, None, None, None),
+            ),
+        );
+        let client = crate::identity_client::IdentityClient::new(
+            crate::identity_client::IdentityClientConfig::new(format!("http://{addr}"), profile)
+                .expect("config"),
+        )
+        .expect("identity client");
+        let exec = IdentityExecutionClient::new(client, "Mozilla/5.0 (Test)").expect("exec");
+        let orchestrator = IdentitySessionOrchestrator::new(exec);
+        let options = OwnedTrustedDeviceOptions {
+            fingerprint: "0123456789abcdef0123456789abcdef".to_owned(),
+            device_name: "thukit".to_owned(),
+            single_login: None,
+        };
+
+        // 1st attempt: fails with RequestFailed (HTTP 500) -> NOT latched permanently.
+        let (first, _) = orchestrator
+            .save_trusted_device(&options)
+            .await
+            .expect("first attempt returns status");
+        assert_eq!(first.status, TrustedDeviceStatus::RequestFailed);
+        assert_eq!(first.fingerprint3(), None);
+        assert_eq!(hits.load(Ordering::SeqCst), 1);
+
+        // 2nd attempt: retries and succeeds with Saved + fingerprint3.
+        let (second, cookie_proof) = orchestrator
+            .save_trusted_device(&options)
+            .await
+            .expect("second attempt succeeds");
+        assert_eq!(second.status, TrustedDeviceStatus::Saved);
+        assert_eq!(second.fingerprint3(), Some("fp3-saved-after-retry"));
+        assert!(cookie_proof);
+        assert_eq!(hits.load(Ordering::SeqCst), 2);
+
+        // 3rd attempt: short-circuits on terminal Saved without hitting server again.
+        let (third, third_cookie_proof) = orchestrator
+            .save_trusted_device(&options)
+            .await
+            .expect("third attempt short-circuits");
+        assert_eq!(third.status, TrustedDeviceStatus::Saved);
+        assert_eq!(third.fingerprint3(), Some("fp3-saved-after-retry"));
+        assert!(!third_cookie_proof);
+        assert_eq!(hits.load(Ordering::SeqCst), 2);
+
+        server.abort();
     }
 }

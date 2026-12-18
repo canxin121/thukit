@@ -763,7 +763,7 @@ impl IdentityExecutionClient {
             .redirect(Policy::none())
             .retry(reqwest::retry::never())
             .timeout(self.transport.timeout())
-            .user_agent("THYou/identity")
+            .user_agent(self.transport.user_agent())
             .http1_only()
             .pool_max_idle_per_host(0)
             .build()

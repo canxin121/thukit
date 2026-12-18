@@ -134,6 +134,41 @@ impl CampusCookieStore {
         Ok(output)
     }
 
+    pub(crate) fn snapshot_bytes_excluding_usereg(
+        &self,
+        usereg_target_prefix: &str,
+    ) -> Result<Vec<u8>, String> {
+        let raw = self.snapshot_bytes()?;
+        let mut store = cookie_store::serde::json::load(BufReader::new(Cursor::new(raw)))
+            .map_err(|_| String::from("cookie store snapshot is invalid"))?;
+        let keys = store
+            .iter_any()
+            .filter(|cookie| {
+                let domain_matches_usereg = cookie
+                    .domain
+                    .as_cow()
+                    .is_some_and(|d| d.eq_ignore_ascii_case("usereg.tsinghua.edu.cn") || d.to_ascii_lowercase().ends_with(".usereg.tsinghua.edu.cn"));
+                let path_matches_usereg = !usereg_target_prefix.is_empty()
+                    && cookie.path.as_ref().starts_with(usereg_target_prefix);
+                domain_matches_usereg || path_matches_usereg
+            })
+            .filter_map(|cookie| {
+                Some((
+                    cookie.domain.as_cow()?.into_owned(),
+                    cookie.path.as_ref().to_owned(),
+                    cookie.name().to_owned(),
+                ))
+            })
+            .collect::<Vec<_>>();
+        for (domain, path, name) in keys {
+            store.remove(&domain, &path, &name);
+        }
+        let mut output = Vec::new();
+        cookie_store::serde::json::save_incl_expired_and_nonpersistent(&store, &mut output)
+            .map_err(|_| String::from("cookie store serialization failed"))?;
+        Ok(output)
+    }
+
     pub(crate) fn with_cookie_store<F, R>(&self, f: F) -> Result<R, String>
     where
         F: FnOnce(&cookie_store::CookieStore) -> R,
@@ -316,6 +351,7 @@ pub struct CampusHttpTransport {
     cookie_snapshot_writer: Arc<RwLock<Option<CookieSnapshotWriter>>>,
     replay_counter: Arc<AtomicU64>,
     timeout: Duration,
+    user_agent: String,
 }
 
 impl Clone for CampusHttpTransport {
@@ -326,6 +362,7 @@ impl Clone for CampusHttpTransport {
             cookie_snapshot_writer: Arc::clone(&self.cookie_snapshot_writer),
             replay_counter: Arc::clone(&self.replay_counter),
             timeout: self.timeout,
+            user_agent: self.user_agent.clone(),
         }
     }
 }
@@ -371,7 +408,12 @@ impl CampusHttpTransport {
             cookie_snapshot_writer: Arc::new(RwLock::new(None)),
             replay_counter: Arc::new(AtomicU64::new(0)),
             timeout,
+            user_agent: user_agent.to_owned(),
         })
+    }
+
+    pub fn user_agent(&self) -> &str {
+        &self.user_agent
     }
 
     pub(crate) fn replay_fence(&self) -> ReplayFence {

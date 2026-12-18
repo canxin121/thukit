@@ -480,6 +480,7 @@ impl CampusRuntime {
                     .unwrap_or_default(),
                 &user.username,
                 &wire,
+                &evidence.hidden_fields,
             )
             .await
             .map_err(|_| {

@@ -23,12 +23,60 @@ pub(super) fn resolve_persistent(cache: &Path) -> Result<String, String> {
         .map_err(|_| "terminal_device_metadata_unavailable".to_owned())
 }
 
+/// Resolves the device marker under `persistence_root` (`data_root`), migrating
+/// any valid existing marker from `legacy_cache_path`'s parent directory once
+/// so existing installations retain their exact device fingerprint without
+/// triggering a new 2FA challenge.
+pub(super) fn resolve_persistent_in_root(
+    persistence_root: &Path,
+    legacy_cache_path: &Path,
+) -> Result<String, String> {
+    resolve_in_root_with_migration(persistence_root, legacy_cache_path)
+        .map_err(|_| "terminal_device_metadata_unavailable".to_owned())
+}
+
 fn resolve_inner(cache: &Path) -> io::Result<String> {
     resolve_inner_with_policy(cache, false)
 }
 
 fn resolve_inner_with_legacy_permission_migration(cache: &Path) -> io::Result<String> {
     resolve_inner_with_policy(cache, true)
+}
+
+fn resolve_in_root_with_migration(
+    persistence_root: &Path,
+    legacy_cache_path: &Path,
+) -> io::Result<String> {
+    if !persistence_root.is_absolute() {
+        return Err(io::Error::other("absolute_device_path_required"));
+    }
+    crate::telemetry::private_dir(persistence_root)?;
+    let target_path = persistence_root.join(super::DEVICE_FINGERPRINT_FILE);
+    if !target_path.exists() {
+        if let Some(legacy_parent) = legacy_cache_path.parent() {
+            if legacy_parent != persistence_root {
+                let legacy_path = legacy_parent.join(super::DEVICE_FINGERPRINT_FILE);
+                if legacy_path.exists() {
+                    if let Ok(migrated) = read_validated_device_file(&legacy_path, true) {
+                        match crate::telemetry::new_private_file(&target_path) {
+                            Ok(mut file) => {
+                                file.write_all(migrated.as_bytes())?;
+                                file.sync_all()?;
+                                tracing::info!(
+                                    target: "thukit::storage",
+                                    event = "device_fingerprint_migrated_to_persistence_root"
+                                );
+                                return Ok(migrated);
+                            }
+                            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                            Err(error) => return Err(error),
+                        }
+                    }
+                }
+            }
+        }
+    }
+    resolve_in_dir(persistence_root, true)
 }
 
 fn resolve_inner_with_policy(cache: &Path, migrate_legacy_permissions: bool) -> io::Result<String> {
@@ -38,6 +86,10 @@ fn resolve_inner_with_policy(cache: &Path, migrate_legacy_permissions: bool) -> 
     let parent = cache
         .parent()
         .ok_or_else(|| io::Error::other("device_parent_missing"))?;
+    resolve_in_dir(parent, migrate_legacy_permissions)
+}
+
+fn resolve_in_dir(parent: &Path, migrate_legacy_permissions: bool) -> io::Result<String> {
     crate::telemetry::private_dir(parent)?;
     let path = parent.join(super::DEVICE_FINGERPRINT_FILE);
     match crate::telemetry::new_private_file(&path) {
@@ -48,71 +100,78 @@ fn resolve_inner_with_policy(cache: &Path, migrate_legacy_permissions: bool) -> 
             Ok(fingerprint)
         }
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-            let before = fs::symlink_metadata(&path)?;
-            if !before.is_file() || before.file_type().is_symlink() || before.len() > 128 {
-                return Err(io::Error::other("unsafe_device_file"));
-            }
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::{MetadataExt, PermissionsExt};
-                if before.nlink() != 1 {
-                    return Err(io::Error::other("unsafe_device_permissions"));
-                }
-
-                let mode = before.permissions().mode() & 0o777;
-                if mode & 0o077 != 0 {
-                    // `resolve_fingerprint` in pre-vault THYou releases used
-                    // `fs::write`, so a normal macOS umask left this exact
-                    // marker at 0644.  Do not accept arbitrary broad modes:
-                    // only the one legacy mode is eligible for in-place
-                    // tightening, and only after the file is validated below.
-                    if !migrate_legacy_permissions || mode != 0o644 {
-                        return Err(io::Error::other("unsafe_device_permissions"));
-                    }
-                    let legacy = fs::File::open(&path)?;
-                    let opened = legacy.metadata()?;
-                    if before.dev() != opened.dev() || before.ino() != opened.ino() {
-                        return Err(io::Error::other("device_file_changed"));
-                    }
-                    let mut value = String::new();
-                    legacy.take(128).read_to_string(&mut value)?;
-                    if !super::is_device_fingerprint(value.trim()) {
-                        return Err(io::Error::other("invalid_device_identity"));
-                    }
-                    fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
-                    let migrated = fs::symlink_metadata(&path)?;
-                    if migrated.file_type().is_symlink()
-                        || !migrated.is_file()
-                        || migrated.nlink() != 1
-                        || migrated.permissions().mode() & 0o777 != 0o600
-                        || migrated.dev() != before.dev()
-                        || migrated.ino() != before.ino()
-                    {
-                        return Err(io::Error::other("device_file_changed"));
-                    }
-                    tracing::info!(
-                        target: "thukit::storage",
-                        event = "legacy_device_marker_permissions_migrated"
-                    );
-                }
-            }
-            let file = fs::File::open(&path)?;
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::MetadataExt;
-                let opened = file.metadata()?;
-                if before.dev() != opened.dev() || before.ino() != opened.ino() {
-                    return Err(io::Error::other("device_file_changed"));
-                }
-            }
-            let mut value = String::new();
-            file.take(128).read_to_string(&mut value)?;
-            let value = value.trim();
-            if value.len() != 32 || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-                return Err(io::Error::other("invalid_device_identity"));
-            }
-            Ok(value.to_owned())
+            read_validated_device_file(&path, migrate_legacy_permissions)
         }
         Err(error) => Err(error),
     }
+}
+
+fn read_validated_device_file(
+    path: &Path,
+    migrate_legacy_permissions: bool,
+) -> io::Result<String> {
+    let before = fs::symlink_metadata(path)?;
+    if !before.is_file() || before.file_type().is_symlink() || before.len() > 128 {
+        return Err(io::Error::other("unsafe_device_file"));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        if before.nlink() != 1 {
+            return Err(io::Error::other("unsafe_device_permissions"));
+        }
+
+        let mode = before.permissions().mode() & 0o777;
+        if mode & 0o077 != 0 {
+            // `resolve_fingerprint` in pre-vault THYou releases used
+            // `fs::write`, so a normal macOS umask left this exact
+            // marker at 0644.  Do not accept arbitrary broad modes:
+            // only the one legacy mode is eligible for in-place
+            // tightening, and only after the file is validated below.
+            if !migrate_legacy_permissions || mode != 0o644 {
+                return Err(io::Error::other("unsafe_device_permissions"));
+            }
+            let legacy = fs::File::open(path)?;
+            let opened = legacy.metadata()?;
+            if before.dev() != opened.dev() || before.ino() != opened.ino() {
+                return Err(io::Error::other("device_file_changed"));
+            }
+            let mut value = String::new();
+            legacy.take(128).read_to_string(&mut value)?;
+            if !super::is_device_fingerprint(value.trim()) {
+                return Err(io::Error::other("invalid_device_identity"));
+            }
+            fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+            let migrated = fs::symlink_metadata(path)?;
+            if migrated.file_type().is_symlink()
+                || !migrated.is_file()
+                || migrated.nlink() != 1
+                || migrated.permissions().mode() & 0o777 != 0o600
+                || migrated.dev() != before.dev()
+                || migrated.ino() != before.ino()
+            {
+                return Err(io::Error::other("device_file_changed"));
+            }
+            tracing::info!(
+                target: "thukit::storage",
+                event = "legacy_device_marker_permissions_migrated"
+            );
+        }
+    }
+    let file = fs::File::open(path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let opened = file.metadata()?;
+        if before.dev() != opened.dev() || before.ino() != opened.ino() {
+            return Err(io::Error::other("device_file_changed"));
+        }
+    }
+    let mut value = String::new();
+    file.take(128).read_to_string(&mut value)?;
+    let value = value.trim();
+    if value.len() != 32 || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(io::Error::other("invalid_device_identity"));
+    }
+    Ok(value.to_owned())
 }

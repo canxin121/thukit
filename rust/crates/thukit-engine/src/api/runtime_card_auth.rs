@@ -6,14 +6,21 @@ use zeroize::Zeroizing;
 pub(super) struct CardPasswordBoundary {
     user: UserIdentity,
     public_key: String,
+    hidden_fields: Vec<crate::identity::LoginFormHiddenField>,
     card_origin: Url,
     created_at: std::time::Instant,
 }
 impl CardPasswordBoundary {
-    pub(super) fn new(user: UserIdentity, public_key: String, card_origin: Url) -> Self {
+    pub(super) fn new(
+        user: UserIdentity,
+        public_key: String,
+        hidden_fields: Vec<crate::identity::LoginFormHiddenField>,
+        card_origin: Url,
+    ) -> Self {
         Self {
             user,
             public_key,
+            hidden_fields,
             card_origin,
             created_at: std::time::Instant::now(),
         }
@@ -88,7 +95,12 @@ impl CampusRuntime {
             return self.fail("campus_card_password_boundary_invalid");
         }
         let handoff = self
-            .submit_card_target_password(&boundary.user, &password, boundary.public_key)
+            .submit_card_target_password(
+                &boundary.user,
+                &password,
+                boundary.public_key,
+                &boundary.hidden_fields,
+            )
             .await?;
         self.finish_card_handoff(&boundary.user, handoff).await?;
         self.last_error = None;
@@ -100,6 +112,7 @@ impl CampusRuntime {
         user: &UserIdentity,
         password: &str,
         public_key: String,
+        hidden_fields: &[crate::identity::LoginFormHiddenField],
     ) -> Result<Url, String> {
         self.require_new_identity_handoff()?;
         let identity_client = self.identity.identity().client().clone();
@@ -108,14 +121,12 @@ impl CampusRuntime {
             Zeroizing::new(encrypt_password(&password, &public_key).map_err(|error| {
                 self.record_card_session_error(format!("campus card identity crypto: {error}"))
             })?);
-        // Card uses the same five-field service-roam contract as the
-        // portal reference. Primary-login/device-registration options
-        // must not leak into a separate target-app credential request.
         let response = self
             .sso_submit_target_password(
                 CAMPUS_CARD_SSO_TARGET.split('/').next().unwrap_or_default(),
                 &user.username,
                 &wire_password,
+                hidden_fields,
             )
             .await
             .map_err(|error| {

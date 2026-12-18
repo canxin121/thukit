@@ -236,6 +236,7 @@ pub struct LoginPageEvidence {
     pub failure: Option<LoginFailureEvidence>,
     pub has_login_form: bool,
     pub second_factor_marker: Option<String>,
+    pub hidden_fields: Vec<LoginFormHiddenField>,
 }
 
 impl LoginPageEvidence {
@@ -1591,6 +1592,7 @@ impl IdentityClient {
             &self.config.second_factor_field_names,
             &self.config.second_factor_text_markers,
         );
+        let hidden_fields = crate::webvpn_identity::extract_login_form_hidden_fields(html);
 
         LoginPageEvidence {
             sm2_public_key,
@@ -1600,6 +1602,7 @@ impl IdentityClient {
             failure,
             has_login_form,
             second_factor_marker,
+            hidden_fields,
         }
     }
 

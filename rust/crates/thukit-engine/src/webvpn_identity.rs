@@ -750,6 +750,26 @@ fn find_app_id_input(html: &str) -> Option<String> {
     })
 }
 
+pub(crate) fn extract_login_form_hidden_fields(html: &str) -> Vec<LoginFormHiddenField> {
+    for form in open_tags(html, "form") {
+        let Some(action) = attribute(&form.attributes, "action") else {
+            continue;
+        };
+        if !form
+            .attributes
+            .iter()
+            .find(|(name, _)| name == "method")
+            .is_some_and(|(_, value)| value.eq_ignore_ascii_case("post"))
+        {
+            continue;
+        }
+        if action.contains(IDENTITY_SUBMIT_PATH) || action.contains(IDENTITY_SINGLE_SUBMIT_PATH) {
+            return hidden_fields_for_form(html, &form);
+        }
+    }
+    Vec::new()
+}
+
 fn hidden_fields_for_form(html: &str, form: &OpenTag) -> Vec<LoginFormHiddenField> {
     let rest = &html[form.open_end..];
     let Some(end) = find_ascii_case_insensitive(rest, "</form") else {

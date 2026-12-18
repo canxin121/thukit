@@ -1058,6 +1058,7 @@ impl CampusRuntime {
                 payload.split('/').next().unwrap_or_default(),
                 &user.username,
                 &wire_password,
+                &evidence.hidden_fields,
             )
             .await
             .map_err(|_| self.record_business_failure(service, stage, "identity_network"))?;
