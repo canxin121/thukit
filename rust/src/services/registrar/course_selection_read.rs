@@ -465,7 +465,32 @@ impl CourseSelectionAdapter {
         }
 
         let html = self.get_html(endpoint).await?;
-        parse_selected_courses_html(&html, self.stage).map_err(Self::map_parse_error)
+        match parse_selected_courses_html(&html, self.stage) {
+            Ok(records) => Ok(records),
+            Err(CourseSelectionParseError::MissingTable)
+                if self.stage == CourseSelectionStage::Graduate =>
+            {
+                // Graduate Struts deployments may require an explicit `m=` action
+                // (`kbSearch` or `xkqkSearch`) when the bare endpoint returns a
+                // frameset or landing wrapper without a course table.
+                for fallback_method in ["kbSearch", "xkqkSearch"] {
+                    let mut fallback_url = self.resolve(self.stage.selected_courses_path())?;
+                    fallback_url
+                        .query_pairs_mut()
+                        .append_pair("m", fallback_method)
+                        .append_pair("p_xnxq", term);
+                    if let Ok(fallback_html) = self.get_html(fallback_url).await {
+                        if let Ok(records) =
+                            parse_selected_courses_html(&fallback_html, self.stage)
+                        {
+                            return Ok(records);
+                        }
+                    }
+                }
+                Err(Self::map_parse_error(CourseSelectionParseError::MissingTable))
+            }
+            Err(err) => Err(Self::map_parse_error(err)),
+        }
     }
 
     /// Fetches the undergraduate wish / priority list (`zySearch`) for `term`.
@@ -644,9 +669,9 @@ fn parse_selected_or_wish_html(
     }
     let (headers, rows) = find_course_table(body)?;
 
-    let col_code = find_column(&headers, &["课程号", "课号"]);
+    let col_code = find_column(&headers, &["课程号", "课号", "课程编号", "课程代码"]);
     let col_seq = find_column(&headers, &["课序号", "序号"]);
-    let col_name = find_column(&headers, &["课程名", "课程名称"]);
+    let col_name = find_column(&headers, &["课程名", "课程名称", "课名", "课程"]);
     let col_credits = find_column(&headers, &["学分"]);
     let col_teacher = find_column(&headers, &["主讲教师", "任课教师", "教师"]);
     let col_schedule = find_column(&headers, &["上课时间", "时间地点", "上课时间及地点"]);
@@ -703,9 +728,9 @@ pub fn parse_course_catalog_html(
     }
     let (headers, rows) = find_course_table(body)?;
 
-    let col_code = find_column(&headers, &["课程号", "课号"]);
+    let col_code = find_column(&headers, &["课程号", "课号", "课程编号", "课程代码"]);
     let col_seq = find_column(&headers, &["课序号", "序号"]);
-    let col_name = find_column(&headers, &["课程名", "课程名称"]);
+    let col_name = find_column(&headers, &["课程名", "课程名称", "课名", "课程"]);
     let col_credits = find_column(&headers, &["学分"]);
     let col_dept = find_column(&headers, &["开课系", "开课单位", "开课院系"]);
     let col_teacher = find_column(&headers, &["主讲教师", "任课教师", "教师"]);
@@ -786,16 +811,35 @@ fn collect_tables_recursive(
 }
 
 fn direct_table_rows(table: &RawElement) -> Result<Vec<RawElement>, ScanError> {
+    // Legacy Tsinghua Struts tables frequently mix `<thead>` with direct `<tr>`
+    // children (omitting `<tbody>`). Because `direct_children(table.inner(), "tr")`
+    // also traverses inside `<thead>`/`<tbody>`, only fall back to scanning
+    // direct `<tr>` when `<tbody>` is absent, and strip already-collected
+    // `<thead>`/`<tfoot>` sections first so rows are never duplicated.
     let mut rows = Vec::new();
-    for section in ["thead", "tbody", "tfoot"] {
-        for part in campus_html::direct_children(table.inner(), section)? {
+    let theads = campus_html::direct_children(table.inner(), "thead")?;
+    let tbodies = campus_html::direct_children(table.inner(), "tbody")?;
+    let tfoots = campus_html::direct_children(table.inner(), "tfoot")?;
+    for part in &theads {
+        rows.extend(campus_html::direct_children(part.inner(), "tr")?);
+    }
+    if !tbodies.is_empty() {
+        for part in &tbodies {
             rows.extend(campus_html::direct_children(part.inner(), "tr")?);
         }
+    } else if theads.is_empty() && tfoots.is_empty() {
+        rows.extend(campus_html::direct_children(table.inner(), "tr")?);
+    } else {
+        let mut remainder = table.inner().to_owned();
+        for part in theads.iter().chain(tfoots.iter()) {
+            remainder = remainder.replacen(part.inner(), "", 1);
+        }
+        rows.extend(campus_html::direct_children(&remainder, "tr")?);
     }
-    if !rows.is_empty() {
-        return Ok(rows);
+    for part in &tfoots {
+        rows.extend(campus_html::direct_children(part.inner(), "tr")?);
     }
-    campus_html::direct_children(table.inner(), "tr")
+    Ok(rows)
 }
 
 fn is_course_header_row(cells: &[RawElement]) -> Option<Vec<String>> {
@@ -812,11 +856,19 @@ fn is_course_header_row(cells: &[RawElement]) -> Option<Vec<String>> {
         .iter()
         .map(|c| c.text().split_whitespace().collect::<String>())
         .collect();
-    let code_idx = labels
-        .iter()
-        .position(|l| l.chars().count() <= 32 && (l.contains("课程号") || l.contains("课号")))?;
+    let code_idx = labels.iter().position(|l| {
+        l.chars().count() <= 32
+            && (l.contains("课程号")
+                || l.contains("课号")
+                || l.contains("课程编号")
+                || l.contains("课程代码"))
+    })?;
     let name_idx = labels.iter().position(|l| {
-        l.chars().count() <= 32 && (l.contains("课程名") || l.contains("课程名称") || l == "课名")
+        l.chars().count() <= 32
+            && (l.contains("课程名")
+                || l.contains("课程名称")
+                || l == "课名"
+                || l == "课程")
     })?;
     if code_idx == name_idx {
         return None;
@@ -843,6 +895,19 @@ fn is_empty_course_selection_page(body: &str) -> bool {
         "不在选课时间",
         "选课未开放",
         "未开放选课",
+        "没有已选课程",
+        "尚未选课",
+        "未选课",
+        "暂无课程",
+        "没有选课",
+        "0门课程",
+        "共0门",
+        "共 0 门",
+        "本学期无选课",
+        "当前学期无选课",
+        "查无数据",
+        "无记录",
+        "暂无已选课程",
     ];
     EMPTY_MARKERS.iter().any(|marker| body.contains(marker))
 }
@@ -918,10 +983,18 @@ fn find_course_table(
 
 fn extract_row_cells(row: &RawElement) -> Result<Vec<RawElement>, ScanError> {
     let ths = campus_html::direct_children(row.inner(), "th")?;
-    if !ths.is_empty() {
+    let tds = campus_html::direct_children(row.inner(), "td")?;
+    if !ths.is_empty() && tds.is_empty() {
         return Ok(ths);
     }
-    campus_html::direct_children(row.inner(), "td")
+    if ths.is_empty() {
+        return Ok(tds);
+    }
+    if ths.len() >= tds.len() {
+        Ok(ths)
+    } else {
+        Ok(tds)
+    }
 }
 
 fn find_column(headers: &[String], candidates: &[&str]) -> Option<usize> {
@@ -1367,5 +1440,39 @@ mod tests {
             parse_selected_courses_html(empty_next_term, CourseSelectionStage::Graduate)
                 .expect("empty next-term graduate table should parse as empty");
         assert!(empty_records.is_empty());
+    }
+
+    #[test]
+    fn parses_graduate_table_with_thead_and_direct_tr_rows_without_tbody() {
+        let html = r#"
+            <html><body>
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>课程编号</th><th>课序号</th><th>课程名称</th><th>学分</th><th>主讲教师</th><th>选课状态</th>
+                    </tr>
+                </thead>
+                <tr>
+                    <td>80240483</td><td>0</td><td>高等计算机网络</td><td>3.0</td><td>李教授</td><td>已选</td>
+                </tr>
+            </table>
+            </body></html>
+        "#;
+        let selected =
+            parse_selected_courses_html(html, CourseSelectionStage::Graduate)
+                .expect("should parse thead + direct tr rows");
+        assert_eq!(selected.len(), 1);
+        assert_eq!(selected[0].course_code, "80240483");
+        assert_eq!(selected[0].course_name, "高等计算机网络");
+        assert_eq!(selected[0].credits, Some(3.0));
+    }
+
+    #[test]
+    fn treats_graduate_empty_selection_notice_as_empty_list() {
+        let html = "<html><body><div>您本学期尚未选课（共0门课程）</div></body></html>";
+        let selected =
+            parse_selected_courses_html(html, CourseSelectionStage::Graduate)
+                .expect("empty selection notice should return empty Vec");
+        assert!(selected.is_empty());
     }
 }

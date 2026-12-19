@@ -1244,7 +1244,154 @@ fn parse_transactions_result(
         });
     }
 
+    normalize_transaction_signs(&mut transactions);
+
     Ok(CampusCardTransactionReport { transactions })
+}
+
+fn is_credit_transaction_text(text: &str) -> bool {
+    const CREDIT_KEYWORDS: &[&str] = &[
+        "充值",
+        "圈存",
+        "补助",
+        "补贴",
+        "退款",
+        "退费",
+        "冲正",
+        "领款",
+        "转入",
+        "奖学金",
+        "助学金",
+        "发放",
+        "存入",
+        "返还",
+        "入账",
+    ];
+    CREDIT_KEYWORDS.iter().any(|kw| text.contains(kw))
+}
+
+fn is_debit_transaction_text(text: &str) -> bool {
+    let upper = text.to_ascii_uppercase();
+    if upper.contains("POS") {
+        return true;
+    }
+    const DEBIT_KEYWORDS: &[&str] = &[
+        "消费",
+        "实体卡",
+        "水控",
+        "饮水",
+        "餐饮",
+        "食堂",
+        "小吃",
+        "冷饮",
+        "超市",
+        "购物",
+        "洗浴",
+        "淋浴",
+        "洗衣",
+        "扣款",
+        "支出",
+        "缴费",
+        "电费",
+        "网费",
+        "打印",
+        "复印",
+        "图书",
+        "罚款",
+        "班车",
+        "医院",
+        "挂号",
+        "药房",
+        "美发",
+        "理发",
+        "体育",
+        "场馆",
+        "自营",
+        "风味",
+        "南粉北面",
+        "刷卡",
+        "扫码付",
+        "付款",
+        "支付",
+    ];
+    DEBIT_KEYWORDS.iter().any(|kw| text.contains(kw))
+}
+
+/// Normalizes transaction amount signs so debits/consumptions are negative and
+/// credits/recharges/subsidies/refunds are positive.
+///
+/// Tsinghua's campus card ledger frequently returns positive `txamt` values
+/// even for consumption rows. When consecutive rows have monotonic timestamps
+/// and matching post-balance deltas (`|bal_after - bal_before| == |txamt|`),
+/// the actual balance progression is used as ground truth; otherwise keyword
+/// heuristics classify unsigned positive amounts while preserving already
+/// negative amounts.
+fn normalize_transaction_signs(transactions: &mut [CampusCardTransaction]) {
+    if transactions.is_empty() {
+        return;
+    }
+    let n = transactions.len();
+    let mut determined = vec![false; n];
+
+    // Already negative amounts are unambiguously debits.
+    for (idx, tx) in transactions.iter().enumerate() {
+        if tx.amount_cents < 0 {
+            determined[idx] = true;
+        }
+    }
+
+    // Pass 1: Use balance progression between adjacent rows in chronological order.
+    // Determine whether the report is newest-first (standard) or oldest-first.
+    let newest_first = if n >= 2 {
+        transactions.first().unwrap().occurred_at >= transactions.last().unwrap().occurred_at
+    } else {
+        true
+    };
+
+    if n >= 2 {
+        for i in 0..n {
+            if determined[i] || transactions[i].amount_cents == 0 {
+                continue;
+            }
+            let abs_amt = transactions[i].amount_cents.abs();
+            let prev_idx = if newest_first {
+                if i + 1 < n { Some(i + 1) } else { None }
+            } else if i > 0 {
+                Some(i - 1)
+            } else {
+                None
+            };
+            if let Some(prev) = prev_idx {
+                let delta = transactions[i].post_balance_cents - transactions[prev].post_balance_cents;
+                if delta != 0 && (delta.abs() - abs_amt).abs() <= 1 {
+                    transactions[i].amount_cents = if delta < 0 { -abs_amt } else { abs_amt };
+                    determined[i] = true;
+                }
+            }
+        }
+    }
+
+    // Pass 2: Keyword classification for remaining positive amounts (e.g. oldest
+    // boundary row or single-row reports).
+    for i in 0..n {
+        if determined[i] || transactions[i].amount_cents <= 0 {
+            continue;
+        }
+        let combined = format!(
+            "{} {} {} {}",
+            transactions[i].summary,
+            transactions[i].transaction_name,
+            transactions[i].merchant_name.as_deref().unwrap_or(""),
+            transactions[i].merchant_address
+        );
+        if is_credit_transaction_text(&combined) {
+            continue;
+        }
+        if is_debit_transaction_text(&combined) {
+            transactions[i].amount_cents = -transactions[i].amount_cents.abs();
+            determined[i] = true;
+        }
+    }
 }
 
 fn parse_transaction_date(
@@ -1588,5 +1735,78 @@ mod campus_card_read_regression_tests {
 
         let zero_total = r#"{"success":true,"resultData":{"total":0}}"#;
         assert!(parse_card_transactions_response(zero_total).unwrap().is_empty());
+    }
+
+    #[test]
+    fn normalizes_positive_txamt_debits_using_balance_delta_and_keywords() {
+        let payload = r#"{
+            "success": true,
+            "resultData": {
+                "rows": [
+                    {
+                        "id": "tx-4",
+                        "summary": "水控POS消费流水",
+                        "txname": "实体卡",
+                        "txdate": "2026-12-18 12:30:00",
+                        "balance": 19473,
+                        "txamt": 2,
+                        "meraddr": "南区24号楼_饮水_自营",
+                        "mername": "南区24号楼_饮水_自营"
+                    },
+                    {
+                        "id": "tx-3",
+                        "summary": "实体卡",
+                        "txname": "POS消费",
+                        "txdate": "2026-12-18 12:10:00",
+                        "balance": 19475,
+                        "txamt": 550,
+                        "meraddr": "丁香园_10号风味小吃",
+                        "mername": "丁香园_10号风味小吃"
+                    },
+                    {
+                        "id": "tx-2",
+                        "summary": "实体卡",
+                        "txname": "POS消费",
+                        "txdate": "2026-12-18 12:05:00",
+                        "balance": 20025,
+                        "txamt": 250,
+                        "meraddr": "丁香园_冷饮组",
+                        "mername": "丁香园_冷饮组"
+                    },
+                    {
+                        "id": "tx-1",
+                        "summary": "实体卡",
+                        "txname": "POS消费",
+                        "txdate": "2026-12-18 11:50:00",
+                        "balance": 20275,
+                        "txamt": 1600,
+                        "meraddr": "丁香园_1号南粉北面",
+                        "mername": "丁香园_1号南粉北面"
+                    },
+                    {
+                        "id": "tx-0",
+                        "summary": "微信充值",
+                        "txname": "校园卡充值",
+                        "txdate": "2026-12-17 09:00:00",
+                        "balance": 21875,
+                        "txamt": 10000,
+                        "meraddr": "",
+                        "mername": "线上充值"
+                    }
+                ]
+            }
+        }"#;
+        let payload_val: serde_json::Value =
+            serde_json::from_str(payload).expect("valid json");
+        let report = parse_transactions_result(&payload_val["resultData"]).expect("should parse transactions");
+        assert_eq!(report.transactions.len(), 5);
+        assert_eq!(report.transactions[0].amount_cents, -2);
+        assert_eq!(report.transactions[1].amount_cents, -550);
+        assert_eq!(report.transactions[2].amount_cents, -250);
+        assert_eq!(report.transactions[3].amount_cents, -1600);
+        assert_eq!(report.transactions[4].amount_cents, 10000);
+        let net_spend: i64 = report.transactions[..4].iter().map(|t| t.amount_cents).sum();
+        assert_eq!(net_spend, -2402);
+        assert_eq!(21875 + net_spend, 19473);
     }
 }

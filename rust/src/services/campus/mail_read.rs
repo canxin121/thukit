@@ -666,7 +666,7 @@ fn parse_message_detail_response_with_fallback(
         })?;
     let folder_id = json_i64(var, &["fid"]);
     let subject = json_str(var, &["subject"]).unwrap_or_default();
-    let from = json_str(var, &["from"]).unwrap_or_default();
+    let from = extract_mail_sender(var);
     let to = parse_address_list(var.get("to"));
     let cc = parse_address_list(var.get("cc"));
     let received_at = var
@@ -675,7 +675,7 @@ fn parse_message_detail_response_with_fallback(
         .and_then(parse_coremail_timestamp);
     let sent_at = var.get("sentDate").and_then(parse_coremail_timestamp);
 
-    let text_body = var
+    let raw_text_body = var
         .get("text")
         .and_then(|v| v.get("content").and_then(Value::as_str).or_else(|| v.as_str()))
         .map(str::to_owned);
@@ -683,6 +683,7 @@ fn parse_message_detail_response_with_fallback(
         .get("html")
         .and_then(|v| v.get("content").and_then(Value::as_str).or_else(|| v.as_str()))
         .map(str::to_owned);
+    let text_body = resolve_readable_text_body(raw_text_body, html_body.as_deref());
 
     let attachments = var
         .get("attachments")
@@ -754,6 +755,273 @@ pub fn parse_user_profile_response(body: &str) -> Result<MailUserProfile, MailAd
         email: json_str(var, &["email", "primary_email"]),
         display_name: json_str(var, &["true_name", "name"]),
     })
+}
+
+
+fn extract_mail_sender(var: &Value) -> String {
+    if let Some(s) = json_str(var, &["from", "sender"]) {
+        if !s.trim().is_empty() {
+            return s;
+        }
+    }
+    let from_list = parse_address_list(var.get("from"));
+    if !from_list.is_empty() {
+        return from_list.join(", ");
+    }
+    let sender_list = parse_address_list(var.get("sender"));
+    if !sender_list.is_empty() {
+        return sender_list.join(", ");
+    }
+    if let Some(headers) = var.get("headers").and_then(Value::as_object) {
+        for key in ["From", "from", "Sender", "sender", "Reply-To"] {
+            if let Some(val) = headers.get(key) {
+                if let Some(s) = value_to_string(val) {
+                    if !s.trim().is_empty() {
+                        return s;
+                    }
+                }
+                let list = parse_address_list(Some(val));
+                if !list.is_empty() {
+                    return list.join(", ");
+                }
+            }
+        }
+    }
+    String::new()
+}
+
+pub(crate) fn is_placeholder_mail_text_body(text: &str) -> bool {
+    let compact: String = text
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect::<String>()
+        .to_ascii_lowercase();
+    if compact.is_empty() {
+        return true;
+    }
+    matches!(
+        compact.as_str(),
+        "请使用html模式阅读"
+            | "请使用html方式阅读"
+            | "请使用html格式阅读"
+            | "请用html模式阅读"
+            | "请切换至html模式阅读"
+            | "pleaseviewthisemailinhtmlmode"
+            | "pleaseusehtmlmodetoread"
+    ) || (compact.len() <= 48 && compact.contains("请使用html模式阅读"))
+}
+
+fn resolve_readable_text_body(
+    raw_text_body: Option<String>,
+    html_body: Option<&str>,
+) -> Option<String> {
+    if let Some(text) = raw_text_body.as_deref() {
+        if !is_placeholder_mail_text_body(text) {
+            return raw_text_body;
+        }
+    }
+    if let Some(html) = html_body {
+        let converted = html_to_readable_text(html);
+        if !converted.is_empty() {
+            return Some(converted);
+        }
+    }
+    raw_text_body
+}
+
+fn strip_html_blocks(input: &str, tag_name: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut cursor = 0usize;
+    let open_pat = format!("<{tag_name}");
+    let close_pat = format!("</{tag_name}");
+    while cursor < input.len() {
+        let rest = &input[cursor..];
+        let lower_rest = rest.to_ascii_lowercase();
+        let Some(rel_start) = lower_rest.find(&open_pat) else {
+            out.push_str(rest);
+            break;
+        };
+        let after_name = rel_start + open_pat.len();
+        let next_byte = lower_rest.as_bytes().get(after_name).copied();
+        let is_tag_boundary = matches!(
+            next_byte,
+            None | Some(b'>' | b' ' | b'\t' | b'\r' | b'\n' | b'/')
+        );
+        if !is_tag_boundary {
+            out.push_str(&rest[..after_name]);
+            cursor += after_name;
+            continue;
+        }
+        out.push_str(&rest[..rel_start]);
+        let after_open = &lower_rest[after_name..];
+        if let Some(rel_close) = after_open.find(&close_pat) {
+            let close_start = cursor + after_name + rel_close + close_pat.len();
+            if let Some(gt) = input[close_start..].find('>') {
+                cursor = close_start + gt + 1;
+            } else {
+                break;
+            }
+        } else {
+            break;
+        }
+    }
+    out
+}
+
+fn strip_html_comments(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut cursor = 0usize;
+    while cursor < input.len() {
+        let rest = &input[cursor..];
+        let Some(start) = rest.find("<!--") else {
+            out.push_str(rest);
+            break;
+        };
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 4..];
+        if let Some(end) = after.find("-->") {
+            cursor += start + 4 + end + 3;
+        } else {
+            break;
+        }
+    }
+    out
+}
+
+fn decode_html_entities(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let bytes = input.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'&' {
+            if let Some(semi_rel) = input[i + 1..].find(';') {
+                if semi_rel > 0 && semi_rel <= 12 {
+                    let entity = &input[i + 1..i + 1 + semi_rel];
+                    let decoded: Option<String> = match entity {
+                        "nbsp" => Some(" ".to_owned()),
+                        "amp" => Some("&".to_owned()),
+                        "lt" => Some("<".to_owned()),
+                        "gt" => Some(">".to_owned()),
+                        "quot" => Some("\"".to_owned()),
+                        "apos" | "#39" | "#x27" | "#X27" => Some("'".to_owned()),
+                        "mdash" => Some("—".to_owned()),
+                        "ndash" => Some("–".to_owned()),
+                        "copy" => Some("©".to_owned()),
+                        _ if entity.starts_with("#x") || entity.starts_with("#X") => {
+                            u32::from_str_radix(&entity[2..], 16)
+                                .ok()
+                                .and_then(char::from_u32)
+                                .map(|c| c.to_string())
+                        }
+                        _ if entity.starts_with('#') => entity[1..]
+                            .parse::<u32>()
+                            .ok()
+                            .and_then(char::from_u32)
+                            .map(|c| c.to_string()),
+                        _ => None,
+                    };
+                    if let Some(rep) = decoded {
+                        out.push_str(&rep);
+                        i += semi_rel + 2;
+                        continue;
+                    }
+                }
+            }
+        }
+        let ch = input[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+pub(crate) fn html_to_readable_text(html: &str) -> String {
+    let mut s = strip_html_comments(html);
+    for tag in ["head", "style", "script", "noscript", "title"] {
+        s = strip_html_blocks(&s, tag);
+    }
+    // Strip tags while inserting structural newlines for block/break elements.
+    let mut plain = String::with_capacity(s.len());
+    let mut chars = s.char_indices().peekable();
+    while let Some((idx, ch)) = chars.next() {
+        if ch == '<' {
+            let mut end_idx = idx + 1;
+            let mut found_gt = false;
+            while let Some((j, c2)) = chars.next() {
+                end_idx = j + c2.len_utf8();
+                if c2 == '>' {
+                    found_gt = true;
+                    break;
+                }
+            }
+            if found_gt {
+                let tag_inner = s[idx + 1..end_idx - 1].trim();
+                let is_closing = tag_inner.starts_with('/');
+                let name: String = tag_inner
+                    .trim_start_matches('/')
+                    .chars()
+                    .take_while(|c| c.is_ascii_alphanumeric())
+                    .collect::<String>()
+                    .to_ascii_lowercase();
+                if name == "br" || name == "hr" {
+                    plain.push('\n');
+                } else if !is_closing && name == "li" {
+                    if !plain.ends_with('\n') && !plain.is_empty() {
+                        plain.push('\n');
+                    }
+                    plain.push_str("• ");
+                } else if is_closing
+                    && matches!(
+                        name.as_str(),
+                        "p" | "div"
+                            | "tr"
+                            | "li"
+                            | "pre"
+                            | "blockquote"
+                            | "section"
+                            | "article"
+                            | "table"
+                            | "h1"
+                            | "h2"
+                            | "h3"
+                            | "h4"
+                            | "h5"
+                            | "h6"
+                    )
+                {
+                    plain.push('\n');
+                } else if is_closing && matches!(name.as_str(), "td" | "th") {
+                    plain.push(' ');
+                }
+            }
+        } else {
+            plain.push(ch);
+        }
+    }
+
+    let decoded = decode_html_entities(&plain)
+        .replace("\r\n", "\n")
+        .replace('\r', "\n")
+        .replace('\u{00a0}', " ");
+
+    let mut lines = Vec::new();
+    let mut consecutive_empty = 0usize;
+    for raw_line in decoded.lines() {
+        let trimmed = raw_line.trim();
+        if trimmed.is_empty() {
+            consecutive_empty += 1;
+            if consecutive_empty <= 1 && !lines.is_empty() {
+                lines.push(String::new());
+            }
+        } else {
+            consecutive_empty = 0;
+            lines.push(trimmed.to_owned());
+        }
+    }
+    while lines.last().is_some_and(|l| l.is_empty()) {
+        lines.pop();
+    }
+    lines.join("\n")
 }
 
 fn unwrap_coremail_ok(body: &str) -> Result<Value, MailAdapterError> {
@@ -1140,5 +1408,31 @@ mod tests {
             extract_sid_from_cookies(transport.cookie_jar(), &origin).as_deref(),
             Some("COOKIE_SID_12345")
         );
+    }
+
+    #[test]
+    fn read_message_parses_array_from_and_html_fallback_for_placeholder_text() {
+        let body = r#"{
+            "code": "S_OK",
+            "var": {
+                "id": "lib-001",
+                "fid": 1,
+                "subject": "预约成功通知",
+                "from": ["清华大学图书馆 <scanner@tsinghua.edu.cn>"],
+                "to": ["student@mails.tsinghua.edu.cn"],
+                "text": { "content": "请使用HTML模式阅读" },
+                "html": {
+                    "content": "<style>body{color:red}</style><PRE style=\"WORD-WRAP: break-word\">亲爱的读者：<br>您的图书预约已成功-&gt;请在3日内取书。&nbsp;</PRE><script>alert(1)</script>"
+                }
+            }
+        }"#;
+        let detail = parse_message_detail_response(body).expect("should parse detail");
+        assert_eq!(detail.from, "清华大学图书馆 <scanner@tsinghua.edu.cn>");
+        let text = detail.text_body.expect("should populate readable text body");
+        assert!(text.contains("亲爱的读者："), "got: {text}");
+        assert!(text.contains("您的图书预约已成功->请在3日内取书。"), "got: {text}");
+        assert!(!text.contains("color:red"));
+        assert!(!text.contains("alert(1)"));
+        assert!(!text.contains("请使用HTML模式阅读"));
     }
 }

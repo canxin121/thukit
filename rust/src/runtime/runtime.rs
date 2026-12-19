@@ -27703,6 +27703,27 @@ impl CampusRuntime {
                 .map_err(|err| self.record_error(err))?;
             let mut normalized = crate::webview_session::normalize_campus_webview_url(&validated);
 
+            // Yuketang (`pro.yuketang.cn`) uses its own independent session cookies
+            // (`sessionid`/`csrftoken`) stored in the transport cookie jar and must
+            // NOT be rewritten through Tsinghua WebVPN or pre-authenticated via id.tsinghua.
+            if crate::webview_session::is_yuketang_webview_target(&normalized) {
+                let mut handoff = crate::webview_session::build_webview_session_handoff(
+                    self.identity.transport().cookie_jar(),
+                    normalized.as_str(),
+                    true,
+                )
+                .map_err(|err| self.record_error(err))?;
+                let has_session =
+                    crate::webview_session::cookies_have_yuketang_session(&handoff.cookies);
+                handoff.authenticated = has_session;
+                if !has_session {
+                    handoff.note = Some(String::from(
+                        "荷塘雨课堂会话尚未建立，请先扫码登录或在页面中登录",
+                    ));
+                }
+                return Ok(handoff);
+            }
+
             // Attempt live Identity recovery/proof when live operations are allowed.
             // Offline or signed-out callers gracefully fall through with authenticated=false.
             let live_user = if self.allow_live_operation().is_ok() {

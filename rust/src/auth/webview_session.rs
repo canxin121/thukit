@@ -14,6 +14,8 @@ use crate::transport::CampusCookieStore;
 
 const TSINGHUA_ROOT_DOMAIN: &str = "tsinghua.edu.cn";
 const TSINGHUA_DOMAIN_SUFFIX: &str = ".tsinghua.edu.cn";
+const YUKETANG_ROOT_DOMAIN: &str = "yuketang.cn";
+const YUKETANG_DOMAIN_SUFFIX: &str = ".yuketang.cn";
 const IDENTITY_ORIGIN: &str = "https://id.tsinghua.edu.cn/";
 const OAUTH_ORIGIN: &str = "https://oauth.tsinghua.edu.cn/";
 const WEBVPN_ORIGIN: &str = "https://webvpn.tsinghua.edu.cn/";
@@ -78,6 +80,31 @@ fn host_is_allowed_tsinghua_domain(host: &str) -> bool {
     lower == TSINGHUA_ROOT_DOMAIN || lower.ends_with(TSINGHUA_DOMAIN_SUFFIX)
 }
 
+fn host_is_allowed_yuketang_domain(host: &str) -> bool {
+    let lower = host.to_ascii_lowercase();
+    if lower.is_empty()
+        || lower.starts_with('.')
+        || lower.ends_with('.')
+        || lower.contains("..")
+    {
+        return false;
+    }
+    lower == YUKETANG_ROOT_DOMAIN || lower.ends_with(YUKETANG_DOMAIN_SUFFIX)
+}
+
+pub(crate) fn is_yuketang_webview_target(url: &Url) -> bool {
+    url.host_str()
+        .is_some_and(host_is_allowed_yuketang_domain)
+}
+
+pub(crate) fn cookies_have_yuketang_session(cookies: &[WebViewCookieDto]) -> bool {
+    cookies.iter().any(|c| {
+        let name = c.name.as_str();
+        !c.value.trim().is_empty()
+            && matches!(name, "sessionid" | "csrftoken" | "university_id" | "x_ykt_token")
+    })
+}
+
 /// Strictly validates that `raw_url` is an `https://` URL targeting
 /// `tsinghua.edu.cn` or a subdomain `*.tsinghua.edu.cn`.
 ///
@@ -107,8 +134,10 @@ pub fn validate_webview_target_url(raw_url: &str) -> Result<Url, String> {
         return Err(String::from("WebView 不允许直接访问 IP 地址"));
     }
 
-    if !host_is_allowed_tsinghua_domain(host) {
-        return Err(String::from("WebView 仅允许访问 tsinghua.edu.cn 域内页面"));
+    if !host_is_allowed_tsinghua_domain(host) && !host_is_allowed_yuketang_domain(host) {
+        return Err(String::from(
+            "WebView 仅允许访问 tsinghua.edu.cn 或 yuketang.cn 域内页面",
+        ));
     }
 
     Ok(url)
@@ -783,6 +812,7 @@ pub fn extract_webview_cookies(
     target_url: &Url,
 ) -> Result<Vec<WebViewCookieDto>, String> {
     let validated_target = validate_webview_target_url(target_url.as_str())?;
+    let is_yuketang = is_yuketang_webview_target(&validated_target);
     let identity_url = Url::parse(IDENTITY_ORIGIN).expect("static identity origin");
     let oauth_url = Url::parse(OAUTH_ORIGIN).expect("static oauth origin");
     let webvpn_url = Url::parse(WEBVPN_ORIGIN).expect("static webvpn origin");
@@ -799,17 +829,26 @@ pub fn extract_webview_cookies(
                 continue;
             };
             let normalized_domain = raw_domain.trim_start_matches('.');
-            if !host_is_allowed_tsinghua_domain(normalized_domain) {
-                continue;
-            }
+            if is_yuketang {
+                if !host_is_allowed_yuketang_domain(normalized_domain) {
+                    continue;
+                }
+                if !cookie.domain.matches(&validated_target) {
+                    continue;
+                }
+            } else {
+                if !host_is_allowed_tsinghua_domain(normalized_domain) {
+                    continue;
+                }
 
-            let matches_webvpn = cookie.domain.matches(&webvpn_url);
-            let matches_scope = cookie.domain.matches(&identity_url)
-                || cookie.domain.matches(&oauth_url)
-                || matches_webvpn
-                || cookie.domain.matches(&validated_target);
-            if !matches_scope {
-                continue;
+                let matches_webvpn = cookie.domain.matches(&webvpn_url);
+                let matches_scope = cookie.domain.matches(&identity_url)
+                    || cookie.domain.matches(&oauth_url)
+                    || matches_webvpn
+                    || cookie.domain.matches(&validated_target);
+                if !matches_scope {
+                    continue;
+                }
             }
 
             let cookie_path = cookie.path.as_ref();
@@ -875,7 +914,11 @@ pub fn build_webview_session_handoff(
     let target_url = normalize_campus_webview_url(&validate_webview_target_url(raw_target_url)?);
     let cookies = extract_webview_cookies(jar, &target_url)?;
     let note = if !authenticated {
-        Some(String::from("统一身份认证会话尚未建立，WebView 可能需要重新登录"))
+        if is_yuketang_webview_target(&target_url) {
+            Some(String::from("荷塘雨课堂会话尚未建立，请先扫码登录或在页面中登录"))
+        } else {
+            Some(String::from("统一身份认证会话尚未建立，WebView 可能需要重新登录"))
+        }
     } else if cookies.is_empty() {
         Some(String::from("当前会话未包含目标域名的有效 Cookie"))
     } else {
@@ -1437,5 +1480,55 @@ mod tests {
             extract_html_redirect_url(&base, js_html).unwrap().as_str(),
             "https://93001.tsinghua.edu.cn/?ticket=ST-999"
         );
+    }
+
+    #[test]
+    fn yuketang_webview_handoff_isolates_yuketang_cookies_from_tsinghua_sso() {
+        use reqwest::cookie::CookieStore as _;
+        let add = |jar: &CampusCookieStore, raw_url: &str, raw_cookie: &str| {
+            let url = Url::parse(raw_url).unwrap();
+            let hv = reqwest::header::HeaderValue::from_str(raw_cookie).unwrap();
+            let mut iter = std::iter::once(&hv);
+            jar.set_cookies(&mut iter, &url);
+        };
+        let jar = CampusCookieStore::default();
+        add(
+            &jar,
+            "https://pro.yuketang.cn/",
+            "sessionid=ykt_sess_123; Domain=pro.yuketang.cn; Path=/; Secure; HttpOnly",
+        );
+        add(
+            &jar,
+            "https://pro.yuketang.cn/",
+            "csrftoken=ykt_csrf_456; Domain=.yuketang.cn; Path=/; Secure",
+        );
+        add(
+            &jar,
+            "https://id.tsinghua.edu.cn/",
+            "JSESSIONID=thu_sso_secret; Domain=id.tsinghua.edu.cn; Path=/; Secure",
+        );
+        add(
+            &jar,
+            "https://webvpn.tsinghua.edu.cn/",
+            "wengine_vpn_ticketwebvpn_tsinghua_edu_cn=vpn_secret; Domain=webvpn.tsinghua.edu.cn; Path=/; Secure",
+        );
+
+        let handoff = build_webview_session_handoff(
+            &jar,
+            "https://pro.yuketang.cn/v2/web/index",
+            true,
+        )
+        .expect("pro.yuketang.cn should be allowlisted");
+        assert_eq!(handoff.target_url, "https://pro.yuketang.cn/v2/web/index");
+        assert!(handoff.authenticated);
+        let names: Vec<&str> = handoff.cookies.iter().map(|c| c.name.as_str()).collect();
+        assert!(names.contains(&"sessionid"), "missing sessionid: {names:?}");
+        assert!(names.contains(&"csrftoken"), "missing csrftoken: {names:?}");
+        assert!(!names.contains(&"JSESSIONID"), "must not leak Tsinghua SSO cookie");
+        assert!(
+            !names.iter().any(|n| n.starts_with("wengine_vpn_ticket")),
+            "must not leak WebVPN cookie"
+        );
+        assert!(cookies_have_yuketang_session(&handoff.cookies));
     }
 }

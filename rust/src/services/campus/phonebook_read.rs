@@ -288,18 +288,92 @@ impl PhonebookAdapter {
             .get_text_with_query(&endpoint, &params)
             .await?;
         match parse_phonebook_entries_json(&body) {
-            Ok(entries) => Ok(entries),
-            Err(PhonebookAdapterError::ApiError { ref code, .. })
-                if code == "WAF_REJECTED" && waf_alias_prefix(one).is_some() =>
-            {
-                self.list_by_unit_via_alias_fallback(
-                    one,
-                    (!two.is_empty()).then_some(two),
-                    campus_card,
-                )
-                .await
+            Ok(entries) if !entries.is_empty() => Ok(entries),
+            Ok(entries) => {
+                // Some top-level unit names returned by `WeChatOneCompanyName`
+                // are aliases (e.g. `网络研究院` -> `网络科学与网络空间研究院`,
+                // `法务办` -> `法治与法务办公室`) whose exact `oneCompanyName`
+                // lookup returns `[]` while `WeChatSearch?companyAlias=<name>`
+                // returns their real public entries.
+                if two.is_empty() {
+                    if let Ok(fallback) = self
+                        .list_by_unit_via_empty_alias_fallback(one, campus_card)
+                        .await
+                    {
+                        if !fallback.is_empty() {
+                            return Ok(fallback);
+                        }
+                    }
+                }
+                Ok(entries)
+            }
+            Err(PhonebookAdapterError::ApiError { ref code, .. }) if code == "WAF_REJECTED" => {
+                // Case A: `two` contains WAF-rejected characters (e.g. `物业-（总馆）`)
+                // while `one` is clean — fetch all entries under `one` and filter by `two`.
+                if !two.is_empty() && waf_alias_prefix(one).is_none() {
+                    let mut parent_params: Vec<(&str, &str)> =
+                        vec![("oneCompanyName", one), ("twoCompanyName", "")];
+                    if let Some(card) = campus_card.map(str::trim).filter(|c| !c.is_empty()) {
+                        parent_params.push(("campusCard", card));
+                    }
+                    if let Ok(parent_body) = self
+                        .transport
+                        .get_text_with_query(&endpoint, &parent_params)
+                        .await
+                    {
+                        if let Ok(parent_entries) = parse_phonebook_entries_json(&parent_body) {
+                            let filtered: Vec<PhonebookEntry> = parent_entries
+                                .into_iter()
+                                .filter(|e| e.two_company_name.as_deref() == Some(two))
+                                .collect();
+                            return Ok(filtered);
+                        }
+                    }
+                }
+                // Case B: `one` (or both) triggers WAF — fall back to alias search.
+                if waf_alias_prefix(one).is_some()
+                    || (!two.is_empty() && waf_alias_prefix(two).is_some())
+                {
+                    return self
+                        .list_by_unit_via_alias_fallback(
+                            one,
+                            (!two.is_empty()).then_some(two),
+                            campus_card,
+                        )
+                        .await;
+                }
+                Err(PhonebookAdapterError::ApiError {
+                    code: "WAF_REJECTED".to_owned(),
+                    message: "upstream rejected query parameter".to_owned(),
+                })
             }
             Err(err) => Err(err),
+        }
+    }
+
+    async fn list_by_unit_via_empty_alias_fallback(
+        &self,
+        one_company_name: &str,
+        campus_card: Option<&str>,
+    ) -> Result<Vec<PhonebookEntry>, PhonebookAdapterError> {
+        let query = waf_alias_prefix(one_company_name).unwrap_or(one_company_name);
+        let entries = self.search_by_alias(query, campus_card).await?;
+        let matched: Vec<PhonebookEntry> = entries
+            .iter()
+            .filter(|e| {
+                e.one_company_name
+                    .as_deref()
+                    .is_some_and(|n| n == one_company_name || n.contains(one_company_name))
+                    || e.company_alias
+                        .as_deref()
+                        .is_some_and(|a| a.contains(one_company_name))
+            })
+            .cloned()
+            .collect();
+        if !matched.is_empty() {
+            Ok(matched)
+        } else {
+            Ok(entries)
         }
     }
 
@@ -309,16 +383,18 @@ impl PhonebookAdapter {
         two_company_name: Option<&str>,
         campus_card: Option<&str>,
     ) -> Result<Vec<PhonebookEntry>, PhonebookAdapterError> {
-        let Some(prefix) = waf_alias_prefix(one_company_name) else {
-            return Err(PhonebookAdapterError::ApiError {
-                code: "WAF_REJECTED".to_owned(),
-                message: "upstream rejected query parameter".to_owned(),
-            });
-        };
+        let prefix = waf_alias_prefix(one_company_name)
+            .or_else(|| two_company_name.and_then(waf_alias_prefix))
+            .unwrap_or(one_company_name);
         let entries = self.search_by_alias(prefix, campus_card).await?;
         Ok(entries
             .into_iter()
-            .filter(|e| e.one_company_name.as_deref() == Some(one_company_name))
+            .filter(|e| {
+                e.one_company_name.as_deref() == Some(one_company_name)
+                    || e.company_alias
+                        .as_deref()
+                        .is_some_and(|a| a.contains(one_company_name))
+            })
             .filter(|e| match two_company_name {
                 Some(two) => e.two_company_name.as_deref() == Some(two),
                 None => true,

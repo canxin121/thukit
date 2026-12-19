@@ -879,14 +879,19 @@ impl SportsAdapter {
             {
                 direct_payload["sceneUseType"] = serde_json::Value::String(use_type.to_owned());
             }
-            if let Ok(page_json) = self
-                .venue_api_post("/api/reserve/current/page", token, &direct_payload)
-                .await
-            {
-                data.extend(parse_venue_page_items(&page_json, gym_id, item_id, date));
-                if !data.is_empty() {
-                    break;
+            for page_path in ["/api/reserve/current/page", "/api/reserve/custom/current/page"] {
+                if let Ok(page_json) = self
+                    .venue_api_post(page_path, token, &direct_payload)
+                    .await
+                {
+                    data.extend(parse_venue_page_items(&page_json, gym_id, item_id, date));
+                    if !data.is_empty() {
+                        break;
+                    }
                 }
+            }
+            if !data.is_empty() {
+                break;
             }
             // Retry with explicit SPORT_GROUP / SPORT_PERSON sceneUseType if the
             // deployment requires it to populate `sessionVo` slots.
@@ -894,14 +899,19 @@ impl SportsAdapter {
                 for use_type in ["SPORT_GROUP", "SPORT_PERSON"] {
                     let mut typed_payload = direct_payload.clone();
                     typed_payload["sceneUseType"] = serde_json::Value::String(use_type.to_owned());
-                    if let Ok(page_json) = self
-                        .venue_api_post("/api/reserve/current/page", token, &typed_payload)
-                        .await
-                    {
-                        data.extend(parse_venue_page_items(&page_json, gym_id, item_id, date));
-                        if !data.is_empty() {
-                            break;
+                    for page_path in ["/api/reserve/current/page", "/api/reserve/custom/current/page"] {
+                        if let Ok(page_json) = self
+                            .venue_api_post(page_path, token, &typed_payload)
+                            .await
+                        {
+                            data.extend(parse_venue_page_items(&page_json, gym_id, item_id, date));
+                            if !data.is_empty() {
+                                break;
+                            }
                         }
+                    }
+                    if !data.is_empty() {
+                        break;
                     }
                 }
                 if !data.is_empty() {
@@ -2108,63 +2118,21 @@ impl SportsAdapter {
             "startTime": start_time,
             "endTime": end_time,
         });
-        let json = self
+        let json = match self
             .venue_api_post("/api/reserve/current/period", token, &payload)
-            .await?;
-        let mut out = Vec::new();
-        if let Some(groups) = json
-            .get("data")
-            .and_then(|d| d.get("groupReserveVos"))
-            .and_then(|v| v.as_array())
+            .await
         {
-            for g in groups {
-                let current_date = g
-                    .get("currentDate")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or_default()
-                    .to_owned();
-                let available = g
-                    .get("reserveStatus")
-                    .and_then(|r| r.get("reserveStatus"))
-                    .and_then(|v| v.as_str())
-                    == Some("Y");
-                let mut open_ranges = Vec::new();
-                if let Some(times) = g
-                    .get("openRule")
-                    .and_then(|r| r.get("openTime"))
-                    .and_then(|v| v.as_array())
-                {
-                    let step_minutes = extract_slot_step_minutes(g);
-                    let later_line_cap = extract_reserve_rule_later_line_minutes(g);
-                    for t in times {
-                        let s = t.get("startTime").and_then(|v| v.as_str()).unwrap_or_default();
-                        let e = t.get("endTime").and_then(|v| v.as_str()).unwrap_or_default();
-                        if !s.is_empty() && !e.is_empty() {
-                            for (label, bounds) in
-                                slice_time_range_with_cap(s, e, step_minutes, later_line_cap)
-                            {
-                                if let Some((sm, em)) = bounds {
-                                    open_ranges.push((
-                                        format_clock_minutes(sm),
-                                        format_clock_minutes(em),
-                                    ));
-                                } else if let Some((a, b)) = label.split_once('-') {
-                                    open_ranges.push((a.to_owned(), b.to_owned()));
-                                } else {
-                                    open_ranges.push((s.to_owned(), e.to_owned()));
-                                }
-                            }
-                        }
-                    }
-                }
-                out.push(VenuePeriodSlot {
-                    current_date,
-                    available,
-                    open_ranges,
-                });
-            }
-        }
-        Ok(out)
+            Ok(j) if !parse_venue_period_slots_json(&j).is_empty() => j,
+            Ok(j) => self
+                .venue_api_post("/api/reserve/custom/current/period", token, &payload)
+                .await
+                .unwrap_or(j),
+            Err(err) => self
+                .venue_api_post("/api/reserve/custom/current/period", token, &payload)
+                .await
+                .map_err(|_| err)?,
+        };
+        Ok(parse_venue_period_slots_json(&json))
     }
 
     /// Reads personal credit-score records (`/api/user/getUserCredit`) on the new venue system.
@@ -2858,6 +2826,138 @@ fn parse_flat_range(raw: &str) -> Option<(String, String)> {
     }
 }
 
+
+pub(crate) fn parse_venue_period_slots_json(json: &serde_json::Value) -> Vec<VenuePeriodSlot> {
+    let mut out = Vec::new();
+    let Some(groups) = json
+        .get("data")
+        .and_then(|d| {
+            d.get("groupReserveVos")
+                .or_else(|| d.get("records"))
+                .or_else(|| d.get("list"))
+                .and_then(|v| v.as_array())
+                .or_else(|| d.as_array())
+        })
+    else {
+        return out;
+    };
+
+    for g in groups {
+        let current_date = g
+            .get("currentDate")
+            .or_else(|| g.get("reserveDate"))
+            .or_else(|| g.get("date"))
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_owned();
+        let reserve_status_code = g
+            .get("reserveStatus")
+            .and_then(|r| r.get("code"))
+            .and_then(|v| v.as_i64());
+        let reserve_status_str = g
+            .get("reserveStatus")
+            .and_then(|r| r.get("reserveStatus"))
+            .and_then(|v| v.as_str());
+        let open_status_str = g
+            .get("openRule")
+            .and_then(|r| r.get("openStatus"))
+            .and_then(|v| v.as_str());
+        let mut available = reserve_status_str == Some("Y");
+        let step_minutes = extract_slot_step_minutes(g);
+        let later_line_cap = extract_reserve_rule_later_line_minutes(g);
+        let mut open_ranges: Vec<(String, String)> = Vec::new();
+
+        // 1. Prefer explicit `sessionVo` slots when present.
+        let session_vo = [g.get("reserveStatus"), Some(g)]
+            .into_iter()
+            .flatten()
+            .find_map(|c| c.get("sessionVo").and_then(|v| v.as_array()))
+            .filter(|arr| !arr.is_empty());
+        if let Some(slots) = session_vo {
+            for slot in slots {
+                if matches!(slot_reserve_status_code(slot), Some(401000137 | 40100060)) {
+                    continue;
+                }
+                let s = slot
+                    .get("beginTime")
+                    .or_else(|| slot.get("startTime"))
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .unwrap_or_default();
+                let e = slot
+                    .get("endTime")
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .unwrap_or_default();
+                if !s.is_empty() && !e.is_empty() && s != e {
+                    if parse_explicit_slot_bookable(slot, available) {
+                        available = true;
+                    }
+                    open_ranges.push((format_hm_clock(s), format_hm_clock(e)));
+                }
+            }
+        }
+
+        // 2. Fallback to `reserveStatus.availableRange`.
+        if open_ranges.is_empty() {
+            let avail_pairs = extract_range_pairs(
+                g.get("reserveStatus")
+                    .and_then(|r| r.get("availableRange")),
+            );
+            for (s, e) in avail_pairs {
+                for (label, bounds) in slice_time_range_with_cap(&s, &e, step_minutes, later_line_cap) {
+                    if let Some((sm, em)) = bounds {
+                        open_ranges.push((format_clock_minutes(sm), format_clock_minutes(em)));
+                    } else if let Some((a, b)) = label.split_once('-') {
+                        open_ranges.push((a.to_owned(), b.to_owned()));
+                    } else {
+                        open_ranges.push((s.clone(), e.clone()));
+                    }
+                }
+            }
+            if !open_ranges.is_empty() {
+                available = true;
+            }
+        }
+
+        // 3. Fallback to `openRule.openTime`.
+        if open_ranges.is_empty() {
+            let raw_pairs = extract_range_pairs(g.get("openRule").and_then(|r| r.get("openTime")));
+            for (s, e) in raw_pairs {
+                let (eff_s, eff_e) = if is_synthetic_full_day_range(&s, &e) {
+                    if open_status_str == Some("Y")
+                        && (available || reserve_status_code == Some(401000316))
+                    {
+                        ("08:00".to_owned(), "22:00".to_owned())
+                    } else {
+                        continue;
+                    }
+                } else {
+                    (s, e)
+                };
+                for (label, bounds) in
+                    slice_time_range_with_cap(&eff_s, &eff_e, step_minutes, later_line_cap)
+                {
+                    if let Some((sm, em)) = bounds {
+                        open_ranges.push((format_clock_minutes(sm), format_clock_minutes(em)));
+                    } else if let Some((a, b)) = label.split_once('-') {
+                        open_ranges.push((a.to_owned(), b.to_owned()));
+                    } else {
+                        open_ranges.push((eff_s.clone(), eff_e.clone()));
+                    }
+                }
+            }
+        }
+
+        out.push(VenuePeriodSlot {
+            current_date,
+            available,
+            open_ranges,
+        });
+    }
+    out
+}
+
 fn parse_venue_page_items(
     page_json: &serde_json::Value,
     gym_id: &str,
@@ -3068,11 +3168,27 @@ fn parse_venue_page_items(
         if !open_ranges.is_empty() {
             let mut slice_idx = 0usize;
             for (start, end) in open_ranges {
-                // Do not fabricate 00:00-01:00..23:00-24:00 midnight slots when a venue
-                // only carries a placeholder 24h openRule and is not bookable.
-                if !base_bookable && is_synthetic_full_day_range(&start, &end) {
-                    continue;
-                }
+                // Live Tsinghua venue API returns code 401000316 ("申请表单信息缺失")
+                // alongside `openStatus: "Y"` and `00:00-23:59` when a venue requires
+                // form details at booking time. In that case, slice standard campus
+                // sports hours (08:00-22:00) instead of discarding the venue.
+                let is_form_info_missing = item
+                    .get("reserveStatus")
+                    .and_then(|r| r.get("code"))
+                    .and_then(|v| v.as_i64())
+                    == Some(401000316);
+                let (eff_start, eff_end) =
+                    if !base_bookable && is_synthetic_full_day_range(&start, &end) {
+                        if is_form_info_missing {
+                            ("08:00".to_owned(), "22:00".to_owned())
+                        } else {
+                            continue;
+                        }
+                    } else {
+                        (start.clone(), end.clone())
+                    };
+                let start = eff_start;
+                let end = eff_end;
                 for (session, bounds) in slice_time_range_with_cap(&start, &end, step_minutes, later_line_cap) {
                     let is_occupied =
                         bounds.is_some_and(|(sm, em)| overlaps_any(sm, em, &occupied));
@@ -3532,5 +3648,68 @@ mod venue_page_parser_tests {
         assert_eq!(hist[0].scene_uuid.as_deref(), Some("scene-abc"));
         assert_eq!(hist[0].site_uuid.as_deref(), Some("site-xyz"));
         assert_eq!(hist[0].site_type.as_deref(), Some("SITE"));
+    }
+
+    #[test]
+    fn parses_form_info_missing_401000316_venue_into_standard_daytime_slots() {
+        let payload = serde_json::json!({
+            "code": 0,
+            "data": {
+                "records": [{
+                    "uuid": "site-pingpong-1",
+                    "siteName": "北体乒乓球1号台",
+                    "openRule": {
+                        "openStatus": "Y",
+                        "openTime": [{"startTime": "00:00", "endTime": "23:59"}]
+                    },
+                    "reserveStatus": {
+                        "reserveStatus": "N",
+                        "code": 401000316,
+                        "reserveStatusReason": "申请表单信息缺失",
+                        "availableRange": []
+                    }
+                }]
+            }
+        });
+        let slots = parse_venue_page_items(&payload, "4797914", "4797900", "2026-12-19");
+        assert!(!slots.is_empty(), "should emit daytime slots for 401000316");
+        assert_eq!(slots.first().unwrap().time_session, "08:00-09:00");
+        assert_eq!(slots.last().unwrap().time_session, "21:00-22:00");
+    }
+
+    #[test]
+    fn parses_venue_period_slots_from_session_vo_and_available_range() {
+        let payload = serde_json::json!({
+            "code": 0,
+            "data": {
+                "groupReserveVos": [
+                    {
+                        "currentDate": "2026-12-19",
+                        "reserveStatus": {
+                            "reserveStatus": "Y",
+                            "availableRange": [
+                                {"startTime": "09:00", "endTime": "11:00"}
+                            ]
+                        }
+                    },
+                    {
+                        "currentDate": "2026-12-20",
+                        "reserveStatus": {
+                            "reserveStatus": "Y",
+                            "sessionVo": [
+                                {"beginTime": "14:00:00", "endTime": "15:00:00", "reserveStatus": {"reserveStatus": "Y", "code": 0}},
+                                {"beginTime": "15:00:00", "endTime": "16:00:00", "reserveStatus": {"reserveStatus": "N", "code": 401000137}}
+                            ]
+                        }
+                    }
+                ]
+            }
+        });
+        let slots = parse_venue_period_slots_json(&payload);
+        assert_eq!(slots.len(), 2);
+        assert!(slots[0].available);
+        assert_eq!(slots[0].open_ranges, vec![("09:00".to_owned(), "10:00".to_owned()), ("10:00".to_owned(), "11:00".to_owned())]);
+        assert!(slots[1].available);
+        assert_eq!(slots[1].open_ranges, vec![("14:00".to_owned(), "15:00".to_owned())]);
     }
 }
