@@ -286,10 +286,11 @@ fn dto_contract_discover_scope_and_library_building_seats() {
     let scope = DiscoverScope {
         scope_id: "default_scope".into(),
         tab: "everything".into(),
+        label: Some("清华馆藏".into()),
         types: "books,articles".into(),
         locations: "main".into(),
     };
-    assert_json_keys(&scope, &["scope_id", "tab", "types", "locations"]);
+    assert_json_keys(&scope, &["scope_id", "tab", "label", "types", "locations"]);
     let rt_scope: DiscoverScope =
         serde_json::from_value(serde_json::to_value(&scope).unwrap()).unwrap();
     assert_eq!(rt_scope, scope);

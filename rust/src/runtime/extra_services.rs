@@ -614,6 +614,7 @@ mod tests {
         let client_scopes = vec![DiscoverScope {
             scope_id: "default_scope".to_owned(),
             tab: "All".to_owned(),
+            label: None,
             types: String::new(),
             locations: String::new(),
         }];

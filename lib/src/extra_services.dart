@@ -241,6 +241,14 @@ class DiscoverLibClient {
     return jsonDecode(raw) as Map<String, dynamic>;
   }
 
+  /// Fetches Alma real-time physical copy counts and shelf locations.
+  Future<Map<String, dynamic>> almaHoldings(String mmsIdOrUrl) async {
+    final raw = await _sdkCall(
+      () => _handle.discoverLibAlmaHoldingsJson(mmsIdOrUrl: mmsIdOrUrl),
+    );
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
+
   /// Loads account loan/request/fine counters.
   Future<Map<String, dynamic>> counters({String lang = 'zh'}) async {
     final raw = await _sdkCall(

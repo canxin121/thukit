@@ -9753,6 +9753,19 @@ impl ClientHandle {
         serialize_sdk_json("discover_lib", &value)
     }
 
+    /// Fetches Alma real-time physical holdings and copy counts as JSON.
+    pub async fn discover_lib_alma_holdings_json(
+        &mut self,
+        mms_id_or_url: String,
+    ) -> Result<String, SdkErrorDto> {
+        let value = self
+            .inner
+            .discover_lib()
+            .alma_holdings(&mms_id_or_url)
+            .await?;
+        serialize_sdk_json("discover_lib", &value)
+    }
+
     /// Loads Discover Library account counters as JSON.
     pub async fn discover_lib_counters_json(&mut self, lang: String) -> Result<String, SdkErrorDto> {
         let value = self.inner.discover_lib().counters(&lang).await?;

@@ -395,6 +395,9 @@ abstract class ClientHandle implements RustOpaqueInterface {
   /// Loads department phonebook entries for a unit code as JSON.
   Future<String> departmentPhonebookJson({required String unitCode});
 
+  /// Fetches Alma real-time physical holdings and copy counts as JSON.
+  Future<String> discoverLibAlmaHoldingsJson({required String mmsIdOrUrl});
+
   /// Cancels an active Discover Library hold / reservation request and
   /// returns `DiscoverCancelHoldResultDto` as JSON.
   Future<String> discoverLibCancelHoldJson({required String requestId});

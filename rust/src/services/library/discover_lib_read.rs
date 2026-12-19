@@ -63,6 +63,11 @@ pub const DISCOVER_SCOPES_PATH: &str = "/tsinghuasearch/primo/scopes";
 pub const DISCOVER_LIST_DATA_PATH: &str = "/tsinghuasearch/primo/listData";
 /// Real-time availability endpoint (`POST`).
 pub const DISCOVER_RTA_PATH: &str = "/tsinghuasearch/primo/rta";
+/// Primo localization / library & collection Chinese label table (`POST`).
+pub const DISCOVER_TRANSLATIONS_PATH: &str = "/tsinghuasearch/primo/translations";
+/// Alma OpenURL resolver base for real-time physical copy counts and shelf maps.
+pub const ALMA_OPENURL_BASE: &str =
+    "https://tsinghua.alma.exlibrisgroup.com.cn/view/uresolver/86THU_INST/openurl";
 
 /// Authenticated "我的图书馆" counters endpoint (`GET`).
 pub const DISCOVER_COUNTERS_PATH: &str = "/tsinghuasearch/primo/counters";
@@ -137,15 +142,21 @@ pub struct DiscoverScope {
     pub tab: String,
     pub types: String,
     pub locations: String,
+    #[serde(default)]
+    pub label: Option<String>,
 }
 
 /// One physical holding location attached to a catalog record.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DiscoverHolding {
     pub library_code: String,
+    #[serde(default)]
+    pub library_name: Option<String>,
     pub main_location: String,
     pub sub_location: String,
     pub sub_location_code: String,
+    #[serde(default)]
+    pub sub_location_name: Option<String>,
     pub call_number: String,
     pub availability_status: String,
 }
@@ -154,6 +165,12 @@ pub struct DiscoverHolding {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DiscoverBookHit {
     pub record_id: String,
+    #[serde(default)]
+    pub mms_id: Option<String>,
+    #[serde(default)]
+    pub getit_url: Option<String>,
+    #[serde(default)]
+    pub online_access: bool,
     pub title: String,
     pub creators: Vec<String>,
     pub contributors: Vec<String>,
@@ -168,6 +185,34 @@ pub struct DiscoverBookHit {
     pub call_number: Option<String>,
     pub location: Option<String>,
     pub holdings: Vec<DiscoverHolding>,
+}
+
+/// One physical holding row from Alma's `getit` OpenURL `TABLE_DATA_item_list`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AlmaHoldingCopy {
+    pub library_name: String,
+    pub location_name: String,
+    pub call_number: String,
+    pub availability_text: String,
+    #[serde(default)]
+    pub total_copies: Option<u32>,
+    #[serde(default)]
+    pub available_copies: Option<u32>,
+    #[serde(default)]
+    pub requests_count: Option<u32>,
+    #[serde(default)]
+    pub map_url: Option<String>,
+}
+
+/// Aggregated physical holdings report from Alma's `getit` OpenURL resolver.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AlmaHoldingsReport {
+    pub mms_id: String,
+    pub getit_url: String,
+    pub total_copies: u32,
+    pub available_copies: u32,
+    pub requests_count: u32,
+    pub items: Vec<AlmaHoldingCopy>,
 }
 
 /// One paginated response from `POST /tsinghuasearch/primo/listData`.
@@ -392,6 +437,39 @@ impl DiscoverLibAdapter {
         Ok(token)
     }
 
+    /// Fetches and caches Primo's Chinese localization map for `86THU.library.*`,
+    /// `86THU.collection.*`, and `thu.scopes.option.*` keys.
+    pub async fn fetch_translations_cached(&self) -> Option<BTreeMap<String, String>> {
+        if self.base_url.as_str().trim_end_matches('/') != DISCOVER_LIB_BASE_URL {
+            return None;
+        }
+        let use_global_cache = true;
+        if use_global_cache {
+            if let Some(cached) = global_translations_cache()
+                .read()
+                .ok()
+                .and_then(|g| g.clone())
+            {
+                return Some(cached);
+            }
+        }
+        let url = self.endpoint(DISCOVER_TRANSLATIONS_PATH).ok()?;
+        let request = self
+            .transport
+            .client()
+            .post(url)
+            .header(ACCEPT, "application/json")
+            .form(&[("lang", "zh_CN")]);
+        let body = self.send_and_read(request).await.ok()?;
+        let parsed = parse_translations(&body).ok()?;
+        if use_global_cache {
+            if let Ok(mut guard) = global_translations_cache().write() {
+                *guard = Some(parsed.clone());
+            }
+        }
+        Some(parsed)
+    }
+
     /// Lists available search scopes from `GET /tsinghuasearch/primo/scopes`.
     pub async fn list_scopes(&self) -> Result<Vec<DiscoverScope>, DiscoverLibError> {
         let url = self.endpoint(DISCOVER_SCOPES_PATH)?;
@@ -401,7 +479,43 @@ impl DiscoverLibAdapter {
             .get(url)
             .header(ACCEPT, "application/json");
         let body = self.send_and_read(request).await?;
-        parse_scopes(&body)
+        let mut scopes = parse_scopes(&body)?;
+        if let Some(translations) = self.fetch_translations_cached().await {
+            apply_translations_to_scopes(&mut scopes, &translations);
+        }
+        Ok(scopes)
+    }
+
+    /// Fetches exact physical copy counts, Chinese shelf locations, and layout map
+    /// URLs from Alma's public `getit` OpenURL resolver.
+    pub async fn alma_holdings(
+        &self,
+        mms_id_or_url: &str,
+    ) -> Result<AlmaHoldingsReport, DiscoverLibError> {
+        let trimmed = mms_id_or_url.trim();
+        if trimmed.is_empty() {
+            return Err(DiscoverLibError::InvalidInput(
+                "mms_id or getit_url cannot be empty",
+            ));
+        }
+        let (mms_id, getit_url) = if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+            let extracted = extract_mms_id_from_str(trimmed).unwrap_or_default();
+            (extracted, trimmed.to_owned())
+        } else {
+            let mms = normalize_mms_id(trimmed)
+                .ok_or(DiscoverLibError::InvalidInput("invalid mms_id"))?;
+            let url = build_alma_getit_url(&mms);
+            (mms, url)
+        };
+        let parsed_url = Url::parse(&getit_url)
+            .map_err(|err| DiscoverLibError::InvalidBaseUrl(err.to_string()))?;
+        let request = self
+            .transport
+            .client()
+            .get(parsed_url)
+            .header(ACCEPT, "text/html,application/xhtml+xml");
+        let html = self.send_and_read(request).await?;
+        Ok(parse_alma_holdings_html(&html, &mms_id, &getit_url))
     }
 
     /// Searches the public catalog via `POST /tsinghuasearch/primo/listData`.
@@ -444,7 +558,9 @@ impl DiscoverLibAdapter {
             Ok(body) => parse_search_page(&body, trimmed, options),
             Err(err) => Err(err),
         };
-        if had_cached_jwt && matches!(&first_attempt, Err(err) if err.is_session_expired()) {
+        let mut page = if had_cached_jwt
+            && matches!(&first_attempt, Err(err) if err.is_session_expired())
+        {
             self.clear_jwt();
             let fresh_token = self.fetch_guest_jwt().await?;
             let retry_request = self
@@ -452,9 +568,14 @@ impl DiscoverLibAdapter {
                 .header(ACCEPT, "application/json")
                 .form(&form);
             let retry_body = self.send_and_read(retry_request).await?;
-            return parse_search_page(&retry_body, trimmed, options);
+            parse_search_page(&retry_body, trimmed, options)?
+        } else {
+            first_attempt?
+        };
+        if let Some(translations) = self.fetch_translations_cached().await {
+            apply_translations_to_search_page(&mut page, &translations);
         }
-        first_attempt
+        Ok(page)
     }
 
     /// Fetches authenticated "我的图书馆" summary counters (`GET /tsinghuasearch/primo/counters`).
@@ -1355,11 +1476,13 @@ pub fn parse_scopes(body: &str) -> Result<Vec<DiscoverScope>, DiscoverLibError> 
         let scope_id = str_field(obj, "scope-id")
             .or_else(|| str_field(obj, "scopeId"))
             .ok_or_else(|| DiscoverLibError::Parse("scope entry missing scope-id".to_owned()))?;
+        let label = default_scope_label(&scope_id).map(str::to_owned);
         out.push(DiscoverScope {
             scope_id,
             tab: str_field(obj, "tab").unwrap_or_default(),
             types: str_field(obj, "types").unwrap_or_default(),
             locations: str_field(obj, "locations").unwrap_or_default(),
+            label,
         });
     }
     Ok(out)
@@ -1445,6 +1568,26 @@ fn parse_book_hit(doc: &Value) -> Option<DiscoverBookHit> {
     let availability = delivery
         .map(|d| string_vec_field(d, "availability"))
         .unwrap_or_default();
+    let delivery_categories = delivery
+        .map(|d| string_vec_field(d, "deliveryCategory"))
+        .unwrap_or_default();
+    let online_access = delivery_categories.iter().any(|c| {
+        let lower = c.to_ascii_lowercase();
+        lower.contains("alma-e") || lower.contains("remote") || lower.contains("online")
+    }) || availability.iter().any(|a| {
+        let lower = a.to_ascii_lowercase();
+        lower.contains("fulltext") || lower.contains("online")
+    });
+    let mms_id = delivery
+        .and_then(|d| str_field(d, "almaOpenurl"))
+        .and_then(|u| extract_mms_id_from_str(&u))
+        .or_else(|| {
+            control
+                .and_then(|c| first_string_in_array(c, "sourcerecordid"))
+                .and_then(|s| normalize_mms_id(&s))
+        })
+        .or_else(|| normalize_mms_id(&record_id));
+    let getit_url = mms_id.as_deref().map(build_alma_getit_url);
 
     let mut holdings = Vec::new();
     if let Some(raw_holdings) = delivery
@@ -1495,6 +1638,9 @@ fn parse_book_hit(doc: &Value) -> Option<DiscoverBookHit> {
 
     Some(DiscoverBookHit {
         record_id,
+        mms_id,
+        getit_url,
+        online_access,
         title,
         creators,
         contributors,
@@ -1527,11 +1673,14 @@ fn parse_holding_object(value: &Value) -> Option<DiscoverHolding> {
     {
         return None;
     }
+    let library_name = default_library_label(&library_code, &main_location).map(str::to_owned);
     Some(DiscoverHolding {
         library_code,
+        library_name,
         main_location,
         sub_location,
         sub_location_code,
+        sub_location_name: None,
         call_number,
         availability_status,
     })
@@ -1564,22 +1713,321 @@ fn parse_availlibrary_subfield(raw: &str) -> Option<DiscoverHolding> {
     if library_code.is_empty() && main_location.is_empty() && call_number.is_empty() {
         return None;
     }
+    let library_name = default_library_label(&library_code, &main_location).map(str::to_owned);
     Some(DiscoverHolding {
         library_code,
+        library_name,
         main_location,
         sub_location,
         sub_location_code,
+        sub_location_name: None,
         call_number,
         availability_status,
     })
 }
 
 fn format_holding_location(h: &DiscoverHolding) -> String {
-    match (h.main_location.is_empty(), h.sub_location.is_empty()) {
-        (false, false) => format!("{} / {}", h.main_location, h.sub_location),
-        (false, true) => h.main_location.clone(),
+    if let Some(sub_name) = h.sub_location_name.as_deref().filter(|s| !s.trim().is_empty()) {
+        return sub_name.trim().to_owned();
+    }
+    let main = h
+        .library_name
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or(h.main_location.as_str());
+    match (main.is_empty(), h.sub_location.is_empty()) {
+        (false, false) => format!("{main} / {}", h.sub_location),
+        (false, true) => main.to_owned(),
         (true, false) => h.sub_location.clone(),
         (true, true) => h.library_code.clone(),
+    }
+}
+
+fn global_translations_cache() -> &'static RwLock<Option<BTreeMap<String, String>>> {
+    static CACHE: std::sync::OnceLock<RwLock<Option<BTreeMap<String, String>>>> =
+        std::sync::OnceLock::new();
+    CACHE.get_or_init(|| RwLock::new(None))
+}
+
+fn default_scope_label(scope_id: &str) -> Option<&'static str> {
+    match scope_id.trim() {
+        "default_scope" => Some("清华馆藏"),
+        "print_scope" => Some("纸本馆藏"),
+        "online_scope" => Some("电子资源"),
+        "thumain_scope" => Some("主馆"),
+        "thuhum_scope" => Some("文科馆"),
+        "thuother_scope" => Some("专业分馆"),
+        "thu_guji" => Some("古籍特藏"),
+        _ => None,
+    }
+}
+
+fn default_library_label(library_code: &str, main_location: &str) -> Option<&'static str> {
+    let key = if !main_location.trim().is_empty() {
+        main_location.trim()
+    } else {
+        library_code.trim()
+    };
+    match key {
+        "THUMAIN" | "86THU_THUMAIN" => Some("主馆"),
+        "THURMT" | "86THU_THURMT" => Some("昌平远程书库"),
+        "THUHUM" | "86THU_THUHUM" => Some("文科馆"),
+        "THUFIN" | "86THU_THUFIN" => Some("金融馆"),
+        "THULAW" | "86THU_THULAW" => Some("法律馆"),
+        "THUART" | "86THU_THUART" => Some("美术馆"),
+        "THUECON" | "86THU_THUECON" => Some("经管馆"),
+        "THUARCH" | "86THU_THUARCH" => Some("建筑馆"),
+        _ => None,
+    }
+}
+
+/// Parses `POST /tsinghuasearch/primo/translations` retaining only `86THU.*` and
+/// `thu.scopes.option.*` localization entries.
+pub fn parse_translations(body: &str) -> Result<BTreeMap<String, String>, DiscoverLibError> {
+    let data = parse_envelope_data(body)?;
+    let obj = data.as_object().ok_or_else(|| {
+        DiscoverLibError::Parse("translations payload is not an object".to_owned())
+    })?;
+    let mut map = BTreeMap::new();
+    for (k, v) in obj {
+        if k.starts_with("86THU.library.")
+            || k.starts_with("86THU.collection.")
+            || k.starts_with("thu.scopes.option.")
+        {
+            if let Some(s) = v.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                map.insert(k.clone(), s.to_owned());
+            }
+        }
+    }
+    Ok(map)
+}
+
+pub fn apply_translations_to_scopes(
+    scopes: &mut [DiscoverScope],
+    translations: &BTreeMap<String, String>,
+) {
+    for scope in scopes {
+        let key = format!("thu.scopes.option.{}", scope.scope_id);
+        if let Some(label) = translations.get(&key) {
+            scope.label = Some(label.clone());
+        } else if scope.label.is_none() {
+            scope.label = default_scope_label(&scope.scope_id).map(str::to_owned);
+        }
+    }
+}
+
+pub fn apply_translations_to_search_page(
+    page: &mut DiscoverSearchPage,
+    translations: &BTreeMap<String, String>,
+) {
+    for hit in &mut page.hits {
+        for h in &mut hit.holdings {
+            if !h.library_code.is_empty() {
+                let lib_key = format!("86THU.library.{}", h.library_code);
+                if let Some(name) = translations.get(&lib_key) {
+                    h.library_name = Some(name.clone());
+                }
+            }
+            let sub_code = if !h.sub_location_code.is_empty() {
+                h.sub_location_code.as_str()
+            } else {
+                h.sub_location.as_str()
+            };
+            if !sub_code.is_empty() {
+                let col_key = format!("86THU.collection.{sub_code}");
+                if let Some(name) = translations.get(&col_key) {
+                    h.sub_location_name = Some(name.clone());
+                }
+            }
+        }
+        if let Some(first_loc) = hit
+            .holdings
+            .iter()
+            .map(format_holding_location)
+            .find(|s| !s.is_empty())
+        {
+            hit.location = Some(first_loc);
+        }
+    }
+}
+
+fn normalize_mms_id(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Some(stripped) = trimmed.strip_prefix("86THU_ALMA_CN") {
+        let digits: String = stripped.chars().take_while(|c| c.is_ascii_digit()).collect();
+        if digits.len() >= 8 {
+            return Some(digits);
+        }
+    }
+    if trimmed.chars().all(|c| c.is_ascii_digit()) && trimmed.len() >= 8 {
+        return Some(trimmed.to_owned());
+    }
+    extract_mms_id_from_str(trimmed)
+}
+
+fn extract_mms_id_from_str(raw: &str) -> Option<String> {
+    for marker in ["86THU_INST:", "86THU_ALMA_CN", "mmsId=", "$$V"] {
+        if let Some(pos) = raw.find(marker) {
+            let rest = &raw[pos + marker.len()..];
+            let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+            if digits.len() >= 8 {
+                return Some(digits);
+            }
+        }
+    }
+    None
+}
+
+pub fn build_alma_getit_url(mms_id: &str) -> String {
+    format!(
+        "{ALMA_OPENURL_BASE}?ctx_enc=info:ofi/enc:UTF-8&ctx_id=10_1&ctx_ver=Z39.88-2004&url_ctx_fmt=info:ofi/fmt:kev:mtx:ctx&url_ver=Z39.88-2004&rfr_id=info:sid/primo.exlibrisgroup.com-86THU_ALMA_CN&rft_dat=ie=86THU_INST:{mms_id},language=chi,view=86THU&svc_dat=getit&req.skin=86THU_LCL2"
+    )
+}
+
+fn strip_html_tags(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut in_tag = false;
+    for ch in raw.chars() {
+        match ch {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            _ if !in_tag => out.push(ch),
+            _ => {}
+        }
+    }
+    out.replace("&nbsp;", " ")
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn extract_span_by_class(row_html: &str, class_needle: &str) -> String {
+    let Some(class_pos) = row_html.find(class_needle) else {
+        return String::new();
+    };
+    let after_class = &row_html[class_pos..];
+    let Some(gt_rel) = after_class.find('>') else {
+        return String::new();
+    };
+    let content_start = &after_class[gt_rel + 1..];
+    let Some(end_rel) = content_start.find("</span>") else {
+        return String::new();
+    };
+    strip_html_tags(&content_start[..end_rel])
+}
+
+fn extract_locate_map_url(row_html: &str) -> Option<String> {
+    let pos = row_html.find("class=\"locate\"")?;
+    let after = &row_html[pos..];
+    let close = after.find('>')?;
+    let tag = &after[..close];
+    let href_pos = tag.find("href=\"")?;
+    let href_rest = &tag[href_pos + 6..];
+    let href_end = href_rest.find('"')?;
+    let url = href_rest[..href_end].replace("&amp;", "&");
+    if url.trim().is_empty() {
+        None
+    } else {
+        Some(url.trim().to_owned())
+    }
+}
+
+fn parse_number_before(text: &str, suffixes: &[&str]) -> Option<u32> {
+    for suffix in suffixes {
+        if let Some(pos) = text.find(suffix) {
+            let prefix = text[..pos].trim_end();
+            let digits_rev: String = prefix
+                .chars()
+                .rev()
+                .take_while(|c| c.is_ascii_digit())
+                .collect();
+            if !digits_rev.is_empty() {
+                let digits: String = digits_rev.chars().rev().collect();
+                if let Ok(n) = digits.parse::<u32>() {
+                    return Some(n);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Parses Alma's `TABLE_DATA_item_list` HTML into structured physical copy counts
+/// and Chinese shelf locations.
+pub fn parse_alma_holdings_html(
+    html: &str,
+    mms_id: &str,
+    getit_url: &str,
+) -> AlmaHoldingsReport {
+    let mut items = Vec::new();
+    let table_slice = html
+        .find("TABLE_DATA_item_list")
+        .map(|p| &html[p..])
+        .unwrap_or(html);
+    let body_slice = table_slice
+        .find("<tbody>")
+        .map(|p| &table_slice[p + 7..])
+        .unwrap_or(table_slice);
+    let body_slice = body_slice
+        .find("</tbody>")
+        .map(|p| &body_slice[..p])
+        .unwrap_or(body_slice);
+
+    let mut rest = body_slice;
+    while let Some(tr_start) = rest.find("<tr") {
+        let after_tr = &rest[tr_start..];
+        let Some(tr_end) = after_tr.find("</tr>") else {
+            break;
+        };
+        let row = &after_tr[..tr_end];
+        rest = &after_tr[tr_end + 5..];
+
+        let library_name = extract_span_by_class(row, "holdingLibraryName");
+        let location_name = extract_span_by_class(row, "holdingLocationName");
+        let call_number = clean_call_number(&extract_span_by_class(row, "holdingCallNumber"));
+        let availability_text = extract_span_by_class(row, "holdingAvailabilityInfo");
+        let map_url = extract_locate_map_url(row);
+
+        if library_name.is_empty() && location_name.is_empty() && call_number.is_empty() {
+            continue;
+        }
+        let available_copies = parse_number_before(&availability_text, &["本在架", "available"]);
+        // Match total copies from the first segment before the comma so we don't confuse "1 本在架" with total "1 本".
+        let first_seg = availability_text.split([',', '，']).next().unwrap_or(&availability_text);
+        let total_copies = parse_number_before(first_seg, &["本", "copies", "copy"])
+            .or(available_copies);
+        let requests_count = parse_number_before(&availability_text, &["个请求", "requests", "request"]);
+
+        items.push(AlmaHoldingCopy {
+            library_name,
+            location_name,
+            call_number,
+            availability_text,
+            total_copies,
+            available_copies,
+            requests_count,
+            map_url,
+        });
+    }
+
+    let total_copies = items.iter().filter_map(|i| i.total_copies).sum();
+    let available_copies = items.iter().filter_map(|i| i.available_copies).sum();
+    let requests_count = items.iter().filter_map(|i| i.requests_count).sum();
+
+    AlmaHoldingsReport {
+        mms_id: mms_id.to_owned(),
+        getit_url: getit_url.to_owned(),
+        total_copies,
+        available_copies,
+        requests_count,
+        items,
     }
 }
 
@@ -2377,12 +2825,12 @@ mod tests {
         let first = &page.hits[0];
         assert_eq!(first.record_id, "dedupmrg1320581585");
         assert_eq!(first.call_number.as_deref(), Some("TP312-62 K630C2"));
-        assert_eq!(first.location.as_deref(), Some("THUMAIN / mn227"));
+        assert_eq!(first.location.as_deref(), Some("主馆 / mn227"));
         assert_eq!(first.isbns, vec!["978-7-121-49473-4"]);
 
         let second = &page.hits[1];
         assert_eq!(second.call_number.as_deref(), Some("TP312 B64"));
-        assert_eq!(second.location.as_deref(), Some("THUMAIN / mn200"));
+        assert_eq!(second.location.as_deref(), Some("主馆 / mn200"));
         assert_eq!(second.holdings[0].availability_status, "available");
     }
 
@@ -2815,5 +3263,135 @@ mod tests {
         let page = parse_loans_page(body, 1, 10).expect("null loans should parse as empty page");
         assert!(page.loans.is_empty());
         assert!(!page.has_more);
+    }
+
+    #[test]
+    fn parses_alma_holdings_html_with_copies_and_map_url() {
+        let html = r#"
+<table id="TABLE_DATA_item_list" summary="Items List">
+<tbody>
+  <tr class="odd">
+    <td>
+      <a href="/view/uresolver/86THU_INST/displayItems?mmsId=991019310749703966">
+        <span class="nextLine libraryName holdingLibraryName">主馆&nbsp;</span>
+        <span class="nextLine holdingLocationName">西馆(逸夫馆)四层闭架库（预约取书）&nbsp;</span>
+        <span class="nextLine holdingCallNumber">TP301.6 T082&nbsp;</span>
+      </a>
+    </td>
+    <td><span class="nextLine holdingAvailabilityInfo">(2 本, 1 本在架, 1个请求)</span></td>
+    <td></td>
+  </tr>
+  <tr class="">
+    <td>
+      <a href="/view/uresolver/86THU_INST/displayItems?mmsId=991019310749703966">
+        <span class="nextLine libraryName holdingLibraryName">主馆&nbsp;</span>
+        <span class="nextLine holdingLocationName">西馆（逸夫馆）二层计算机科学图书借阅区（西227）&nbsp;</span>
+        <span class="nextLine holdingCallNumber">TP301.6 T082&nbsp;</span>
+      </a>
+    </td>
+    <td><span class="nextLine holdingAvailabilityInfo">(3 本, 2 本在架, 0个请求)</span></td>
+    <td><a class="locate" target="_blank" href="https://lib.tsinghua.edu.cn/resource/mapkj/mn227.jpg">布局图</a></td>
+  </tr>
+</tbody>
+</table>
+"#;
+        let report = parse_alma_holdings_html(
+            html,
+            "21337536430003966",
+            "https://tsinghua.alma.exlibrisgroup.com.cn/view/uresolver/86THU_INST/openurl",
+        );
+        assert_eq!(report.items.len(), 2);
+        assert_eq!(report.total_copies, 5);
+        assert_eq!(report.available_copies, 3);
+        assert_eq!(report.requests_count, 1);
+        assert_eq!(report.items[0].library_name, "主馆");
+        assert_eq!(report.items[0].call_number, "TP301.6 T082");
+        assert_eq!(report.items[0].total_copies, Some(2));
+        assert_eq!(report.items[0].available_copies, Some(1));
+        assert_eq!(report.items[0].requests_count, Some(1));
+        assert_eq!(report.items[0].map_url, None);
+        assert_eq!(
+            report.items[1].map_url.as_deref(),
+            Some("https://lib.tsinghua.edu.cn/resource/mapkj/mn227.jpg")
+        );
+    }
+
+    #[test]
+    fn translates_discover_holdings_and_scopes_to_chinese() {
+        let mut translations = BTreeMap::new();
+        translations.insert("86THU.library.86THU_THUMAIN".to_owned(), "主馆".to_owned());
+        translations.insert(
+            "86THU.collection.mn227".to_owned(),
+            "西馆（逸夫馆）二层计算机科学图书借阅区（西227）".to_owned(),
+        );
+        translations.insert(
+            "thu.scopes.option.default_scope".to_owned(),
+            "清华馆藏".to_owned(),
+        );
+
+        let mut scopes = vec![
+            DiscoverScope {
+                scope_id: "default_scope".to_owned(),
+                tab: "default_tab".to_owned(),
+                types: String::new(),
+                locations: String::new(),
+                label: None,
+            },
+            DiscoverScope {
+                scope_id: "print_scope".to_owned(),
+                tab: "default_tab".to_owned(),
+                types: String::new(),
+                locations: String::new(),
+                label: None,
+            },
+        ];
+        apply_translations_to_scopes(&mut scopes, &translations);
+        assert_eq!(scopes[0].label.as_deref(), Some("清华馆藏"));
+        assert_eq!(scopes[1].label.as_deref(), Some("纸本馆藏"));
+
+        let mut page = DiscoverSearchPage {
+            query: "算法导论".to_owned(),
+            scope: "default_scope".to_owned(),
+            offset: 0,
+            page_size: 10,
+            total: 1,
+            first: Some(1),
+            last: Some(1),
+            hits: vec![DiscoverBookHit {
+                record_id: "86THU_ALMA_CN21337536430003966".to_owned(),
+                mms_id: Some("21337536430003966".to_owned()),
+                getit_url: Some(build_alma_getit_url("21337536430003966")),
+                online_access: false,
+                title: "分布式算法导论".to_owned(),
+                creators: vec![],
+                contributors: vec![],
+                publisher: None,
+                creation_date: None,
+                resource_type: Some("book".to_owned()),
+                edition: None,
+                language: None,
+                isbns: vec![],
+                issns: vec![],
+                availability: vec!["available_in_institution".to_owned()],
+                call_number: Some("TP301.6 T082".to_owned()),
+                location: Some("THUMAIN / mn227".to_owned()),
+                holdings: vec![DiscoverHolding {
+                    library_code: "86THU_THUMAIN".to_owned(),
+                    library_name: None,
+                    main_location: "THUMAIN".to_owned(),
+                    sub_location: "mn227".to_owned(),
+                    sub_location_code: "mn227".to_owned(),
+                    sub_location_name: None,
+                    call_number: "TP301.6 T082".to_owned(),
+                    availability_status: "available".to_owned(),
+                }],
+            }],
+        };
+        apply_translations_to_search_page(&mut page, &translations);
+        assert_eq!(
+            page.hits[0].location.as_deref(),
+            Some("西馆（逸夫馆）二层计算机科学图书借阅区（西227）")
+        );
+        assert_eq!(page.hits[0].holdings[0].library_name.as_deref(), Some("主馆"));
     }
 }

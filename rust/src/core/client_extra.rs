@@ -45,7 +45,8 @@ use crate::{
         SelectedCourseRecord,
     },
     discover_lib_read::{
-        DISCOVER_LIB_BASE_URL, DiscoverLibAdapter, DiscoverLibError, DiscoverScope,
+        AlmaHoldingsReport, DISCOVER_LIB_BASE_URL, DiscoverLibAdapter, DiscoverLibError,
+        DiscoverScope,
         DiscoverSearchOptions, DiscoverSearchPage, LibraryAccountCounters, LibraryFineRecord,
         LibraryHoldRecord, LibraryLoanPage, LibraryRenewResult,
     },
@@ -501,6 +502,15 @@ impl DiscoverLibClient<'_> {
     ) -> Result<DiscoverSearchPage, Error> {
         self.adapter()?
             .search_catalog(keyword, options)
+            .await
+            .map_err(map_discover_lib_error)
+    }
+
+    /// Fetches real-time physical copy counts, Chinese shelf locations, and layout map URLs
+    /// from Alma's public `getit` OpenURL resolver.
+    pub async fn alma_holdings(&mut self, mms_id_or_url: &str) -> Result<AlmaHoldingsReport, Error> {
+        self.adapter()?
+            .alma_holdings(mms_id_or_url)
             .await
             .map_err(map_discover_lib_error)
     }
