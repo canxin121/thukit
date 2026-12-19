@@ -161,6 +161,13 @@ pub struct DiscoverHolding {
     pub availability_status: String,
 }
 
+/// One online full-text or database access link attached to a Discover search hit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiscoverOnlineLink {
+    pub label: String,
+    pub url: String,
+}
+
 /// One book, journal, or electronic resource hit from `POST /tsinghuasearch/primo/listData`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DiscoverBookHit {
@@ -171,6 +178,12 @@ pub struct DiscoverBookHit {
     pub getit_url: Option<String>,
     #[serde(default)]
     pub online_access: bool,
+    #[serde(default)]
+    pub online_url: Option<String>,
+    #[serde(default)]
+    pub online_links: Vec<DiscoverOnlineLink>,
+    #[serde(default)]
+    pub detail_url: Option<String>,
     pub title: String,
     pub creators: Vec<String>,
     pub contributors: Vec<String>,
@@ -1618,24 +1631,43 @@ fn parse_book_hit(doc: &Value) -> Option<DiscoverBookHit> {
     let delivery_categories = delivery
         .map(|d| string_vec_field(d, "deliveryCategory"))
         .unwrap_or_default();
-    let online_access = delivery_categories.iter().any(|c| {
-        let lower = c.to_ascii_lowercase();
-        lower.contains("alma-e") || lower.contains("remote") || lower.contains("online")
-    }) || availability.iter().any(|a| {
-        let lower = a.to_ascii_lowercase();
-        lower.contains("fulltext") || lower.contains("online")
-    });
+    let context = str_field(doc_obj, "context").unwrap_or_default();
+    let is_remote_cdi = context.eq_ignore_ascii_case("PC")
+        || record_id.starts_with("TN_")
+        || record_id.to_ascii_lowercase().starts_with("cdi_");
+    let pnx_links = pnx.get("links").and_then(Value::as_object);
+    let online_links = extract_online_links(pnx_links, delivery);
+    let online_url = online_links.first().map(|l| l.url.clone());
+    let online_access = online_url.is_some()
+        || delivery_categories.iter().any(|c| {
+            let lower = c.to_ascii_lowercase();
+            lower.contains("alma-e") || lower.contains("remote") || lower.contains("online")
+        })
+        || availability.iter().any(|a| {
+            let lower = a.to_ascii_lowercase();
+            lower.contains("fulltext") || lower.contains("online")
+        });
+    let detail_url = build_discover_detail_url(&record_id, &context);
     let mms_id = delivery
         .and_then(|d| str_field(d, "almaOpenurl"))
         .and_then(|u| extract_mms_id_from_str(&u))
         .or_else(|| {
             control.and_then(|c| {
-                let mut candidates = string_vec_field(c, "sourcerecordid");
+                let mut candidates = Vec::new();
+                if !is_remote_cdi {
+                    candidates.extend(string_vec_field(c, "sourcerecordid"));
+                }
                 candidates.extend(string_vec_field(c, "almaid"));
                 pick_preferred_mms_id(&candidates)
             })
         })
-        .or_else(|| normalize_mms_id(&record_id));
+        .or_else(|| {
+            if is_remote_cdi {
+                None
+            } else {
+                normalize_mms_id(&record_id)
+            }
+        });
     let getit_url = mms_id.as_deref().map(build_alma_getit_url);
 
     let mut holdings = Vec::new();
@@ -1690,6 +1722,9 @@ fn parse_book_hit(doc: &Value) -> Option<DiscoverBookHit> {
         mms_id,
         getit_url,
         online_access,
+        online_url,
+        online_links,
+        detail_url,
         title,
         creators,
         contributors,
@@ -1705,6 +1740,214 @@ fn parse_book_hit(doc: &Value) -> Option<DiscoverBookHit> {
         location,
         holdings,
     })
+}
+
+fn build_discover_detail_url(record_id: &str, context: &str) -> Option<String> {
+    let trimmed = record_id.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let ctx = if !context.trim().is_empty() {
+        context.trim()
+    } else if trimmed.starts_with("TN_") || trimmed.to_ascii_lowercase().starts_with("cdi_") {
+        "PC"
+    } else {
+        "L"
+    };
+    let mut url = Url::parse("https://discover.lib.tsinghua.edu.cn/primo-explore/fulldisplay").ok()?;
+    url.query_pairs_mut()
+        .append_pair("docid", trimmed)
+        .append_pair("context", ctx)
+        .append_pair("vid", "86THU")
+        .append_pair("lang", "zh_CN");
+    Some(url.into())
+}
+
+fn sanitize_online_url(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if !(trimmed.starts_with("http://") || trimmed.starts_with("https://")) {
+        return None;
+    }
+    if trimmed.starts_with("http://1.1.1.1") || trimmed.starts_with("https://1.1.1.1") {
+        return None;
+    }
+    let cleaned = trimmed
+        .replace("&user_ip={{userIp}}", "")
+        .replace("user_ip={{userIp}}&", "")
+        .replace("?user_ip={{userIp}}", "");
+    if cleaned.is_empty() {
+        None
+    } else {
+        Some(cleaned)
+    }
+}
+
+fn clean_primo_link_label(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let stripped = trimmed
+        .strip_prefix("View_record_in_")
+        .or_else(|| trimmed.strip_prefix("view_record_in_"))
+        .unwrap_or(trimmed);
+    let normalized = stripped.replace('_', " ").trim().to_owned();
+    if normalized.is_empty() {
+        String::new()
+    } else {
+        normalized
+    }
+}
+
+fn parse_primo_linktorsrc_subfield(raw: &str) -> Option<DiscoverOnlineLink> {
+    let mut url = None::<String>;
+    let mut provider = None::<String>;
+    let mut display_label = None::<String>;
+    for part in raw.split("$$") {
+        if part.len() < 2 {
+            continue;
+        }
+        let code = part.as_bytes()[0] as char;
+        let value = part[1..].trim();
+        if value.is_empty() {
+            continue;
+        }
+        match code {
+            'U' => {
+                if url.is_none() {
+                    url = sanitize_online_url(value);
+                }
+            }
+            'G' => {
+                if provider.is_none() {
+                    let clean = clean_primo_link_label(value);
+                    if !clean.is_empty() {
+                        provider = Some(clean);
+                    }
+                }
+            }
+            'E' => {
+                if display_label.is_none() {
+                    let clean = clean_primo_link_label(value);
+                    if !clean.is_empty() {
+                        display_label = Some(clean);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let url = url?;
+    let label = provider
+        .or(display_label)
+        .unwrap_or_else(|| "在线访问原文".to_owned());
+    Some(DiscoverOnlineLink { label, url })
+}
+
+fn push_unique_online_link(out: &mut Vec<DiscoverOnlineLink>, label: String, raw_url: &str) {
+    if let Some(url) = sanitize_online_url(raw_url) {
+        if !out.iter().any(|existing| existing.url == url) {
+            let final_label = if label.trim().is_empty() {
+                "在线访问全文".to_owned()
+            } else {
+                label.trim().to_owned()
+            };
+            out.push(DiscoverOnlineLink {
+                label: final_label,
+                url,
+            });
+        }
+    }
+}
+
+fn extract_online_links(
+    pnx_links: Option<&serde_json::Map<String, Value>>,
+    delivery: Option<&serde_json::Map<String, Value>>,
+) -> Vec<DiscoverOnlineLink> {
+    let mut out: Vec<DiscoverOnlineLink> = Vec::new();
+
+    // 1. Direct publisher / database links from pnx.links.linktorsrc & addlink.
+    if let Some(links) = pnx_links {
+        for key in ["linktorsrc", "addlink"] {
+            for raw in string_vec_field(links, key) {
+                if let Some(parsed) = parse_primo_linktorsrc_subfield(&raw) {
+                    push_unique_online_link(&mut out, parsed.label, &parsed.url);
+                }
+            }
+        }
+    }
+
+    // 2. Direct links from delivery.link (linkType containing linktorsrc/addlink).
+    if let Some(deliv) = delivery {
+        if let Some(links) = deliv.get("link").and_then(Value::as_array) {
+            for entry in links.iter().filter_map(Value::as_object) {
+                let link_type = str_field(entry, "linkType")
+                    .unwrap_or_default()
+                    .to_ascii_lowercase();
+                if !(link_type.contains("linktorsrc") || link_type.contains("addlink")) {
+                    continue;
+                }
+                let Some(link_url) = str_field(entry, "linkURL") else {
+                    continue;
+                };
+                let raw_label = str_field(entry, "displayLabel")
+                    .or_else(|| str_field(entry, "hyperlinkText"))
+                    .unwrap_or_default();
+                let label = if raw_label.contains("$$") {
+                    parse_primo_linktorsrc_subfield(&format!("$$U{link_url}{raw_label}"))
+                        .map(|p| p.label)
+                        .unwrap_or_else(|| "在线访问原文".to_owned())
+                } else {
+                    let clean = clean_primo_link_label(&raw_label);
+                    if clean.is_empty() {
+                        "在线访问原文".to_owned()
+                    } else {
+                        clean
+                    }
+                };
+                push_unique_online_link(&mut out, label, &link_url);
+            }
+        }
+
+        // 3. Direct / single-service URLs from delivery.availabilityLinksUrl.
+        for raw_url in string_vec_field(deliv, "availabilityLinksUrl") {
+            let label = if out.is_empty() {
+                "在线访问全文".to_owned()
+            } else {
+                "水木在线获取（Alma）".to_owned()
+            };
+            push_unique_online_link(&mut out, label, &raw_url);
+        }
+
+        // 4. Online resolver links from delivery.GetIt1 (isLinktoOnline == true).
+        if let Some(getit1) = deliv.get("GetIt1").and_then(Value::as_array) {
+            for group in getit1.iter().filter_map(Value::as_object) {
+                let Some(links) = group.get("links").and_then(Value::as_array) else {
+                    continue;
+                };
+                for link_obj in links.iter().filter_map(Value::as_object) {
+                    let is_online = link_obj
+                        .get("isLinktoOnline")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
+                    if !is_online {
+                        continue;
+                    }
+                    let Some(link_url) = str_field(link_obj, "link") else {
+                        continue;
+                    };
+                    let label = if out.is_empty() {
+                        "在线访问全文".to_owned()
+                    } else {
+                        "查看全部在线资源（Alma）".to_owned()
+                    };
+                    push_unique_online_link(&mut out, label, &link_url);
+                }
+            }
+        }
+    }
+
+    out
 }
 
 fn parse_holding_object(value: &Value) -> Option<DiscoverHolding> {
@@ -3569,6 +3812,9 @@ mod tests {
                 mms_id: Some("21337536430003966".to_owned()),
                 getit_url: Some(build_alma_getit_url("21337536430003966")),
                 online_access: false,
+                online_url: None,
+                online_links: vec![],
+                detail_url: None,
                 title: "分布式算法导论".to_owned(),
                 creators: vec![],
                 contributors: vec![],
@@ -3847,5 +4093,191 @@ mod tests {
             }
         ));
         server.abort();
+    }
+
+    #[test]
+    fn parse_search_page_extracts_online_links_and_skips_mms_id_for_cdi_articles() {
+        let payload = serde_json::json!({
+            "code": 200,
+            "data": {
+                "info": { "total": 2, "first": 1, "last": 2 },
+                "docs": [
+                    {
+                        "context": "PC",
+                        "pnx": {
+                            "control": {
+                                "recordid": ["TN_cdi_cass_nssd_7000353779"],
+                                "sourcerecordid": ["7000353779"]
+                            },
+                            "display": {
+                                "title": ["《白夜行》简析"],
+                                "type": ["article"],
+                                "creator": ["袁颖"]
+                            },
+                            "links": {
+                                "linktorsrc": [
+                                    "$$Uhttps://www.ncpssd.cn/Literature/articleinfo?id=7000353779&type=journalArticle$$EView_record_in_国家哲学社会科学文献中心$$G国家哲学社会科学文献中心"
+                                ]
+                            }
+                        },
+                        "delivery": {
+                            "availability": ["fulltext_linktorsrc"],
+                            "deliveryCategory": ["Remote Search Resource"],
+                            "GetIt1": [
+                                {
+                                    "category": "Remote Search Resource",
+                                    "links": [
+                                        {
+                                            "isLinktoOnline": true,
+                                            "link": "https://tsinghua.alma.exlibrisgroup.com.cn/view/uresolver/86THU_INST/openurl?svc_dat=viewit&rft_cass_id=7000353779&isCDI=true"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "context": "PC",
+                        "pnx": {
+                            "control": {
+                                "recordid": ["TN_cdi_wanfang_journals_djwx202304011"],
+                                "sourcerecordid": ["djwx202304011"]
+                            },
+                            "display": {
+                                "title": ["东野圭吾《白夜行》作品鉴赏"],
+                                "type": ["article"]
+                            },
+                            "links": {}
+                        },
+                        "delivery": {
+                            "availability": ["fulltext"],
+                            "deliveryCategory": ["Remote Search Resource"],
+                            "availabilityLinksUrl": [
+                                "https://tsinghua.alma.exlibrisgroup.com.cn/view/uresolver/86THU_INST/openurl?svc_dat=single_service&rft_wanfj_id=djwx202304011&isCDI=true"
+                            ],
+                            "GetIt1": [
+                                {
+                                    "category": "Remote Search Resource",
+                                    "links": [
+                                        {
+                                            "isLinktoOnline": true,
+                                            "link": "https://tsinghua.alma.exlibrisgroup.com.cn/view/uresolver/86THU_INST/openurl?svc_dat=viewit&rft_wanfj_id=djwx202304011&isCDI=true"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                ]
+            }
+        });
+        let page = parse_search_page(
+            &payload.to_string(),
+            "白夜行",
+            &DiscoverSearchOptions::default(),
+        )
+        .unwrap();
+        assert_eq!(page.hits.len(), 2);
+
+        // First hit: numeric sourcerecordid on PC record must NOT become an Alma mms_id
+        let ncpssd = &page.hits[0];
+        assert_eq!(ncpssd.mms_id, None);
+        assert_eq!(ncpssd.getit_url, None);
+        assert!(ncpssd.online_access);
+        assert_eq!(
+            ncpssd.online_url.as_deref(),
+            Some("https://www.ncpssd.cn/Literature/articleinfo?id=7000353779&type=journalArticle")
+        );
+        assert_eq!(ncpssd.online_links.len(), 2);
+        assert_eq!(ncpssd.online_links[0].label, "国家哲学社会科学文献中心");
+        assert!(ncpssd
+            .detail_url
+            .as_deref()
+            .unwrap()
+            .contains("docid=TN_cdi_cass_nssd_7000353779"));
+        assert!(ncpssd.detail_url.as_deref().unwrap().contains("context=PC"));
+
+        // Second hit: Wanfang article falls back cleanly to Alma single_service + viewit URLs
+        let wanfang = &page.hits[1];
+        assert_eq!(wanfang.mms_id, None);
+        assert_eq!(wanfang.getit_url, None);
+        assert!(wanfang.online_access);
+        assert_eq!(
+            wanfang.online_url.as_deref(),
+            Some("https://tsinghua.alma.exlibrisgroup.com.cn/view/uresolver/86THU_INST/openurl?svc_dat=single_service&rft_wanfj_id=djwx202304011&isCDI=true")
+        );
+        assert_eq!(wanfang.online_links.len(), 2);
+    }
+
+    #[test]
+    fn parse_search_page_extracts_both_physical_mms_and_online_links_for_hybrid_book() {
+        let payload = serde_json::json!({
+            "code": 200,
+            "data": {
+                "info": { "total": 1, "first": 1, "last": 1 },
+                "docs": [
+                    {
+                        "context": "L",
+                        "pnx": {
+                            "control": {
+                                "recordid": ["dedupmrg1433378637"],
+                                "sourcerecordid": [
+                                    "$$V211100327970003966$$O86THU_ALMA_CN211100327970003966",
+                                    "$$V511157223750003966$$O86THU_ALMA_CN511157223750003966"
+                                ]
+                            },
+                            "display": {
+                                "title": ["绑架游戏"],
+                                "type": ["book"]
+                            }
+                        },
+                        "delivery": {
+                            "availability": ["not_restricted", "available_in_my_institution"],
+                            "deliveryCategory": ["Alma-E", "Alma-P"],
+                            "availabilityLinksUrl": [
+                                "https://tsinghua.alma.exlibrisgroup.com.cn/view/uresolver/86THU_INST/openurl?svc_dat=viewit&Force_direct=true",
+                                ""
+                            ],
+                            "GetIt1": [
+                                {
+                                    "category": "Alma-E",
+                                    "links": [
+                                        {
+                                            "isLinktoOnline": true,
+                                            "link": "https://tsinghua.alma.exlibrisgroup.com.cn/view/uresolver/86THU_INST/openurl?svc_dat=viewit"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "category": "Alma-P",
+                                    "links": [
+                                        {
+                                            "isLinktoOnline": false,
+                                            "link": "https://tsinghua.alma.exlibrisgroup.com.cn/view/uresolver/86THU_INST/openurl?svc_dat=getit&user_ip={{userIp}}"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                ]
+            }
+        });
+        let page = parse_search_page(
+            &payload.to_string(),
+            "白夜行",
+            &DiscoverSearchOptions::default(),
+        )
+        .unwrap();
+        let hit = &page.hits[0];
+        assert_eq!(hit.mms_id.as_deref(), Some("211100327970003966"));
+        assert!(hit.getit_url.is_some());
+        assert!(hit.online_access);
+        assert_eq!(
+            hit.online_url.as_deref(),
+            Some("https://tsinghua.alma.exlibrisgroup.com.cn/view/uresolver/86THU_INST/openurl?svc_dat=viewit&Force_direct=true")
+        );
+        assert_eq!(hit.online_links.len(), 2);
+        assert!(hit.detail_url.as_deref().unwrap().contains("context=L"));
     }
 }
