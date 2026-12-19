@@ -4319,6 +4319,7 @@ pub struct CampusRuntime {
     mail_sid: Option<String>,
     discover_lib_jwt: Option<String>,
     ereserves_token: Option<String>,
+    yuketang_last_touched_at: Option<DateTime<Utc>>,
     // The WebVPN/OAuth/Identity origin graph is part of the Rust runtime's
     // authenticated transport boundary. Production uses the current THU
     // deployment; loopback fixtures may inject a fully validated graph so
@@ -5461,6 +5462,7 @@ impl CampusRuntime {
             mail_sid: None,
             discover_lib_jwt: None,
             ereserves_token: None,
+            yuketang_last_touched_at: None,
             webvpn_identity_config,
         };
 
@@ -5524,6 +5526,31 @@ impl CampusRuntime {
                     &runtime.persistence_root,
                     "restored",
                 );
+            }
+        }
+
+        if runtime.persist_sessions {
+            if let Ok(Some(ykt_snapshot)) =
+                crate::session_persistence::load_yuketang_session_at_root(&runtime.persistence_root)
+            {
+                if ykt_snapshot.device_fingerprint() == Some(runtime.fingerprint.as_str()) {
+                    if let Ok(bytes) = ykt_snapshot.cookie_store() {
+                        if runtime
+                            .identity
+                            .transport()
+                            .cookie_jar()
+                            .merge_yuketang_bytes(&bytes)
+                            .unwrap_or(0)
+                            > 0
+                        {
+                            runtime.yuketang_last_touched_at = Some(ykt_snapshot.last_touched_at);
+                        }
+                    }
+                } else {
+                    let _ = crate::session_persistence::clear_yuketang_session_at_root(
+                        &runtime.persistence_root,
+                    );
+                }
             }
         }
 
@@ -16894,6 +16921,7 @@ impl CampusRuntime {
         // I/O. Keep the captured lease so stale instances cannot attach to a
         // newer login, and never let cleanup failure retain live credentials.
         self.reset_sessions();
+        self.clear_yuketang_session_persistence();
         self.self_service_account_username = None;
         let revoked = if self.persist_sessions {
             crate::session_persistence::revoke_authority(
@@ -27707,6 +27735,7 @@ impl CampusRuntime {
             // (`sessionid`/`csrftoken`) stored in the transport cookie jar and must
             // NOT be rewritten through Tsinghua WebVPN or pre-authenticated via id.tsinghua.
             if crate::webview_session::is_yuketang_webview_target(&normalized) {
+                self.touch_yuketang_session_if_due().await;
                 let mut handoff = crate::webview_session::build_webview_session_handoff(
                     self.identity.transport().cookie_jar(),
                     normalized.as_str(),
@@ -30073,6 +30102,77 @@ impl CampusRuntime {
             .map_err(|e| format!("荷塘雨课堂适配器初始化失败: {e}"))
     }
 
+    /// Persists the current `*.yuketang.cn` cookies (including any Django
+    /// `Set-Cookie: sessionid=...` rotation) to private storage so the session
+    /// survives app restarts without touching Tsinghua Identity cookies.
+    pub(crate) fn persist_yuketang_session_if_present(&mut self) {
+        if !self.persist_sessions {
+            return;
+        }
+        let Ok(adapter) = self.build_yuketang_read_adapter() else {
+            return;
+        };
+        if !adapter.has_session_cookie() {
+            return;
+        }
+        let Ok(Some(bytes)) = self
+            .identity
+            .transport()
+            .cookie_jar()
+            .snapshot_yuketang_bytes()
+        else {
+            return;
+        };
+        let Ok(snapshot) = crate::session_persistence::YuketangSessionSnapshot::new(&bytes)
+            .and_then(|snap| snap.with_device_fingerprint(&self.fingerprint))
+        else {
+            return;
+        };
+        if crate::session_persistence::save_yuketang_session_at_root(
+            &self.persistence_root,
+            &snapshot,
+        )
+        .is_ok()
+        {
+            self.yuketang_last_touched_at = Some(snapshot.last_touched_at);
+        }
+    }
+
+    pub(crate) fn clear_yuketang_session_persistence(&mut self) {
+        self.yuketang_last_touched_at = None;
+        if self.persist_sessions {
+            let _ = crate::session_persistence::clear_yuketang_session_at_root(
+                &self.persistence_root,
+            );
+        }
+    }
+
+    /// Performs a lightweight throttled keep-alive against `pro.yuketang.cn`
+    /// when a persisted Yuketang session has not been touched for >= 6 hours,
+    /// extending Django's rolling session TTL and persisting any rotated
+    /// `Set-Cookie: sessionid=...` back to disk.
+    pub(crate) async fn touch_yuketang_session_if_due(&mut self) {
+        const YUKETANG_KEEPALIVE_INTERVAL_HOURS: i64 = 6;
+        let Ok(adapter) = self.build_yuketang_read_adapter() else {
+            return;
+        };
+        if !adapter.has_session_cookie() {
+            return;
+        }
+        let now = Utc::now();
+        let is_due = self.yuketang_last_touched_at.is_none_or(|last| {
+            now - last >= chrono::Duration::hours(YUKETANG_KEEPALIVE_INTERVAL_HOURS)
+        });
+        if !is_due {
+            return;
+        }
+        if let Ok(status) = adapter.check_login_status().await {
+            if status.authenticated {
+                self.persist_yuketang_session_if_present();
+            }
+        }
+    }
+
     pub(crate) async fn ensure_yuketang_read_adapter(
         &mut self,
         force_refresh: bool,
@@ -30145,6 +30245,7 @@ impl CampusRuntime {
         }
 
         if adapter.has_session_cookie() {
+            self.persist_yuketang_session_if_present();
             Ok(adapter)
         } else {
             Err("荷塘雨课堂会话未建立或已过期，请先登录雨课堂".to_owned())
@@ -30191,6 +30292,7 @@ impl CampusRuntime {
                 .collect();
 
             self.last_error = None;
+            self.persist_yuketang_session_if_present();
             self.persist_resume_state_after_live_read(&user, "yuketang_courses");
             Ok(YuketangCoursesResultDto {
                 courses,
@@ -30269,6 +30371,7 @@ impl CampusRuntime {
                 .collect();
 
             self.last_error = None;
+            self.persist_yuketang_session_if_present();
             self.persist_resume_state_after_live_read(&user, "yuketang_activities");
             Ok(YuketangActivitiesResultDto {
                 classroom_id: page_data.classroom_id,
@@ -30320,6 +30423,7 @@ impl CampusRuntime {
             })?;
 
             self.last_error = None;
+            self.persist_yuketang_session_if_present();
             self.persist_resume_state_after_live_read(&user, "yuketang_replay_info");
             Ok(YuketangReplayInfoResultDto {
                 replay: YuketangReplayInfoDto {
@@ -30383,6 +30487,7 @@ impl CampusRuntime {
                 .collect();
 
             self.last_error = None;
+            self.persist_yuketang_session_if_present();
             self.persist_resume_state_after_live_read(&user, "yuketang_presentation_detail");
             Ok(YuketangPresentationDetailResultDto {
                 presentation: YuketangPresentationDetailDto {
@@ -30442,6 +30547,7 @@ impl CampusRuntime {
             })?;
 
             self.last_error = None;
+            self.persist_yuketang_session_if_present();
             self.persist_resume_state_after_live_read(&user, "yuketang_user_info");
             Ok(YuketangUserInfoResultDto {
                 user: YuketangUserInfoDto {
@@ -30512,6 +30618,7 @@ impl CampusRuntime {
                     .collect();
 
                 self.last_error = None;
+                self.persist_yuketang_session_if_present();
                 self.persist_resume_state_after_live_read(
                     &user,
                     "yuketang_lesson_presentation_detail",
@@ -30578,6 +30685,7 @@ impl CampusRuntime {
                 .collect();
 
             self.last_error = None;
+            self.persist_yuketang_session_if_present();
             self.persist_resume_state_after_live_read(&user, "yuketang_card_detail");
             Ok(YuketangCardDetailResultDto {
                 card: YuketangCardDetailDto {

@@ -46,8 +46,7 @@ pub(super) async fn read_report(
         .ok_or_else(invalid)?;
     let range = campus_date_range_between(first, last).map_err(|_| invalid())?;
     let events = source.list_graduate_calendar_events(range).await?;
-    let mut rows = Vec::new();
-    let mut seen = HashSet::new();
+    let mut raw_rows = Vec::new();
     for event in events {
         // A missing classification cannot prove either an exam or its absence.
         let category = event
@@ -58,23 +57,9 @@ pub(super) async fn read_report(
         if !exam_category(category) {
             continue;
         }
-        let row = map_event(event)?;
-        if seen.insert((
-            row.course_name.clone(),
-            row.course_code.clone(),
-            row.schedule_raw.clone(),
-            row.location.clone(),
-        )) {
-            rows.push(row);
-        }
+        raw_rows.push(map_event(event)?);
     }
-    rows.sort_by(|a, b| {
-        (&a.schedule_raw, &a.course_name, &a.location).cmp(&(
-            &b.schedule_raw,
-            &b.course_name,
-            &b.location,
-        ))
-    });
+    let rows = merge_exam_rows(raw_rows);
     Ok(CampusExamReportDto {
         stage: "graduate".into(),
         exam_count: rows.len().try_into().map_err(|_| invalid())?,
@@ -149,7 +134,6 @@ pub(super) fn cache_rows_are_valid(payload: &RegistrarExamsCachePayload) -> bool
                 &row.course_name,
                 &row.course_code,
                 &row.schedule_raw,
-                &row.location,
             ))
     })
 }
@@ -190,4 +174,122 @@ fn valid_row(row: &CampusExamDto, first: NaiveDate, last: NaiveDate) -> bool {
             .is_none_or(|s| cache_context_text_is_safe(s, false))
         && row.department.is_none()
         && row.headcount.is_none()
+}
+
+fn merge_delimited_values(existing: &str, incoming: &str) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    for source in [existing, incoming] {
+        for segment in source.split(" / ") {
+            let trimmed = segment.trim();
+            if !trimmed.is_empty() && !parts.iter().any(|p| p == trimmed) {
+                parts.push(trimmed.to_owned());
+            }
+        }
+    }
+    parts.sort();
+    parts.join(" / ")
+}
+
+/// Merges multi-room graduate exam rows that belong to the exact same course
+/// and time slot (e.g. a large class split across `一教 104` and `一教 201`)
+/// into a single `CampusExamDto` with combined locations (`一教 104 / 一教 201`).
+fn merge_exam_rows(raw_rows: Vec<CampusExamDto>) -> Vec<CampusExamDto> {
+    let mut by_key: std::collections::BTreeMap<(String, String, String), CampusExamDto> =
+        std::collections::BTreeMap::new();
+    for row in raw_rows {
+        let key = (
+            row.schedule_raw.clone(),
+            row.course_name.clone(),
+            row.course_code.clone(),
+        );
+        match by_key.get_mut(&key) {
+            Some(existing) => {
+                existing.location = merge_delimited_values(&existing.location, &row.location);
+                if let Some(inc_inst) = row.instructor.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                    existing.instructor = match existing.instructor.as_deref() {
+                        Some(cur) if !cur.trim().is_empty() => {
+                            Some(merge_delimited_values(cur, inc_inst))
+                        }
+                        _ => Some(inc_inst.to_owned()),
+                    };
+                }
+                if existing.category.as_deref().map(str::trim).unwrap_or("").is_empty() {
+                    existing.category = row.category;
+                }
+            }
+            None => {
+                by_key.insert(key, row);
+            }
+        }
+    }
+    let mut rows: Vec<CampusExamDto> = by_key.into_values().collect();
+    rows.sort_by(|a, b| {
+        (&a.schedule_raw, &a.course_name, &a.location).cmp(&(
+            &b.schedule_raw,
+            &b.course_name,
+            &b.location,
+        ))
+    });
+    rows
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_exam(location: &str) -> CampusExamDto {
+        CampusExamDto {
+            course_code: String::from("60420013"),
+            course_sequence: String::new(),
+            course_name: String::from("工程硕士数学"),
+            exam_month: 1,
+            exam_day: 7,
+            exam_weekday: String::from("thursday"),
+            schedule_raw: String::from("2027-01-07 14:30–16:30"),
+            exam_session: String::from("14:30–16:30"),
+            location: location.to_owned(),
+            department: None,
+            category: Some(String::from("期末考试")),
+            instructor: None,
+            headcount: None,
+        }
+    }
+
+    #[test]
+    fn merge_exam_rows_combines_multi_room_same_course_same_slot() {
+        let merged = merge_exam_rows(vec![
+            sample_exam("一教 201"),
+            sample_exam("一教 104"),
+            sample_exam("一教 104"),
+        ]);
+        assert_eq!(merged.len(), 1);
+        assert_eq!(merged[0].course_name, "工程硕士数学");
+        assert_eq!(merged[0].location, "一教 104 / 一教 201");
+    }
+
+    #[test]
+    fn cache_rows_are_valid_rejects_unmerged_duplicate_slot_and_accepts_merged() {
+        let first = NaiveDate::from_ymd_opt(2026, 9, 1).unwrap();
+        let last = NaiveDate::from_ymd_opt(2027, 2, 1).unwrap();
+
+        let unmerged_payload = RegistrarExamsCachePayload {
+            account_scope: String::from("test-user"),
+            generated_at: Utc::now(),
+            stage: AcademicStage::Graduate,
+            semester: String::from("2026-2027-1"),
+            calendar_window: Some((first, last)),
+            exams: vec![sample_exam("一教 104"), sample_exam("一教 201")],
+        };
+        assert!(!cache_rows_are_valid(&unmerged_payload));
+
+        let merged_payload = RegistrarExamsCachePayload {
+            account_scope: String::from("test-user"),
+            generated_at: Utc::now(),
+            stage: AcademicStage::Graduate,
+            semester: String::from("2026-2027-1"),
+            calendar_window: Some((first, last)),
+            exams: merge_exam_rows(vec![sample_exam("一教 104"), sample_exam("一教 201")]),
+        };
+        assert!(cache_rows_are_valid(&merged_payload));
+    }
 }

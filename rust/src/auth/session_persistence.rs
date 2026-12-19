@@ -24,6 +24,8 @@ const MAX_AGE: Duration = Duration::days(30);
 const ACCOUNT_METADATA_MAX_AGE: Duration = Duration::days(365);
 const MAX_PAYLOAD_BYTES: usize = 512 * 1024;
 const SESSION_FILE: &str = "campus-session-v1.json";
+const YUKETANG_SESSION_FILE: &str = "yuketang-session-v1.json";
+const YUKETANG_SESSION_MAX_AGE: Duration = Duration::days(90);
 const SESSION_LOCK_FILE: &str = "campus-session-store-v1.lock";
 const ACCOUNT_METADATA_SCHEMA: u32 = 1;
 const ACCOUNT_METADATA_FILE: &str = "campus-account-v1.json";
@@ -938,10 +940,186 @@ pub(crate) fn load_at_root(root: &Path) -> Result<Option<ResumeSnapshot>, String
     load_from_root(root)
 }
 
+/// Independent persisted Hetang Yuketang (`pro.yuketang.cn`) cookie snapshot.
+///
+/// Stored separately from Tsinghua Identity cookies so WeChat/QR-authenticated
+/// Yuketang sessions survive app restarts and Django `Set-Cookie` rotations
+/// without mixing cookies into the Identity recovery boundary.
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct YuketangSessionSnapshot {
+    schema: u32,
+    pub(crate) saved_at: DateTime<Utc>,
+    pub(crate) last_touched_at: DateTime<Utc>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    device_fingerprint: Option<String>,
+    cookie_store_json: String,
+}
+
+impl fmt::Debug for YuketangSessionSnapshot {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("YuketangSessionSnapshot")
+            .field("schema", &self.schema)
+            .field("saved_at", &self.saved_at)
+            .field("last_touched_at", &self.last_touched_at)
+            .field("cookie_payload_len", &self.cookie_store_json.len())
+            .finish()
+    }
+}
+
+impl YuketangSessionSnapshot {
+    pub(crate) fn new(cookie_store: &[u8]) -> Result<Self, String> {
+        if cookie_store.is_empty() || cookie_store.len() > MAX_PAYLOAD_BYTES {
+            return Err(String::from("yuketang session payload is invalid"));
+        }
+        let cookie_store_json = String::from_utf8(cookie_store.to_vec())
+            .map_err(|_| String::from("yuketang session payload is not valid UTF-8"))?;
+        let now = Utc::now();
+        Ok(Self {
+            schema: SCHEMA,
+            saved_at: now,
+            last_touched_at: now,
+            device_fingerprint: None,
+            cookie_store_json,
+        })
+    }
+
+    pub(crate) fn with_device_fingerprint(mut self, value: &str) -> Result<Self, String> {
+        if !is_valid_device_fingerprint(value) {
+            return Err(String::from("yuketang session device fingerprint is invalid"));
+        }
+        self.device_fingerprint = Some(value.to_owned());
+        Ok(self)
+    }
+
+    pub(crate) fn device_fingerprint(&self) -> Option<&str> {
+        self.device_fingerprint.as_deref()
+    }
+
+    pub(crate) fn cookie_store(&self) -> Result<Vec<u8>, String> {
+        if self.cookie_store_json.is_empty() || self.cookie_store_json.len() > MAX_PAYLOAD_BYTES {
+            return Err(String::from("yuketang session payload is invalid"));
+        }
+        Ok(self.cookie_store_json.as_bytes().to_vec())
+    }
+
+    fn is_current(&self, now: DateTime<Utc>) -> bool {
+        self.schema == SCHEMA
+            && !self.cookie_store_json.is_empty()
+            && self.cookie_store_json.len() <= MAX_PAYLOAD_BYTES
+            && self.saved_at <= now + Duration::minutes(5)
+            && self.last_touched_at <= now + Duration::minutes(5)
+            && now - self.last_touched_at <= YUKETANG_SESSION_MAX_AGE
+            && self
+                .device_fingerprint
+                .as_deref()
+                .is_none_or(is_valid_device_fingerprint)
+    }
+}
+
+pub(crate) fn save_yuketang_session_at_root(
+    root: &Path,
+    snapshot: &YuketangSessionSnapshot,
+) -> Result<(), String> {
+    let path = root.join(YUKETANG_SESSION_FILE);
+    with_session_store_lock(root, || {
+        ensure_private_directory(root)?;
+        reject_symlink(&path)?;
+        let payload = serde_json::to_vec(snapshot)
+            .map_err(|_| String::from("yuketang session serialization failed"))?;
+        if payload.len() > MAX_PAYLOAD_BYTES {
+            return Err(String::from("yuketang session payload is too large"));
+        }
+        let suffix = Utc::now().timestamp_nanos_opt().unwrap_or_default();
+        let temporary = root.join(format!(
+            ".{YUKETANG_SESSION_FILE}.tmp-{}-{suffix}",
+            std::process::id()
+        ));
+        let mut file = private_writer(&temporary)?;
+        let write_result = file
+            .write_all(&payload)
+            .and_then(|_| file.write_all(b"
+"))
+            .and_then(|_| file.sync_all());
+        if write_result.is_err() {
+            let _ = fs::remove_file(&temporary);
+            return Err(String::from("yuketang session file could not be written"));
+        }
+        drop(file);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            if fs::set_permissions(&temporary, fs::Permissions::from_mode(0o600)).is_err() {
+                let _ = fs::remove_file(&temporary);
+                return Err(String::from(
+                    "yuketang session file permissions could not be set",
+                ));
+            }
+        }
+        if let Err(error) = commit_file(&temporary, &path) {
+            let _ = fs::remove_file(&temporary);
+            return Err(error);
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o600))
+                .map_err(|_| String::from("yuketang session file permissions could not be set"))?;
+            if let Ok(directory) = File::open(root) {
+                let _ = directory.sync_all();
+            }
+        }
+        Ok(())
+    })
+}
+
+pub(crate) fn load_yuketang_session_at_root(
+    root: &Path,
+) -> Result<Option<YuketangSessionSnapshot>, String> {
+    let path = root.join(YUKETANG_SESSION_FILE);
+    with_session_store_lock(root, || {
+        let metadata = match fs::symlink_metadata(&path) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(_) => return Err(String::from("yuketang session file metadata is unavailable")),
+        };
+        if metadata.file_type().is_symlink() || !metadata.is_file() {
+            return Err(String::from("yuketang session file is not regular private storage"));
+        }
+        if metadata.len() as usize > MAX_PAYLOAD_BYTES {
+            let _ = clear_at_unlocked(&path);
+            return Ok(None);
+        }
+        private_file_permissions(&path)?;
+        let bytes = fs::read(&path)
+            .map_err(|_| String::from("yuketang session file could not be read"))?;
+        let snapshot: YuketangSessionSnapshot = match serde_json::from_slice(&bytes) {
+            Ok(snapshot) => snapshot,
+            Err(_) => {
+                let _ = clear_at_unlocked(&path);
+                return Ok(None);
+            }
+        };
+        if !snapshot.is_current(Utc::now()) {
+            let _ = clear_at_unlocked(&path);
+            return Ok(None);
+        }
+        Ok(Some(snapshot))
+    })
+}
+
+pub(crate) fn clear_yuketang_session_at_root(root: &Path) -> Result<(), String> {
+    with_session_store_lock(root, || {
+        clear_at_unlocked(&root.join(YUKETANG_SESSION_FILE))
+    })
+}
+
 pub(crate) fn clear_at_root(root: &Path) -> Result<(), String> {
     with_session_store_lock(root, || {
         clear_at_unlocked(&root.join(SESSION_FILE))?;
-        clear_at_unlocked(&root.join(ACCOUNT_METADATA_FILE))
+        clear_at_unlocked(&root.join(ACCOUNT_METADATA_FILE))?;
+        clear_at_unlocked(&root.join(YUKETANG_SESSION_FILE))
     })
 }
 
@@ -1093,6 +1271,98 @@ mod storage_override_tests {
             handle.join().expect("saver thread should succeed");
         }
         assert!(load_at_root(&root).expect("load snapshot").is_some());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn yuketang_session_persists_only_yuketang_cookies_and_merges_without_overwriting_identity() {
+        let root = std::env::temp_dir().join(format!(
+            "thukit-ykt-persist-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let jar = crate::transport::CampusCookieStore::default();
+        let ykt_url = reqwest::Url::parse("https://pro.yuketang.cn/pc/web_login").unwrap();
+        let id_url = reqwest::Url::parse("https://id.tsinghua.edu.cn/do/off/ui/auth/login").unwrap();
+
+        // Session-only cookie (no Expires) + csrftoken on Yuketang, plus an Identity cookie.
+        jar.add_cookie_str("sessionid=ykt_sess_v1; Path=/; HttpOnly; Secure", &ykt_url);
+        jar.add_cookie_str("csrftoken=csrf_v1; Path=/; Domain=.yuketang.cn", &ykt_url);
+        jar.add_cookie_str("TGC=thu_secret_ticket; Path=/; HttpOnly; Secure", &id_url);
+
+        let bytes = jar
+            .snapshot_yuketang_bytes()
+            .expect("snapshot yuketang")
+            .expect("should have yuketang cookies");
+        let raw_json = String::from_utf8_lossy(&bytes);
+        assert!(raw_json.contains("ykt_sess_v1"));
+        assert!(raw_json.contains("csrf_v1"));
+        assert!(
+            !raw_json.contains("thu_secret_ticket"),
+            "Identity cookies must never leak into Yuketang snapshot"
+        );
+
+        let snap = YuketangSessionSnapshot::new(&bytes)
+            .expect("build yuketang snapshot")
+            .with_device_fingerprint("0123456789abcdef0123456789abcdef")
+            .expect("valid fingerprint");
+        save_yuketang_session_at_root(&root, &snap).expect("save yuketang snapshot");
+
+        // Fresh jar with an existing Identity cookie: merging Yuketang must preserve Identity.
+        let fresh_jar = crate::transport::CampusCookieStore::default();
+        fresh_jar.add_cookie_str("TGC=fresh_thu_ticket; Path=/; HttpOnly; Secure", &id_url);
+
+        let loaded = load_yuketang_session_at_root(&root)
+            .expect("load yuketang snapshot")
+            .expect("snapshot should exist");
+        let merged = fresh_jar
+            .merge_yuketang_bytes(&loaded.cookie_store().expect("cookie bytes"))
+            .expect("merge yuketang cookies");
+        assert_eq!(merged, 2);
+
+        use reqwest::cookie::CookieStore as _;
+        let ykt_header = fresh_jar
+            .cookies(&ykt_url)
+            .expect("yuketang cookies restored")
+            .to_str()
+            .unwrap()
+            .to_owned();
+        assert!(ykt_header.contains("sessionid=ykt_sess_v1"));
+        assert!(ykt_header.contains("csrftoken=csrf_v1"));
+
+        let id_header = fresh_jar
+            .cookies(&id_url)
+            .expect("identity cookie preserved")
+            .to_str()
+            .unwrap()
+            .to_owned();
+        assert!(id_header.contains("TGC=fresh_thu_ticket"));
+
+        // Simulated Django Set-Cookie rotation overwrites persisted sessionid.
+        fresh_jar.add_cookie_str("sessionid=ykt_sess_v2_rotated; Path=/; HttpOnly; Secure", &ykt_url);
+        let rotated_bytes = fresh_jar
+            .snapshot_yuketang_bytes()
+            .expect("snapshot rotated")
+            .expect("rotated cookies present");
+        let rotated_snap = YuketangSessionSnapshot::new(&rotated_bytes)
+            .expect("build rotated snapshot")
+            .with_device_fingerprint("0123456789abcdef0123456789abcdef")
+            .expect("valid fingerprint");
+        save_yuketang_session_at_root(&root, &rotated_snap).expect("overwrite rotated snapshot");
+
+        let reloaded = load_yuketang_session_at_root(&root)
+            .expect("reload")
+            .expect("reloaded snapshot");
+        let reloaded_text = String::from_utf8(reloaded.cookie_store().unwrap()).unwrap();
+        assert!(reloaded_text.contains("ykt_sess_v2_rotated"));
+        assert!(!reloaded_text.contains("ykt_sess_v1"));
+
+        // Full logout clear_at_root removes Yuketang snapshot as well.
+        clear_at_root(&root).expect("clear_at_root");
+        assert!(
+            load_yuketang_session_at_root(&root)
+                .expect("load after clear")
+                .is_none()
+        );
         let _ = fs::remove_dir_all(&root);
     }
 }

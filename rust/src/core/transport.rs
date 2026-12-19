@@ -191,6 +191,81 @@ impl CampusCookieStore {
         *store = restored;
         Ok(count)
     }
+
+    /// Serializes only `yuketang.cn` / `*.yuketang.cn` cookies from this jar so
+    /// Hetang Yuketang's independent session can be persisted without mixing
+    /// Tsinghua Identity cookies.
+    pub(crate) fn snapshot_yuketang_bytes(&self) -> Result<Option<Vec<u8>>, String> {
+        let raw = self.snapshot_bytes()?;
+        let mut store = cookie_store::serde::json::load(BufReader::new(Cursor::new(raw)))
+            .map_err(|_| String::from("cookie store snapshot is invalid"))?;
+        let non_yuketang_keys = store
+            .iter_any()
+            .filter(|cookie| {
+                !cookie
+                    .domain
+                    .as_cow()
+                    .is_some_and(|d| is_yuketang_cookie_domain(&d))
+            })
+            .filter_map(|cookie| {
+                Some((
+                    cookie.domain.as_cow()?.into_owned(),
+                    cookie.path.as_ref().to_owned(),
+                    cookie.name().to_owned(),
+                ))
+            })
+            .collect::<Vec<_>>();
+        for (domain, path, name) in non_yuketang_keys {
+            store.remove(&domain, &path, &name);
+        }
+        if store.iter_unexpired().next().is_none() {
+            return Ok(None);
+        }
+        let mut output = Vec::new();
+        cookie_store::serde::json::save_incl_expired_and_nonpersistent(&store, &mut output)
+            .map_err(|_| String::from("cookie store serialization failed"))?;
+        Ok(Some(output))
+    }
+
+    /// Merges unexpired `yuketang.cn` / `*.yuketang.cn` cookies from a serialized
+    /// snapshot into this jar without overwriting Tsinghua Identity cookies.
+    pub(crate) fn merge_yuketang_bytes(&self, bytes: &[u8]) -> Result<usize, String> {
+        let restored = cookie_store::serde::json::load(BufReader::new(Cursor::new(bytes)))
+            .map_err(|_| String::from("yuketang cookie snapshot is invalid"))?;
+        let entries = restored
+            .iter_unexpired()
+            .filter_map(|cookie| {
+                let domain = cookie.domain.as_cow()?;
+                if !is_yuketang_cookie_domain(&domain) {
+                    return None;
+                }
+                let host = domain.trim_start_matches('.');
+                if host.is_empty() {
+                    return None;
+                }
+                let path = cookie.path.as_ref();
+                let path = if path.starts_with('/') { path } else { "/" };
+                let url = Url::parse(&format!("https://{host}{path}")).ok()?;
+                Some((cookie.clone(), url))
+            })
+            .collect::<Vec<_>>();
+        let mut store = self
+            .inner
+            .write()
+            .map_err(|_| String::from("cookie store lock unavailable"))?;
+        let mut inserted = 0usize;
+        for (cookie, url) in entries {
+            if store.insert(cookie, &url).is_ok() {
+                inserted += 1;
+            }
+        }
+        Ok(inserted)
+    }
+}
+
+fn is_yuketang_cookie_domain(domain: &str) -> bool {
+    let trimmed = domain.trim().trim_start_matches('.').to_ascii_lowercase();
+    trimmed == "yuketang.cn" || trimmed.ends_with(".yuketang.cn")
 }
 
 impl ReqwestCookieStore for CampusCookieStore {

@@ -1079,25 +1079,33 @@ impl YuketangClient<'_> {
     /// Fetches authenticated user info via `/v2/api/web/userinfo`.
     pub async fn user_info(&mut self) -> Result<YuketangUserInfo, Error> {
         let adapter = self.adapter(false).await?;
-        match adapter.user_info().await {
+        let result = match adapter.user_info().await {
             Err(YuketangAdapterError::SessionExpired) => {
                 let refreshed = self.adapter(true).await?;
                 refreshed.user_info().await.map_err(map_yuketang_error)
             }
             other => other.map_err(map_yuketang_error),
+        };
+        if result.is_ok() {
+            self.runtime.persist_yuketang_session_if_present();
         }
+        result
     }
 
     /// Lists enrolled student classrooms.
     pub async fn courses(&mut self) -> Result<Vec<YuketangCourse>, Error> {
         let adapter = self.adapter(false).await?;
-        match adapter.list_courses().await {
+        let result = match adapter.list_courses().await {
             Err(YuketangAdapterError::SessionExpired) => {
                 let refreshed = self.adapter(true).await?;
                 refreshed.list_courses().await.map_err(map_yuketang_error)
             }
             other => other.map_err(map_yuketang_error),
+        };
+        if result.is_ok() {
+            self.runtime.persist_yuketang_session_if_present();
         }
+        result
     }
 
     /// Fetches paginated learning-activity logs for one classroom.
@@ -1108,7 +1116,7 @@ impl YuketangClient<'_> {
         offset: u32,
     ) -> Result<YuketangActivityPage, Error> {
         let adapter = self.adapter(false).await?;
-        match adapter.list_activities(classroom_id, page, offset).await {
+        let result = match adapter.list_activities(classroom_id, page, offset).await {
             Err(YuketangAdapterError::SessionExpired) => {
                 let refreshed = self.adapter(true).await?;
                 refreshed
@@ -1117,7 +1125,11 @@ impl YuketangClient<'_> {
                     .map_err(map_yuketang_error)
             }
             other => other.map_err(map_yuketang_error),
+        };
+        if result.is_ok() {
+            self.runtime.persist_yuketang_session_if_present();
         }
+        result
     }
 
     /// Fetches slide/card details for a classroom card.
@@ -1127,7 +1139,7 @@ impl YuketangClient<'_> {
         card_id: u64,
     ) -> Result<YuketangCardDetail, Error> {
         let adapter = self.adapter(false).await?;
-        match adapter.card_detail(classroom_id, card_id).await {
+        let result = match adapter.card_detail(classroom_id, card_id).await {
             Err(YuketangAdapterError::SessionExpired) => {
                 let refreshed = self.adapter(true).await?;
                 refreshed
@@ -1136,7 +1148,11 @@ impl YuketangClient<'_> {
                     .map_err(map_yuketang_error)
             }
             other => other.map_err(map_yuketang_error),
+        };
+        if result.is_ok() {
+            self.runtime.persist_yuketang_session_if_present();
         }
+        result
     }
 
     /// Fetches presentation slides by presentation ID.
@@ -1145,7 +1161,7 @@ impl YuketangClient<'_> {
         presentation_id: u64,
     ) -> Result<YuketangPresentationDetail, Error> {
         let adapter = self.adapter(false).await?;
-        match adapter.presentation_detail(presentation_id).await {
+        let result = match adapter.presentation_detail(presentation_id).await {
             Err(YuketangAdapterError::SessionExpired) => {
                 let refreshed = self.adapter(true).await?;
                 refreshed
@@ -1154,13 +1170,17 @@ impl YuketangClient<'_> {
                     .map_err(map_yuketang_error)
             }
             other => other.map_err(map_yuketang_error),
+        };
+        if result.is_ok() {
+            self.runtime.persist_yuketang_session_if_present();
         }
+        result
     }
 
     /// Fetches basic user info via `/v2/api/web/userinfo/basic`.
     pub async fn basic_user_info(&mut self) -> Result<YuketangUserInfo, Error> {
         let adapter = self.adapter(false).await?;
-        match adapter.basic_user_info().await {
+        let result = match adapter.basic_user_info().await {
             Err(YuketangAdapterError::SessionExpired) => {
                 let refreshed = self.adapter(true).await?;
                 refreshed
@@ -1169,7 +1189,11 @@ impl YuketangClient<'_> {
                     .map_err(map_yuketang_error)
             }
             other => other.map_err(map_yuketang_error),
+        };
+        if result.is_ok() {
+            self.runtime.persist_yuketang_session_if_present();
         }
+        result
     }
 
     /// Fetches v2 lesson presentation slides by presentation ID.
@@ -1178,7 +1202,7 @@ impl YuketangClient<'_> {
         presentation_id: u64,
     ) -> Result<YuketangPresentationDetail, Error> {
         let adapter = self.adapter(false).await?;
-        match adapter.lesson_presentation_detail(presentation_id).await {
+        let result = match adapter.lesson_presentation_detail(presentation_id).await {
             Err(YuketangAdapterError::SessionExpired) => {
                 let refreshed = self.adapter(true).await?;
                 refreshed
@@ -1187,13 +1211,17 @@ impl YuketangClient<'_> {
                     .map_err(map_yuketang_error)
             }
             other => other.map_err(map_yuketang_error),
+        };
+        if result.is_ok() {
+            self.runtime.persist_yuketang_session_if_present();
         }
+        result
     }
 
     /// Fetches recorded lesson replay metadata by lesson ID.
     pub async fn replay_info(&mut self, lesson_id: u64) -> Result<YuketangReplayInfo, Error> {
         let adapter = self.adapter(false).await?;
-        match adapter.replay_info(lesson_id).await {
+        let result = match adapter.replay_info(lesson_id).await {
             Err(YuketangAdapterError::SessionExpired) => {
                 let refreshed = self.adapter(true).await?;
                 refreshed
@@ -1202,7 +1230,11 @@ impl YuketangClient<'_> {
                     .map_err(map_yuketang_error)
             }
             other => other.map_err(map_yuketang_error),
+        };
+        if result.is_ok() {
+            self.runtime.persist_yuketang_session_if_present();
         }
+        result
     }
 
     /// Starts a WeChat / Yuketang app QR code login session on `pro.yuketang.cn`.
@@ -1215,7 +1247,8 @@ impl YuketangClient<'_> {
     /// Polls QR login confirmation for `token` with a bounded wait duration.
     ///
     /// On confirmation, exchanges `UserID`+`Auth` via `/pc/web_login` so the
-    /// `sessionid` cookie is stored in the shared transport jar.
+    /// `sessionid` cookie is stored in the shared transport jar and persisted
+    /// to private disk storage for future restarts.
     pub async fn poll_qr_login(
         &mut self,
         token: &str,
@@ -1223,20 +1256,35 @@ impl YuketangClient<'_> {
     ) -> Result<YuketangQrLoginPollResult, Error> {
         let adapter = YuketangAdapter::new(self.runtime.shared_transport())
             .map_err(map_yuketang_error)?;
-        adapter
+        let result = adapter
             .poll_qr_login(token, timeout)
             .await
-            .map_err(map_yuketang_error)
+            .map_err(map_yuketang_error)?;
+        if matches!(
+            result,
+            YuketangQrLoginPollResult::Authenticated {
+                has_session_cookie: true,
+                ..
+            }
+        ) {
+            self.runtime.persist_yuketang_session_if_present();
+        }
+        Ok(result)
     }
 
-    /// Checks whether the shared transport holds an active Yuketang session.
+    /// Checks whether the shared transport holds an active Yuketang session
+    /// and persists any rotated `Set-Cookie` values back to private storage.
     pub async fn check_login_status(&mut self) -> Result<YuketangLoginStatus, Error> {
         let adapter = YuketangAdapter::new(self.runtime.shared_transport())
             .map_err(map_yuketang_error)?;
-        adapter
+        let status = adapter
             .check_login_status()
             .await
-            .map_err(map_yuketang_error)
+            .map_err(map_yuketang_error)?;
+        if status.authenticated {
+            self.runtime.persist_yuketang_session_if_present();
+        }
+        Ok(status)
     }
 }
 
