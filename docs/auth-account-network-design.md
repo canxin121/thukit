@@ -1,10 +1,10 @@
 # ThuKit 双账号 Auth 与本地校园网连接设计
 
-状态：设计与分阶段实现并行。更新日期：2026-09-26。对应 [公共 API 重构方案](api-refactor-plan.md)。当前存储决定：SDK 自己管理应用私有目录下的文件，不调用 Keychain、Keystore、Flutter Secure Storage 或其它系统凭据存储；下文早期安全存储提案以本节“文件持久化现状”为准。
+当前存储策略：SDK 自己管理应用私有目录下的文件，不调用 Keychain、Keystore、Flutter Secure Storage 或其它系统凭据存储。
 
-公共 SDK crate 和内部 engine 已拆开；Rust `Client` 目前支持一个共享 Runtime、Identity 登录/二次认证、独立 SelfService 验证码登录、双账号状态及多项校园服务。Auth 会话默认只驻留内存；保存凭据、Identity Cookie 快照和网络资料均需显式选择。SDK 将选择保存的数据分别写入宿主选择目录中的普通 JSON，不加密，也不调用系统凭据存储；Unix 文件权限为 `0700`/`0600`，同一 OS 用户进程仍可读取内容。Identity 快照进程重启后只恢复为 `RestoredUnverified`，必须显式调用 `identity.revalidateRestoredSession()`。Identity 与 SelfService 凭据按 Auth 域隔离；保存的 SelfService 密码只启动新的验证码流程。SelfService 跨进程会话恢复尚未实现。SDK 仅在首个成功的 Identity 持久化边界保存当时的共享 Cookie jar，不构成严格账号 Cookie 分区。TUNet Portal 和 Tsinghua Secure/EAP 仅属于本机网络资料和操作，不是第三个 Auth 账号。当前 Flutter facade 已覆盖双账号 Auth、会话恢复查询、网络资料 CRUD/显式填写和多项校园服务；THYou App 生产 gateway、认证 hydration 和页面数据流尚未迁至新 Client。下面未标为“已实现”的接口图均为目标设计。
+Rust `Client` 支持一个共享 Runtime、统一身份（Identity）登录/二次认证、独立网络自助（SelfService）验证码登录、双账号状态及多项校园服务。Auth 会话默认只驻留内存；保存凭据、Identity Cookie 快照和网络资料均需显式选择。SDK 将选择保存的数据分别写入宿主选择目录中的普通 JSON，不加密，也不调用系统凭据存储；Unix 文件权限为 `0700`/`0600`，同一 OS 用户进程仍可读取内容。Identity 快照进程重启后只恢复为 `RestoredUnverified`，必须显式调用 `identity.revalidateRestoredSession()`。Identity 与 SelfService 凭据按 Auth 域隔离；保存的 SelfService 密码只启动新的验证码流程，SelfService 不做跨进程会话恢复。SDK 仅在首个成功的 Identity 持久化边界保存当时的共享 Cookie jar，不构成严格账号 Cookie 分区。TUNet Portal 和 Tsinghua Secure/EAP 仅属于本机网络资料和操作，不是第三个 Auth 账号。
 
-本设计采用用户明确的产品模型：Auth 可能同时有统一身份、网络自助两个账号；校园网连接是本地网络操作，可保存资料和自动填写，不作为需要持久维护的第三个账号会话。
+本设计采用清晰的三分产品模型：Auth 可能同时有统一身份、网络自助两个账号；校园网连接是本地网络操作，可保存资料和自动填写，不作为需要持久维护的第三个账号会话。
 
 ## 1. 先固定三个对象的区别
 

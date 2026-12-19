@@ -1,43 +1,41 @@
 # ThuKit 能力清单与 WebView 安全边界
 
-本文档总结当前 `thukit`（Rust SDK）、`thukit_engine` 与 Flutter Dart 客户端（`ThuKitClient` / `CampusWebViewCatalog`）已接入的核心业务能力、Wave 1 新增接口以及高风险写操作的安全边界策略。
+本文档总结 `thukit`（Rust SDK）、`thukit_engine` 与 Flutter Dart 客户端（`ThuKitClient` / `CampusWebViewCatalog`）已接入的核心原生业务能力、已知门户接口边界以及高风险写操作的 WebView 安全边界策略。
 
-关于本轮浏览器实测发现的协议缺陷、排雷项与边界划分详述，请参见 [INFO 门户深度审计与能力缺口分析](./info-portal-gap-audit.md)。
+## 1. 核心原生能力模块
 
-## 1. Wave 1 新增能力（53 个接口）
+以下核心业务能力已在 `thukit_engine`、`thukit::Client`、FRB 桥接层与 Dart 客户端中完整打通（全部经统一身份认证与既有会话/传输层调度）：
 
-以下 53 个接口已在 `thukit_engine`、`thukit::Client`、FRB 桥接层与 Dart 客户端中完整打通（全部经统一身份认证与既有会话/传输层调度）：
+| Dart 客户端 | Rust 模块 / 入口 | 覆盖能力与方法 |
+| :--- | :--- | :--- |
+| `InfoPortalClient` | `client.info_portal()` | **资讯**：`aiTranslateNews`、`newsDepartments`、`newsSubcategories`、`newsBanner`、`recentNews`、`newsMedia` 等<br>**活动**：`eventWeekCalendar`、`eventAttachmentUrl`、`eventMedia`、`favoriteEventsByDay`、`favoriteEventsByMonth` 等<br>**门户应用**：`recommendedApps`、`hotApps`、`deptHotApps`、`selfLikedApps`、`recordSearchHistory` 等<br>**服务大厅**：`serviceSearchTips`、`serviceDepartments`、`serviceHallNotices` 等<br>**工作台**：`setProfilePreference`、`setPortalLanguage`、`commonServicesList` 等<br>**院系子站**：`departmentInfo`、`departmentRotations`、`departmentColumns`、`isDepartmentFavorite`、`addDepartmentFavorite`、`removeDepartmentFavorite` 等<br>**综合教务 / 毕业离校 ZHJW/BYLX**：`allCompletedGrades`、`studentStatusInfo`、`studentPhotoBytes`、`openOfficeHours`、`cetTicketInfo`、`majorTrainingPlan`、`thesisReviewStatus`、`thesisDefenseInfo`、`graduationPreApplyStatus`、`graduationClearanceStatus` |
+| `BankClient` | `client.bank()` | **严格只读 GET + 银行卡号自动脱敏**：`ledger`、`graduateIncome`、`tuitionPaymentInfo`、`bankAccountInfo`、`dormFeeInfo`、`stipendAidQuery`、`graduateIncomeSummary`、`medicalInsuranceInfo`、`financeComprehensiveSummary` |
+| `ClassroomsClient` | `client.classrooms()` | `buildings`、`availability`、`myApplications`（教学楼、教室空闲状态与我的借用申请） |
+| `AssessmentClient` | `client.assessment()` | `list`、`form`、`submit`、`historyEvaluations`（教学评估问卷、提交与历史记录） |
+| `CareerClient` | `client.career()` | `todayFairs`、`dayEvents`、`jobPosts`、`jobPostTabs`、`jobPostDetail`（宣讲会与招聘岗位） |
+| `CampusExtrasClient` | `client.campus_extras()` | `offCampusEresources`（校外电子资源入口）、`regulationsIndex`（规章制度索引）、`teachingBuildingRoomsOverview`（教学楼教室概览）、`archiveDestinationOverview`（人事档案去向概览） |
 
-| Dart 客户端 | Rust 模块 / 入口 | 新增数（总计） | 覆盖能力与方法 |
-| :--- | :--- | :---: | :--- |
-| `InfoPortalClient` | `client.info_portal()` | +38（共 99） | **资讯（6）**：`aiTranslateNews`、`newsDepartments`、`newsSubcategories`、`newsBanner`、`recentNews`、`newsMedia`<br>**活动（5）**：`eventWeekCalendar`、`eventAttachmentUrl`、`eventMedia`、`favoriteEventsByDay`、`favoriteEventsByMonth`<br>**门户应用（5）**：`recommendedApps`、`hotApps`、`deptHotApps`、`selfLikedApps`、`recordSearchHistory`<br>**服务大厅（3）**：`serviceSearchTips`、`serviceDepartments`、`serviceHallNotices`<br>**工作台（3）**：`setProfilePreference`、`setPortalLanguage`、`commonServicesList`<br>**院系子站（6）**：`departmentInfo`、`departmentRotations`、`departmentColumns`、`isDepartmentFavorite`、`addDepartmentFavorite`、`removeDepartmentFavorite`<br>**综合教务 / 毕业离校 ZHJW/BYLX（10）**：`allCompletedGrades`、`studentStatusInfo`、`studentPhotoBytes`、`openOfficeHours`、`cetTicketInfo`、`majorTrainingPlan`、`thesisReviewStatus`、`thesisDefenseInfo`、`graduationPreApplyStatus`、`graduationClearanceStatus` |
-| `BankClient` | `client.bank()` | +7（共 9） | **严格只读 GET + 银行卡号自动脱敏**：`tuitionPaymentInfo`、`bankAccountInfo`、`dormFeeInfo`、`stipendAidQuery`、`graduateIncomeSummary`、`medicalInsuranceInfo`、`financeComprehensiveSummary`（原有 `ledger`、`graduateIncome`） |
-| `ClassroomsClient` | `client.classrooms()` | +1（共 3） | `myApplications`（我的教室借用申请查询；原有 `buildings`、`availability`） |
-| `AssessmentClient` | `client.assessment()` | +1（共 4） | `historyEvaluations`（历史教学评估记录；原有 `list`、`form`、`submit`） |
-| `CareerClient` | `client.career()` | +2（共 5） | `jobPostTabs`、`jobPostDetail`（招聘岗位分类标签与详情；原有 `todayFairs`、`dayEvents`、`jobPosts`） |
-| `CampusExtrasClient` | `client.campus_extras()` | +4（共 4） | `offCampusEresources`（校外电子资源入口）、`regulationsIndex`（规章制度索引）、`teachingBuildingRoomsOverview`（教学楼教室概览）、`archiveDestinationOverview`（人事档案去向概览） |
+### INFO 门户引擎层协议约定
 
-## 1.5 Wave 2 能力摘要（INFO 门户协议修复与深度扩展）
-
-Wave 2 基于学生端 308 应用与新老门户浏览器实测，重点修复了多项 P0/P1 协议问题并补齐原生能力（引擎层 `thukit_engine`）：
-
-- **应用漫游与在线跳转（`info.rs`）**：支持 `OnlineAppRedirectInfo`（完整解析 `isOnline`、`roamingurl`、`nextUrl` 与 HTML 实体反转义）及带可选 `bz` 参数的 `roamingToApp` 构造。
+- **应用漫游与在线跳转（`info.rs`）**：通过 `OnlineAppRedirectInfo` 完整解析 `isOnline`、`roamingurl`、`nextUrl` 并做 HTML 实体反转义；`roamingToApp` 支持可选 `bz` 参数。
 - **校内资讯（`info_news.rs`）**：支持 `xxflid` / `oType` 过滤、`preview` 详情选项、关联应用/链接/近期相关资讯解析、首页办公通知/学术活动/论文答辩卡片、订阅联动字典、图片压缩代理与 AI 翻译反馈。
-- **活动日程（`info_events.rs`）**：统一 `InfoEventFilter`（默认 `cjf=-1`）与各视图筛选条件接口，补齐月视图扁平列表、周界计算、热门标签与订阅条件编辑（`editSubscribeCondition`）。
-- **门户应用（`info_portal_apps.rs`）**：区分学生（`"11"`）/教职工（`"10"`）热门应用受众类型，补齐常用应用分类列表、总数查询、应用详情页解析、登录校验与二级分类/负责部门过滤。
-- **服务大厅（`info_service_hall.rs`）**：修正搜索 query 参数与空词热搜提示，兼容新旧办理步骤与双语字段，新增附件在线预览（`openNewWindow`）、服务反馈与详情访问日志。
-- **院系子站（`info_department.rs`）**：绕开普通账号 HTTP 403 的旧版 `getLmListByDwh`，切换至 `getBmmbinfo` 模板解析 + `getZyHref` 侧栏链接，并补齐院系分页新闻、院系应用列表/总数及院系月/日活动。
-- **工作台与全站检索（`info_workbench.rs`）**：补齐待办分组元数据、强类型个人/首页偏好设置、工作台收藏/订阅预览卡片，以及 10 个跨模块全站检索总数与分面计数接口。
+- **活动日程（`info_events.rs`）**：统一 `InfoEventFilter`（默认 `cjf=-1`）与各视图筛选条件接口，支持月视图扁平列表、周界计算、热门标签与订阅条件编辑（`editSubscribeCondition`）。
+- **门户应用（`info_portal_apps.rs`）**：区分学生（`"11"`）/教职工（`"10"`）热门应用受众类型，支持常用应用分类列表、总数查询、应用详情页解析、登录校验与二级分类/负责部门过滤。
+- **服务大厅（`info_service_hall.rs`）**：检索词 `wd` 通过 query string 传参（空词用于热搜提示），兼容新旧办理步骤与双语字段，支持附件在线预览（`openNewWindow`）、服务反馈与详情访问日志。
+- **院系子站（`info_department.rs`）**：使用 `getBmmbinfo` 模板解析 + `getZyHref` 侧栏链接（普通账号访问旧版 `getLmListByDwh` 会返回 HTTP 403），支持院系分页新闻、院系应用列表/总数及院系月/日活动。
+- **工作台与全站检索（`info_workbench.rs`）**：支持待办分组元数据、强类型个人/首页偏好设置、工作台收藏/订阅预览卡片，以及跨模块全站检索总数与分面计数接口。
 
 ## 2. 安全与边界策略
 
 - **高风险写操作严格保留为 WebView-only**：涉及资金支付、学费/住宿费结算、校园卡写操作/充值、统一身份认证密码修改、来访人员安全报备、集体户口办理、学籍/学位变更与申报以及各类人工审批流，均**不提供**原生 SDK 写入接口，统一通过 `CampusWebViewCatalog` 跳转到校方官方页面由用户本人确认操作。
-- **财务查询严格只读与卡号脱敏**：`BankClient` 新增的 7 项财务/学费/住宿费/助学金/医保/银行账户查询均严格采用只读 `GET` 请求；涉及银行卡号或账号的字段在引擎层经 `mask_bank_card_number` 自动脱敏（保留前后少量字符用于识别，绝不存储或透传原始完整卡号）。
+- **已知门户不提供原生 API 的排除项**：旧版静态频道目录接口（404）与旧版院系栏目接口 `getLmListByDwh`（普通账号 403）不予调用；INFO 门户不提供跨 300+ 下游业务系统的统一提交/审批写 API，也不暴露统一身份改密或师生主数据修改 JSON 接口；教职工/管理员专属路由按用户身份阶段裁剪，不对学生账号强行请求。
+- **财务查询严格只读与卡号脱敏**：`BankClient` 所有财务/学费/住宿费/助学金/医保/银行账户查询均严格采用只读 `GET` 请求；涉及银行卡号或账号的字段在引擎层经 `mask_bank_card_number` 自动脱敏（保留前后少量字符用于识别，绝不存储或透传原始完整卡号）。
 - **认证与本地存储边界**：统一身份（`Identity`）与网络自助（`SelfService`）保持双账号域隔离；校园网连接资料（`client.network.profiles`）仅作本机连接配置，不构成第三个 Auth 会话。
+- **老旧 HTTP 入口白名单**：所有规范 WebView 入口默认强制通过 `validate_webview_target_url` 的清华域名 HTTPS 校验；仅 4 个校方尚未启用 HTTPS 的老旧系统显式列入校内主机 `http://` 白名单：`health_checkup_report`（`166.111.5.254`）、`archive_destination_query`（`dagdzkf.tsinghua.edu.cn`）、`student_social_practice`（`thshijian.tsinghua.edu.cn`）与 `party_member_management`（`dygl.cic.tsinghua.edu.cn`）。
 
 ## 3. `CampusWebViewCatalog`（78 个规范 WebView-only 入口）
 
-Dart 侧通过 `CampusWebViewCatalog.entries()` 与 `CampusWebViewCatalog.urlFor(flowKey)` 查询，底层由 `thukit_engine::service_catalog::CANONICAL_WEBVIEW_ENTRIES` 维护（原有 26 项 + 第一批扩展 20 项 + 本轮学生端 308 应用与老门户筛选新增 32 项，共 78 项）：
+Dart 侧通过 `CampusWebViewCatalog.entries()` 与 `CampusWebViewCatalog.urlFor(flowKey)` 查询，底层由 `thukit_engine::service_catalog::CANONICAL_WEBVIEW_ENTRIES` 维护：
 
 | # | Flow Key | 分类 | 名称 |
 | :-: | :--- | :--- | :--- |

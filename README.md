@@ -31,7 +31,7 @@ ThuKit 明确区分只读查询与高风险变更：
 - **26 个规范 WebView-only 入口（`CampusWebViewCatalog`）**：所有高风险写操作与审批流程——包括支付与学费/住宿费缴纳、校园卡写操作与扫码充值、统一身份认证密码修改、来访人员安全报备、集体户口服务、学籍/学位变更申报以及各类审批与预约流——均严格保留为 WebView-only，不提供原生写接口。
 - **财务查询严格只读与脱敏**：`BankClient` 的财务与账户信息查询全部采用只读 `GET` 请求，且银行卡号在引擎层自动脱敏，不存储原始卡号。
 
-完整接口清单与 26 项 WebView 入口见 [能力清单与 WebView 安全边界](docs/capabilities-and-webview-boundaries.md)。
+完整接口清单与 WebView 安全边界见 [能力清单与 WebView 安全边界](docs/capabilities-and-webview-boundaries.md)。
 
 ## 快速开始
 
