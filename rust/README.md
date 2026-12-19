@@ -1,30 +1,14 @@
-# ThuKit Rust workspace
+# ThuKit Rust SDK
 
-This directory is a Cargo workspace with three packages that have different
-consumers:
+This directory contains the single `thukit` Rust crate (`rust/Cargo.toml`), which serves both as the Flutter-independent public Rust SDK (`rlib`) and as the native `flutter_rust_bridge` library (`cdylib` / `staticlib` loaded as `libthukit`), along with the `thukit_check` terminal verification example (`rust/examples/thukit_check/`).
 
-- `thukit` in `crates/thukit` is the Flutter-independent public Rust SDK.
-  It exposes `Client::auth().identity()` and `Client::auth().self_service()`,
-  two-slot account status, SelfService account/device/usage reads with explicit
-  `DeviceRef`-based disconnection, service-hall reads, Registrar/Calendar/Program/Assessment
-  reads (including `Assessment::history_evaluations`), Library/DiscoverLib/Reserves/LibraryRoom/LibraryTraffic
-  and Classroom reads (including `Classrooms::my_applications`), CampusCard and
-  Electricity reads, Bank/Finance reads (payroll, graduate income, plus 7
-  strictly `GET`-only queries with automatic bank card masking), InfoPortal
-  reads (News, Events, Portal Apps, Service Hall, Workbench, Department
-  Sub-Sites, and ZHJW/BYLX academic/graduation views), Learn, Mail, Cloud,
-  Career (including `job_post_tabs` and `job_post_detail`), CampusExtras
-  (`off_campus_eresources`, `regulations_index`,
-  `teaching_building_rooms_overview`, `archive_destination_overview`), Hall,
-  CampusBus, Sports, Yuketang, and PublicCampus APIs.
-- `thukit_engine` in `crates/thukit-engine` contains the Rust-owned transport,
-  sessions, parsers, service adapters, and canonical WebView catalog
-  (`service_catalog::CANONICAL_WEBVIEW_ENTRIES`). It is an implementation
-  dependency, not the supported external API.
-- `thukit_ffi` (workspace root `rust/`) is the `flutter_rust_bridge` FFI and
-  compatibility package (plus the `thukit-check` terminal verification binary).
-  Its Cargo package name differs from its native library name: Cargokit and
-  platform glue continue to load `libthukit`.
+Key capabilities exposed by `thukit::Client`:
+
+- **Auth & Network**: `Client::auth().identity()` and `Client::auth().self_service()`, two-slot account status, SelfService account/device/usage reads with explicit `DeviceRef`-based disconnection, and local TUNet Portal / Tsinghua Secure EAP profile management.
+- **Academics & Learning**: Learn, Yuketang, Registrar, Calendar, Program, CourseSelection, Assessment (including `history_evaluations`), CourseScore, and Classrooms (including `my_applications`).
+- **Library & Discover**: Library seats/sockets, LibraryRoom (study-room reservations), LibraryTraffic, Reserves, TeachingStudyRoom, and DiscoverLib (catalog search with Chinese locations, call numbers, online resource & detail URLs, real-time Alma physical holdings, and My Library loans/holds).
+- **Info Portal & Campus Services**: InfoPortal (News, Events, Portal Apps, Service Hall, Workbench, Department Sub-Sites, and ZHJW/BYLX academic/graduation views), THOS ServiceHall, CampusCard, Electricity, Water, Laundry, PhysicalExam, Sports, Invoice, Bank/Finance (strictly read-only `GET` with automatic bank card masking), Mail, Cloud, Career, CampusExtras, Hall, CampusBus, PublicCampus, and Overview.
+- **WebView Catalog**: Canonical high-risk WebView-only entry definitions in `thukit::core::service_catalog::CANONICAL_WEBVIEW_ENTRIES`.
 
 The SDK owns one Runtime per `Client`. Unified Identity and SelfService are
 separate account domains and may use different usernames. TUNet portal access
@@ -209,28 +193,14 @@ async fn select_news_source(client: &mut Client) -> thukit::Result<()> {
 }
 ```
 
-## Build the Flutter compatibility library
+## Build the Flutter native library
 
 ```sh
-cargo check --locked --manifest-path rust/Cargo.toml -p thukit_ffi --lib
-cargo build --locked --manifest-path rust/Cargo.toml -p thukit_ffi --lib
+cargo check --locked --manifest-path rust/Cargo.toml --lib
+cargo build --locked --manifest-path rust/Cargo.toml --lib
 ```
 
-The bridge exposes the legacy `CampusRuntime` for compatibility and a
-generated `ClientHandle` facade over the public SDK. This is a staged bridge:
-the THYou app still uses the legacy Runtime and its generated DTOs. Keep
-business behavior and transport in Rust during the app migration; do not treat
-the compatibility DTOs as the new Rust API contract.
-
-The public SDK and engine share this workspace during development. The SDK
-facade now owns its public client type and wraps engine service views, so its
-API surface can evolve without re-exporting `CampusRuntime`. The FFI package
-still uses the compatibility runtime directly. A `cargo package` check for
-the SDK currently stops because `thukit_engine` has not been published
-to crates.io. Before a registry release, either publish the engine package
-first or fold the private engine modules into the SDK package. GitHub
-repository consumption and a crates.io release are separate delivery paths;
-a clean external Git dependency check remains part of the release work.
+The `flutter_rust_bridge` layer (`rust/src/sdk_api.rs`) exposes `ClientHandle` over `thukit::Client`, keeping all campus HTTP transport, authentication, session management, and HTML/JSON parsing in Rust. Cargokit compiles `rust/` into `libthukit` for Flutter host apps.
 
 ## Account and network boundaries
 
@@ -263,13 +233,12 @@ intentionally not exposed as direct SDK write APIs:
 - Visitor security reports (temporary and relatives) and collective hukou services
 - Student-status / degree application changes and formal approval workflows
 
-`thukit_engine::service_catalog::CANONICAL_WEBVIEW_ENTRIES` (exposed to Flutter
-via `CampusWebViewCatalog`) maintains all **26 canonical WebView-only flows**
-(10 original + 16 added). Financial queries in `BankClient` / `bank_read` are
-strictly read-only `GET` requests, and bank card/account numbers are masked via
-`mask_bank_card_number` so raw unmasked card numbers are never stored. See
+`thukit::core::service_catalog::CANONICAL_WEBVIEW_ENTRIES` (exposed to Flutter
+via `CampusWebViewCatalog`) maintains all **74 canonical WebView-only flows**.
+Financial queries in `BankClient` / `bank_read` are strictly read-only `GET`
+requests, and bank card/account numbers are masked via `mask_bank_card_number`
+so raw unmasked card numbers are never stored. See
 [`docs/capabilities-and-webview-boundaries.md`](../docs/capabilities-and-webview-boundaries.md)
-for the complete method breakdown and WebView flow catalog.
+for the complete capability breakdown and WebView flow catalog.
 
-Building Rustdoc or compiling these packages does not log in or contact
-campus services.
+Building Rustdoc or compiling this crate does not log in or contact campus services.

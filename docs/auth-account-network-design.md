@@ -18,7 +18,7 @@ Rust `Client` 支持一个共享 Runtime、统一身份（Identity）登录/二�
 | 重启后如何处理 | 加载本地资料，按策略验证/恢复会话 | 加载自己的资料；满足通道条件后验证/恢复 | 仅在宿主显式 opt-in 持久化时恢复填写资料；网络状态重新读取 |
 | 退出/删除的行为 | 退出或遗忘该账号 | 退出或遗忘该账号 | 删除资料或显式断开连接，两个操作分开 |
 
-一期一个 Client 包含两个可选账号槽，每个槽至多一个活动账号。多个账号同时在线的调度器不在本轮范围内。连接资料的 schema 可以容纳多条，首版 UI 可以只提供一个默认资料。
+单个 `Client` 包含两个可选账号槽，每个槽至多一个活动账号；连接资料 schema 支持保存多条记录并指定默认资料。
 
 WebVPN、Learn、教务、校园卡等仍然可以有业务 Cookie 和服务证明，但这些不构成更多的用户账号槽。校方返回的业务凭据和用户输入账号属于不同层次。
 
@@ -103,19 +103,19 @@ A 与 B 可以不同。正确验证包含两件事：请求走的是当前有效
 - 不能把 `response.username == identity.username` 当成 USEREG 的通用验证规则。
 - 也不能因为 B 独立，就删除目前实际需要的门户证明。
 
-未来若有经过验证的 USEREG 直连路径，只更改该路由的前置依赖，业务账号仍属于 `SelfService`；本次不假设这条路径已存在。
+若后续引入经过验证的 USEREG 直连路径，仅调整该路由的前置依赖，业务账号仍归属 `SelfService`。
 
 ### 4.3 两套账号代次，共用交互互斥入口
 
 Identity、SelfService 分别维护账号代次和注销权威；共享访问通道另外有上下文代次。USEREG 请求、验证码和设备引用捕获它所依赖的全部代次。
 
-宿主原有的 Runtime/进程写入 lease 继续生效，两套账号权威位于同一个受管上下文之下。持久化写入检查宿主 lease、对应账号域代次及必要的通道代次，不能让两个域各自启动互相覆盖 Cookie 快照的恢复写入器。
+宿主的 Runtime/进程写入 lease 持续生效，两套账号权威位于同一个受管上下文之下。持久化写入检查宿主 lease、对应账号域代次及必要的通道代次，不能让两个域各自启动互相覆盖 Cookie 快照的恢复写入器。
 
 更换 B 只废止旧 B 的业务会话/挑战/设备引用。更换 A 则废止 A 的派生业务以及依赖旧通道的 USEREG 在线上下文，但保留独立保存的 B 资料。
 
 新 SDK 的注销语义已经落地：`identity.logout()` 撤销 Identity 及所有派生服务证明；选中的 SelfService 账号保留为 `Expired`，而不是被报告为可用或悄悄删除。`self_service.logout()` 清掉 SelfService 当前账号选择、会话、验证码挑战与设备引用，同时保留 Identity 及共享 transport。`auth.logout_all()` 明确清除两个账号域。三种注销都不删除本机 NetworkProfile、不发起连接或断开操作，也不授权使用已保存密码后台重登。旧 Runtime/兼容接口的全局注销语义保持不变。
 
-实际登录、验证码验证/提交、Cookie 变更保持串行。首版继续允许一个 Client 同时只有一个活动交互流程；其他入口返回明确的 Busy/InteractionInProgress，不自动取消已有流程，不自动重发验证码。
+实际登录、验证码验证/提交、Cookie 变更保持串行。单个 Client 同时仅允许一个活动交互流程；其他入口返回明确的 Busy/InteractionInProgress，不自动取消已有流程，不自动重发验证码。
 
 挑战句柄绑定认证域、账号、服务目标、有效期和依赖代次。验证码刷新使旧图片上下文失效；请求结果不明确时保留不可重放的状态。
 
@@ -147,7 +147,7 @@ Identity、SelfService 分别维护账号代次和注销权威；共享访问通
 
 成功操作返回连接结果和必要的当前观测，并标明连接由 Portal 还是系统网络适配器处理。若支持随后断开，可提供短期 `ConnectionTargetRef`，绑定已验证的本机接口/IP、适用账号/连接方式和网络观测代次；该引用不持久化为账号会话。适配器不支持连接或系统拒绝授权时，返回明确的能力/权限结果和系统设置引导，不伪报已连接。
 
-断开前仍需校验目标。重启后仅凭保存资料或“看到在线”不能自动恢复断开能力。若后续需要支持断开系统建立的连接，必须有单独的目标证明与明确用户动作；本轮不放宽当前限制。
+断开前仍需校验目标。重启后仅凭保存资料或“看到在线”不能自动恢复断开能力。断开系统建立的连接必须具备单独的目标证明与明确用户动作，不允许仅凭历史在线观测自动授权。
 
 ### 5.3 只读 NetworkObservation
 
@@ -222,7 +222,7 @@ if let Some(password) = password.as_ref() {
 }
 ```
 
-常规资料 DTO 不含口令。读取密码需要最新的同 Client 资料引用，且产生脱敏、不可克隆/序列化、drop 时零化的 Rust 值；把值复制到 Flutter 字段是用户显式填写动作的边界。跨进程持久化使用宿主选择目录中的普通 JSON 文件，不依赖 Flutter Secure Storage 或其它系统凭据存储。Flutter facade 提供准备表单、显式密码句柄及 Portal connector；connector 在 Rust 内部读取资料密码或接收仅本次使用的手动密码，不要求先保存。当前没有 Tsinghua Secure 系统配置能力或自动连接流程。选择/填写默认资料不产生网络提交；本轮不把后台自动连接加入需求。
+常规资料 DTO 不含口令。读取密码需要最新的同 Client 资料引用，且产生脱敏、不可克隆/序列化、drop 时零化的 Rust 值；把值复制到 Flutter 字段是用户显式填写动作的边界。跨进程持久化使用宿主选择目录中的普通 JSON 文件，不依赖 Flutter Secure Storage 或其它系统凭据存储。Flutter facade 提供准备表单、显式密码句柄及 Portal connector；connector 在 Rust 内部读取资料密码或接收仅本次使用的手动密码，不要求先保存。当前不提供 Tsinghua Secure 系统级自动配置或后台自动连接；选择/填写默认资料不会触发网络提交。
 
 ### 6.5 与 Tsinghua Secure 的关系
 
@@ -261,7 +261,7 @@ NetworkProfileCredential(host, profile_id, SystemWifiEap)
 | NetworkProfile 与可选密码 | 宿主本机资料作用域，按 Portal/EAP 用途隔离 | 否 |
 | NetworkObservation / ConnectionTargetRef | 进程内、当前网络环境 | 仅在当前验证范围和有效期内使用，不作为可续期 Auth 会话 |
 
-新增命名空间继续复用私有目录、权限、符号链接、文件锁和加密格式校验。公开 ProfileId 只选择受管记录，不能变成可任意指定的密码文件路径。
+各受管命名空间统一复用私有目录、权限、符号链接、文件锁和加密格式校验。公开 ProfileId 只选择受管记录，不能变成可任意指定的密码文件路径。
 
 ### 7.2 Cookie 共享与账号隔离同时成立
 
@@ -342,7 +342,7 @@ Flutter 分别维护 IdentityAuth、SelfServiceAuth、NetworkConnection 和 Netw
 
 ## 9. 架构约束与验证契约
 
-以下大多是未来实施时的新增契约，不是本轮已执行的验证结果。`DeviceRef` 的创建 Client/最新列表绑定、Debug 脱敏、刷新/失败/注销/成功断开失效及跨 Client 拒绝，已由本地 fixture 和外部 SDK 编译用例验证：
+核心不变量与验证契约如下：
 
 - Identity(A) + SelfService(B) 且 A 不等于 B 可以正确登录和分别读数据；USEREG 响应必须匹配 B。
 - 两域和 NetworkProfile 使用同一个 username、三个不同密码时，保存、填写、修改和遗忘互不覆盖。
@@ -359,5 +359,4 @@ Flutter 分别维护 IdentityAuth、SelfServiceAuth、NetworkConnection 和 Netw
 - 网络断开/短期故障不直接变成两个账号的认证过期，也不触发密码自动重放。
 - 单域注销与全域注销写入正确作用域的持久权威，清理失败也不能复活会话。
 - 生成 DTO、Debug、日志与报告均无保存密码、Cookie、临时 challenge 或其他认证材料。
-
-真实验证沿用现有只读、单进程、单一 Rust Runtime 和新增/失败用例台账。`DeviceRef` 仅在 loopback fixture 中验证了选择、失效和一次合成断开，没有访问真实设备或执行线上操作；校园网络连接/断开、账号登录和可变真实设备操作均未执行。
+- `DeviceRef` 的创建 Client 绑定、最新列表代次校验、Debug 脱敏、刷新/失败/注销/成功断开失效及跨 Client 拒绝均受离线单元测试与本地 fixture 验证约束。
