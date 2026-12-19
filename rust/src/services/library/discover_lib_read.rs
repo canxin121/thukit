@@ -509,12 +509,7 @@ impl DiscoverLibAdapter {
         };
         let parsed_url = Url::parse(&getit_url)
             .map_err(|err| DiscoverLibError::InvalidBaseUrl(err.to_string()))?;
-        let request = self
-            .transport
-            .client()
-            .get(parsed_url)
-            .header(ACCEPT, "text/html,application/xhtml+xml");
-        let html = self.send_and_read(request).await?;
+        let html = self.send_and_read_public_html(&parsed_url).await?;
         Ok(parse_alma_holdings_html(&html, &mms_id, &getit_url))
     }
 
@@ -1171,6 +1166,58 @@ impl DiscoverLibAdapter {
         }
         Ok(body)
     }
+
+    /// Sends an unauthenticated GET request expecting an HTML response (e.g. Alma's
+    /// public `getit` OpenURL resolver). Never treats normal HTML bodies as
+    /// `SessionExpired`, and retries once with a clean cookie-less client if the
+    /// shared transport hits a stale-session redirect or 401/403.
+    async fn send_and_read_public_html(&self, url: &Url) -> Result<String, DiscoverLibError> {
+        let request = self
+            .transport
+            .client()
+            .get(url.clone())
+            .header(ACCEPT, "text/html,application/xhtml+xml");
+        let response = self
+            .transport
+            .send(request)
+            .await
+            .map_err(|err| DiscoverLibError::Transport(TransportError::Request(err)))?;
+        let status = response.status();
+        let final_url = response.url().clone();
+        let redirect_loc = response
+            .headers()
+            .get(reqwest::header::LOCATION)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|loc| final_url.join(loc.trim()).ok());
+        let needs_clean_retry = status == StatusCode::UNAUTHORIZED
+            || status == StatusCode::FORBIDDEN
+            || looks_like_discover_login_url(&final_url)
+            || redirect_loc
+                .as_ref()
+                .is_some_and(looks_like_discover_login_url);
+        let response = if needs_clean_retry {
+            let clean_client = reqwest::Client::builder()
+                .user_agent(DEFAULT_USER_AGENT)
+                .timeout(DEFAULT_TIMEOUT)
+                .build()
+                .map_err(|err| DiscoverLibError::Transport(TransportError::Request(err)))?;
+            clean_client
+                .get(url.clone())
+                .header(ACCEPT, "text/html,application/xhtml+xml")
+                .send()
+                .await
+                .map_err(|err| DiscoverLibError::Transport(TransportError::Request(err)))?
+        } else {
+            response
+        };
+        let final_status = response.status();
+        if final_status != StatusCode::OK {
+            return Err(DiscoverLibError::HttpStatus {
+                status: final_status,
+            });
+        }
+        read_response_text(response).await
+    }
 }
 
 /// Formats a user keyword into Primo's `any,contains,"..."` search expression,
@@ -1582,9 +1629,11 @@ fn parse_book_hit(doc: &Value) -> Option<DiscoverBookHit> {
         .and_then(|d| str_field(d, "almaOpenurl"))
         .and_then(|u| extract_mms_id_from_str(&u))
         .or_else(|| {
-            control
-                .and_then(|c| first_string_in_array(c, "sourcerecordid"))
-                .and_then(|s| normalize_mms_id(&s))
+            control.and_then(|c| {
+                let mut candidates = string_vec_field(c, "sourcerecordid");
+                candidates.extend(string_vec_field(c, "almaid"));
+                pick_preferred_mms_id(&candidates)
+            })
         })
         .or_else(|| normalize_mms_id(&record_id));
     let getit_url = mms_id.as_deref().map(build_alma_getit_url);
@@ -1851,15 +1900,34 @@ pub fn apply_translations_to_search_page(
     }
 }
 
+fn pick_preferred_mms_id(candidates: &[String]) -> Option<String> {
+    let mut fallback: Option<String> = None;
+    for raw in candidates {
+        if let Some(id) = normalize_mms_id(raw) {
+            // In Tsinghua Alma, `21...` identifies physical inventory entities while `51...`
+            // identifies electronic portfolios. Prefer physical holdings for dedup records.
+            if id.starts_with("21") {
+                return Some(id);
+            }
+            if fallback.is_none() {
+                fallback = Some(id);
+            }
+        }
+    }
+    fallback
+}
+
 fn normalize_mms_id(raw: &str) -> Option<String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return None;
     }
-    if let Some(stripped) = trimmed.strip_prefix("86THU_ALMA_CN") {
-        let digits: String = stripped.chars().take_while(|c| c.is_ascii_digit()).collect();
-        if digits.len() >= 8 {
-            return Some(digits);
+    for prefix in ["86THU_ALMA_CN", "alma", "ALMA"] {
+        if let Some(stripped) = trimmed.strip_prefix(prefix) {
+            let digits: String = stripped.chars().take_while(|c| c.is_ascii_digit()).collect();
+            if digits.len() >= 8 {
+                return Some(digits);
+            }
         }
     }
     if trimmed.chars().all(|c| c.is_ascii_digit()) && trimmed.len() >= 8 {
@@ -1869,7 +1937,15 @@ fn normalize_mms_id(raw: &str) -> Option<String> {
 }
 
 fn extract_mms_id_from_str(raw: &str) -> Option<String> {
-    for marker in ["86THU_INST:", "86THU_ALMA_CN", "mmsId=", "$$V"] {
+    for marker in [
+        "86THU_INST:",
+        "86THU_ALMA_CN",
+        "rft.mms_id=",
+        "mmsId=",
+        "$$V",
+        "alma",
+        "ALMA",
+    ] {
         if let Some(pos) = raw.find(marker) {
             let rest = &raw[pos + marker.len()..];
             let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
@@ -1908,19 +1984,75 @@ fn strip_html_tags(raw: &str) -> String {
         .join(" ")
 }
 
-fn extract_span_by_class(row_html: &str, class_needle: &str) -> String {
-    let Some(class_pos) = row_html.find(class_needle) else {
+fn extract_element_by_class(html: &str, class_needle: &str, closing_tag: &str) -> String {
+    let Some(class_pos) = html.find(class_needle) else {
         return String::new();
     };
-    let after_class = &row_html[class_pos..];
+    let after_class = &html[class_pos..];
     let Some(gt_rel) = after_class.find('>') else {
         return String::new();
     };
     let content_start = &after_class[gt_rel + 1..];
-    let Some(end_rel) = content_start.find("</span>") else {
+    let Some(end_rel) = content_start.find(closing_tag) else {
         return String::new();
     };
     strip_html_tags(&content_start[..end_rel])
+}
+
+fn extract_span_by_class(row_html: &str, class_needle: &str) -> String {
+    extract_element_by_class(row_html, class_needle, "</span>")
+}
+
+fn extract_hidden_input_u32(html: &str, id_needle: &str) -> Option<u32> {
+    let id_pattern = format!("id=\"{id_needle}\"");
+    let pos = html.find(&id_pattern)?;
+    let after = &html[pos..];
+    let tag_end = after.find('>')?;
+    let tag = &after[..tag_end];
+    let val_pos = tag.find("value=\"")?;
+    let val_rest = &tag[val_pos + 7..];
+    let val_end = val_rest.find('"')?;
+    val_rest[..val_end].trim().parse::<u32>().ok()
+}
+
+fn is_item_status_available(status: &str) -> bool {
+    let trimmed = status.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if trimmed.contains("外借")
+        || trimmed.contains("借出")
+        || trimmed.contains("不可")
+        || trimmed.contains("丢失")
+        || trimmed.contains("装订")
+        || trimmed.contains("加工")
+        || lower.contains("on loan")
+        || lower.contains("not available")
+        || lower.contains("checked out")
+        || lower.contains("missing")
+    {
+        return false;
+    }
+    trimmed.contains("在架")
+        || trimmed.contains("可借")
+        || trimmed.contains("在馆")
+        || lower.contains("item in place")
+        || lower.contains("available")
+}
+
+fn parse_availability_counts(availability_text: &str) -> (Option<u32>, Option<u32>, Option<u32>) {
+    let available_copies = parse_number_before(availability_text, &["本在架", "available"]);
+    // Match total copies from the first segment before the comma so we don't confuse "1 本在架" with total "1 本".
+    let first_seg = availability_text
+        .split([',', '，'])
+        .next()
+        .unwrap_or(availability_text);
+    let total_copies =
+        parse_number_before(first_seg, &["本", "copies", "copy"]).or(available_copies);
+    let requests_count =
+        parse_number_before(availability_text, &["个请求", "requests", "request"]);
+    (total_copies, available_copies, requests_count)
 }
 
 fn extract_locate_map_url(row_html: &str) -> Option<String> {
@@ -1998,12 +2130,8 @@ pub fn parse_alma_holdings_html(
         if library_name.is_empty() && location_name.is_empty() && call_number.is_empty() {
             continue;
         }
-        let available_copies = parse_number_before(&availability_text, &["本在架", "available"]);
-        // Match total copies from the first segment before the comma so we don't confuse "1 本在架" with total "1 本".
-        let first_seg = availability_text.split([',', '，']).next().unwrap_or(&availability_text);
-        let total_copies = parse_number_before(first_seg, &["本", "copies", "copy"])
-            .or(available_copies);
-        let requests_count = parse_number_before(&availability_text, &["个请求", "requests", "request"]);
+        let (total_copies, available_copies, requests_count) =
+            parse_availability_counts(&availability_text);
 
         items.push(AlmaHoldingCopy {
             library_name,
@@ -2015,6 +2143,85 @@ pub fn parse_alma_holdings_html(
             requests_count,
             map_url,
         });
+    }
+
+    // Single-holding records render Alma's expanded item-list view (`itemLibraryName`,
+    // `itemLocationName`, `itemAccessionNumber`, optional `itemAvailabilityInfo`, plus
+    // per-copy rows in `TABLE_DATA_item_list` with `itemStatus`) instead of a multi-holding
+    // summary table.
+    if items.is_empty() && !html.contains("getitNoHoldings") {
+        let library_name = extract_span_by_class(html, "itemLibraryName");
+        let location_name = extract_span_by_class(html, "itemLocationName");
+        let call_number = clean_call_number(&extract_span_by_class(html, "itemAccessionNumber"));
+        if !library_name.is_empty() || !location_name.is_empty() || !call_number.is_empty() {
+            let map_url = extract_locate_map_url(html);
+            let mut availability_text =
+                extract_element_by_class(html, "itemAvailabilityInfo", "</li>");
+            if availability_text.is_empty() {
+                availability_text = extract_span_by_class(html, "itemAvailabilityInfo");
+            }
+            let (mut total_copies, mut available_copies, mut requests_count) =
+                if !availability_text.is_empty() {
+                    parse_availability_counts(&availability_text)
+                } else {
+                    (None, None, None)
+                };
+
+            if total_copies.is_none() || available_copies.is_none() {
+                let mut item_rows: u32 = 0;
+                let mut avail_rows: u32 = 0;
+                let mut req_sum: u32 = 0;
+                let mut item_rest = body_slice;
+                while let Some(tr_start) = item_rest.find("<tr") {
+                    let after_tr = &item_rest[tr_start..];
+                    let Some(tr_end) = after_tr.find("</tr>") else {
+                        break;
+                    };
+                    let row = &after_tr[..tr_end];
+                    item_rest = &after_tr[tr_end + 5..];
+                    let status = extract_span_by_class(row, "itemStatus");
+                    let barcode = extract_span_by_class(row, "itemBarcode");
+                    if status.is_empty() && barcode.is_empty() {
+                        continue;
+                    }
+                    item_rows += 1;
+                    if is_item_status_available(&status) {
+                        avail_rows += 1;
+                    }
+                    if let Some(r) =
+                        parse_number_before(&status, &["个请求", "requests", "request"])
+                    {
+                        req_sum += r;
+                    }
+                }
+                let hidden_total = extract_hidden_input_u32(html, "totalRecordsCount");
+                let computed_total = hidden_total.unwrap_or(0).max(item_rows);
+                if computed_total > 0 {
+                    total_copies = Some(total_copies.unwrap_or(computed_total));
+                    available_copies = Some(available_copies.unwrap_or(avail_rows));
+                    requests_count = Some(requests_count.unwrap_or(req_sum));
+                    if availability_text.is_empty() {
+                        availability_text = format!(
+                            "({} 本, {} 本在架, {}个请求)",
+                            total_copies.unwrap_or(computed_total),
+                            available_copies.unwrap_or(avail_rows),
+                            requests_count.unwrap_or(req_sum)
+                        );
+                    }
+                }
+            }
+
+            items.push(AlmaHoldingCopy {
+                library_name,
+                location_name,
+                call_number,
+                availability_text,
+                total_copies,
+                available_copies,
+                requests_count,
+                map_url,
+            });
+        }
     }
 
     let total_copies = items.iter().filter_map(|i| i.total_copies).sum();
@@ -3393,5 +3600,252 @@ mod tests {
             Some("西馆（逸夫馆）二层计算机科学图书借阅区（西227）")
         );
         assert_eq!(page.hits[0].holdings[0].library_name.as_deref(), Some("主馆"));
+    }
+
+    #[test]
+    fn parses_single_holding_item_list_with_availability_info() {
+        let html = r#"<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml">
+<body>
+  <input type="hidden" id="totalRecordsCount" name="totalRecordsCount" value="2"/>
+  <ul class="internalSection clearfix holdingInfo">
+    <li class="width60">
+      <span class="libraryName itemLibraryName">主馆 &nbsp;</span>
+      <span class="itemLocationName">西馆（逸夫馆）一层科技图书借阅区（西119、西129、西131） &nbsp;</span>
+      <span style="font-weight:bold"><span class="itemAccessionNumber">N49 W423 &nbsp;</span></span>
+      <a class="locate" target="_blank" href="https://lib.tsinghua.edu.cn/resource/mapkj/mn119.jpg">布局图</a>
+    </li>
+  </ul>
+  <div id="toggleHolding" class="clearfix" style="display: block;">
+    <ul class="internalSection clearfix showMore">
+      <li class="width60 itemAvailabilityInfo">(2 本, 1 本在架, 0个请求)</li>
+    </ul>
+  </div>
+  <table id="TABLE_DATA_item_list"><tbody>
+    <tr class="odd"><td><span class="itemBarcode">C1</span></td><td><span class="itemStatus">在架上</span></td></tr>
+    <tr class=""><td><span class="itemBarcode">C2</span></td><td><span class="itemStatus">外借中 - 到期日2027/02/25 23:59:00 CST</span></td></tr>
+  </tbody></table>
+</body>
+</html>"#;
+        let report = parse_alma_holdings_html(
+            html,
+            "21729479710003966",
+            "https://tsinghua.alma.exlibrisgroup.com.cn/view/uresolver/86THU_INST/openurl",
+        );
+        assert_eq!(report.items.len(), 1);
+        assert_eq!(report.total_copies, 2);
+        assert_eq!(report.available_copies, 1);
+        assert_eq!(report.requests_count, 0);
+        assert_eq!(report.items[0].library_name, "主馆");
+        assert_eq!(
+            report.items[0].location_name,
+            "西馆（逸夫馆）一层科技图书借阅区（西119、西129、西131）"
+        );
+        assert_eq!(report.items[0].call_number, "N49 W423");
+        assert_eq!(
+            report.items[0].map_url.as_deref(),
+            Some("https://lib.tsinghua.edu.cn/resource/mapkj/mn119.jpg")
+        );
+    }
+
+    #[test]
+    fn parses_single_holding_multivolume_item_list_without_summary() {
+        let html = r#"<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml">
+<body>
+  <input type="hidden" id="totalRecordsCount" name="totalRecordsCount" value="2"/>
+  <ul class="internalSection clearfix holdingInfo">
+    <li class="width60">
+      <span class="libraryName itemLibraryName">文科馆 &nbsp;</span>
+      <span class="itemLocationName">文科馆 （四层）图书借阅区 &nbsp;</span>
+      <span style="font-weight:bold"><span class="itemAccessionNumber">I313.45 D675A2C4 &nbsp;</span></span>
+    </li>
+  </ul>
+  <table id="TABLE_DATA_item_list"><tbody>
+    <tr class="odd">
+      <td><span class="itemBarcode">C38334298&nbsp;</span></td>
+      <td><span class="itemStatus">外借中 - 到期日2027/02/25 23:59:00 CST  (1个请求)&nbsp;</span></td>
+    </tr>
+    <tr class="">
+      <td><span class="itemBarcode">C38334287&nbsp;</span></td>
+      <td><span class="itemStatus">在架上&nbsp;</span></td>
+    </tr>
+  </tbody></table>
+</body>
+</html>"#;
+        let report = parse_alma_holdings_html(
+            html,
+            "211120859080003966",
+            "https://tsinghua.alma.exlibrisgroup.com.cn/view/uresolver/86THU_INST/openurl",
+        );
+        assert_eq!(report.items.len(), 1);
+        assert_eq!(report.total_copies, 2);
+        assert_eq!(report.available_copies, 1);
+        assert_eq!(report.requests_count, 1);
+        assert_eq!(report.items[0].library_name, "文科馆");
+        assert_eq!(report.items[0].location_name, "文科馆 （四层）图书借阅区");
+        assert_eq!(report.items[0].call_number, "I313.45 D675A2C4");
+        assert_eq!(report.items[0].availability_text, "(2 本, 1 本在架, 1个请求)");
+    }
+
+    #[test]
+    fn parses_electronic_only_no_holdings_html_as_empty() {
+        let html = r#"<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html><body><div class="clearfix getitNoHoldings"><div class="clearfix">无匹配的纸质资源</div></div></body></html>"#;
+        let report = parse_alma_holdings_html(
+            html,
+            "51592930760003966",
+            "https://tsinghua.alma.exlibrisgroup.com.cn/view/uresolver/86THU_INST/openurl",
+        );
+        assert!(report.items.is_empty());
+        assert_eq!(report.total_copies, 0);
+        assert_eq!(report.available_copies, 0);
+        assert_eq!(report.requests_count, 0);
+    }
+
+    #[test]
+    fn normalizes_various_mms_id_formats_and_prefers_physical_in_dedup() {
+        assert_eq!(
+            normalize_mms_id("alma991023316749203966").as_deref(),
+            Some("991023316749203966")
+        );
+        assert_eq!(
+            normalize_mms_id("86THU_ALMA_CN211120859080003966").as_deref(),
+            Some("211120859080003966")
+        );
+        assert_eq!(
+            normalize_mms_id("$$V21729479710003966$$O86THU_ALMA_CN21729479710003966").as_deref(),
+            Some("21729479710003966")
+        );
+        assert_eq!(normalize_mms_id("dedupmrg1104412866"), None);
+
+        let body = r#"{
+            "code": 200,
+            "msg": "请求成功",
+            "data": {
+                "info": {"total": 1, "first": 1, "last": 1},
+                "docs": [{
+                    "pnx": {
+                        "control": {
+                            "recordid": ["dedupmrg1104412866"],
+                            "sourcerecordid": [
+                                "$$V511052628860003966$$O86THU_ALMA_CN511052628860003966",
+                                "$$V21729479710003966$$O86THU_ALMA_CN21729479710003966"
+                            ]
+                        },
+                        "display": {
+                            "title": ["一说《三体》"]
+                        }
+                    },
+                    "delivery": {
+                        "availability": ["not_restricted", "available_in_my_institution"]
+                    }
+                }]
+            }
+        }"#;
+        let page = parse_search_page(body, "三体", &DiscoverSearchOptions::default())
+            .expect("dedup search page should parse");
+        assert_eq!(page.hits.len(), 1);
+        assert_eq!(page.hits[0].mms_id.as_deref(), Some("21729479710003966"));
+        assert!(
+            page.hits[0]
+                .getit_url
+                .as_deref()
+                .is_some_and(|u| u.contains("86THU_INST:21729479710003966"))
+        );
+    }
+
+    #[tokio::test]
+    async fn alma_holdings_accepts_full_html_document_without_session_expired() {
+        let html = concat!(
+            "<!DOCTYPE html PUBLIC \"-//W3C//DTD XHTML 1.0 Transitional//EN\" ",
+            "\"http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd\">\r\n",
+            "<html xmlns=\"http://www.w3.org/1999/xhtml\"><body>",
+            "<input type=\"hidden\" id=\"totalRecordsCount\" value=\"2\"/>",
+            "<ul class=\"internalSection clearfix holdingInfo\"><li class=\"width60\">",
+            "<span class=\"libraryName itemLibraryName\">文科馆 &nbsp;</span>",
+            "<span class=\"itemLocationName\">文科馆 （四层）图书借阅区 &nbsp;</span>",
+            "<span class=\"itemAccessionNumber\">I313.45 D675A2C4 &nbsp;</span>",
+            "</li></ul>",
+            "<table id=\"TABLE_DATA_item_list\"><tbody>",
+            "<tr class=\"odd\"><td><span class=\"itemBarcode\">C38334298</span></td>",
+            "<td><span class=\"itemStatus\">外借中 - 到期日2027/02/25 23:59:00 CST (0个请求)</span></td></tr>",
+            "<tr class=\"\"><td><span class=\"itemBarcode\">C38334287</span></td>",
+            "<td><span class=\"itemStatus\">外借中 - 到期日2027/02/25 23:59:00 CST (0个请求)</span></td></tr>",
+            "</tbody></table></body></html>"
+        );
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            if let Ok((mut stream, _)) = listener.accept().await {
+                let mut buf = [0u8; 2048];
+                let _ = stream.read(&mut buf).await;
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    html.len(),
+                    html
+                );
+                let _ = stream.write_all(resp.as_bytes()).await;
+            }
+        });
+
+        let transport = CampusHttpTransport::new("thukit-test").unwrap();
+        let adapter =
+            DiscoverLibAdapter::with_transport(transport, &format!("http://{addr}")).unwrap();
+        let url = format!(
+            "http://{addr}/view/uresolver/86THU_INST/openurl?rft_dat=ie=86THU_INST:211120859080003966,language=chi,view=86THU&svc_dat=getit&req.skin=86THU_LCL2"
+        );
+        let report = adapter
+            .alma_holdings(&url)
+            .await
+            .expect("Alma HTML response must never be treated as SessionExpired");
+        assert_eq!(report.mms_id, "211120859080003966");
+        assert_eq!(report.total_copies, 2);
+        assert_eq!(report.available_copies, 0);
+        assert_eq!(report.requests_count, 0);
+        assert_eq!(report.items.len(), 1);
+        assert_eq!(report.items[0].library_name, "文科馆");
+        assert_eq!(report.items[0].call_number, "I313.45 D675A2C4");
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn alma_holdings_maps_non_200_to_http_status_not_session_expired() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            if let Ok((mut stream, _)) = listener.accept().await {
+                let mut buf = [0u8; 2048];
+                let _ = stream.read(&mut buf).await;
+                let body = "<html><body>Rate limited</body></html>";
+                let resp = format!(
+                    "HTTP/1.1 429 Too Many Requests\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = stream.write_all(resp.as_bytes()).await;
+            }
+        });
+
+        let transport = CampusHttpTransport::new("thukit-test").unwrap();
+        let adapter =
+            DiscoverLibAdapter::with_transport(transport, &format!("http://{addr}")).unwrap();
+        let url = format!(
+            "http://{addr}/view/uresolver/86THU_INST/openurl?rft_dat=ie=86THU_INST:211120859080003966"
+        );
+        let err = adapter
+            .alma_holdings(&url)
+            .await
+            .expect_err("HTTP 429 should return HttpStatus error");
+        assert!(!err.is_session_expired());
+        assert!(matches!(
+            err,
+            DiscoverLibError::HttpStatus {
+                status: StatusCode::TOO_MANY_REQUESTS
+            }
+        ));
+        server.abort();
     }
 }
