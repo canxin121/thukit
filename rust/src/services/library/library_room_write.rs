@@ -486,7 +486,9 @@ impl LibraryRoomWriteAdapter {
             }
             return Err(LibraryRoomWriteError::UnexpectedPath);
         }
-        if final_url.path() != expected_path || final_url.query().is_some() {
+        if final_url.path() != expected_path
+            || !write_query_is_empty_ignoring_webvpn(final_url.query())
+        {
             return Err(LibraryRoomWriteError::UnexpectedPath);
         }
         if response
@@ -801,6 +803,18 @@ fn is_json_content_type(value: Option<&str>) -> bool {
         media.eq_ignore_ascii_case("application/json")
             || media.to_ascii_lowercase().ends_with("+json")
     })
+}
+
+fn write_query_is_empty_ignoring_webvpn(query: Option<&str>) -> bool {
+    let Some(raw) = query else {
+        return true;
+    };
+    let Ok(parsed) = Url::parse(&format!("http://localhost/?{raw}")) else {
+        return false;
+    };
+    parsed
+        .query_pairs()
+        .all(|(k, v)| v.is_empty() && k.starts_with("vpn-"))
 }
 
 #[cfg(test)]

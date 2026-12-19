@@ -56,6 +56,10 @@ pub const YUKETANG_BASIC_INFO_PATH: &str = "/api/v3/user/basic-info";
 pub const YUKETANG_COURSES_LIST_PATH: &str = "/v2/api/web/courses/list";
 /// Prefix for course learning logs (`/v2/api/web/logs/learn/{classroom_id}`).
 pub const YUKETANG_LEARN_LOGS_PREFIX: &str = "/v2/api/web/logs/learn";
+/// Prefix for classroom metadata (`/v2/api/web/classrooms/{classroom_id}`).
+pub const YUKETANG_CLASSROOMS_PREFIX: &str = "/v2/api/web/classrooms";
+/// MOOC / SPOC chapter outline endpoint (`/mooc-api/v1/lms/learn/course/chapter`).
+pub const YUKETANG_MOOC_CHAPTER_PATH: &str = "/mooc-api/v1/lms/learn/course/chapter";
 /// Prefix for courseware card detail lists (`/v2/api/web/cards/detlist/{card_id}`).
 pub const YUKETANG_CARDS_DETLIST_PREFIX: &str = "/v2/api/web/cards/detlist";
 /// Prefix for audience presentation details (`/v2/api/web/lessonaudience/presentation/{id}`).
@@ -177,11 +181,11 @@ impl YuketangActivityKind {
             1 | 14 => Self::Replay,
             // 2: slide deck / courseware presentation
             2 => Self::Presentation,
-            // 3 / 4: in-class or standalone quiz / exam
-            3 | 4 => Self::Quiz,
-            // 5: course announcement / notice
-            5 => Self::Announcement,
-            // 6 / 15: homework / exercise / assignment
+            // 3 / 4 / 20: in-class or standalone quiz / MOOC online exam
+            3 | 4 | 20 => Self::Quiz,
+            // 5 / 9: course announcement / notice
+            5 | 9 => Self::Announcement,
+            // 6 / 15: homework / exercise / assignment / MOOC online study unit
             6 | 15 => Self::Homework,
             _ => match type_label.map(|s| s.trim().to_ascii_lowercase()) {
                 Some(ref s) if s.contains("homework") || s.contains("exercise") || s.contains("作业") => {
@@ -635,6 +639,11 @@ impl YuketangAdapter {
 
     /// Lists classroom learning logs via
     /// `GET /v2/api/web/logs/learn/{classroom_id}?actype=-1&page={page}&offset={offset}&sort=-1`.
+    ///
+    /// Note that Yuketang's `page` parameter is **0-indexed** (`page=0` is the first page).
+    /// When `page == 0` and `logs/learn` returns an empty list, this method falls back to
+    /// MOOC/SPOC chapter content via `GET /v2/api/web/classrooms/{classroom_id}?role=5` and
+    /// `GET /mooc-api/v1/lms/learn/course/chapter`.
     pub async fn list_activities(
         &self,
         classroom_id: u64,
@@ -654,7 +663,61 @@ impl YuketangAdapter {
             ],
         )?;
         let body = self.get_json_body(url).await?;
-        parse_learning_logs(&body, classroom_id, page, offset)
+        let parsed = parse_learning_logs(&body, classroom_id, page, offset)?;
+        if page == 0 && parsed.activities.is_empty() {
+            match self.fetch_mooc_chapter_activities(classroom_id).await {
+                Ok(chapters) if !chapters.is_empty() => {
+                    let total = chapters.len() as u64;
+                    return Ok(YuketangActivityPage {
+                        classroom_id,
+                        page,
+                        offset,
+                        total,
+                        has_more: false,
+                        activities: chapters,
+                    });
+                }
+                Err(YuketangAdapterError::SessionExpired) => {
+                    return Err(YuketangAdapterError::SessionExpired);
+                }
+                _ => {}
+            }
+        }
+        Ok(parsed)
+    }
+
+    /// Best-effort fallback for MOOC/SPOC courses whose content lives under
+    /// `/mooc-api/v1/lms/learn/course/chapter` rather than `/v2/api/web/logs/learn`.
+    async fn fetch_mooc_chapter_activities(
+        &self,
+        classroom_id: u64,
+    ) -> Result<Vec<YuketangActivity>, YuketangAdapterError> {
+        let cls_path = format!("{YUKETANG_CLASSROOMS_PREFIX}/{classroom_id}");
+        let cls_url = self.endpoint_url(&cls_path, &[("role", "5")])?;
+        let cls_body = self.get_json_body(cls_url).await?;
+        let cls_data = unwrap_v2_data(&cls_body)?;
+        let Some(course_sign) = json_str(&cls_data, &["course_sign", "sign"]) else {
+            return Ok(Vec::new());
+        };
+        let uv_id = json_u64(&cls_data, &["uv_id", "university_id"]).unwrap_or(0);
+        let cid_str = classroom_id.to_string();
+        let uv_str = uv_id.to_string();
+        let mut query: Vec<(&str, &str)> = vec![
+            ("cid", &cid_str),
+            ("sign", &course_sign),
+            ("term", "latest"),
+            ("classroom_id", &cid_str),
+        ];
+        if uv_id > 0 {
+            query.push(("uv_id", &uv_str));
+        }
+        let chapter_url = self.endpoint_url(YUKETANG_MOOC_CHAPTER_PATH, &query)?;
+        let mut headers: Vec<(&str, &str)> = vec![("classroom-id", &cid_str)];
+        if uv_id > 0 {
+            headers.push(("uv-id", &uv_str));
+        }
+        let chapter_body = self.get_json_body_with_headers(chapter_url, &headers).await?;
+        parse_mooc_chapters(&chapter_body, classroom_id)
     }
 
     /// Fetches card / slide deck details via
@@ -725,6 +788,14 @@ impl YuketangAdapter {
     }
 
     async fn get_json_body(&self, url: Url) -> Result<String, YuketangAdapterError> {
+        self.get_json_body_with_headers(url, &[]).await
+    }
+
+    async fn get_json_body_with_headers(
+        &self,
+        url: Url,
+        extra_headers: &[(&str, &str)],
+    ) -> Result<String, YuketangAdapterError> {
         let referer = self
             .base_url
             .join(YUKETANG_WEB_INDEX_PATH)
@@ -739,6 +810,11 @@ impl YuketangAdapter {
             .header(ACCEPT, "application/json, text/plain, */*")
             .header(YUKETANG_XTBZ_HEADER, YUKETANG_XTBZ_VALUE)
             .header(REFERER, referer_header);
+        for (name, value) in extra_headers {
+            if let Ok(val) = HeaderValue::from_str(value) {
+                req = req.header(*name, val);
+            }
+        }
         if let Some(csrf) = self.csrf_cookie_value() {
             if let Ok(val) = HeaderValue::from_str(&csrf) {
                 req = req.header("X-CSRFToken", val);
@@ -948,10 +1024,16 @@ pub fn parse_courses_list(body: &str) -> Result<Vec<YuketangCourse>, YuketangAda
             .get("teacher")
             .and_then(|t| json_str(t, &["name"]))
             .or_else(|| json_str(item, &["teacher_name"]));
-        let term = json_str(item, &["term", "term_name"]);
+        let term = json_str(item, &["term", "term_name"]).or_else(|| {
+            item.get("term")
+                .and_then(Value::as_u64)
+                .filter(|&v| v > 0)
+                .map(|v| v.to_string())
+        });
         let cover_url = json_str(item, &["cover", "cover_url"])
             .or_else(|| course_obj.and_then(|c| json_str(c, &["cover"])));
-        let university_id = json_u64(item, &["uv_id", "university_id"]);
+        let university_id = json_u64(item, &["uv_id", "university_id"])
+            .or_else(|| course_obj.and_then(|c| json_u64(c, &["university_id", "uv_id"])));
 
         courses.push(YuketangCourse {
             classroom_id,
@@ -975,7 +1057,7 @@ pub fn parse_learning_logs(
     offset: u32,
 ) -> Result<YuketangActivityPage, YuketangAdapterError> {
     let data = unwrap_v2_data(body)?;
-    let total = json_u64(&data, &["total", "count"]).unwrap_or(0);
+    let raw_total = json_u64(&data, &["total", "count"]);
     let items = data
         .get("activities")
         .and_then(Value::as_array)
@@ -1002,11 +1084,21 @@ pub fn parse_learning_logs(
             .get("create_time")
             .or_else(|| item.get("created_at"))
             .and_then(parse_yuketang_timestamp);
+        let content_obj = item.get("content").filter(|v| v.is_object());
         let deadline = item
             .get("deadline")
             .or_else(|| item.get("end_time"))
+            .or_else(|| item.get("end"))
+            .or_else(|| {
+                content_obj.and_then(|c| {
+                    c.get("score_d")
+                        .or_else(|| c.get("deadline"))
+                        .or_else(|| c.get("end_time"))
+                })
+            })
             .and_then(parse_yuketang_timestamp);
-        let status = json_str(item, &["status", "completion_status"]);
+        let status = json_str(item, &["status", "completion_status"])
+            .or_else(|| derive_activity_status(item, raw_type, content_obj));
         let problem_count = item
             .get("problem_count")
             .or_else(|| item.get("count"))
@@ -1031,7 +1123,8 @@ pub fn parse_learning_logs(
     let has_more = data
         .get("has_more")
         .and_then(Value::as_bool)
-        .unwrap_or(total > fetched);
+        .unwrap_or_else(|| raw_total.is_some_and(|t| t > fetched));
+    let total = raw_total.unwrap_or_else(|| if !has_more { fetched } else { 0 });
 
     Ok(YuketangActivityPage {
         classroom_id,
@@ -1040,6 +1133,160 @@ pub fn parse_learning_logs(
         total,
         has_more,
         activities,
+    })
+}
+
+fn derive_activity_status(
+    item: &Value,
+    raw_type: i64,
+    content_obj: Option<&Value>,
+) -> Option<String> {
+    if item.get("is_finished").and_then(Value::as_bool) == Some(false) {
+        return Some(String::from("进行中"));
+    }
+    if let Some(attended) = item.get("attend_status").and_then(Value::as_bool) {
+        return Some(String::from(if attended { "已签到" } else { "缺勤" }));
+    }
+    if let Some(has_read) = item.get("hasRead").and_then(Value::as_bool) {
+        return Some(String::from(if has_read { "已读" } else { "未读" }));
+    }
+    if let Some(done) = item
+        .get("view")
+        .and_then(|v| v.get("done"))
+        .and_then(Value::as_bool)
+    {
+        return Some(String::from(if done { "已完成" } else { "未完成" }));
+    }
+    if raw_type == 15 {
+        if let Some(content) = content_obj {
+            let chapters = content.get("c_n").and_then(Value::as_u64).unwrap_or(0);
+            let sections = content.get("s_n").and_then(Value::as_u64).unwrap_or(0);
+            let units = content.get("l_n").and_then(Value::as_u64).unwrap_or(0);
+            let mut parts = Vec::new();
+            if chapters > 0 {
+                parts.push(format!("{chapters}章"));
+            }
+            if sections > 0 {
+                parts.push(format!("{sections}小节"));
+            }
+            if units > 0 {
+                parts.push(format!("{units}个学习单元"));
+            }
+            if !parts.is_empty() {
+                return Some(format!("包含{}", parts.join(" · ")));
+            }
+        }
+    }
+    None
+}
+
+/// Parses a `GET /mooc-api/v1/lms/learn/course/chapter` JSON body into flattened
+/// [`YuketangActivity`] items for MOOC/SPOC courses whose `logs/learn` feed is empty.
+pub fn parse_mooc_chapters(
+    body: &str,
+    classroom_id: u64,
+) -> Result<Vec<YuketangActivity>, YuketangAdapterError> {
+    let root: Value =
+        serde_json::from_str(body).map_err(|err| YuketangAdapterError::Parse(err.to_string()))?;
+    if root.get("success").and_then(Value::as_bool) == Some(false) {
+        let message = json_str(&root, &["msg", "message"]).unwrap_or_default();
+        return Err(YuketangAdapterError::ApiError { code: -1, message });
+    }
+    let Some(chapters) = root
+        .get("data")
+        .and_then(|d| d.get("course_chapter"))
+        .and_then(Value::as_array)
+    else {
+        return Ok(Vec::new());
+    };
+
+    let mut activities = Vec::new();
+    for chapter in chapters {
+        let chapter_name = json_str(chapter, &["name", "title"]).unwrap_or_default();
+        let Some(entries) = chapter.get("section_leaf_list").and_then(Value::as_array) else {
+            continue;
+        };
+        for entry in entries {
+            if let Some(leaves) = entry.get("leaf_list").and_then(Value::as_array) {
+                let section_name = json_str(entry, &["name", "title"]).unwrap_or_default();
+                for leaf in leaves {
+                    if let Some(act) =
+                        parse_mooc_leaf(leaf, classroom_id, &chapter_name, Some(&section_name))
+                    {
+                        activities.push(act);
+                    }
+                }
+            } else if let Some(act) = parse_mooc_leaf(entry, classroom_id, &chapter_name, None) {
+                activities.push(act);
+            }
+        }
+    }
+    Ok(activities)
+}
+
+fn parse_mooc_leaf(
+    leaf: &Value,
+    classroom_id: u64,
+    chapter_name: &str,
+    section_name: Option<&str>,
+) -> Option<YuketangActivity> {
+    let id = json_u64(leaf, &["id", "leafinfo_id"])?;
+    let leaf_type = leaf.get("leaf_type").and_then(Value::as_i64).unwrap_or(-1);
+    let kind = match leaf_type {
+        0 | 8 => YuketangActivityKind::Replay,
+        3 => YuketangActivityKind::Presentation,
+        6 => YuketangActivityKind::Homework,
+        7 => YuketangActivityKind::Quiz,
+        _ => YuketangActivityKind::Other,
+    };
+    let raw_name = json_str(leaf, &["name", "title"]).unwrap_or_default();
+    let is_generic_video = raw_name.is_empty() || raw_name.eq_ignore_ascii_case("video");
+    let title = if is_generic_video {
+        let ctx = section_name
+            .filter(|s| !s.is_empty())
+            .unwrap_or(chapter_name);
+        if ctx.is_empty() {
+            String::from("教学视频")
+        } else {
+            format!("{ctx} · 视频")
+        }
+    } else if let Some(sec) = section_name.filter(|s| !s.is_empty() && !raw_name.contains(*s)) {
+        format!("{sec} · {raw_name}")
+    } else {
+        raw_name
+    };
+
+    let courseware_id = leaf
+        .get("leafinfo_id")
+        .or_else(|| leaf.get("id"))
+        .and_then(value_to_string);
+    let created_at = leaf
+        .get("start_time")
+        .or_else(|| leaf.get("create_time"))
+        .and_then(parse_yuketang_timestamp);
+    let deadline = leaf
+        .get("score_deadline")
+        .or_else(|| leaf.get("end_time"))
+        .and_then(parse_yuketang_timestamp);
+    let status = if leaf.get("is_locked").and_then(Value::as_bool) == Some(true) {
+        Some(String::from("未开放"))
+    } else if !chapter_name.is_empty() && chapter_name != "未分类教学活动" {
+        Some(chapter_name.to_owned())
+    } else {
+        None
+    };
+
+    Some(YuketangActivity {
+        id,
+        classroom_id,
+        courseware_id,
+        kind,
+        raw_type: leaf_type,
+        title,
+        created_at,
+        deadline,
+        status,
+        problem_count: None,
     })
 }
 
@@ -1621,5 +1868,263 @@ mod tests {
         assert!(!status.authenticated);
         assert!(!status.has_session_cookie);
         assert!(status.user.is_none());
+    }
+
+    #[test]
+    fn parse_jijifenzi_live_learning_logs_fixture() {
+        // Real captured payload from GET /v2/api/web/logs/learn/3210131?actype=-1&page=0&offset=20&sort=-1
+        let body = r#"{
+            "errcode": 0,
+            "errmsg": "Success",
+            "data": {
+                "IS_SIMPLE": false,
+                "prev_id": 9194202,
+                "activities": [
+                    {
+                        "type": 14,
+                        "id": 9209465,
+                        "courseware_id": "1839656501130950528",
+                        "title": "2026秋季学期积极分子学习班（下午场）",
+                        "create_time": 1797140945000,
+                        "attend_status": true,
+                        "is_finished": true
+                    },
+                    {
+                        "type": 14,
+                        "id": 9209120,
+                        "courseware_id": "1839489223059961728",
+                        "title": "2026秋季学期积极分子学习班（上午场）",
+                        "create_time": 1797121004000,
+                        "attend_status": false,
+                        "is_finished": true
+                    },
+                    {
+                        "classroom_id": 3210131,
+                        "title": "如何撰写《思想汇报》——严鸢飞 等",
+                        "content": {
+                            "p_l": 11,
+                            "sku_id": 911277,
+                            "node_no": 0,
+                            "c_n": 1,
+                            "score_d": 1798646399000,
+                            "s_n": 4,
+                            "l_n": 8,
+                            "node_leaf_no": 0
+                        },
+                        "create_time": 1796313660000,
+                        "courseware_id": "18930",
+                        "type": 15,
+                        "id": 9194202
+                    }
+                ],
+                "has_more": false
+            }
+        }"#;
+        let page = parse_learning_logs(body, 3210131, 0, 20).expect("jijifenzi logs should parse");
+        assert_eq!(page.classroom_id, 3210131);
+        assert_eq!(page.page, 0);
+        assert_eq!(page.total, 3);
+        assert!(!page.has_more);
+        assert_eq!(page.activities.len(), 3);
+
+        assert_eq!(page.activities[0].kind, YuketangActivityKind::Replay);
+        assert_eq!(page.activities[0].status.as_deref(), Some("已签到"));
+
+        assert_eq!(page.activities[1].kind, YuketangActivityKind::Replay);
+        assert_eq!(page.activities[1].status.as_deref(), Some("缺勤"));
+
+        assert_eq!(page.activities[2].kind, YuketangActivityKind::Homework);
+        assert_eq!(page.activities[2].raw_type, 15);
+        assert_eq!(
+            page.activities[2].status.as_deref(),
+            Some("包含1章 · 4小节 · 8个学习单元")
+        );
+        assert_eq!(
+            page.activities[2].deadline,
+            DateTime::from_timestamp_millis(1_798_646_399_000)
+        );
+    }
+
+    #[test]
+    fn parse_announcements_mooc_quizzes_and_courseware_status_fixture() {
+        // Real captured items from 助教培训 (3208363) and 网络安全培训 (1498406)
+        let body = r#"{
+            "errcode": 0,
+            "errmsg": "Success",
+            "data": {
+                "IS_SIMPLE": false,
+                "prev_id": 9034573,
+                "activities": [
+                    {
+                        "type": 9,
+                        "id": 9206676,
+                        "courseware_id": "932917",
+                        "title": "2026年度网络安全培训课程（10）",
+                        "create_time": 1796979537000,
+                        "attachments": [],
+                        "hasRead": false
+                    },
+                    {
+                        "type": 9,
+                        "id": 9084592,
+                        "courseware_id": "929868",
+                        "title": "关于开展补学补测工作的通知",
+                        "create_time": 1790564400000,
+                        "attachments": [],
+                        "hasRead": true
+                    },
+                    {
+                        "classroom_id": 3208363,
+                        "title": "融合式教学环境及应用线上考试",
+                        "content": {
+                            "sku_id": 909958,
+                            "score_d": 1792339199000,
+                            "leaf_id": 6104014
+                        },
+                        "create_time": 1790564584000,
+                        "courseware_id": "18103",
+                        "type": 20,
+                        "id": 9084596
+                    },
+                    {
+                        "type": 2,
+                        "id": 9170928,
+                        "courseware_id": "1066722",
+                        "title": "第九期 AI 安全使用规范",
+                        "create_time": 1795074702000,
+                        "end": 1792339200000,
+                        "count": 12,
+                        "view": {"depth": 12, "done": true},
+                        "has_mooc": false
+                    }
+                ],
+                "has_more": true
+            }
+        }"#;
+        let page = parse_learning_logs(body, 3208363, 0, 20).expect("mixed logs should parse");
+        assert!(page.has_more);
+        assert_eq!(page.total, 0);
+        assert_eq!(page.activities.len(), 4);
+
+        assert_eq!(page.activities[0].kind, YuketangActivityKind::Announcement);
+        assert_eq!(page.activities[0].status.as_deref(), Some("未读"));
+
+        assert_eq!(page.activities[1].kind, YuketangActivityKind::Announcement);
+        assert_eq!(page.activities[1].status.as_deref(), Some("已读"));
+
+        assert_eq!(page.activities[2].kind, YuketangActivityKind::Quiz);
+        assert_eq!(page.activities[2].raw_type, 20);
+        assert_eq!(
+            page.activities[2].deadline,
+            DateTime::from_timestamp_millis(1_792_339_199_000)
+        );
+
+        assert_eq!(page.activities[3].kind, YuketangActivityKind::Presentation);
+        assert_eq!(page.activities[3].status.as_deref(), Some("已完成"));
+        assert_eq!(
+            page.activities[3].deadline,
+            DateTime::from_timestamp_millis(1_792_339_200_000)
+        );
+    }
+
+    #[test]
+    fn parse_live_courses_list_numeric_term_and_nested_university_id() {
+        let body = r#"{
+            "errcode": 0,
+            "errmsg": "Success",
+            "data": {
+                "list": [
+                    {
+                        "term": 202601,
+                        "name": "清华大学",
+                        "classroom_id": 3210131,
+                        "teacher": {"user_id": 21189519, "name": "清华大学"},
+                        "course": {
+                            "id": 1381421,
+                            "name": "2026秋季学期积极分子学习班",
+                            "university_id": 2598,
+                            "platform": 3
+                        }
+                    }
+                ]
+            }
+        }"#;
+        let courses = parse_courses_list(body).expect("live courses should parse");
+        assert_eq!(courses.len(), 1);
+        assert_eq!(courses[0].classroom_id, 3210131);
+        assert_eq!(courses[0].course_name, "2026秋季学期积极分子学习班");
+        assert_eq!(courses[0].term.as_deref(), Some("202601"));
+        assert_eq!(courses[0].university_id, Some(2598));
+    }
+
+    #[test]
+    fn parse_mooc_chapters_fixture_flattens_direct_and_section_leaves() {
+        // Real captured payload from /mooc-api/v1/lms/learn/course/chapter for 积极分子 (3210131)
+        let body = r#"{
+            "success": true,
+            "data": {
+                "course_id": 1381421,
+                "course_name": "2026秋季学期积极分子学习班",
+                "course_chapter": [
+                    {
+                        "id": 379448,
+                        "name": "未分类教学活动",
+                        "order": -1,
+                        "section_leaf_list": [
+                            {
+                                "id": 6230521,
+                                "name": "2026秋季学期积极分子学习班（上午场）",
+                                "leaf_type": 8,
+                                "start_time": 1797121003000,
+                                "score_deadline": 1798646399000,
+                                "is_locked": false,
+                                "leafinfo_id": 6233204
+                            }
+                        ]
+                    },
+                    {
+                        "id": 379355,
+                        "name": "如何撰写《思想汇报》——严鸢飞",
+                        "order": 1,
+                        "section_leaf_list": [
+                            {
+                                "id": 1092752,
+                                "name": "第一节  为什么要写《思想汇报》",
+                                "order": 1,
+                                "leaf_list": [
+                                    {
+                                        "id": 6215164,
+                                        "name": "Video",
+                                        "leaf_type": 0,
+                                        "start_time": 1796313600000,
+                                        "score_deadline": 1798646399000,
+                                        "is_locked": false,
+                                        "leafinfo_id": 6217847
+                                    }
+                                ]
+                            }
+                        ]
+                    }
+                ]
+            }
+        }"#;
+        let items = parse_mooc_chapters(body, 3210131).expect("mooc chapters should parse");
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].id, 6230521);
+        assert_eq!(items[0].kind, YuketangActivityKind::Replay);
+        assert_eq!(items[0].title, "2026秋季学期积极分子学习班（上午场）");
+        assert_eq!(items[0].status, None);
+
+        assert_eq!(items[1].id, 6215164);
+        assert_eq!(items[1].kind, YuketangActivityKind::Replay);
+        assert_eq!(items[1].title, "第一节  为什么要写《思想汇报》 · 视频");
+        assert_eq!(
+            items[1].status.as_deref(),
+            Some("如何撰写《思想汇报》——严鸢飞")
+        );
+        assert_eq!(
+            items[1].deadline,
+            DateTime::from_timestamp_millis(1_798_646_399_000)
+        );
     }
 }

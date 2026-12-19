@@ -55,7 +55,7 @@
 use std::{
     fmt,
     sync::atomic::{AtomicU64, Ordering},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use chrono::NaiveDate;
@@ -762,6 +762,9 @@ pub struct LibraryRoomAdapter {
     binding: u64,
     generation: std::sync::atomic::AtomicU64,
     token: std::sync::RwLock<Option<String>>,
+    /// Serializes `/ic-web/reserve` availability queries so concurrent UI cards
+    /// do not trip CAB's per-session concurrency/rate throttle (`code: 1`).
+    availability_gate: tokio::sync::Mutex<Option<Instant>>,
 }
 
 impl LibraryRoomAdapter {
@@ -782,6 +785,7 @@ impl LibraryRoomAdapter {
             binding: NEXT_LIBRARY_ROOM_ADAPTER_BINDING.fetch_add(1, Ordering::Relaxed),
             generation: std::sync::atomic::AtomicU64::new(0),
             token: std::sync::RwLock::new(None),
+            availability_gate: tokio::sync::Mutex::new(None),
         })
     }
 
@@ -923,6 +927,10 @@ impl LibraryRoomAdapter {
     }
 
     /// Reads real-time study-room availability and existing bookings for a date.
+    ///
+    /// Serializes calls through [`Self::availability_gate`] with light pacing
+    /// and bounded retry on CAB's transient throttle response (`code: 1`), since
+    /// concurrent bursts against `GET /ic-web/reserve` are rejected by CAB.
     pub async fn read_availability(
         &self,
         resv_date: &str,
@@ -930,11 +938,38 @@ impl LibraryRoomAdapter {
         device_id: Option<u64>,
         sys_kind: u32,
     ) -> Result<Vec<LibraryRoomAvailability>, LibraryRoomAdapterError> {
+        const MIN_REQUEST_SPACING: Duration = Duration::from_millis(180);
+        const RETRY_BACKOFFS: [Duration; 2] = [
+            Duration::from_millis(350),
+            Duration::from_millis(700),
+        ];
+
         let plan = self
             .profile
             .availability_request(resv_date, kind_id, device_id, sys_kind)?;
-        let body = self.get(&plan).await?;
-        parse_library_room_availability_json(&body).map_err(map_parse_error)
+        let mut last_at = self.availability_gate.lock().await;
+
+        let mut attempt = 0usize;
+        loop {
+            if let Some(prev) = *last_at {
+                let elapsed = prev.elapsed();
+                if elapsed < MIN_REQUEST_SPACING {
+                    tokio::time::sleep(MIN_REQUEST_SPACING - elapsed).await;
+                }
+            }
+            let body = self.get(&plan).await?;
+            *last_at = Some(Instant::now());
+            match parse_library_room_availability_json(&body) {
+                Ok(parsed) => return Ok(parsed),
+                Err(LibraryRoomParseError::ServiceRejected { code: 1 })
+                    if attempt < RETRY_BACKOFFS.len() =>
+                {
+                    tokio::time::sleep(RETRY_BACKOFFS[attempt]).await;
+                    attempt += 1;
+                }
+                Err(error) => return Err(map_parse_error(error)),
+            }
+        }
     }
 
     /// Searches CAB members by name or student ID for group room booking.
@@ -1448,6 +1483,19 @@ fn parse_record(
 }
 
 /// Parses real-time room availability from `GET /ic-web/reserve`.
+///
+/// Mirrors the live CAB frontend (`chunk-2f7fca4e`):
+/// - Rooms with `onlyView: true`, non-zero `devStatus`, an explicitly empty
+///   `openTimes: []`, or `openStart == openEnd` are treated as closed
+///   (`open_start = None`, `open_end = None`).
+/// - Multiple disjoint `openTimes` windows emit synthetic blocked slots
+///   (`status = Some(-1)`, `title = Some("闭馆时段")`) for any closed gaps.
+/// - `maintenanceTime` intervals emit blocked slots (`status = Some(-2)`,
+///   `title = Some("维护时段")`).
+/// - Reservations in `resvInfo` (or `resvInfos`) with `(resvStatus & 128) > 0`
+///   (finished/cancelled) are excluded.
+/// - Epoch-millisecond `startTime`/`endTime` timestamps are converted to
+///   Beijing time (UTC+8) in `YYYY-MM-DD HH:MM:SS` format.
 pub fn parse_library_room_availability_json(
     body: &str,
 ) -> Result<Vec<LibraryRoomAvailability>, LibraryRoomParseError> {
@@ -1465,32 +1513,126 @@ pub fn parse_library_room_availability_json(
             .ok_or(LibraryRoomParseError::Malformed { context: "room_availability" })?;
         let device_id = positive_id(obj.get("devId"), index)?;
         let device_name = required_text(obj.get("devName"), index)?;
-        let kind_id = obj.get("kindId").and_then(|v| v.as_u64());
+        let kind_id = parse_u64_lenient(obj.get("kindId"));
         let kind_name = optional_clean_text(obj.get("kindName"));
         let min_users = optional_u32_field(obj, &["minUser", "minUsers"]);
         let max_users = optional_u32_field(obj, &["maxUser", "maxUsers"]);
-        let open_start = optional_clean_text(obj.get("openStart"));
-        let open_end = optional_clean_text(obj.get("openEnd"));
+
+        let only_view = obj
+            .get("onlyView")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
+        let dev_status = parse_i64_lenient(obj.get("devStatus"));
+        let disabled_device = dev_status.is_some_and(|st| st != 0);
+
+        let top_open_start = optional_clean_text(obj.get("openStart"));
+        let top_open_end = optional_clean_text(obj.get("openEnd"))
+            .map(normalize_cab_open_end);
+
+        // Parse CAB `openTimes: [{"openStartTime":"08:00","openEndTime":"22:00","openLimit":1}]`.
+        let mut open_windows: Vec<(String, String, u32, u32)> = Vec::new();
+        let has_open_times_array = obj
+            .get("openTimes")
+            .and_then(serde_json::Value::as_array)
+            .is_some();
+        if let Some(arr) = obj.get("openTimes").and_then(serde_json::Value::as_array) {
+            for item in arr {
+                let Some(win) = item.as_object() else {
+                    continue;
+                };
+                if parse_i64_lenient(win.get("openLimit")) == Some(0) {
+                    continue;
+                }
+                let Some(start_raw) = optional_clean_text(win.get("openStartTime")) else {
+                    continue;
+                };
+                let Some(end_raw) = optional_clean_text(win.get("openEndTime"))
+                    .map(normalize_cab_open_end)
+                else {
+                    continue;
+                };
+                if let (Some(s_min), Some(e_min)) =
+                    (parse_hhmm_minutes(&start_raw), parse_hhmm_minutes(&end_raw))
+                {
+                    if e_min > s_min {
+                        open_windows.push((start_raw, end_raw, s_min, e_min));
+                    }
+                }
+            }
+            open_windows.sort_by_key(|w| (w.2, w.3));
+        }
+
+        let (raw_open_start, raw_open_end) = if !open_windows.is_empty() {
+            (
+                Some(open_windows[0].0.clone()),
+                Some(open_windows[open_windows.len() - 1].1.clone()),
+            )
+        } else if has_open_times_array {
+            // Explicitly empty `openTimes: []` means the room is closed on this date.
+            (None, None)
+        } else {
+            (top_open_start, top_open_end)
+        };
+
+        let same_or_invalid_bounds = match (
+            raw_open_start.as_deref().and_then(parse_hhmm_minutes),
+            raw_open_end.as_deref().and_then(parse_hhmm_minutes),
+        ) {
+            (Some(s), Some(e)) => e <= s,
+            _ => true,
+        };
+
+        let is_closed = only_view || disabled_device || same_or_invalid_bounds;
+        let (open_start, open_end) = if is_closed {
+            (None, None)
+        } else {
+            (raw_open_start, raw_open_end)
+        };
+
         let rule = obj.get("resvRule").and_then(serde_json::Value::as_object);
-        let min_reserve_minutes = rule
-            .and_then(|r| r.get("minResvTime"))
-            .or_else(|| obj.get("minResvTime"))
-            .and_then(|v| v.as_u64());
-        let max_reserve_minutes = rule
-            .and_then(|r| r.get("maxResvTime"))
-            .or_else(|| obj.get("maxResvTime"))
-            .and_then(|v| v.as_u64());
+        let min_reserve_minutes = parse_u64_lenient(
+            rule.and_then(|r| r.get("minResvTime"))
+                .or_else(|| obj.get("minResvTime")),
+        );
+        let max_reserve_minutes = parse_u64_lenient(
+            rule.and_then(|r| r.get("maxResvTime"))
+                .or_else(|| obj.get("maxResvTime")),
+        );
 
         let mut reservations = Vec::new();
-        if let Some(resv_arr) = obj.get("resvInfo").and_then(serde_json::Value::as_array) {
+
+        // Emit closed gaps between split openTimes windows (mirrors CAB `cls` calculation).
+        if !is_closed && open_windows.len() > 1 {
+            for pair in open_windows.windows(2) {
+                let prev_end_min = pair[0].3;
+                let next_start_min = pair[1].2;
+                if next_start_min > prev_end_min {
+                    reservations.push(LibraryRoomSlot {
+                        begin_time: pair[0].1.clone(),
+                        end_time: pair[1].0.clone(),
+                        status: Some(-1),
+                        title: Some("闭馆时段".to_owned()),
+                    });
+                }
+            }
+        }
+
+        // Emit any maintenance windows as blocked slots.
+        if let Some(maint) = obj.get("maintenanceTime") {
+            collect_maintenance_slots(maint, &mut reservations);
+        }
+
+        let resv_arr = obj
+            .get("resvInfo")
+            .and_then(serde_json::Value::as_array)
+            .or_else(|| obj.get("resvInfos").and_then(serde_json::Value::as_array));
+        if let Some(resv_arr) = resv_arr {
             for slot in resv_arr.iter().take(MAX_RECORDS) {
                 let Some(slot_obj) = slot.as_object() else {
                     continue;
                 };
-                let status = slot_obj
-                    .get("resvStatus")
-                    .and_then(|v| v.as_i64());
-                // CAB frontend ignores cancelled entries where (resvStatus & 128) > 0
+                let status = parse_i64_lenient(slot_obj.get("resvStatus"));
+                // CAB frontend ignores finished/cancelled entries where (resvStatus & 128) > 0
                 if status.is_some_and(|st| (st & 128) > 0) {
                     continue;
                 }
@@ -1534,6 +1676,74 @@ pub fn parse_library_room_availability_json(
         });
     }
     Ok(out)
+}
+
+fn normalize_cab_open_end(raw: String) -> String {
+    if raw == "00:00" || raw == "00:00:00" {
+        "23:59".to_owned()
+    } else {
+        raw
+    }
+}
+
+fn parse_hhmm_minutes(raw: &str) -> Option<u32> {
+    let time_part = raw
+        .trim()
+        .split_whitespace()
+        .last()
+        .unwrap_or(raw.trim());
+    let mut parts = time_part.split(':');
+    let hour: u32 = parts.next()?.parse().ok()?;
+    let minute: u32 = parts.next()?.parse().ok()?;
+    if hour > 24 || minute >= 60 || (hour == 24 && minute > 0) {
+        return None;
+    }
+    Some(hour * 60 + minute)
+}
+
+fn parse_u64_lenient(value: Option<&serde_json::Value>) -> Option<u64> {
+    value.and_then(|v| {
+        v.as_u64()
+            .or_else(|| v.as_i64().and_then(|n| u64::try_from(n).ok()))
+            .or_else(|| v.as_str().and_then(|s| s.trim().parse::<u64>().ok()))
+    })
+}
+
+fn parse_i64_lenient(value: Option<&serde_json::Value>) -> Option<i64> {
+    value.and_then(|v| {
+        v.as_i64()
+            .or_else(|| v.as_str().and_then(|s| s.trim().parse::<i64>().ok()))
+    })
+}
+
+fn collect_maintenance_slots(value: &serde_json::Value, out: &mut Vec<LibraryRoomSlot>) {
+    match value {
+        serde_json::Value::Array(arr) => {
+            for item in arr.iter().take(MAX_RECORDS) {
+                collect_maintenance_slots(item, out);
+            }
+        }
+        serde_json::Value::Object(obj) => {
+            let begin = format_cab_slot_time(
+                obj.get("startTime")
+                    .or_else(|| obj.get("beginTime"))
+                    .or_else(|| obj.get("start")),
+            );
+            let end = format_cab_slot_time(
+                obj.get("endTime")
+                    .or_else(|| obj.get("end")),
+            );
+            if let (Some(begin_time), Some(end_time)) = (begin, end) {
+                out.push(LibraryRoomSlot {
+                    begin_time,
+                    end_time,
+                    status: Some(-2),
+                    title: Some("维护时段".to_owned()),
+                });
+            }
+        }
+        _ => {}
+    }
 }
 
 /// Parses member search results from `GET /ic-web/account/getMembers`.
@@ -2075,5 +2285,154 @@ mod single_user_filter_tests {
             Some("needStatus=12182"),
             Some("needStatus=12182&unexpected=1")
         ));
+    }
+
+    #[test]
+    fn parses_live_cab_availability_fixture_with_epoch_ms_beijing_time_and_open_hours() {
+        // Real captured payload from live cab.lib.tsinghua.edu.cn GET /ic-web/reserve
+        let live_json = r#"{
+            "code": 0,
+            "message": "查询成功",
+            "data": [
+                {
+                    "devId": 2071874,
+                    "devName": "北馆3F-01",
+                    "minUser": 1,
+                    "maxUser": 1,
+                    "devStatus": 0,
+                    "kindId": 2071759,
+                    "kindName": "北馆单人研读间（三层）",
+                    "openStart": "08:00",
+                    "openEnd": "22:00",
+                    "onlyView": false,
+                    "resvRule": {"minResvTime": 30, "maxResvTime": 240},
+                    "openTimes": [{"openStartTime": "08:00", "openEndTime": "22:00", "openLimit": 1}],
+                    "resvInfo": [
+                        {"startTime": 1797647400000, "endTime": 1797661800000, "resvStatus": 1027, "title": ""},
+                        {"startTime": 1797665400000, "endTime": 1797679800000, "resvStatus": 1027, "title": ""},
+                        {"startTime": 1797681600000, "endTime": 1797685200000, "resvStatus": 1155, "title": "cancelled"}
+                    ]
+                },
+                {
+                    "devId": 11825730,
+                    "devName": "西馆高山音乐研讨间（中208）",
+                    "minUser": 1,
+                    "maxUser": 4,
+                    "devStatus": 0,
+                    "kindId": 11825707,
+                    "kindName": "西馆高山音乐研讨间（中208）",
+                    "openStart": "08:30",
+                    "openEnd": "12:30",
+                    "onlyView": false,
+                    "resvRule": {"minResvTime": 30, "maxResvTime": 240},
+                    "openTimes": [{"openStartTime": "08:30", "openEndTime": "12:30", "openLimit": 1}],
+                    "resvInfo": [
+                        {"startTime": 1797643800000, "endTime": 1797654600000, "resvStatus": 1027, "title": ""}
+                    ]
+                }
+            ]
+        }"#;
+
+        let rooms = parse_library_room_availability_json(live_json).expect("live availability");
+        assert_eq!(rooms.len(), 2);
+
+        let north = &rooms[0];
+        assert_eq!(north.device_id, 2071874);
+        assert_eq!(north.open_start.as_deref(), Some("08:00"));
+        assert_eq!(north.open_end.as_deref(), Some("22:00"));
+        assert_eq!(north.min_reserve_minutes, Some(30));
+        assert_eq!(north.max_reserve_minutes, Some(240));
+        // 1155 has bit 128 set (finished/cancelled), so only 2 active slots remain.
+        assert_eq!(north.reservations.len(), 2);
+        // 1797647400000 ms == 2026-12-19 10:30:00 UTC+8; 1797661800000 ms == 14:30:00 UTC+8
+        assert_eq!(north.reservations[0].begin_time, "2026-12-19 10:30:00");
+        assert_eq!(north.reservations[0].end_time, "2026-12-19 14:30:00");
+        assert_eq!(north.reservations[1].begin_time, "2026-12-19 15:30:00");
+        assert_eq!(north.reservations[1].end_time, "2026-12-19 19:30:00");
+
+        let music = &rooms[1];
+        assert_eq!(music.open_start.as_deref(), Some("08:30"));
+        assert_eq!(music.open_end.as_deref(), Some("12:30"));
+        assert_eq!(music.reservations.len(), 1);
+        assert_eq!(music.reservations[0].begin_time, "2026-12-19 09:30:00");
+        assert_eq!(music.reservations[0].end_time, "2026-12-19 12:30:00");
+    }
+
+    #[test]
+    fn parses_closed_disabled_split_open_times_and_maintenance_rooms() {
+        let json = r#"{
+            "code": 0,
+            "data": [
+                {
+                    "devId": 1,
+                    "devName": "闭馆研读间",
+                    "devStatus": 0,
+                    "openStart": "08:00",
+                    "openEnd": "22:00",
+                    "onlyView": false,
+                    "openTimes": []
+                },
+                {
+                    "devId": 2,
+                    "devName": "故障研读间",
+                    "devStatus": 2,
+                    "openStart": "08:00",
+                    "openEnd": "22:00",
+                    "onlyView": false,
+                    "openTimes": [{"openStartTime": "08:00", "openEndTime": "22:00", "openLimit": 1}]
+                },
+                {
+                    "devId": 3,
+                    "devName": "仅查看研读间",
+                    "devStatus": 0,
+                    "openStart": "08:00",
+                    "openEnd": "22:00",
+                    "onlyView": true,
+                    "openTimes": [{"openStartTime": "08:00", "openEndTime": "22:00", "openLimit": 1}]
+                },
+                {
+                    "devId": 4,
+                    "devName": "分段开放研读间",
+                    "devStatus": 0,
+                    "openStart": "08:30",
+                    "openEnd": "21:30",
+                    "onlyView": false,
+                    "openTimes": [
+                        {"openStartTime": "08:30", "openEndTime": "12:00", "openLimit": 1},
+                        {"openStartTime": "14:00", "openEndTime": "21:30", "openLimit": 1}
+                    ],
+                    "maintenanceTime": [
+                        {"startTime": "16:00", "endTime": "17:00"}
+                    ],
+                    "resvInfo": []
+                }
+            ]
+        }"#;
+
+        let rooms = parse_library_room_availability_json(json).expect("edge cases");
+        assert_eq!(rooms.len(), 4);
+
+        // Room 1: empty openTimes -> closed
+        assert_eq!(rooms[0].open_start, None);
+        assert_eq!(rooms[0].open_end, None);
+
+        // Room 2: non-zero devStatus -> closed/disabled
+        assert_eq!(rooms[1].open_start, None);
+        assert_eq!(rooms[1].open_end, None);
+
+        // Room 3: onlyView: true -> closed/unbookable
+        assert_eq!(rooms[2].open_start, None);
+        assert_eq!(rooms[2].open_end, None);
+
+        // Room 4: split openTimes + maintenanceTime -> open 08:30-21:30 with 12:00-14:00 & 16:00-17:00 blocked
+        assert_eq!(rooms[3].open_start.as_deref(), Some("08:30"));
+        assert_eq!(rooms[3].open_end.as_deref(), Some("21:30"));
+        assert_eq!(rooms[3].reservations.len(), 2);
+        assert_eq!(rooms[3].reservations[0].begin_time, "12:00");
+        assert_eq!(rooms[3].reservations[0].end_time, "14:00");
+        assert_eq!(rooms[3].reservations[0].status, Some(-1));
+        assert_eq!(rooms[3].reservations[1].begin_time, "16:00");
+        assert_eq!(rooms[3].reservations[1].end_time, "17:00");
+        assert_eq!(rooms[3].reservations[1].status, Some(-2));
     }
 }

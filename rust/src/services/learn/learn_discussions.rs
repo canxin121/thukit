@@ -652,4 +652,117 @@ mod tests {
         assert_eq!(detail.replies[1].author_name, "李蜀鹃");
         assert_eq!(detail.replies[1].published_at, "2026-10-24 13:54");
     }
+
+    #[test]
+    fn parses_live_view_tl_by_id_with_script_template_and_reply_forms() {
+        let html = r#"
+        <html><body>
+        <script type="text/html" id="searchconspt">
+          <div class="detail clearfix"><p>ignored template</p></div>
+        </script>
+        <div class="detail">
+          <div class="tlbtparent">
+            <div class="tlbt clearfix" id="tlbt">
+              <p class="zht"><i class="ht">话题</i><span title="大作业组队">大作业组队</span></p>
+            </div>
+          </div>
+          <div class="list lists clearfix louzhuu">
+            <div class=" left"><p class="name" style="">李蜀鹃</p></div>
+            <div class=" right">
+              <p></p><p>请组队的同学回帖完成组队，课程作业最多三人组队。</p>
+              <p>格式：&nbsp;姓名1&nbsp; 学号1&nbsp; 姓名2&nbsp; 学号2&nbsp; 姓名3&nbsp; 学号3</p>
+              <p>由于开题从<strong>第七周</strong>开始，请同学们务必在第6周周五(10月23日)前完成回帖。</p><p></p>
+              <p class="11 times reply-btn clearfix">
+                <span class="louzhu yilou reply"><a href="javascript:void(0);" id="answerFirstLink">回复</a></span>
+                <span class="time question-answer">楼主： <span style="color: #777">2026-10-15 20:06</span></span>
+              </p>
+            </div>
+          </div>
+          <div id="firstHfItems">
+            <div id="item_154253135" class="list lists clearfix">
+              <div class=" left"><p class="name" style="">邹作休</p></div>
+              <div class="right">
+                <div class="item_cont">
+                  <p></p>
+                  <p name="p_nr">邹作休 2025312351 梅炳寅 2025213366</p>
+                </div>
+                <p class="times reply-btn noreply clearfix">
+                  <span class="louzhu yilou reply"><a class="huifu" id="3">回复</a></span>
+                  <span class="time"><span name="lc">1</span>楼：2026-10-16 17:59</span>
+                </p>
+                <div class="huifu_cont panel" id="mypanel">
+                  <div id="hfItems_154253135" class="items"></div>
+                  <form action="" id="editAnswerFormId_154253135" method="post">
+                    <textarea name="nr"></textarea>
+                  </form>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        </body></html>
+        "#;
+
+        let detail = parse_discussion_detail_html(
+            html,
+            "2026-2027-1152230334",
+            "26ef84e8a13dda7b01a13f75016619ab",
+            "INITTL152241906",
+        )
+        .expect("live detail HTML should parse");
+
+        assert_eq!(detail.title, "大作业组队");
+        assert_eq!(detail.author_name, "李蜀鹃");
+        assert_eq!(detail.published_at, "2026-10-15 20:06");
+        assert!(detail.content.contains("请组队的同学回帖完成组队"));
+        assert!(detail.content.contains("第七周"));
+        assert!(!detail.content.contains("楼主："));
+        assert_eq!(detail.replies.len(), 1);
+        assert_eq!(detail.replies[0].floor, Some(1));
+        assert_eq!(detail.replies[0].author_name, "邹作休");
+        assert_eq!(detail.replies[0].published_at, "2026-10-16 17:59");
+        assert_eq!(detail.replies[0].content, "邹作休 2025312351 梅炳寅 2025213366");
+    }
+
+    #[test]
+    fn parses_live_zero_reply_topic_with_attachment_block() {
+        let html = r#"
+        <html><body>
+        <div class="detail">
+          <div class="tlbt clearfix" id="tlbt">
+            <p class="zht"><i class="ht">话题</i><span title="汇报顺序">汇报顺序</span></p>
+          </div>
+          <div class="list lists clearfix louzhuu">
+            <div class=" left"><p class="name">李朴达</p></div>
+            <div class=" right">
+              <p></p><p>汇报顺序见附件</p><p></p>
+              <div class="download-file">
+                <div class="txt fl"><span class="ftitle">课程项目汇报评分表.pdf</span></div>
+              </div>
+              <p class="11 times reply-btn clearfix">
+                <span class="time question-answer">楼主： <span style="color: #777">2026-12-04 16:39</span></span>
+              </p>
+            </div>
+          </div>
+          <div id="firstHfItems"></div>
+        </div>
+        </body></html>
+        "#;
+
+        let detail = parse_discussion_detail_html(
+            html,
+            "2026-2027-1152230340",
+            "26ef84e7a20cc7c701a240356dde548d",
+            "INITTL152241912",
+        )
+        .expect("zero-reply detail HTML should parse");
+
+        assert_eq!(detail.title, "汇报顺序");
+        assert_eq!(detail.author_name, "李朴达");
+        assert_eq!(detail.published_at, "2026-12-04 16:39");
+        assert!(detail.content.contains("汇报顺序见附件"));
+        assert!(detail.content.contains("课程项目汇报评分表.pdf"));
+        assert!(detail.replies.is_empty());
+        assert_eq!(detail.reply_count, 0);
+    }
 }
