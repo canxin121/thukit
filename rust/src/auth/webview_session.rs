@@ -267,6 +267,64 @@ pub(crate) fn canonical_roaming_yyfwid_for_direct_url(url: &Url) -> Option<&'sta
     }
 }
 
+/// Returns whether `url` targets the WebVPN gateway host (either production
+/// `webvpn.tsinghua.edu.cn` or the configured `webvpn_origin` in tests).
+pub(crate) fn is_webvpn_origin_host(url: &Url, webvpn_origin: &Url) -> bool {
+    let Some(host) = url.host_str().map(str::to_ascii_lowercase) else {
+        return false;
+    };
+    if host == WEBVPN_HOST {
+        return true;
+    }
+    webvpn_origin
+        .host_str()
+        .map(str::to_ascii_lowercase)
+        .is_some_and(|origin_host| {
+            host == origin_host
+                && url.scheme() == webvpn_origin.scheme()
+                && url.port_or_known_default() == webvpn_origin.port_or_known_default()
+        })
+}
+
+/// Returns whether `url` points to a WebVPN gateway error/failure endpoint
+/// (such as `https://webvpn.tsinghua.edu.cn/wengine-vpn/failed`) indicating
+/// WebVPN refused or failed to proxy the target campus resource.
+pub(crate) fn is_webvpn_failure_url(url: &Url, webvpn_origin: &Url) -> bool {
+    if !is_webvpn_origin_host(url, webvpn_origin) {
+        return false;
+    }
+    let path = url.path().to_ascii_lowercase();
+    path == "/wengine-vpn/failed"
+        || path.starts_with("/wengine-vpn/failed/")
+        || path == "/wengine-vpn/error"
+        || path.starts_with("/wengine-vpn/error/")
+        || path == "/wengine-vpn/403"
+        || path == "/wengine-vpn/404"
+        || path == "/wengine-vpn/502"
+        || path == "/wengine-vpn/503"
+        || path == "/wengine-vpn/504"
+}
+
+/// Returns whether `url` targets a verified public direct-HTTPS Tsinghua site
+/// (such as New Tsinghua Xuetang `www.hall.tsinghua.edu.cn`) that works
+/// directly over public HTTPS and is rejected by Tsinghua WebVPN
+/// (`/wengine-vpn/failed`).
+///
+/// Only `https://` URLs on explicitly verified public hosts qualify so that
+/// legacy `http://` and intranet-only campus hosts keep routing via WebVPN.
+pub(crate) fn is_direct_public_campus_webview_host(url: &Url) -> bool {
+    if url.scheme() != "https" {
+        return false;
+    }
+    let Some(host) = url.host_str().map(str::to_ascii_lowercase) else {
+        return false;
+    };
+    matches!(
+        host.as_str(),
+        "www.hall.tsinghua.edu.cn" | "hall.tsinghua.edu.cn"
+    )
+}
+
 /// Returns whether `url` points to a Tsinghua Identity authentication / 2FA
 /// screen or WebVPN login screen rather than an authenticated campus page.
 pub(crate) fn is_identity_or_login_url(url: &Url) -> bool {
@@ -941,16 +999,16 @@ pub fn extract_webview_cookies(
             }
 
             let cookie_path = cookie.path.as_ref();
-            if let Some(ref target_prefix) = target_webvpn_prefix {
-                if normalized_domain.eq_ignore_ascii_case(WEBVPN_HOST)
-                    && cookie_path != "/"
-                    && !cookie_path.is_empty()
-                {
-                    let matches_mapping = cookie_path == target_prefix
-                        || cookie_path.starts_with(&format!("{target_prefix}/"));
-                    if !matches_mapping {
-                        continue;
-                    }
+            if normalized_domain.eq_ignore_ascii_case(WEBVPN_HOST)
+                && cookie_path != "/"
+                && !cookie_path.is_empty()
+            {
+                let matches_mapping = target_webvpn_prefix.as_ref().is_some_and(|target_prefix| {
+                    cookie_path == target_prefix
+                        || cookie_path.starts_with(&format!("{target_prefix}/"))
+                });
+                if !matches_mapping {
+                    continue;
                 }
             }
 
@@ -1700,5 +1758,85 @@ mod tests {
             "must not leak WebVPN cookie"
         );
         assert!(cookies_have_yuketang_session(&handoff.cookies));
+    }
+
+    #[test]
+    fn webvpn_failure_and_direct_public_campus_host_helpers_classify_accurately() {
+        let webvpn = Url::parse("https://webvpn.tsinghua.edu.cn/").unwrap();
+        let failed = Url::parse("https://webvpn.tsinghua.edu.cn/wengine-vpn/failed").unwrap();
+        let failed_q =
+            Url::parse("https://webvpn.tsinghua.edu.cn/wengine-vpn/failed?code=403").unwrap();
+        let err_page = Url::parse("https://webvpn.tsinghua.edu.cn/wengine-vpn/error/502").unwrap();
+        let cookie_ep = Url::parse("https://webvpn.tsinghua.edu.cn/wengine-vpn/cookie").unwrap();
+        let login_ep = Url::parse("https://webvpn.tsinghua.edu.cn/login").unwrap();
+        let mapped_ok = Url::parse(&format!(
+            "https://webvpn.tsinghua.edu.cn/https/{LEARN_WEBVPN_MAPPING}/"
+        ))
+        .unwrap();
+
+        assert!(is_webvpn_failure_url(&failed, &webvpn));
+        assert!(is_webvpn_failure_url(&failed_q, &webvpn));
+        assert!(is_webvpn_failure_url(&err_page, &webvpn));
+        assert!(!is_webvpn_failure_url(&cookie_ep, &webvpn));
+        assert!(!is_webvpn_failure_url(&login_ep, &webvpn));
+        assert!(!is_webvpn_failure_url(&mapped_ok, &webvpn));
+
+        let local_vpn = Url::parse("http://127.0.0.1:41234/").unwrap();
+        let local_failed = Url::parse("http://127.0.0.1:41234/wengine-vpn/failed").unwrap();
+        let other_local = Url::parse("http://127.0.0.1:41235/wengine-vpn/failed").unwrap();
+        assert!(is_webvpn_failure_url(&local_failed, &local_vpn));
+        assert!(!is_webvpn_failure_url(&other_local, &local_vpn));
+
+        let hall_event =
+            Url::parse("https://www.hall.tsinghua.edu.cn/info/pwzx_hdap/5684").unwrap();
+        let hall_root = Url::parse("https://hall.tsinghua.edu.cn/").unwrap();
+        let hall_http =
+            Url::parse("http://www.hall.tsinghua.edu.cn/info/pwzx_hdap/5684").unwrap();
+        let learn_home = Url::parse("https://learn.tsinghua.edu.cn/").unwrap();
+        let evil_hall = Url::parse("https://evilhall.tsinghua.edu.cn/").unwrap();
+        assert!(is_direct_public_campus_webview_host(&hall_event));
+        assert!(is_direct_public_campus_webview_host(&hall_root));
+        assert!(!is_direct_public_campus_webview_host(&hall_http));
+        assert!(!is_direct_public_campus_webview_host(&learn_home));
+        assert!(!is_direct_public_campus_webview_host(&evil_hall));
+    }
+
+    #[test]
+    fn direct_hall_webview_handoff_keeps_sso_and_drops_unrelated_webvpn_mapping_cookies() {
+        let jar = CampusCookieStore::default();
+        let id_url = Url::parse("https://id.tsinghua.edu.cn/").unwrap();
+        jar.add_cookie_str("SESSION=sso-token; Path=/; Secure; HttpOnly", &id_url);
+        let webvpn_root = Url::parse("https://webvpn.tsinghua.edu.cn/").unwrap();
+        jar.add_cookie_str(
+            "wengine_vpn_ticketwebvpn_tsinghua_edu_cn=vpn-master; Path=/; Secure; HttpOnly",
+            &webvpn_root,
+        );
+        let learn_base = Url::parse(&format!(
+            "https://webvpn.tsinghua.edu.cn/https/{LEARN_WEBVPN_MAPPING}/"
+        ))
+        .unwrap();
+        jar.add_cookie_str(
+            &format!("LEARN_SID=learn-only; Path=/https/{LEARN_WEBVPN_MAPPING}/; Secure"),
+            &learn_base,
+        );
+
+        let handoff = build_webview_session_handoff(
+            &jar,
+            "https://www.hall.tsinghua.edu.cn/info/pwzx_hdap/5684",
+            true,
+        )
+        .expect("hall direct URL should be allowlisted");
+        assert_eq!(
+            handoff.target_url,
+            "https://www.hall.tsinghua.edu.cn/info/pwzx_hdap/5684"
+        );
+        assert!(handoff.authenticated);
+        let names: Vec<&str> = handoff.cookies.iter().map(|c| c.name.as_str()).collect();
+        assert!(names.contains(&"SESSION"));
+        assert!(names.contains(&"wengine_vpn_ticketwebvpn_tsinghua_edu_cn"));
+        assert!(
+            !names.contains(&"LEARN_SID"),
+            "direct host handoff must not export unrelated WebVPN mapping cookies: {names:?}"
+        );
     }
 }

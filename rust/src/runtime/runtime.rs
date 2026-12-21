@@ -27983,17 +27983,37 @@ impl CampusRuntime {
     /// inside Rust so that any `id.tsinghua.edu.cn` `/checkSingle` trusted-device
     /// SSO step executes with Rust's persisted `self.fingerprint` instead of
     /// triggering 2FA inside the WebView.
+    ///
+    /// When a WebVPN-mapped probe is rejected by WebVPN (e.g. redirecting to
+    /// `/wengine-vpn/failed` or returning a WebVPN gateway 502/503/504 error),
+    /// direct HTTPS targets fall back to the direct `https://` URL instead of
+    /// handing WebVPN's error page to the WebView.
     async fn pre_authenticate_webview_url(
         &mut self,
         start_url: &reqwest::Url,
         webvpn_origin: &reqwest::Url,
     ) -> (reqwest::Url, bool, Option<String>) {
         let original_fragment = start_url.fragment().map(str::to_owned);
+        let apply_original_fragment = |url: &mut reqwest::Url| {
+            if url.fragment().is_none() {
+                if let Some(ref frag) = original_fragment {
+                    url.set_fragment(Some(frag));
+                }
+            }
+        };
         let has_webvpn = crate::webview_session::jar_has_webvpn_session(
             self.identity.transport().cookie_jar(),
         );
-        let map_if_needed = |url: &reqwest::Url| -> reqwest::Url {
-            if has_webvpn {
+        let can_direct_fallback = start_url.scheme() == "https"
+            && !crate::webview_session::is_webvpn_origin_host(start_url, webvpn_origin);
+        let mut use_webvpn = has_webvpn
+            && !crate::webview_session::is_direct_public_campus_webview_host(start_url);
+        let mut fell_back_to_direct = false;
+
+        let map_url = |url: &reqwest::Url, via_webvpn: bool| -> reqwest::Url {
+            if via_webvpn
+                && !crate::webview_session::is_direct_public_campus_webview_host(url)
+            {
                 crate::webview_session::map_tsinghua_url_to_webvpn(url, webvpn_origin)
                     .unwrap_or_else(|_| url.clone())
             } else {
@@ -28001,11 +28021,11 @@ impl CampusRuntime {
             }
         };
 
-        let mut current_url = map_if_needed(start_url);
+        let mut current_url = map_url(start_url, use_webvpn);
         let mut used_check_single = false;
         let transport = self.identity.transport().clone();
 
-        for _hop in 0..8 {
+        for _hop in 0..10 {
             let Ok(request) = transport.client().get(current_url.clone()).build() else {
                 break;
             };
@@ -28022,25 +28042,73 @@ impl CampusRuntime {
 
             if status.is_redirection() {
                 if let Some(next_url) = redirect_location {
+                    if crate::webview_session::is_webvpn_failure_url(&next_url, webvpn_origin) {
+                        if use_webvpn && !fell_back_to_direct && can_direct_fallback {
+                            tracing::warn!(
+                                target: "thukit::webview",
+                                event = "webvpn_proxy_rejected_fallback_direct",
+                                host = start_url.host_str().unwrap_or_default(),
+                                path = start_url.path(),
+                            );
+                            use_webvpn = false;
+                            fell_back_to_direct = true;
+                            current_url = start_url.clone();
+                            continue;
+                        }
+                        let mut fallback = start_url.clone();
+                        apply_original_fragment(&mut fallback);
+                        return (
+                            fallback,
+                            true,
+                            Some(String::from(
+                                "WebVPN 无法代理该校内页面，请检查校园网连接或稍后重试",
+                            )),
+                        );
+                    }
                     if crate::webview_session::validate_tsinghua_roaming_url(next_url.as_str())
                         .is_ok()
                     {
                         if crate::webview_session::url_has_one_time_sso_ticket(&next_url)
                             && crate::webview_session::is_spa_ticket_handoff_host(&next_url)
                         {
-                            let mut handed_off = map_if_needed(&next_url);
-                            if handed_off.fragment().is_none() {
-                                if let Some(ref frag) = original_fragment {
-                                    handed_off.set_fragment(Some(frag));
-                                }
-                            }
+                            let mut handed_off = map_url(&next_url, use_webvpn);
+                            apply_original_fragment(&mut handed_off);
                             return (handed_off, false, None);
                         }
-                        current_url = map_if_needed(&next_url);
+                        current_url = map_url(&next_url, use_webvpn);
                         continue;
                     }
                 }
                 break;
+            }
+
+            if crate::webview_session::is_webvpn_failure_url(&final_url, webvpn_origin)
+                || (use_webvpn
+                    && crate::webview_session::is_webvpn_origin_host(&final_url, webvpn_origin)
+                    && matches!(status.as_u16(), 502 | 503 | 504))
+            {
+                if use_webvpn && !fell_back_to_direct && can_direct_fallback {
+                    tracing::warn!(
+                        target: "thukit::webview",
+                        event = "webvpn_proxy_rejected_fallback_direct",
+                        host = start_url.host_str().unwrap_or_default(),
+                        path = start_url.path(),
+                        http_status = status.as_u16(),
+                    );
+                    use_webvpn = false;
+                    fell_back_to_direct = true;
+                    current_url = start_url.clone();
+                    continue;
+                }
+                let mut fallback = start_url.clone();
+                apply_original_fragment(&mut fallback);
+                return (
+                    fallback,
+                    true,
+                    Some(String::from(
+                        "WebVPN 无法代理该校内页面，请检查校园网连接或稍后重试",
+                    )),
+                );
             }
 
             let Ok(body) = crate::telemetry::timing::read_text(response).await else {
@@ -28085,6 +28153,26 @@ impl CampusRuntime {
                             )
                         });
                         if let Some(ref next_url) = checked_next {
+                            if crate::webview_session::is_webvpn_failure_url(
+                                next_url,
+                                webvpn_origin,
+                            ) {
+                                if use_webvpn && !fell_back_to_direct && can_direct_fallback {
+                                    use_webvpn = false;
+                                    fell_back_to_direct = true;
+                                    current_url = start_url.clone();
+                                    continue;
+                                }
+                                let mut fallback = start_url.clone();
+                                apply_original_fragment(&mut fallback);
+                                return (
+                                    fallback,
+                                    true,
+                                    Some(String::from(
+                                        "WebVPN 无法代理该校内页面，请检查校园网连接或稍后重试",
+                                    )),
+                                );
+                            }
                             if crate::webview_session::validate_tsinghua_roaming_url(
                                 next_url.as_str(),
                             )
@@ -28093,15 +28181,11 @@ impl CampusRuntime {
                                 if crate::webview_session::url_has_one_time_sso_ticket(next_url)
                                     && crate::webview_session::is_spa_ticket_handoff_host(next_url)
                                 {
-                                    let mut handed_off = map_if_needed(next_url);
-                                    if handed_off.fragment().is_none() {
-                                        if let Some(ref frag) = original_fragment {
-                                            handed_off.set_fragment(Some(frag));
-                                        }
-                                    }
+                                    let mut handed_off = map_url(next_url, use_webvpn);
+                                    apply_original_fragment(&mut handed_off);
                                     return (handed_off, false, None);
                                 }
-                                current_url = map_if_needed(next_url);
+                                current_url = map_url(next_url, use_webvpn);
                                 continue;
                             }
                         }
@@ -28113,6 +28197,10 @@ impl CampusRuntime {
                                     let joined = checked.final_url.join(href).ok()?;
                                     let joined_host = joined.host_str()?.to_ascii_lowercase();
                                     if joined_host != "id.tsinghua.edu.cn"
+                                        && !crate::webview_session::is_webvpn_failure_url(
+                                            &joined,
+                                            webvpn_origin,
+                                        )
                                         && crate::webview_session::validate_tsinghua_roaming_url(
                                             joined.as_str(),
                                         )
@@ -28125,7 +28213,7 @@ impl CampusRuntime {
                                 })
                             })
                         {
-                            current_url = map_if_needed(&href);
+                            current_url = map_url(&href, use_webvpn);
                             continue;
                         }
                         if checked_evidence.has_login_form {
@@ -28155,6 +28243,29 @@ impl CampusRuntime {
             if let Some(html_next) =
                 crate::webview_session::extract_html_redirect_url(&final_url, &body)
             {
+                if crate::webview_session::is_webvpn_failure_url(&html_next, webvpn_origin) {
+                    if use_webvpn && !fell_back_to_direct && can_direct_fallback {
+                        tracing::warn!(
+                            target: "thukit::webview",
+                            event = "webvpn_proxy_rejected_fallback_direct",
+                            host = start_url.host_str().unwrap_or_default(),
+                            path = start_url.path(),
+                        );
+                        use_webvpn = false;
+                        fell_back_to_direct = true;
+                        current_url = start_url.clone();
+                        continue;
+                    }
+                    let mut fallback = start_url.clone();
+                    apply_original_fragment(&mut fallback);
+                    return (
+                        fallback,
+                        true,
+                        Some(String::from(
+                            "WebVPN 无法代理该校内页面，请检查校园网连接或稍后重试",
+                        )),
+                    );
+                }
                 if html_next != final_url
                     && crate::webview_session::validate_tsinghua_roaming_url(html_next.as_str())
                         .is_ok()
@@ -28162,36 +28273,29 @@ impl CampusRuntime {
                     if crate::webview_session::url_has_one_time_sso_ticket(&html_next)
                         && crate::webview_session::is_spa_ticket_handoff_host(&html_next)
                     {
-                        let mut handed_off = map_if_needed(&html_next);
-                        if handed_off.fragment().is_none() {
-                            if let Some(ref frag) = original_fragment {
-                                handed_off.set_fragment(Some(frag));
-                            }
-                        }
+                        let mut handed_off = map_url(&html_next, use_webvpn);
+                        apply_original_fragment(&mut handed_off);
                         return (handed_off, false, None);
                     }
-                    current_url = map_if_needed(&html_next);
+                    current_url = map_url(&html_next, use_webvpn);
                     continue;
                 }
             }
 
             // Landed cleanly on a non-identity campus page (status 2xx/etc.)
             let mut result_url = final_url;
-            if result_url.fragment().is_none() {
-                if let Some(ref frag) = original_fragment {
-                    result_url.set_fragment(Some(frag));
-                }
-            }
+            apply_original_fragment(&mut result_url);
             let requires_auth = crate::webview_session::is_identity_or_login_url(&result_url);
             return (result_url, requires_auth, None);
         }
 
-        let mut fallback_url = current_url;
-        if fallback_url.fragment().is_none() {
-            if let Some(ref frag) = original_fragment {
-                fallback_url.set_fragment(Some(frag));
-            }
-        }
+        let mut fallback_url =
+            if crate::webview_session::is_webvpn_failure_url(&current_url, webvpn_origin) {
+                start_url.clone()
+            } else {
+                current_url
+            };
+        apply_original_fragment(&mut fallback_url);
         let requires_auth = crate::webview_session::is_identity_or_login_url(&fallback_url);
         (fallback_url, requires_auth, None)
     }
@@ -28398,13 +28502,19 @@ impl CampusRuntime {
                                                 crate::webview_session::url_has_one_time_sso_ticket(
                                                     &roaming_with_fragment,
                                                 );
-                                            if let Ok(mapped) =
-                                                crate::webview_session::map_tsinghua_url_to_webvpn(
-                                                    &roaming_with_fragment,
-                                                    &webvpn_origin,
-                                                )
-                                            {
-                                                resolved_url = mapped;
+                                            if !crate::webview_session::is_direct_public_campus_webview_host(
+                                                &roaming_with_fragment,
+                                            ) {
+                                                if let Ok(mapped) =
+                                                    crate::webview_session::map_tsinghua_url_to_webvpn(
+                                                        &roaming_with_fragment,
+                                                        &webvpn_origin,
+                                                    )
+                                                {
+                                                    resolved_url = mapped;
+                                                } else {
+                                                    resolved_url = roaming_with_fragment.clone();
+                                                }
                                             } else {
                                                 resolved_url = roaming_with_fragment.clone();
                                             }
@@ -28524,6 +28634,13 @@ impl CampusRuntime {
                     } else if host == "id.tsinghua.edu.cn" {
                         // Direct Identity portal page (e.g. password change): keep as-is.
                         resolved_url = normalized.clone();
+                    } else if crate::webview_session::is_direct_public_campus_webview_host(
+                        &normalized,
+                    ) {
+                        // Verified public direct-HTTPS Tsinghua sites (such as New Tsinghua
+                        // Xuetang `www.hall.tsinghua.edu.cn`) are rejected by WebVPN
+                        // (`/wengine-vpn/failed`) and work directly over HTTPS.
+                        resolved_url = normalized.clone();
                     } else {
                         // Any other direct campus service URL (e.g. 93001, hospital, myhome,
                         // cab.lib, jxlytj, sfdt, idata, its, dagdzkf): pre-authenticate
@@ -28542,6 +28659,7 @@ impl CampusRuntime {
             } else if crate::webview_session::jar_has_webvpn_session(
                 self.identity.transport().cookie_jar(),
             ) && crate::webview_session::extract_info_roaming_yyfwid(&normalized).is_none()
+                && !crate::webview_session::is_direct_public_campus_webview_host(&normalized)
             {
                 if let Ok(mapped) = crate::webview_session::map_tsinghua_url_to_webvpn(
                     &normalized,
@@ -34881,6 +34999,160 @@ Connection: close
             Duration::from_secs(24 * 60 * 60)
         );
 
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[tokio::test]
+    async fn prepare_webview_session_keeps_hall_event_direct_even_with_webvpn_session() {
+        let base =
+            std::env::temp_dir().join(format!("thukit-webview-hall-direct-{}", Uuid::new_v4()));
+        let mut runtime = make_test_runtime(
+            &base,
+            "2023010099",
+            "2026-2027-1",
+            AcademicStage::Undergraduate,
+        );
+        prove_test_identity(&mut runtime, "2023010099");
+
+        let jar = runtime.identity.transport().cookie_jar();
+        let id_url = reqwest::Url::parse("https://id.tsinghua.edu.cn/").unwrap();
+        jar.add_cookie_str("SESSION=sso-test-token; Path=/; Secure; HttpOnly", &id_url);
+        let vpn_url = reqwest::Url::parse("https://webvpn.tsinghua.edu.cn/").unwrap();
+        jar.add_cookie_str(
+            "wengine_vpn_ticketwebvpn_tsinghua_edu_cn=vpn-test-ticket; Path=/; Secure; HttpOnly",
+            &vpn_url,
+        );
+
+        let target = "https://www.hall.tsinghua.edu.cn/info/pwzx_hdap/5684";
+        let handoff = runtime
+            .prepare_webview_session(target.to_owned())
+            .await
+            .expect("hall event webview handoff should succeed");
+
+        assert_eq!(handoff.target_url, target);
+        assert!(handoff.authenticated);
+        assert_eq!(handoff.note, None);
+        assert!(
+            handoff.cookies.iter().any(|c| c.name == "SESSION"),
+            "should still pass id.tsinghua.edu.cn SSO cookie for in-page login/ticketing"
+        );
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[tokio::test]
+    async fn pre_authenticate_webview_url_falls_back_from_webvpn_failed_redirect() {
+        let base =
+            std::env::temp_dir().join(format!("thukit-webview-vpn-failed-{}", Uuid::new_v4()));
+        let mut runtime = make_test_runtime(
+            &base,
+            "2023010100",
+            "2026-2027-1",
+            AcademicStage::Undergraduate,
+        );
+        prove_test_identity(&mut runtime, "2023010100");
+
+        let jar = runtime.identity.transport().cookie_jar();
+        let vpn_url = reqwest::Url::parse("https://webvpn.tsinghua.edu.cn/").unwrap();
+        jar.add_cookie_str(
+            "wengine_vpn_ticketwebvpn_tsinghua_edu_cn=vpn-test-ticket; Path=/; Secure; HttpOnly",
+            &vpn_url,
+        );
+
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let vpn_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let vpn_addr = vpn_listener.local_addr().unwrap();
+        let failed_hits = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let mapped_hits = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let failed_hits_srv = failed_hits.clone();
+        let mapped_hits_srv = mapped_hits.clone();
+
+        let vpn_server = tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = vpn_listener.accept().await else {
+                    break;
+                };
+                let mut buf = [0u8; 4096];
+                let n = socket.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let path = req
+                    .lines()
+                    .next()
+                    .and_then(|l| l.split_whitespace().nth(1))
+                    .unwrap_or_default();
+                let resp = if path.starts_with("/wengine-vpn/failed") {
+                    failed_hits_srv.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    "HTTP/1.1 200 OK
+Content-Type: text/html
+Content-Length: 6
+Connection: close
+
+failed"
+                        .to_owned()
+                } else {
+                    mapped_hits_srv.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    "HTTP/1.1 302 Found
+Location: /wengine-vpn/failed
+Content-Length: 0
+Connection: close
+
+"
+                        .to_owned()
+                };
+                let _ = socket.write_all(resp.as_bytes()).await;
+                let _ = socket.shutdown().await;
+            }
+        });
+
+        let webvpn_origin = reqwest::Url::parse(&format!("http://{vpn_addr}/")).unwrap();
+
+        // 1. Legacy HTTP target rejected by WebVPN: must NOT return /wengine-vpn/failed,
+        //    and must attach an explicit diagnostic note.
+        let legacy_http = reqwest::Url::parse("http://myhome.tsinghua.edu.cn/index#main").unwrap();
+        let (resolved_http, requires_auth_http, note_http) = runtime
+            .pre_authenticate_webview_url(&legacy_http, &webvpn_origin)
+            .await;
+        assert_eq!(resolved_http.as_str(), "http://myhome.tsinghua.edu.cn/index#main");
+        assert!(requires_auth_http);
+        assert!(note_http.is_some());
+        assert_eq!(
+            mapped_hits.load(std::sync::atomic::Ordering::SeqCst),
+            1,
+            "expected one WebVPN probe before detecting /wengine-vpn/failed"
+        );
+        assert_eq!(
+            failed_hits.load(std::sync::atomic::Ordering::SeqCst),
+            0,
+            "must stop before fetching /wengine-vpn/failed"
+        );
+
+        // 2. Direct HTTPS target rejected by WebVPN: must switch off WebVPN and
+        //    never return /wengine-vpn/failed (uses unroutable .invalid host inside
+        //    tsinghua.edu.cn so direct probe fails fast offline and preserves fragment).
+        let https_target =
+            reqwest::Url::parse("https://nonexistent.invalid.tsinghua.edu.cn/info/42#sec")
+                .unwrap();
+        let (resolved_https, requires_auth_https, _note_https) = runtime
+            .pre_authenticate_webview_url(&https_target, &webvpn_origin)
+            .await;
+        assert_eq!(
+            resolved_https.as_str(),
+            "https://nonexistent.invalid.tsinghua.edu.cn/info/42#sec"
+        );
+        assert!(!requires_auth_https);
+        assert!(
+            !crate::webview_session::is_webvpn_failure_url(&resolved_https, &webvpn_origin),
+            "must never return WebVPN failure URL"
+        );
+        assert_eq!(
+            failed_hits.load(std::sync::atomic::Ordering::SeqCst),
+            0,
+            "must never fetch /wengine-vpn/failed"
+        );
+
+        vpn_server.abort();
         let _ = fs::remove_dir_all(&base);
     }
 
