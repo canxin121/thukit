@@ -1918,6 +1918,8 @@ fn classroom_availability_result(
     }
 }
 
+const MAX_RETAINED_LEARN_SUB_REFS: usize = 2000;
+
 fn learn_course_catalog_result(
     value: ReadResult<CourseCatalog>,
     references: &mut HashMap<String, CourseRef>,
@@ -1928,7 +1930,12 @@ fn learn_course_catalog_result(
         .courses()
         .iter()
         .map(|course| {
-            let reference_id = uuid::Uuid::new_v4().to_string();
+            let reference_id = references
+                .iter()
+                .find_map(|(existing_id, existing_ref)| {
+                    (existing_ref == course.reference()).then(|| existing_id.clone())
+                })
+                .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
             next_references.insert(reference_id.clone(), course.reference().clone());
             LearnCourseDto {
                 reference_id,
@@ -1947,6 +1954,21 @@ fn learn_course_catalog_result(
         },
         metadata: ReadMetadataDto::from(&metadata),
     }
+}
+
+fn retain_valid_learn_sub_references(
+    course_references: &HashMap<String, CourseRef>,
+    homework_references: &mut HashMap<String, HomeworkRef>,
+    file_references: &mut HashMap<String, CourseFileRef>,
+) {
+    let valid_courses: std::collections::HashSet<(u64, &str)> = course_references
+        .values()
+        .map(|course| (course.generation(), course.course_id()))
+        .collect();
+    homework_references
+        .retain(|_, hw| valid_courses.contains(&(hw.course_generation(), hw.course_id())));
+    file_references
+        .retain(|_, file| valid_courses.contains(&(file.course_generation(), file.course_id())));
 }
 
 fn learn_announcements_result(
@@ -1982,8 +2004,25 @@ fn learn_announcements_result(
     }
 }
 
+fn merge_learn_homework_references(
+    references: &mut HashMap<String, HomeworkRef>,
+    course: &CourseRef,
+    next_references: HashMap<String, HomeworkRef>,
+) {
+    let course_id = course.course_id();
+    let course_generation = course.generation();
+    references.retain(|_, hw| {
+        hw.course_generation() == course_generation && hw.course_id() != course_id
+    });
+    if references.len() + next_references.len() > MAX_RETAINED_LEARN_SUB_REFS {
+        references.clear();
+    }
+    references.extend(next_references);
+}
+
 fn learn_homework_list_result(
     value: ReadResult<HomeworkList>,
+    course: &CourseRef,
     references: &mut HashMap<String, HomeworkRef>,
 ) -> LearnHomeworkListResultDto {
     let (list, metadata) = value.into_parts();
@@ -2020,7 +2059,7 @@ fn learn_homework_list_result(
             }
         })
         .collect();
-    *references = next_references;
+    merge_learn_homework_references(references, course, next_references);
     LearnHomeworkListResultDto {
         data: LearnHomeworkListDto { items },
         metadata: ReadMetadataDto::from(&metadata),
@@ -2058,6 +2097,7 @@ fn learn_homework_detail_result(value: ReadResult<HomeworkDetail>) -> LearnHomew
 
 fn learn_homework_grades_result(
     value: ReadResult<HomeworkGradeReport>,
+    course: &CourseRef,
     references: &mut HashMap<String, HomeworkRef>,
 ) -> LearnHomeworkGradeReportResultDto {
     let (report, metadata) = value.into_parts();
@@ -2094,7 +2134,7 @@ fn learn_homework_grades_result(
             }
         })
         .collect();
-    *references = next_references;
+    merge_learn_homework_references(references, course, next_references);
     LearnHomeworkGradeReportResultDto {
         data: LearnHomeworkGradeReportDto {
             total_count: report.total_count(),
@@ -2111,6 +2151,7 @@ fn learn_homework_grades_result(
 
 fn learn_course_files_result(
     value: ReadResult<CourseFiles>,
+    course: &CourseRef,
     references: &mut HashMap<String, CourseFileRef>,
 ) -> LearnCourseFilesResultDto {
     let (files, metadata) = value.into_parts();
@@ -2132,7 +2173,15 @@ fn learn_course_files_result(
             }
         })
         .collect();
-    *references = next_references;
+    let course_id = course.course_id();
+    let course_generation = course.generation();
+    references.retain(|_, file| {
+        file.course_generation() == course_generation && file.course_id() != course_id
+    });
+    if references.len() + next_references.len() > MAX_RETAINED_LEARN_SUB_REFS {
+        references.clear();
+    }
+    references.extend(next_references);
     LearnCourseFilesResultDto {
         data: LearnCourseFilesDto {
             items,
@@ -6180,12 +6229,13 @@ impl ClientHandle {
     /// replaces course references and invalidates dependent homework/file refs.
     pub async fn learn_courses(&mut self) -> Result<LearnCourseCatalogResultDto, SdkErrorDto> {
         let result = self.inner.learn().courses().await?;
-        self.learn_homework_references.clear();
-        self.learn_course_file_references.clear();
-        Ok(learn_course_catalog_result(
-            result,
-            &mut self.learn_course_references,
-        ))
+        let dto = learn_course_catalog_result(result, &mut self.learn_course_references);
+        retain_valid_learn_sub_references(
+            &self.learn_course_references,
+            &mut self.learn_homework_references,
+            &mut self.learn_course_file_references,
+        );
+        Ok(dto)
     }
 
     /// Reads announcements for a course returned by this Client's latest
@@ -6221,6 +6271,7 @@ impl ClientHandle {
         let result = self.inner.learn().homework(&course).await?;
         Ok(learn_homework_list_result(
             result,
+            &course,
             &mut self.learn_homework_references,
         ))
     }
@@ -6257,6 +6308,7 @@ impl ClientHandle {
         let result = self.inner.learn().homework_grades(&course).await?;
         Ok(learn_homework_grades_result(
             result,
+            &course,
             &mut self.learn_homework_references,
         ))
     }
@@ -6277,6 +6329,7 @@ impl ClientHandle {
         let result = self.inner.learn().files(&course).await?;
         Ok(learn_course_files_result(
             result,
+            &course,
             &mut self.learn_course_file_references,
         ))
     }
@@ -10734,14 +10787,23 @@ impl ClientHandle {
 
     /// Prepares a domain-allowlisted WebView session handoff (normalized
     /// `targetUrl`, `authenticated`, `cookies`, `note`) as camelCase JSON.
+    fn resolve_learn_webview_handles(&self, target_url: &str) -> String {
+        resolve_learn_webview_handles_with_maps(
+            target_url,
+            &self.learn_course_references,
+            &self.learn_homework_references,
+        )
+    }
+
     pub async fn prepare_webview_session_json(
         &mut self,
         target_url: String,
     ) -> Result<String, SdkErrorDto> {
+        let resolved_target = self.resolve_learn_webview_handles(&target_url);
         let handoff = self
             .inner
             .runtime_mut()
-            .prepare_webview_session(target_url)
+            .prepare_webview_session(resolved_target)
             .await
             .map_err(|msg| runtime_string_error("webview", &msg))?;
         serialize_sdk_json("webview", &handoff)
@@ -10848,12 +10910,13 @@ impl ClientHandle {
         policy: ReadPolicyDto,
     ) -> Result<LearnCourseCatalogResultDto, SdkErrorDto> {
         let result = self.inner.learn().courses_with_policy(policy.into()).await?;
-        self.learn_homework_references.clear();
-        self.learn_course_file_references.clear();
-        Ok(learn_course_catalog_result(
-            result,
-            &mut self.learn_course_references,
-        ))
+        let dto = learn_course_catalog_result(result, &mut self.learn_course_references);
+        retain_valid_learn_sub_references(
+            &self.learn_course_references,
+            &mut self.learn_homework_references,
+            &mut self.learn_course_file_references,
+        );
+        Ok(dto)
     }
 
     pub async fn campus_card_account_with_policy(
@@ -11984,6 +12047,69 @@ fn invalid_input(service: &str) -> SdkErrorDto {
     }
 }
 
+fn resolve_learn_webview_handles_with_maps(
+    target_url: &str,
+    course_references: &HashMap<String, CourseRef>,
+    homework_references: &HashMap<String, HomeworkRef>,
+) -> String {
+    let Ok(mut parsed) = reqwest::Url::parse(target_url.trim()) else {
+        return target_url.to_owned();
+    };
+    if !crate::webview_session::is_learn_webview_target(&parsed) {
+        return target_url.to_owned();
+    }
+    let pairs: Vec<(String, String)> = parsed
+        .query_pairs()
+        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+        .collect();
+    if pairs.is_empty() {
+        return target_url.to_owned();
+    }
+    let mut resolved_course_id: Option<String> = None;
+    let mut resolved_hw_selector: Option<String> = None;
+    for (k, v) in &pairs {
+        let trimmed = v.trim();
+        if k == "wlkcid" {
+            if let Some(course_ref) = course_references.get(trimmed) {
+                resolved_course_id = Some(course_ref.course_id().to_owned());
+            }
+        } else if k == "xszyid" || k == "zyid" {
+            if let Some(hw_ref) = homework_references.get(trimmed) {
+                resolved_hw_selector = Some(hw_ref.selector().to_owned());
+                resolved_course_id = Some(hw_ref.course_id().to_owned());
+            }
+        }
+    }
+    if resolved_course_id.is_none() && resolved_hw_selector.is_none() {
+        return target_url.to_owned();
+    }
+    {
+        let mut qp = parsed.query_pairs_mut();
+        qp.clear();
+        let mut saw_wlkcid = false;
+        for (k, v) in &pairs {
+            if k == "wlkcid" {
+                saw_wlkcid = true;
+                if let Some(ref cid) = resolved_course_id {
+                    qp.append_pair(k, cid);
+                } else {
+                    qp.append_pair(k, v);
+                }
+            } else if (k == "xszyid" || k == "zyid") && resolved_hw_selector.is_some() {
+                qp.append_pair(k, resolved_hw_selector.as_deref().unwrap_or(v));
+            } else {
+                qp.append_pair(k, v);
+            }
+        }
+        if !saw_wlkcid {
+            if let Some(ref cid) = resolved_course_id {
+                qp.append_pair("wlkcid", cid);
+            }
+        }
+    }
+    parsed.to_string()
+}
+
 fn context_mismatch(service: &str) -> SdkErrorDto {
     SdkErrorDto {
         service: service.to_owned(),
@@ -12175,5 +12301,93 @@ mod runtime_string_error_tests {
         assert!(!joined.contains("TOPSECRET"));
         assert!(!joined.contains("alice_secret"));
         assert!(!joined.contains("https://id.tsinghua.edu.cn"));
+    }
+
+    #[test]
+    fn learn_course_catalog_result_reuses_reference_ids_for_unchanged_courses() {
+        let client_id = uuid::Uuid::new_v4();
+        let make_catalog = |generation: u64| {
+            let course = crate::learn_api::Course::new(
+                CourseRef::new(client_id, generation, "2026-2027-1142006068005190".to_owned()),
+                Some("60680051".to_owned()),
+                "马克思主义与当代科技".to_owned(),
+                Some("陈艺文".to_owned()),
+                Some("2026-2027-1".to_owned()),
+            );
+            let catalog = crate::learn_api::CourseCatalog::new(
+                "2026-2027-1".to_owned(),
+                vec![course],
+            );
+            let meta = crate::read::ReadMetadata::new(
+                crate::read::ReadSource::ClientCache,
+                crate::read::CacheFreshness::Fresh,
+                chrono::Utc::now(),
+                crate::read::ReadCoverage::Complete,
+                None,
+            );
+            crate::read::ReadResult::new(catalog, meta)
+        };
+
+        let mut refs = HashMap::new();
+        let first = learn_course_catalog_result(make_catalog(1), &mut refs);
+        let second = learn_course_catalog_result(make_catalog(1), &mut refs);
+        assert_eq!(first.data.courses[0].reference_id, second.data.courses[0].reference_id);
+
+        // Generation change (e.g. after logout or catalog change) mints a new handle.
+        let third = learn_course_catalog_result(make_catalog(2), &mut refs);
+        assert_ne!(first.data.courses[0].reference_id, third.data.courses[0].reference_id);
+        assert!(!refs.contains_key(&first.data.courses[0].reference_id));
+    }
+
+    #[test]
+    fn resolve_learn_webview_handles_rewrites_opaque_course_and_homework_tokens() {
+        let client_id = uuid::Uuid::new_v4();
+        let course_token = uuid::Uuid::new_v4().to_string();
+        let hw_token = uuid::Uuid::new_v4().to_string();
+        let runtime_selector = uuid::Uuid::new_v4().to_string();
+
+        let mut course_refs = HashMap::new();
+        course_refs.insert(
+            course_token.clone(),
+            CourseRef::new(client_id, 1, "2026-2027-1142006068005190".to_owned()),
+        );
+        let mut hw_refs = HashMap::new();
+        hw_refs.insert(
+            hw_token.clone(),
+            HomeworkRef::new(
+                client_id,
+                1,
+                1,
+                "2026-2027-1142006068005190".to_owned(),
+                runtime_selector.clone(),
+                true,
+            ),
+        );
+
+        let list_url = format!(
+            "https://learn.tsinghua.edu.cn/f/wlxt/kczy/zy/student/beforePageList?wlkcid={course_token}"
+        );
+        assert_eq!(
+            resolve_learn_webview_handles_with_maps(&list_url, &course_refs, &hw_refs),
+            "https://learn.tsinghua.edu.cn/f/wlxt/kczy/zy/student/beforePageList?wlkcid=2026-2027-1142006068005190"
+        );
+
+        let files_url = format!(
+            "https://learn.tsinghua.edu.cn/f/wlxt/kj/wlkc_kjxxb/student/beforePageList?wlkcid={course_token}&sfgk=0"
+        );
+        assert_eq!(
+            resolve_learn_webview_handles_with_maps(&files_url, &course_refs, &hw_refs),
+            "https://learn.tsinghua.edu.cn/f/wlxt/kj/wlkc_kjxxb/student/beforePageList?wlkcid=2026-2027-1142006068005190&sfgk=0"
+        );
+
+        let hw_url = format!(
+            "https://learn.tsinghua.edu.cn/f/wlxt/kczy/zy/student/tijiao?wlkcid=60680051&xszyid={hw_token}"
+        );
+        assert_eq!(
+            resolve_learn_webview_handles_with_maps(&hw_url, &course_refs, &hw_refs),
+            format!(
+                "https://learn.tsinghua.edu.cn/f/wlxt/kczy/zy/student/tijiao?wlkcid=2026-2027-1142006068005190&xszyid={runtime_selector}"
+            )
+        );
     }
 }

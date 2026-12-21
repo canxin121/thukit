@@ -5,6 +5,7 @@ use super::*;
 use crate::{campus_live::CampusTodoFailureKind, learn_homework::HomeworkDetailError};
 
 const MAX_HOMEWORK: usize = 500;
+const MAX_RETAINED_SELECTIONS: usize = MAX_HOMEWORK * 8;
 const SELECTOR_AGE: Duration = Duration::from_secs(300);
 
 #[derive(Default)]
@@ -21,6 +22,9 @@ struct HomeworkSelection {
     course_id: String,
     student_id: String,
     base_id: Option<String>,
+    title: String,
+    due_at: DateTime<Utc>,
+    selected_at: std::time::Instant,
     grade: Option<f64>,
     grade_level: Option<String>,
     grader_name: Option<String>,
@@ -93,12 +97,12 @@ impl HomeworkRuntimeState {
     }
 
     fn selected(&self, user: &UserIdentity, selector: &str) -> Option<&HomeworkSelection> {
-        (self.owner.as_ref() == Some(user)
-            && self
-                .selected_at
-                .is_some_and(|at| at.elapsed() < SELECTOR_AGE))
-        .then(|| self.selections.get(selector))
-        .flatten()
+        if self.owner.as_ref() != Some(user) {
+            return None;
+        }
+        self.selections
+            .get(selector)
+            .filter(|item| item.selected_at.elapsed() < SELECTOR_AGE)
     }
 
     pub(super) fn resolve_selection(
@@ -107,6 +111,48 @@ impl HomeworkRuntimeState {
         selector: &str,
     ) -> Option<(String, String, Option<String>)> {
         self.selected(user, selector).map(|item| {
+            (
+                item.course_id.clone(),
+                item.student_id.clone(),
+                item.base_id.clone(),
+            )
+        })
+    }
+
+    pub(super) fn resolve_selection_by_key(
+        &self,
+        user: &UserIdentity,
+        course_id: Option<&str>,
+        key: &str,
+    ) -> Option<(String, String, Option<String>)> {
+        if self.owner.as_ref() != Some(user) {
+            return None;
+        }
+        let (raw_title, raw_due) = key.rsplit_once("::")?;
+        let target_title = raw_title.trim();
+        let target_due = DateTime::parse_from_rfc3339(raw_due.trim())
+            .ok()?
+            .with_timezone(&Utc);
+        let mut matched: Option<&HomeworkSelection> = None;
+        for item in self.selections.values() {
+            if item.selected_at.elapsed() >= SELECTOR_AGE {
+                continue;
+            }
+            if let Some(cid) = course_id {
+                if item.course_id != cid {
+                    continue;
+                }
+            }
+            if item.title.trim() == target_title
+                && item.due_at.timestamp_millis() == target_due.timestamp_millis()
+            {
+                if matched.is_some() {
+                    return None;
+                }
+                matched = Some(item);
+            }
+        }
+        matched.map(|item| {
             (
                 item.course_id.clone(),
                 item.student_id.clone(),
@@ -174,7 +220,6 @@ pub(super) async fn list(
     runtime
         .learn_homework
         .bind(&user, runtime.identity.transport());
-    runtime.learn_homework.clear();
     let records = match source.list_learn_homework(&course_id).await {
         Ok(records) => records,
         Err(CampusTodoFailureKind::SessionExpired) => {
@@ -210,6 +255,7 @@ pub(super) async fn list(
     {
         return runtime.fail("网络学堂账号会话未确认，请重新登录");
     }
+    let now = std::time::Instant::now();
     let mut items = Vec::with_capacity(records.len());
     let mut selections = HashMap::new();
     for record in records {
@@ -226,6 +272,9 @@ pub(super) async fn list(
                 course_id: course_id.clone(),
                 student_id,
                 base_id: record.base_id.clone(),
+                title: title.clone(),
+                due_at,
+                selected_at: now,
                 grade: record.grade,
                 grade_level: record.grade_level.clone(),
                 grader_name: record.grader_name.clone(),
@@ -259,8 +308,15 @@ pub(super) async fn list(
             is_late_submission: Some(record.is_late_submission),
         });
     }
-    runtime.learn_homework.selections = selections;
-    runtime.learn_homework.selected_at = Some(std::time::Instant::now());
+    runtime
+        .learn_homework
+        .selections
+        .retain(|_, item| item.course_id != course_id && item.selected_at.elapsed() < SELECTOR_AGE);
+    if runtime.learn_homework.selections.len() + selections.len() > MAX_RETAINED_SELECTIONS {
+        runtime.learn_homework.selections.clear();
+    }
+    runtime.learn_homework.selections.extend(selections);
+    runtime.learn_homework.selected_at = Some(now);
     runtime.last_error = None;
     runtime.persist_resume_state_after_live_read(&user, "learn");
     Ok(LearnHomeworkListDto {
@@ -390,7 +446,6 @@ pub(super) async fn list_enriched(
     runtime
         .learn_homework
         .bind(&user, runtime.identity.transport());
-    runtime.learn_homework.clear();
     let records = match source.list_learn_homework(&course_id).await {
         Ok(records) => records,
         Err(CampusTodoFailureKind::SessionExpired) => {
@@ -426,6 +481,7 @@ pub(super) async fn list_enriched(
     {
         return runtime.fail("网络学堂账号会话未确认，请重新登录");
     }
+    let now = std::time::Instant::now();
     let mut items = Vec::with_capacity(records.len());
     let mut selections = HashMap::new();
     for record in records {
@@ -442,6 +498,9 @@ pub(super) async fn list_enriched(
                 course_id: course_id.clone(),
                 student_id,
                 base_id: record.base_id.clone(),
+                title: title.clone(),
+                due_at,
+                selected_at: now,
                 grade: record.grade,
                 grade_level: record.grade_level.clone(),
                 grader_name: record.grader_name.clone(),
@@ -470,8 +529,15 @@ pub(super) async fn list_enriched(
             is_late_submission: record.is_late_submission,
         });
     }
-    runtime.learn_homework.selections = selections;
-    runtime.learn_homework.selected_at = Some(std::time::Instant::now());
+    runtime
+        .learn_homework
+        .selections
+        .retain(|_, item| item.course_id != course_id && item.selected_at.elapsed() < SELECTOR_AGE);
+    if runtime.learn_homework.selections.len() + selections.len() > MAX_RETAINED_SELECTIONS {
+        runtime.learn_homework.selections.clear();
+    }
+    runtime.learn_homework.selections.extend(selections);
+    runtime.learn_homework.selected_at = Some(now);
     runtime.last_error = None;
     runtime.persist_resume_state_after_live_read(&user, "learn");
     Ok(EnrichedLearnHomeworkListDto {

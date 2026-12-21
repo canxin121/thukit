@@ -293,6 +293,7 @@ pub struct Client {
     news_filter_generation: u64,
     news_subscription_generation: u64,
     learn_course_generation: u64,
+    learn_course_catalog_signature: Option<(String, Vec<String>)>,
     learn_homework_generation: u64,
     learn_file_generation: u64,
     service_hall_phase_generation: u64,
@@ -503,6 +504,7 @@ impl ClientBuilder {
             news_filter_generation: 0,
             news_subscription_generation: 0,
             learn_course_generation: 0,
+            learn_course_catalog_signature: None,
             learn_homework_generation: 0,
             learn_file_generation: 0,
             service_hall_phase_generation: 0,
@@ -1263,6 +1265,7 @@ impl Client {
                 ReadSource::PersistentCache
             },
             course_generation: &mut self.learn_course_generation,
+            course_catalog_signature: &mut self.learn_course_catalog_signature,
             homework_generation: &mut self.learn_homework_generation,
             file_generation: &mut self.learn_file_generation,
         }
@@ -1291,6 +1294,7 @@ impl Client {
 
     fn invalidate_learn_references(&mut self) {
         self.learn_course_generation = self.learn_course_generation.wrapping_add(1);
+        self.learn_course_catalog_signature = None;
         self.learn_homework_generation = self.learn_homework_generation.wrapping_add(1);
         self.learn_file_generation = self.learn_file_generation.wrapping_add(1);
     }
@@ -5171,6 +5175,7 @@ pub struct LearnClient<'client> {
     client_id: uuid::Uuid,
     cache_source: ReadSource,
     course_generation: &'client mut u64,
+    course_catalog_signature: &'client mut Option<(String, Vec<String>)>,
     homework_generation: &'client mut u64,
     file_generation: &'client mut u64,
 }
@@ -5198,30 +5203,45 @@ impl LearnClient<'_> {
                 }
             })?;
         let metadata = course_metadata(&dto, self.cache_source)?;
-        let generation = self.course_generation.wrapping_add(1);
         let mut seen = std::collections::HashSet::new();
+        let mut course_ids = Vec::with_capacity(dto.courses.len());
+        for course in &dto.courses {
+            if !valid_selector(&course.course_id)
+                || course.title.trim().is_empty()
+                || course.title.chars().any(char::is_control)
+                || !seen.insert(course.course_id.clone())
+            {
+                return Err(Error::new(Service::Learn, ErrorCode::InvalidResponse));
+            }
+            course_ids.push(course.course_id.clone());
+        }
+        let signature = (dto.semester.clone(), course_ids);
+        let catalog_changed = *self.course_generation == 0
+            || self.course_catalog_signature.as_ref() != Some(&signature);
+        let generation = if catalog_changed {
+            self.course_generation.wrapping_add(1)
+        } else {
+            *self.course_generation
+        };
         let courses = dto
             .courses
             .into_iter()
             .map(|course| {
-                if !valid_selector(&course.course_id)
-                    || course.title.trim().is_empty()
-                    || course.title.chars().any(char::is_control)
-                    || !seen.insert(course.course_id.clone())
-                {
-                    return Err(Error::new(Service::Learn, ErrorCode::InvalidResponse));
-                }
-                Ok(Course::new(
+                Course::new(
                     CourseRef::new(self.client_id, generation, course.course_id),
                     course.course_code,
                     course.title,
                     course.instructor,
                     course.semester,
-                ))
+                )
             })
-            .collect::<Result<Vec<_>, _>>()?;
-        *self.course_generation = generation;
-        *self.homework_generation = self.homework_generation.wrapping_add(1);
+            .collect();
+        if catalog_changed {
+            *self.course_generation = generation;
+            *self.course_catalog_signature = Some(signature);
+            *self.homework_generation = self.homework_generation.wrapping_add(1);
+            *self.file_generation = self.file_generation.wrapping_add(1);
+        }
         Ok(ReadResult::new(
             CourseCatalog::new(dto.semester, courses),
             metadata,
@@ -5271,8 +5291,10 @@ impl LearnClient<'_> {
         if !course.belongs_to(self.client_id, *self.course_generation) {
             return Err(Error::new(Service::Learn, ErrorCode::ContextMismatch));
         }
-        let generation = self.homework_generation.wrapping_add(1);
-        *self.homework_generation = generation;
+        if *self.homework_generation == 0 {
+            *self.homework_generation = 1;
+        }
+        let generation = *self.homework_generation;
         let selected_at = Instant::now();
         let dto = self
             .runtime
@@ -5392,8 +5414,10 @@ impl LearnClient<'_> {
         if !course.belongs_to(self.client_id, *self.course_generation) {
             return Err(Error::new(Service::Learn, ErrorCode::ContextMismatch));
         }
-        let generation = self.file_generation.wrapping_add(1);
-        *self.file_generation = generation;
+        if *self.file_generation == 0 {
+            *self.file_generation = 1;
+        }
+        let generation = *self.file_generation;
         let dto = self
             .runtime
             .load_learn_files(course.course_id().to_owned())

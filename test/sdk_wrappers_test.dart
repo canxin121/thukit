@@ -697,6 +697,14 @@ class _FakeClientHandle implements native.ClientHandle {
       throw UnimplementedError('Unexpected call: ${invocation.memberName}');
 }
 
+class _ExternalCourseRef implements LearnCourseReference {
+  const _ExternalCourseRef();
+}
+
+class _ExternalHomeworkRef implements LearnHomeworkReference {
+  const _ExternalHomeworkRef();
+}
+
 void main() {
   late _FakeClientHandle fake;
   late ThuKitClient client;
@@ -822,6 +830,16 @@ void main() {
       final catalog = await client.learn.courses();
       expect(catalog.data.semester, '2026-2027-1');
       expect(catalog.data.courses.single.title, 'Machine Learning');
+
+      expect(
+        LearnClient.courseWebViewToken(catalog.data.courses.single.reference),
+        'course-ref-1',
+      );
+      expect(LearnClient.courseWebViewToken(const _ExternalCourseRef()), isNull);
+      expect(
+        LearnClient.homeworkWebViewToken(const _ExternalHomeworkRef()),
+        isNull,
+      );
 
       final anns = await client.learn.announcements(catalog.data.courses.single.reference);
       expect(fake.lastCall['courseReferenceId'], 'course-ref-1');

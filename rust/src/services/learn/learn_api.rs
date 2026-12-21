@@ -36,6 +36,10 @@ impl CourseRef {
     pub(crate) fn course_id(&self) -> &str {
         &self.course_id
     }
+
+    pub(crate) fn generation(&self) -> u64 {
+        self.generation
+    }
 }
 
 impl fmt::Debug for CourseRef {
@@ -322,6 +326,10 @@ impl CourseFileRef {
 
     pub(crate) fn course_id(&self) -> &str {
         &self.course_id
+    }
+
+    pub(crate) fn course_generation(&self) -> u64 {
+        self.course_generation
     }
 
     pub(crate) fn file_id(&self) -> &str {
@@ -737,6 +745,14 @@ impl HomeworkRef {
             && self.course_generation == course_generation
             && self.homework_generation == homework_generation
             && self.selected_at.elapsed() < HOMEWORK_REF_AGE
+    }
+
+    pub(crate) fn course_id(&self) -> &str {
+        &self.course_id
+    }
+
+    pub(crate) fn course_generation(&self) -> u64 {
+        self.course_generation
     }
 
     pub(crate) fn selector(&self) -> &str {

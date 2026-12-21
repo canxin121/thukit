@@ -28,7 +28,7 @@ fn map_discussion_error<T>(
     }
 }
 
-fn match_course_candidates_from_records(
+pub(super) fn match_course_candidates_from_records(
     records: &[LearnCourseRecord],
     requested: &str,
 ) -> Vec<String> {
@@ -73,7 +73,7 @@ fn match_course_candidates_from_records(
     candidates
 }
 
-fn match_course_candidates_from_dtos(courses: &[LearnCourseDto], requested: &str) -> Vec<String> {
+pub(super) fn match_course_candidates_from_dtos(courses: &[LearnCourseDto], requested: &str) -> Vec<String> {
     let requested = requested.trim();
     if requested.is_empty() {
         return Vec::new();

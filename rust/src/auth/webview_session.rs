@@ -477,8 +477,8 @@ where
     }
 
     if let Some((sel_course_id, student_id, base_id)) = lookup(&candidate) {
-        let effective_course_id = if course_id.is_empty() {
-            sel_course_id
+        let effective_course_id = if !sel_course_id.trim().is_empty() {
+            sel_course_id.trim().to_owned()
         } else {
             course_id
         };
@@ -500,7 +500,7 @@ where
         return (resolved, None);
     }
 
-    if looks_like_uuid_v4(&candidate) && !course_id.is_empty() {
+    if (looks_like_uuid_v4(&candidate) || candidate.contains("::")) && !course_id.is_empty() {
         let mut fallback = url.clone();
         fallback.set_path(&format!("{prefix}/f/wlxt/kczy/zy/student/beforePageList"));
         fallback
@@ -514,6 +514,95 @@ where
     }
 
     (url.clone(), None)
+}
+
+/// Resolves a course identifier (`wlkcid`) inside a Learn WebView URL
+/// (homework list, course files, homework actions, announcements, discussions)
+/// into the verified account-bound real `wlkcid` inside Rust.
+///
+/// The `resolve` callback returns:
+/// - `None`: no verified catalog context is available, so keep `url` untouched.
+/// - `Some(Some(real_wlkcid))`: rewrite `wlkcid` to `real_wlkcid`.
+/// - `Some(None)`: a verified catalog is available and `wlkcid` does not match
+///   any current course, so safely fall back to Learn student home rather than
+///   landing on Learn's permission-denied screen.
+pub(crate) fn resolve_learn_course_webview_url<F>(
+    url: &Url,
+    resolve: F,
+) -> (Url, Option<String>)
+where
+    F: Fn(&str) -> Option<Option<String>>,
+{
+    let Some(host) = url.host_str().map(str::to_ascii_lowercase) else {
+        return (url.clone(), None);
+    };
+    let learn_prefix = if host == LEARN_HOST {
+        Some(String::new())
+    } else if host == WEBVPN_HOST {
+        let prefix = format!("/https/{LEARN_WEBVPN_MAPPING}");
+        if url.path() == prefix || url.path().starts_with(&format!("{prefix}/")) {
+            Some(prefix)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    let Some(prefix) = learn_prefix else {
+        return (url.clone(), None);
+    };
+
+    let pairs: Vec<(String, String)> = url
+        .query_pairs()
+        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+        .collect();
+    let Some((_, raw_wlkcid)) = pairs.iter().find(|(k, _)| k == "wlkcid") else {
+        return (url.clone(), None);
+    };
+    let requested = raw_wlkcid.trim();
+    if requested.is_empty() {
+        let mut fallback = url.clone();
+        fallback.set_path(&format!("{prefix}/f/wlxt/index/course/student/"));
+        fallback.set_query(None);
+        fallback.set_fragment(None);
+        return (
+            fallback,
+            Some(String::from("未匹配到当前学期的对应课程，已打开网络学堂首页")),
+        );
+    }
+
+    match resolve(requested) {
+        None => (url.clone(), None),
+        Some(Some(real_wlkcid)) => {
+            let trimmed_real = real_wlkcid.trim();
+            if trimmed_real.is_empty() || trimmed_real == requested {
+                return (url.clone(), None);
+            }
+            let mut rewritten = url.clone();
+            {
+                let mut qp = rewritten.query_pairs_mut();
+                qp.clear();
+                for (k, v) in &pairs {
+                    if k == "wlkcid" {
+                        qp.append_pair(k, trimmed_real);
+                    } else {
+                        qp.append_pair(k, v);
+                    }
+                }
+            }
+            (rewritten, None)
+        }
+        Some(None) => {
+            let mut fallback = url.clone();
+            fallback.set_path(&format!("{prefix}/f/wlxt/index/course/student/"));
+            fallback.set_query(None);
+            fallback.set_fragment(None);
+            (
+                fallback,
+                Some(String::from("未匹配到当前学期的对应课程，已打开网络学堂首页")),
+            )
+        }
+    }
 }
 
 /// Extracts `yyfwid` from an Info Portal roaming URL such as
@@ -1378,6 +1467,87 @@ mod tests {
         assert_eq!(
             fallback.as_str(),
             "https://learn.tsinghua.edu.cn/f/wlxt/kczy/zy/student/beforePageList?wlkcid=course-1"
+        );
+
+        // When incoming wlkcid is a display code (e.g. 60680051), the verified
+        // course_id from HomeworkSelection MUST win over the incoming param.
+        let code_submit = Url::parse(
+            "https://learn.tsinghua.edu.cn/f/wlxt/kczy/zy/student/tijiao?wlkcid=60680051&xszyid=550e8400-e29b-41d4-a716-446655440000",
+        )
+        .unwrap();
+        let (code_resolved, code_note) = resolve_learn_homework_webview_url(&code_submit, |_| {
+            Some((
+                String::from("2026-2027-1142006068005190"),
+                String::from("xszy-real-999"),
+                None,
+            ))
+        });
+        assert!(code_note.is_none());
+        assert_eq!(
+            code_resolved.as_str(),
+            "https://learn.tsinghua.edu.cn/f/wlxt/kczy/zy/student/tijiao?wlkcid=2026-2027-1142006068005190&xszyid=xszy-real-999"
+        );
+
+        // Legacy title::dueAt key falls back to course homework list when expired.
+        let key_submit = Url::parse(
+            "https://learn.tsinghua.edu.cn/f/wlxt/kczy/zy/student/tijiao?wlkcid=60680051&xszyid=HW1%3A%3A2026-12-30T15%3A59%3A00.000Z",
+        )
+        .unwrap();
+        let (key_fallback, key_note) =
+            resolve_learn_homework_webview_url(&key_submit, |_| None);
+        assert!(key_note.is_some());
+        assert_eq!(
+            key_fallback.as_str(),
+            "https://learn.tsinghua.edu.cn/f/wlxt/kczy/zy/student/beforePageList?wlkcid=60680051"
+        );
+    }
+
+    #[test]
+    fn resolve_learn_course_webview_url_rewrites_display_code_and_falls_back_when_unmatched() {
+        let hw_list = Url::parse(
+            "https://learn.tsinghua.edu.cn/f/wlxt/kczy/zy/student/beforePageList?wlkcid=60680051",
+        )
+        .unwrap();
+        let (resolved, note) = resolve_learn_course_webview_url(&hw_list, |req| {
+            if req == "60680051" {
+                Some(Some(String::from("2026-2027-1142006068005190")))
+            } else {
+                Some(None)
+            }
+        });
+        assert!(note.is_none());
+        assert_eq!(
+            resolved.as_str(),
+            "https://learn.tsinghua.edu.cn/f/wlxt/kczy/zy/student/beforePageList?wlkcid=2026-2027-1142006068005190"
+        );
+
+        let files_list = Url::parse(
+            "https://learn.tsinghua.edu.cn/f/wlxt/kj/wlkc_kjxxb/student/beforePageList?wlkcid=60680051&sfgk=0",
+        )
+        .unwrap();
+        let (files_resolved, files_note) = resolve_learn_course_webview_url(&files_list, |req| {
+            if req == "60680051" {
+                Some(Some(String::from("2026-2027-1142006068005190")))
+            } else {
+                Some(None)
+            }
+        });
+        assert!(files_note.is_none());
+        assert_eq!(
+            files_resolved.as_str(),
+            "https://learn.tsinghua.edu.cn/f/wlxt/kj/wlkc_kjxxb/student/beforePageList?wlkcid=2026-2027-1142006068005190&sfgk=0"
+        );
+
+        let unknown = Url::parse(
+            "https://learn.tsinghua.edu.cn/f/wlxt/kczy/zy/student/beforePageList?wlkcid=not-enrolled",
+        )
+        .unwrap();
+        let (fallback, fallback_note) =
+            resolve_learn_course_webview_url(&unknown, |_| Some(None));
+        assert!(fallback_note.is_some());
+        assert_eq!(
+            fallback.as_str(),
+            "https://learn.tsinghua.edu.cn/f/wlxt/index/course/student/"
         );
     }
 

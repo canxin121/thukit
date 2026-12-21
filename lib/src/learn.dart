@@ -371,6 +371,28 @@ class LearnClient {
 
   final native.ClientHandle _handle;
 
+  /// Returns the opaque handle for a live-SDK [LearnCourseReference] so
+  /// authenticated WebView handoff can resolve the account-bound `wlkcid`
+  /// inside Rust without exposing raw Learn identifiers to Flutter.
+  ///
+  /// Returns `null` for external test doubles implementing [LearnCourseReference].
+  static String? courseWebViewToken(LearnCourseReference reference) {
+    if (reference.runtimeType != LearnCourseReference) return null;
+    final token = reference._id.trim();
+    return token.isEmpty ? null : token;
+  }
+
+  /// Returns the opaque handle for a live-SDK [LearnHomeworkReference] so
+  /// authenticated WebView handoff can resolve the account-bound `wlkcid`,
+  /// `xszyid`, and `zyid` inside Rust.
+  ///
+  /// Returns `null` for external test doubles implementing [LearnHomeworkReference].
+  static String? homeworkWebViewToken(LearnHomeworkReference reference) {
+    if (reference.runtimeType != LearnHomeworkReference) return null;
+    final token = reference._id.trim();
+    return token.isEmpty ? null : token;
+  }
+
   /// Reads the authenticated course directory. A successful new directory
   /// replaces its course references and invalidates dependent selectors.
   Future<ReadResult<LearnCourseCatalog>> courses({ReadPolicy? policy}) =>

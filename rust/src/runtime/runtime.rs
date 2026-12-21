@@ -9404,16 +9404,25 @@ impl CampusRuntime {
     fn adopt_learn_course_cache_payload(&mut self, payload: &LearnCourseListCachePayload) {
         // The payload has already passed the account/stage/semester cache
         // validation at the caller.  Keep the in-memory context in lockstep
-        // with the envelope so a following announcement read can use the
-        // cached course ids without recursively trying to rebuild Learn.
-        self.semester = payload.semester.clone();
-        self.stage = payload.stage;
-        self.stage_detected = true;
-        self.learn_course_ids = payload
+        // with the envelope without wiping active homework/announcement
+        // selections or verified live course records when the catalog context
+        // is unchanged.
+        let next_course_ids: Vec<String> = payload
             .courses
             .iter()
             .map(|course| course.course_id.clone())
             .collect();
+        if self.stage_detected
+            && self.semester == payload.semester
+            && self.stage == payload.stage
+            && self.learn_course_ids == next_course_ids
+        {
+            return;
+        }
+        self.semester = payload.semester.clone();
+        self.stage = payload.stage;
+        self.stage_detected = true;
+        self.learn_course_ids = next_course_ids;
         self.learn_homework.clear();
         self.learn_announcements.clear();
         self.learn_course_records = None;
@@ -28187,6 +28196,45 @@ impl CampusRuntime {
         (fallback_url, requires_auth, None)
     }
 
+    async fn resolve_learn_course_id_for_webview(
+        &mut self,
+        requested: &str,
+    ) -> Option<Option<String>> {
+        let requested = requested.trim();
+        if requested.is_empty() {
+            return Some(None);
+        }
+        if self.learn_course_ids.iter().any(|known| known == requested) {
+            return Some(Some(requested.to_owned()));
+        }
+        if let Some(records) = self.learn_course_records.as_deref() {
+            let mut candidates =
+                learn_discussions_runtime::match_course_candidates_from_records(records, requested);
+            if !self.learn_course_ids.is_empty() {
+                candidates.retain(|id| self.learn_course_ids.iter().any(|known| known == id));
+            }
+            if let Some(first) = candidates.into_iter().next() {
+                return Some(Some(first));
+            }
+            if !self.learn_course_ids.is_empty() {
+                return Some(None);
+            }
+        }
+        match self
+            .load_learn_courses_with_policy(RuntimeReadPolicy::PreferFreshCache)
+            .await
+        {
+            Ok(courses) if !courses.courses.is_empty() => {
+                let candidates = learn_discussions_runtime::match_course_candidates_from_dtos(
+                    &courses.courses,
+                    requested,
+                );
+                Some(candidates.into_iter().next())
+            }
+            _ => None,
+        }
+    }
+
     pub async fn prepare_webview_session(
         &mut self,
         target_url: String,
@@ -28238,17 +28286,61 @@ impl CampusRuntime {
             let mut requires_auth = false;
 
             if let Some(user) = live_user {
-                // Resolve opaque Learn homework selectors into real xszyid/zyid inside Rust.
+                // Resolve opaque Learn course & homework identifiers into real
+                // account-bound wlkcid / xszyid / zyid inside Rust.
                 if crate::webview_session::is_learn_webview_target(&normalized) {
+                    let raw_wlkcid = normalized
+                        .query_pairs()
+                        .find(|(k, _)| k == "wlkcid")
+                        .map(|(_, v)| v.trim().to_owned())
+                        .filter(|v| !v.is_empty());
+                    let course_resolution = if let Some(ref requested) = raw_wlkcid {
+                        self.resolve_learn_course_id_for_webview(requested).await
+                    } else {
+                        None
+                    };
+                    let resolved_wlkcid = course_resolution
+                        .as_ref()
+                        .and_then(|opt| opt.as_deref());
+
                     let (hw_resolved, hw_note) =
                         crate::webview_session::resolve_learn_homework_webview_url(
                             &normalized,
-                            |sel| self.learn_homework.resolve_selection(&user, sel),
+                            |sel| {
+                                self.learn_homework
+                                    .resolve_selection(&user, sel)
+                                    .or_else(|| {
+                                        self.learn_homework.resolve_selection_by_key(
+                                            &user,
+                                            resolved_wlkcid,
+                                            sel,
+                                        )
+                                    })
+                            },
                         );
                     normalized = hw_resolved;
-                    resolved_url = normalized.clone();
                     if hw_note.is_some() {
                         extra_note = hw_note;
+                    }
+
+                    let (course_resolved, course_note) =
+                        crate::webview_session::resolve_learn_course_webview_url(
+                            &normalized,
+                            |requested| {
+                                if self.learn_course_ids.iter().any(|known| known == requested) {
+                                    return Some(Some(requested.to_owned()));
+                                }
+                                if raw_wlkcid.as_deref() == Some(requested) {
+                                    return course_resolution.clone();
+                                }
+                                None
+                            },
+                        );
+                    normalized =
+                        crate::webview_session::normalize_campus_webview_url(&course_resolved);
+                    resolved_url = normalized.clone();
+                    if course_note.is_some() && extra_note.is_none() {
+                        extra_note = course_note;
                     }
                 }
 
