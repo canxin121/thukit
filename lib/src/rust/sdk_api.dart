@@ -6,7 +6,7 @@
 import 'frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `academic_term_dto`, `access_method_dto`, `access_method`, `article_detail_result`, `assessment_form_dto`, `assessment_list_result`, `assessment_person_dto`, `bank_payment_ledger_result`, `build_info_search_query`, `campus_card_account_result`, `campus_card_transactions_result`, `classroom_availability_result`, `classroom_buildings_result`, `clear_library_availability_descendants`, `clear_library_descendants`, `clear_library_section_descendants`, `clear_library_window_descendants`, `context_mismatch`, `course_score_result`, `daily_overview_result`, `electricity_payment_history_result`, `electricity_remainder_result`, `exam_report_result`, `grade_report_result`, `graduate_income_result`, `invalid_input`, `invalidate_auth_bound_references`, `invoice_document_result`, `invoice_page_result`, `laundry_error`, `laundry_group_dto`, `laundry_rooms_dto`, `laundry_vendor_code`, `learn_announcements_result`, `learn_course_catalog_result`, `learn_course_discussions_result`, `learn_course_file_categories_result`, `learn_course_files_result`, `learn_homework_detail_result`, `learn_homework_grades_result`, `learn_homework_list_result`, `learn_term_calendar_result`, `library_availability_result`, `library_directory_result`, `library_floors_result`, `library_reservations_result`, `library_room_catalog_result`, `library_room_records_result`, `library_sections_result`, `library_sockets_result`, `library_time_windows_result`, `map_account_status`, `map_auth_status`, `map_identity_outcome`, `map_sports_write_outcome`, `new`, `new`, `news_article_dto`, `news_catalog_result`, `news_favorites_result`, `news_page_result`, `news_subscriptions_result`, `overview_schedule_dto`, `overview_todo_dto`, `parse_cloud_auth`, `parse_course_selection_stage`, `person_answers`, `physical_exam_result`, `portal_connection_result`, `program_completion_result`, `replace_sports_reservation_references`, `replace_sports_slot_references`, `reserves_detail_result`, `reserves_search_result`, `runtime_string_error`, `saved_learn_course_file`, `schedule_event_dto`, `school_calendar_image_result`, `second_factor_method_wire`, `selector`, `selector`, `self_service_account_result`, `self_service_devices_result`, `self_service_usage_result`, `semester_schedule_result`, `serialize_portal_json`, `serialize_sdk_json`, `service_hall_directory_result`, `service_hall_pending_result`, `service_hall_phase_details_result`, `service_hall_task_list_result`, `sports_records_result`, `sports_resources_result`, `water_error`
+// These functions are ignored because they are not marked as `pub`: `academic_term_dto`, `access_method_dto`, `access_method`, `article_detail_result`, `assessment_form_dto`, `assessment_list_result`, `assessment_person_dto`, `bank_payment_ledger_result`, `build_info_search_query`, `campus_card_account_result`, `campus_card_transactions_result`, `classroom_availability_result`, `classroom_buildings_result`, `clear_library_availability_descendants`, `clear_library_descendants`, `clear_library_section_descendants`, `clear_library_window_descendants`, `context_mismatch`, `course_score_result`, `daily_overview_result`, `electricity_payment_history_result`, `electricity_remainder_result`, `exam_report_result`, `grade_report_result`, `graduate_income_result`, `invalid_input`, `invalidate_auth_bound_references`, `invoice_document_result`, `invoice_page_result`, `laundry_error`, `laundry_group_dto`, `laundry_rooms_dto`, `laundry_vendor_code`, `learn_announcements_result`, `learn_course_catalog_result`, `learn_course_discussions_result`, `learn_course_file_categories_result`, `learn_course_files_result`, `learn_homework_detail_result`, `learn_homework_grades_result`, `learn_homework_list_result`, `learn_term_calendar_result`, `library_availability_result`, `library_directory_result`, `library_floors_result`, `library_reservations_result`, `library_room_catalog_result`, `library_room_records_result`, `library_sections_result`, `library_sockets_result`, `library_time_windows_result`, `map_account_status`, `map_auth_status`, `map_identity_outcome`, `map_sports_write_outcome`, `new`, `new`, `news_article_dto`, `news_catalog_result`, `news_favorites_result`, `news_page_result`, `news_subscriptions_result`, `overview_schedule_dto`, `overview_todo_dto`, `parse_cloud_auth`, `parse_course_selection_stage`, `person_answers`, `physical_exam_result`, `portal_connection_result`, `program_completion_result`, `replace_sports_reservation_references`, `replace_sports_slot_references`, `reserves_detail_result`, `reserves_search_result`, `runtime_string_error`, `saved_learn_course_file`, `schedule_event_dto`, `school_calendar_image_result`, `second_factor_method_wire`, `selector`, `selector`, `self_service_account_result`, `self_service_devices_result`, `self_service_usage_result`, `semester_schedule_result`, `serialize_portal_json`, `serialize_read_result_json`, `serialize_sdk_json`, `service_hall_directory_result`, `service_hall_pending_result`, `service_hall_phase_details_result`, `service_hall_task_list_result`, `sports_records_result`, `sports_resources_result`, `water_error`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `AssessmentAnswersDto`, `AssessmentPersonAnswersDto`, `AssessmentQuestionAnswerDto`, `LearnWriteReceiptDto`, `SportsReservationRef`, `SportsSlotRef`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `try_from`, `try_from`
 
@@ -115,6 +115,10 @@ abstract class ClientHandle implements RustOpaqueInterface {
   /// Loads tuition payment info (`交费信息查询`) as JSON.
   Future<String> bankTuitionPaymentInfoJson();
 
+  /// Returns local cache disk & memory statistics as JSON
+  /// (`{"file_count": N, "total_bytes": B, "memory_entries": M}`).
+  Future<String> cacheStatsJson();
+
   /// Reads Learn's current and following academic terms through this Client.
   Future<LearnTermCalendarResultDto> calendarLearnTerms();
 
@@ -134,8 +138,14 @@ abstract class ClientHandle implements RustOpaqueInterface {
   /// Loads live campus shuttle info or falls back to the built-in snapshot as JSON.
   Future<String> campusBusLiveOrFallbackJson();
 
+  Future<String> campusBusLiveOrFallbackWithPolicyJson(
+      {required ReadPolicyDto policy});
+
   /// Reads the current campus-card account through the shared Runtime.
   Future<CampusCardAccountResultDto> campusCardAccount();
+
+  Future<CampusCardAccountResultDto> campusCardAccountWithPolicy(
+      {required ReadPolicyDto policy});
 
   /// Cancels the pending card password prompt without sending a request.
   Future<bool> campusCardCancelPasswordChallenge();
@@ -178,6 +188,9 @@ abstract class ClientHandle implements RustOpaqueInterface {
   /// Loads Tsinghua Career Center events for one date (`YYYY-MM-DD`) as JSON.
   Future<String> careerDayEventsJson({required String date});
 
+  Future<String> careerDayEventsWithPolicyJson(
+      {required String date, required ReadPolicyDto policy});
+
   /// Loads a single career job post detail (`zpxxid`) as JSON.
   Future<String> careerJobPostDetailJson({required String zpxxid});
 
@@ -208,11 +221,18 @@ abstract class ClientHandle implements RustOpaqueInterface {
   /// Reads the classroom building directory and replaces its references.
   Future<ClassroomBuildingsResultDto> classroomBuildings();
 
+  Future<ClassroomBuildingsResultDto> classroomBuildingsWithPolicy(
+      {required ReadPolicyDto policy});
+
   /// Loads the authenticated user's classroom booking applications as JSON.
   Future<String> classroomMyApplicationsJson();
 
   /// Clears the server-side INFO workbench todo cache.
   Future<void> clearInfoWorkbenchTodoCache();
+
+  /// Clears all local data caches while preserving auth/session state and preferences.
+  /// Returns the number of removed cache files.
+  Future<BigInt> clearLocalCache();
 
   /// Creates a new directory in Tsinghua Cloud and returns the write receipt as JSON.
   Future<String> cloudCreateDirJson(
@@ -334,6 +354,9 @@ abstract class ClientHandle implements RustOpaqueInterface {
   /// Loads public Tsinghua Cloud Seafile server metadata as JSON.
   Future<String> cloudServerInfoJson({String? authMode, String? authToken});
 
+  Future<String> cloudServerInfoWithPolicyJson(
+      {String? authMode, String? authToken, required ReadPolicyDto policy});
+
   /// Lists Tsinghua Cloud share links as JSON.
   Future<String> cloudShareLinksJson(
       {String? repoId, String? path, String? authMode, String? authToken});
@@ -398,6 +421,9 @@ abstract class ClientHandle implements RustOpaqueInterface {
   /// Fetches Alma real-time physical holdings and copy counts as JSON.
   Future<String> discoverLibAlmaHoldingsJson({required String mmsIdOrUrl});
 
+  Future<String> discoverLibAlmaHoldingsWithPolicyJson(
+      {required String mmsIdOrUrl, required ReadPolicyDto policy});
+
   /// Cancels an active Discover Library hold / reservation request and
   /// returns `DiscoverCancelHoldResultDto` as JSON.
   Future<String> discoverLibCancelHoldJson({required String requestId});
@@ -414,6 +440,9 @@ abstract class ClientHandle implements RustOpaqueInterface {
 
   /// Loads Discover Library current loans as JSON.
   Future<String> discoverLibLoansJson({required int offset, required int bulk});
+
+  Future<String> discoverLibLoansWithPolicyJson(
+      {required int offset, required int bulk, required ReadPolicyDto policy});
 
   /// Renews selected Discover Library (`discover.lib.tsinghua.edu.cn`) loans
   /// and returns `DiscoverLibRenewResultDto` as JSON.
@@ -433,6 +462,15 @@ abstract class ClientHandle implements RustOpaqueInterface {
       required String qInclude,
       required int offset,
       required int pageSize});
+
+  Future<String> discoverLibSearchWithPolicyJson(
+      {required String keyword,
+      required String scope,
+      required String sort,
+      required String qInclude,
+      required int offset,
+      required int pageSize,
+      required ReadPolicyDto policy});
 
   /// Downloads an INFO news attachment by file ID.
   Future<InfoDownloadedFileDto> downloadInfoNewsAttachment(
@@ -482,6 +520,9 @@ abstract class ClientHandle implements RustOpaqueInterface {
   /// Reads the current dorm-electricity remainder.
   Future<ElectricityRemainderResultDto> electricityRemainder();
 
+  Future<ElectricityRemainderResultDto> electricityRemainderWithPolicy(
+      {required ReadPolicyDto policy});
+
   /// Explicitly establishes or retries one named service session on this
   /// Client's shared Rust runtime, reopening its bounded retry gate on user
   /// action.
@@ -521,6 +562,9 @@ abstract class ClientHandle implements RustOpaqueInterface {
 
   /// Loads paginated Tsinghua Hall schedule as JSON.
   Future<String> hallScheduleJson({required int page});
+
+  Future<String> hallScheduleWithPolicyJson(
+      {required int page, required ReadPolicyDto policy});
 
   /// Searches Tsinghua Hospital medicines by query and category as JSON.
   Future<String> hospitalSearchMedicinesJson(
@@ -981,6 +1025,9 @@ abstract class ClientHandle implements RustOpaqueInterface {
   /// replaces course references and invalidates dependent homework/file refs.
   Future<LearnCourseCatalogResultDto> learnCourses();
 
+  Future<LearnCourseCatalogResultDto> learnCoursesWithPolicy(
+      {required ReadPolicyDto policy});
+
   /// Reads one Learn course discussion topic and its replies.
   Future<LearnDiscussionDetailDto> learnDiscussionDetail(
       {required String courseId, required String discussionSelector});
@@ -1042,6 +1089,9 @@ abstract class ClientHandle implements RustOpaqueInterface {
 
   /// Reads library locations through this Client's shared Runtime.
   Future<LibraryDirectoryResultDto> libraryDirectory();
+
+  Future<LibraryDirectoryResultDto> libraryDirectoryWithPolicy(
+      {required ReadPolicyDto policy});
 
   /// Reads floors for a location from this Client's latest library directory.
   Future<LibraryFloorsResultDto> libraryFloors(
@@ -1147,6 +1197,9 @@ abstract class ClientHandle implements RustOpaqueInterface {
 
   /// Loads Tsinghua Library real-time occupancy snapshot as JSON.
   Future<String> libraryTrafficSnapshotJson();
+
+  Future<String> libraryTrafficSnapshotWithPolicyJson(
+      {required ReadPolicyDto policy});
 
   /// Loads account-scoped dashboard and location preferences. This is a
   /// local read and never contacts a campus service.
@@ -1389,6 +1442,9 @@ abstract class ClientHandle implements RustOpaqueInterface {
   /// Reads the complete examination report for the authenticated stage.
   Future<ExamReportResultDto> registrarExams();
 
+  Future<ExamReportResultDto> registrarExamsWithPolicy(
+      {required ReadPolicyDto policy});
+
   /// Reads the verified grade report for the authenticated academic stage.
   Future<GradeReportResultDto> registrarGrades();
 
@@ -1396,8 +1452,17 @@ abstract class ClientHandle implements RustOpaqueInterface {
   Future<GradeReportResultDto> registrarGradesBySource(
       {required GradeSourceDto source});
 
+  Future<GradeReportResultDto> registrarGradesBySourceWithPolicy(
+      {required GradeSourceDto source, required ReadPolicyDto policy});
+
+  Future<GradeReportResultDto> registrarGradesWithPolicy(
+      {required ReadPolicyDto policy});
+
   /// Reads the complete schedule for the Runtime-selected semester.
   Future<SemesterScheduleResultDto> registrarSemesterSchedule();
+
+  Future<SemesterScheduleResultDto> registrarSemesterScheduleWithPolicy(
+      {required ReadPolicyDto policy});
 
   /// Reads one catalogue record's bibliographic detail and chapter list.
   ///
@@ -1462,6 +1527,11 @@ abstract class ClientHandle implements RustOpaqueInterface {
   /// Loads the editable semester schedule workspace (schedule, courses,
   /// course links, removed events, and conflict IDs) as JSON.
   Future<String> scheduleWorkspaceJson();
+
+  /// Loads the editable semester schedule workspace under an explicit read policy
+  /// (`CacheOnly`, `PreferFreshCache`, or `Refresh`) as JSON.
+  Future<String> scheduleWorkspaceWithPolicyJson(
+      {required ReadPolicyDto policy});
 
   /// Searches department service guide items by keyword as JSON.
   Future<String> searchInfoDepartmentServiceItemsJson(
@@ -2337,6 +2407,24 @@ class CacheTtlConfigDto {
   final BigInt? announcementsSecs;
   final BigInt? liveBalanceSecs;
   final BigInt? transactionsSecs;
+  final BigInt? overviewSecs;
+  final BigInt? newsSecs;
+  final BigInt? newsDetailSecs;
+  final BigInt? libraryAreasSecs;
+  final BigInt? classroomBuildingsSecs;
+  final BigInt? electricityRemainderSecs;
+  final BigInt? electricityHistorySecs;
+  final BigInt? campusCardAccountSecs;
+  final BigInt? campusCardTransactionsSecs;
+  final BigInt? hallSecs;
+  final BigInt? careerSecs;
+  final BigInt? libraryTrafficSecs;
+  final BigInt? discoverLibSecs;
+  final BigInt? cloudSecs;
+  final BigInt? yuketangSecs;
+  final BigInt? mailSecs;
+  final BigInt? sportsSecs;
+  final BigInt? staleRetentionSecs;
 
   const CacheTtlConfigDto({
     this.scheduleSecs,
@@ -2346,6 +2434,24 @@ class CacheTtlConfigDto {
     this.announcementsSecs,
     this.liveBalanceSecs,
     this.transactionsSecs,
+    this.overviewSecs,
+    this.newsSecs,
+    this.newsDetailSecs,
+    this.libraryAreasSecs,
+    this.classroomBuildingsSecs,
+    this.electricityRemainderSecs,
+    this.electricityHistorySecs,
+    this.campusCardAccountSecs,
+    this.campusCardTransactionsSecs,
+    this.hallSecs,
+    this.careerSecs,
+    this.libraryTrafficSecs,
+    this.discoverLibSecs,
+    this.cloudSecs,
+    this.yuketangSecs,
+    this.mailSecs,
+    this.sportsSecs,
+    this.staleRetentionSecs,
   });
 
   static Future<CacheTtlConfigDto> default_() =>
@@ -2359,7 +2465,25 @@ class CacheTtlConfigDto {
       coursesSecs.hashCode ^
       announcementsSecs.hashCode ^
       liveBalanceSecs.hashCode ^
-      transactionsSecs.hashCode;
+      transactionsSecs.hashCode ^
+      overviewSecs.hashCode ^
+      newsSecs.hashCode ^
+      newsDetailSecs.hashCode ^
+      libraryAreasSecs.hashCode ^
+      classroomBuildingsSecs.hashCode ^
+      electricityRemainderSecs.hashCode ^
+      electricityHistorySecs.hashCode ^
+      campusCardAccountSecs.hashCode ^
+      campusCardTransactionsSecs.hashCode ^
+      hallSecs.hashCode ^
+      careerSecs.hashCode ^
+      libraryTrafficSecs.hashCode ^
+      discoverLibSecs.hashCode ^
+      cloudSecs.hashCode ^
+      yuketangSecs.hashCode ^
+      mailSecs.hashCode ^
+      sportsSecs.hashCode ^
+      staleRetentionSecs.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -2372,7 +2496,25 @@ class CacheTtlConfigDto {
           coursesSecs == other.coursesSecs &&
           announcementsSecs == other.announcementsSecs &&
           liveBalanceSecs == other.liveBalanceSecs &&
-          transactionsSecs == other.transactionsSecs;
+          transactionsSecs == other.transactionsSecs &&
+          overviewSecs == other.overviewSecs &&
+          newsSecs == other.newsSecs &&
+          newsDetailSecs == other.newsDetailSecs &&
+          libraryAreasSecs == other.libraryAreasSecs &&
+          classroomBuildingsSecs == other.classroomBuildingsSecs &&
+          electricityRemainderSecs == other.electricityRemainderSecs &&
+          electricityHistorySecs == other.electricityHistorySecs &&
+          campusCardAccountSecs == other.campusCardAccountSecs &&
+          campusCardTransactionsSecs == other.campusCardTransactionsSecs &&
+          hallSecs == other.hallSecs &&
+          careerSecs == other.careerSecs &&
+          libraryTrafficSecs == other.libraryTrafficSecs &&
+          discoverLibSecs == other.discoverLibSecs &&
+          cloudSecs == other.cloudSecs &&
+          yuketangSecs == other.yuketangSecs &&
+          mailSecs == other.mailSecs &&
+          sportsSecs == other.sportsSecs &&
+          staleRetentionSecs == other.staleRetentionSecs;
 }
 
 /// Validated campus-card account display values. Debug omits personal fields.

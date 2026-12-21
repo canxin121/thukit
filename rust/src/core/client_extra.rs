@@ -1855,7 +1855,7 @@ impl SportsVenueClient<'_> {
 /// Client for campus shuttle timetables and surrounding public transit.
 pub struct CampusBusClient<'client> {
     runtime: &'client mut CampusRuntime,
-    service_cache: &'client crate::service_cache::ServiceCache,
+    pub(crate) service_cache: &'client crate::service_cache::ServiceCache,
 }
 
 impl CampusBusClient<'_> {

@@ -44,9 +44,14 @@ class ElectricityClient {
   final native.ClientHandle _handle;
 
   /// Reads the current numeric remainder with provenance metadata.
-  Future<ReadResult<ElectricityRemainder>> remainder() => _sdkCall(
+  Future<ReadResult<ElectricityRemainder>> remainder({ReadPolicy? policy}) =>
+      _sdkCall(
         () async => _electricityRemainderResult(
-          await _handle.electricityRemainder(),
+          policy == null
+              ? await _handle.electricityRemainder()
+              : await _handle.electricityRemainderWithPolicy(
+                  policy: _readPolicyDto(policy),
+                ),
         ),
       );
 

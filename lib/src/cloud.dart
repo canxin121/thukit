@@ -107,6 +107,20 @@ class CloudClient {
     return jsonDecode(raw) as Map<String, dynamic>;
   }
 
+  /// Policy-aware cached variant of [serverInfo] backed by Rust ServiceCache.
+  Future<ReadResult<Map<String, dynamic>>> serverInfoWithPolicy({
+    ReadPolicy policy = ReadPolicy.preferFreshCache,
+  }) async {
+    final raw = await _sdkCall(
+      () => _handle.cloudServerInfoWithPolicyJson(
+        authMode: _authMode.wireValue,
+        authToken: _authToken,
+        policy: _readPolicyDto(policy),
+      ),
+    );
+    return _decodeJsonReadResult(raw, (d) => d as Map<String, dynamic>);
+  }
+
   /// Lists accessible Seafile libraries (`GET /api2/repos/`).
   Future<List<Map<String, dynamic>>> repos() async {
     final raw = await _sdkCall(

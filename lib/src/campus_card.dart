@@ -89,8 +89,15 @@ class CampusCardClient {
   final native.ClientHandle _handle;
 
   /// Reads the current card account with source and freshness metadata.
-  Future<ReadResult<CampusCardAccount>> account() => _sdkCall(
-        () async => _campusCardAccountResult(await _handle.campusCardAccount()),
+  Future<ReadResult<CampusCardAccount>> account({ReadPolicy? policy}) =>
+      _sdkCall(
+        () async => _campusCardAccountResult(
+          policy == null
+              ? await _handle.campusCardAccount()
+              : await _handle.campusCardAccountWithPolicy(
+                  policy: _readPolicyDto(policy),
+                ),
+        ),
       );
 
   /// Reads all transactions in an inclusive range of at most 31 campus days.

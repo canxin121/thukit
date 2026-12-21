@@ -1,5 +1,37 @@
 part of '../thukit.dart';
 
+ReadResult<T> _decodeJsonReadResult<T>(
+  String raw,
+  T Function(Object? data) decode,
+) {
+  final envelope = jsonDecode(raw) as Map<String, dynamic>;
+  final source = switch (envelope['source']) {
+    'live' => ReadSource.live,
+    'memory_cache' => ReadSource.memoryCache,
+    'persistent_cache' => ReadSource.persistentCache,
+    'client_cache' => ReadSource.clientCache,
+    _ => ReadSource.clientCache,
+  };
+  final freshness = switch (envelope['freshness']) {
+    'fresh' => CacheFreshness.fresh,
+    'stale' => CacheFreshness.stale,
+    'not_applicable' => CacheFreshness.notApplicable,
+    _ => CacheFreshness.fresh,
+  };
+  final observedAt =
+      DateTime.tryParse(envelope['observed_at']?.toString() ?? '')?.toUtc() ??
+      DateTime.now().toUtc();
+  return ReadResult<T>(
+    data: decode(envelope['data']),
+    metadata: ReadMetadata(
+      source: source,
+      freshness: freshness,
+      observedAt: observedAt,
+      coverage: ReadCoverage.complete,
+    ),
+  );
+}
+
 /// Channel selector for Tsinghua Hall (`/info/topx/list/json`).
 enum HallChannel {
   performance('performance'),
@@ -36,6 +68,18 @@ class CampusBusClient {
   Future<Map<String, dynamic>> liveOrFallback() async {
     final raw = await _sdkCall(() => _handle.campusBusLiveOrFallbackJson());
     return jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  /// Policy-aware cached variant of [liveOrFallback] backed by Rust ServiceCache.
+  Future<ReadResult<Map<String, dynamic>>> liveOrFallbackWithPolicy({
+    ReadPolicy policy = ReadPolicy.preferFreshCache,
+  }) async {
+    final raw = await _sdkCall(
+      () => _handle.campusBusLiveOrFallbackWithPolicyJson(
+        policy: _readPolicyDto(policy),
+      ),
+    );
+    return _decodeJsonReadResult(raw, (d) => d as Map<String, dynamic>);
   }
 
   /// Returns the built-in offline campus shuttle timetable snapshot.
@@ -80,6 +124,20 @@ class HallClient {
     return jsonDecode(raw) as Map<String, dynamic>;
   }
 
+  /// Policy-aware cached variant of [schedule] backed by Rust ServiceCache.
+  Future<ReadResult<Map<String, dynamic>>> scheduleWithPolicy({
+    int page = 1,
+    ReadPolicy policy = ReadPolicy.preferFreshCache,
+  }) async {
+    final raw = await _sdkCall(
+      () => _handle.hallScheduleWithPolicyJson(
+        page: page,
+        policy: _readPolicyDto(policy),
+      ),
+    );
+    return _decodeJsonReadResult(raw, (d) => d as Map<String, dynamic>);
+  }
+
   /// Loads one Tsinghua Hall event detail by numeric ID.
   Future<Map<String, dynamic>> eventDetail(BigInt eventId) async {
     final raw = await _sdkCall(
@@ -105,6 +163,20 @@ class CareerClient {
   Future<List<Map<String, dynamic>>> dayEvents(String date) async {
     final raw = await _sdkCall(() => _handle.careerDayEventsJson(date: date));
     return _decodeJsonMapList(jsonDecode(raw));
+  }
+
+  /// Policy-aware cached variant of [dayEvents] backed by Rust ServiceCache.
+  Future<ReadResult<List<Map<String, dynamic>>>> dayEventsWithPolicy(
+    String date, {
+    ReadPolicy policy = ReadPolicy.preferFreshCache,
+  }) async {
+    final raw = await _sdkCall(
+      () => _handle.careerDayEventsWithPolicyJson(
+        date: date,
+        policy: _readPolicyDto(policy),
+      ),
+    );
+    return _decodeJsonReadResult(raw, _decodeJsonMapList);
   }
 
   /// Searches career job posts.
@@ -196,6 +268,18 @@ class LibraryTrafficClient {
     return jsonDecode(raw) as Map<String, dynamic>;
   }
 
+  /// Policy-aware cached variant of [snapshot] backed by Rust ServiceCache.
+  Future<ReadResult<Map<String, dynamic>>> snapshotWithPolicy({
+    ReadPolicy policy = ReadPolicy.preferFreshCache,
+  }) async {
+    final raw = await _sdkCall(
+      () => _handle.libraryTrafficSnapshotWithPolicyJson(
+        policy: _readPolicyDto(policy),
+      ),
+    );
+    return _decodeJsonReadResult(raw, (d) => d as Map<String, dynamic>);
+  }
+
   /// Loads seat overview counts across library buildings.
   Future<List<Map<String, dynamic>>> seatOverview() async {
     final raw = await _sdkCall(() => _handle.libraryTrafficSeatOverviewJson());
@@ -242,11 +326,47 @@ class DiscoverLibClient {
   }
 
   /// Fetches Alma real-time physical copy counts and shelf locations.
+  Future<ReadResult<Map<String, dynamic>>> searchWithPolicy({
+    required String keyword,
+    String scope = 'default_scope',
+    String sort = 'rank',
+    String qInclude = '',
+    int offset = 0,
+    int pageSize = 20,
+    ReadPolicy policy = ReadPolicy.preferFreshCache,
+  }) async {
+    final raw = await _sdkCall(
+      () => _handle.discoverLibSearchWithPolicyJson(
+        keyword: keyword,
+        scope: scope,
+        sort: sort,
+        qInclude: qInclude,
+        offset: offset,
+        pageSize: pageSize,
+        policy: _readPolicyDto(policy),
+      ),
+    );
+    return _decodeJsonReadResult(raw, (d) => d as Map<String, dynamic>);
+  }
+
   Future<Map<String, dynamic>> almaHoldings(String mmsIdOrUrl) async {
     final raw = await _sdkCall(
       () => _handle.discoverLibAlmaHoldingsJson(mmsIdOrUrl: mmsIdOrUrl),
     );
     return jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  Future<ReadResult<Map<String, dynamic>>> almaHoldingsWithPolicy(
+    String mmsIdOrUrl, {
+    ReadPolicy policy = ReadPolicy.preferFreshCache,
+  }) async {
+    final raw = await _sdkCall(
+      () => _handle.discoverLibAlmaHoldingsWithPolicyJson(
+        mmsIdOrUrl: mmsIdOrUrl,
+        policy: _readPolicyDto(policy),
+      ),
+    );
+    return _decodeJsonReadResult(raw, (d) => d as Map<String, dynamic>);
   }
 
   /// Loads account loan/request/fine counters.
@@ -263,6 +383,21 @@ class DiscoverLibClient {
       () => _handle.discoverLibLoansJson(offset: offset, bulk: bulk),
     );
     return jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  Future<ReadResult<Map<String, dynamic>>> loansWithPolicy({
+    int offset = 0,
+    int bulk = 20,
+    ReadPolicy policy = ReadPolicy.preferFreshCache,
+  }) async {
+    final raw = await _sdkCall(
+      () => _handle.discoverLibLoansWithPolicyJson(
+        offset: offset,
+        bulk: bulk,
+        policy: _readPolicyDto(policy),
+      ),
+    );
+    return _decodeJsonReadResult(raw, (d) => d as Map<String, dynamic>);
   }
 
   /// Loads library loan history.

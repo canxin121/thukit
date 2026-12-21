@@ -26,10 +26,11 @@
 //!     `LibraryRoomWriteClient`) and populate both fields in the corresponding
 //!     `Client` accessor methods.
 
+use crate::services::campus::campus_bus_read::CampusBusSnapshot;
 use crate::{
     career_read::{CareerJob, CareerTalk},
     client::Client,
-    client_extra::{
+    client_extra::{CampusBusClient, 
         CareerClient, CloudClient, DiscoverLibClient, HallClient, LearnWriteClient,
         LibraryRoomWriteClient, LibraryTrafficClient, MailClient, SportsVenueClient,
         YuketangClient,
@@ -97,13 +98,29 @@ pub mod cache_tiers {
     pub const ASSESSMENT: CacheTier = CacheTier::MediumPersistent(MEDIUM_TTL);
     pub const DISCOVER_LIB_SEARCH: CacheTier = CacheTier::MediumPersistent(MEDIUM_TTL);
 
-    // Short memory-only tiers (90 seconds)
-    pub const LIBRARY_TRAFFIC: CacheTier = CacheTier::ShortMemory(SHORT_MEMORY_TTL);
-    pub const CAMPUS_CARD: CacheTier = CacheTier::ShortMemory(SHORT_MEMORY_TTL);
-    pub const ELECTRICITY: CacheTier = CacheTier::ShortMemory(SHORT_MEMORY_TTL);
-    pub const RESERVATIONS: CacheTier = CacheTier::ShortMemory(SHORT_MEMORY_TTL);
-    pub const SPORTS_RECORDS: CacheTier = CacheTier::ShortMemory(SHORT_MEMORY_TTL);
-    pub const MAIL: CacheTier = CacheTier::ShortMemory(SHORT_MEMORY_TTL);
+    // Short persistent tiers (persisted to L2 disk so cold start renders immediately,
+    // with short freshness windows for automatic background revalidation).
+    pub const LIBRARY_TRAFFIC: CacheTier = CacheTier::MediumPersistent(Duration::from_secs(5 * 60));
+    pub const CAMPUS_CARD: CacheTier = CacheTier::MediumPersistent(Duration::from_secs(60 * 60));
+    pub const ELECTRICITY: CacheTier = CacheTier::MediumPersistent(Duration::from_secs(60 * 60));
+    pub const RESERVATIONS: CacheTier = CacheTier::MediumPersistent(Duration::from_secs(10 * 60));
+    pub const SPORTS_RECORDS: CacheTier = CacheTier::MediumPersistent(Duration::from_secs(10 * 60));
+    pub const MAIL: CacheTier = CacheTier::MediumPersistent(Duration::from_secs(5 * 60));
+
+    pub fn dynamic_tier(base: CacheTier, override_secs: Option<u64>) -> CacheTier {
+        match (base, override_secs) {
+            (CacheTier::LongPersistent(_), Some(secs)) => {
+                CacheTier::LongPersistent(Duration::from_secs(secs))
+            }
+            (CacheTier::MediumPersistent(_), Some(secs)) => {
+                CacheTier::MediumPersistent(Duration::from_secs(secs))
+            }
+            (CacheTier::ShortMemory(_), Some(secs)) => {
+                CacheTier::ShortMemory(Duration::from_secs(secs))
+            }
+            _ => base,
+        }
+    }
 }
 
 /// Canonical cache key prefixes shared between cached reads and write
@@ -193,7 +210,7 @@ impl HallClient<'_> {
             .read_with_policy(
                 &CacheScope::Public,
                 &key,
-                cache_tiers::HALL,
+                cache_tiers::dynamic_tier(cache_tiers::HALL, cache.ttl_config().hall_secs),
                 policy,
                 || self.recent_events(channel, top),
             )
@@ -213,7 +230,7 @@ impl HallClient<'_> {
             .read_with_policy(
                 &CacheScope::Public,
                 &key,
-                cache_tiers::HALL,
+                cache_tiers::dynamic_tier(cache_tiers::HALL, cache.ttl_config().hall_secs),
                 policy,
                 || self.calendar(year_month),
             )
@@ -233,7 +250,7 @@ impl HallClient<'_> {
             .read_with_policy(
                 &CacheScope::Public,
                 &key,
-                cache_tiers::HALL,
+                cache_tiers::dynamic_tier(cache_tiers::HALL, cache.ttl_config().hall_secs),
                 policy,
                 || self.schedule(page),
             )
@@ -253,7 +270,7 @@ impl HallClient<'_> {
             .read_with_policy(
                 &CacheScope::Public,
                 &key,
-                cache_tiers::HALL,
+                cache_tiers::dynamic_tier(cache_tiers::HALL, cache.ttl_config().hall_secs),
                 policy,
                 || self.event_detail(event_id),
             )
@@ -277,7 +294,7 @@ impl CareerClient<'_> {
             .read_with_policy(
                 &CacheScope::Public,
                 "career:today_fairs",
-                cache_tiers::CAREER,
+                cache_tiers::dynamic_tier(cache_tiers::CAREER, cache.ttl_config().career_secs),
                 policy,
                 || self.today_fairs(),
             )
@@ -297,7 +314,7 @@ impl CareerClient<'_> {
             .read_with_policy(
                 &CacheScope::Public,
                 &key,
-                cache_tiers::CAREER,
+                cache_tiers::dynamic_tier(cache_tiers::CAREER, cache.ttl_config().career_secs),
                 policy,
                 || self.day_events(date),
             )
@@ -317,7 +334,7 @@ impl CareerClient<'_> {
             .read_with_policy(
                 &CacheScope::Public,
                 &key,
-                cache_tiers::CAREER,
+                cache_tiers::dynamic_tier(cache_tiers::CAREER, cache.ttl_config().career_secs),
                 policy,
                 || self.job_posts_page(page),
             )
@@ -341,7 +358,7 @@ impl LibraryTrafficClient<'_> {
             .read_with_policy(
                 &CacheScope::Public,
                 "library_traffic:realtime_count",
-                cache_tiers::LIBRARY_TRAFFIC,
+                cache_tiers::dynamic_tier(cache_tiers::LIBRARY_TRAFFIC, cache.ttl_config().library_traffic_secs),
                 policy,
                 || self.realtime_count(),
             )
@@ -359,7 +376,7 @@ impl LibraryTrafficClient<'_> {
             .read_with_policy(
                 &CacheScope::Public,
                 "library_traffic:inside_count",
-                cache_tiers::LIBRARY_TRAFFIC,
+                cache_tiers::dynamic_tier(cache_tiers::LIBRARY_TRAFFIC, cache.ttl_config().library_traffic_secs),
                 policy,
                 || self.inside_count(),
             )
@@ -377,7 +394,7 @@ impl LibraryTrafficClient<'_> {
             .read_with_policy(
                 &CacheScope::Public,
                 "library_traffic:seat_overview",
-                cache_tiers::LIBRARY_TRAFFIC,
+                cache_tiers::dynamic_tier(cache_tiers::LIBRARY_TRAFFIC, cache.ttl_config().library_traffic_secs),
                 policy,
                 || self.seat_overview(),
             )
@@ -395,7 +412,7 @@ impl LibraryTrafficClient<'_> {
             .read_with_policy(
                 &CacheScope::Public,
                 "library_traffic:snapshot",
-                cache_tiers::LIBRARY_TRAFFIC,
+                cache_tiers::dynamic_tier(cache_tiers::LIBRARY_TRAFFIC, cache.ttl_config().library_traffic_secs),
                 policy,
                 || self.snapshot(),
             )
@@ -419,7 +436,7 @@ impl DiscoverLibClient<'_> {
             .read_with_policy(
                 &CacheScope::Public,
                 "discover_lib:scopes",
-                cache_tiers::DISCOVER_LIB_SCOPES,
+                cache_tiers::dynamic_tier(cache_tiers::DISCOVER_LIB_SCOPES, cache.ttl_config().discover_lib_secs),
                 policy,
                 || self.scopes(),
             )
@@ -448,7 +465,7 @@ impl DiscoverLibClient<'_> {
             .read_with_policy(
                 &CacheScope::Public,
                 &key,
-                cache_tiers::DISCOVER_LIB_SEARCH,
+                cache_tiers::dynamic_tier(cache_tiers::DISCOVER_LIB_SEARCH, cache.ttl_config().discover_lib_secs),
                 policy,
                 || self.search(keyword, options),
             )
@@ -478,11 +495,58 @@ impl DiscoverLibClient<'_> {
             .map_err(|err| map_cache_err(Service::Library, err))
     }
 
+    /// Policy-aware cached variant of [`DiscoverLibClient::alma_holdings`].
+    pub async fn alma_holdings_with_policy(
+        &mut self,
+        mms_id_or_url: &str,
+        policy: ReadPolicy,
+    ) -> Result<ReadResult<crate::services::library::discover_lib_read::AlmaHoldingsReport>, Error> {
+        let cache = self.service_cache;
+        let key = format!("discover_lib:alma_holdings:{}", mms_id_or_url.trim());
+        cache
+            .read_with_policy(
+                &CacheScope::Public,
+                &key,
+                cache_tiers::dynamic_tier(
+                    cache_tiers::DISCOVER_LIB_SEARCH,
+                    cache.ttl_config().discover_lib_secs,
+                ),
+                policy,
+                || self.alma_holdings(mms_id_or_url),
+            )
+            .await
+            .map_err(|err| map_cache_err(Service::Library, err))
+    }
+
     /// Invalidates cached active-loan pages for the current account after a
     /// renewal or hold mutation.
     pub fn invalidate_loans_cache(&self) {
         self.service_cache
             .invalidate_prefix(&self.cache_scope, cache_keys::DISCOVER_LIB_LOANS_PREFIX);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// CampusBusClient
+// ---------------------------------------------------------------------------
+
+impl CampusBusClient<'_> {
+    /// Policy-aware cached variant of [`CampusBusClient::live_or_fallback`].
+    pub async fn live_or_fallback_with_policy(
+        &mut self,
+        policy: ReadPolicy,
+    ) -> Result<ReadResult<CampusBusSnapshot>, Error> {
+        let cache = self.service_cache;
+        cache
+            .read_with_policy(
+                &CacheScope::Public,
+                "campus_bus:live_or_fallback",
+                cache_tiers::CAMPUS_BUS,
+                policy,
+                || async { Ok::<CampusBusSnapshot, Error>(self.live_or_fallback().await) },
+            )
+            .await
+            .map_err(|err| map_cache_err(Service::News, err))
     }
 }
 
@@ -501,7 +565,7 @@ impl CloudClient<'_> {
             .read_with_policy(
                 &CacheScope::Public,
                 "cloud:server_info",
-                cache_tiers::CLOUD,
+                cache_tiers::dynamic_tier(cache_tiers::CLOUD, cache.ttl_config().cloud_secs),
                 policy,
                 || self.server_info(),
             )
@@ -520,7 +584,7 @@ impl CloudClient<'_> {
             .read_with_policy(
                 &scope,
                 "cloud:repos",
-                cache_tiers::CLOUD,
+                cache_tiers::dynamic_tier(cache_tiers::CLOUD, cache.ttl_config().cloud_secs),
                 policy,
                 || self.repos(),
             )
@@ -546,7 +610,7 @@ impl CloudClient<'_> {
             .read_with_policy(
                 &scope,
                 &key,
-                cache_tiers::CLOUD,
+                cache_tiers::dynamic_tier(cache_tiers::CLOUD, cache.ttl_config().cloud_secs),
                 policy,
                 || self.list_dir(repo_id, path),
             )
@@ -577,7 +641,7 @@ impl YuketangClient<'_> {
             .read_with_policy(
                 &scope,
                 "yuketang:user_info",
-                cache_tiers::YUKETANG,
+                cache_tiers::dynamic_tier(cache_tiers::YUKETANG, cache.ttl_config().yuketang_secs),
                 policy,
                 || self.user_info(),
             )
@@ -596,7 +660,7 @@ impl YuketangClient<'_> {
             .read_with_policy(
                 &scope,
                 "yuketang:courses",
-                cache_tiers::YUKETANG,
+                cache_tiers::dynamic_tier(cache_tiers::YUKETANG, cache.ttl_config().yuketang_secs),
                 policy,
                 || self.courses(),
             )
@@ -621,7 +685,7 @@ impl MailClient<'_> {
             .read_with_policy(
                 &scope,
                 "mail:folders",
-                cache_tiers::MAIL,
+                cache_tiers::dynamic_tier(cache_tiers::MAIL, cache.ttl_config().mail_secs),
                 policy,
                 || self.folders(),
             )
@@ -644,7 +708,7 @@ impl MailClient<'_> {
             .read_with_policy(
                 &scope,
                 &key,
-                cache_tiers::MAIL,
+                cache_tiers::dynamic_tier(cache_tiers::MAIL, cache.ttl_config().mail_secs),
                 policy,
                 || self.messages(folder_id, start, limit),
             )
@@ -679,7 +743,7 @@ impl SportsVenueClient<'_> {
             .read_with_policy(
                 &scope,
                 &key,
-                cache_tiers::SPORTS_RECORDS,
+                cache_tiers::dynamic_tier(cache_tiers::SPORTS_RECORDS, cache.ttl_config().sports_secs),
                 policy,
                 || self.user_credit(page_num, page_size),
             )
@@ -709,7 +773,7 @@ impl SportsVenueClient<'_> {
             .read_with_policy(
                 &scope,
                 &key,
-                cache_tiers::SPORTS_RECORDS,
+                cache_tiers::dynamic_tier(cache_tiers::SPORTS_RECORDS, cache.ttl_config().sports_secs),
                 policy,
                 || self.history_records(year, start_date, end_date, page_num, page_size),
             )

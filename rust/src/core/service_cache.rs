@@ -148,10 +148,19 @@ struct DiskCacheRecord {
     payload: serde_json::Value,
 }
 
+/// Aggregated statistics for the two-tier service cache.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct ServiceCacheStats {
+    pub memory_entries: usize,
+    pub disk_files: usize,
+    pub disk_bytes: u64,
+}
+
 #[derive(Debug)]
 struct ServiceCacheInner {
     memory: RwLock<HashMap<(CacheScope, String), MemoryCacheRecord>>,
     directory: Option<PathBuf>,
+    ttl_config: RwLock<crate::api::runtime::CacheTtlConfig>,
 }
 
 /// Unified two-tier (L1 memory + optional L2 disk) service cache.
@@ -167,6 +176,7 @@ impl ServiceCache {
             inner: Arc::new(ServiceCacheInner {
                 memory: RwLock::new(HashMap::new()),
                 directory: None,
+                ttl_config: RwLock::new(crate::api::runtime::CacheTtlConfig::default()),
             }),
         }
     }
@@ -177,6 +187,7 @@ impl ServiceCache {
             inner: Arc::new(ServiceCacheInner {
                 memory: RwLock::new(HashMap::new()),
                 directory: Some(root),
+                ttl_config: RwLock::new(crate::api::runtime::CacheTtlConfig::default()),
             }),
         }
     }
@@ -535,6 +546,43 @@ impl ServiceCache {
     }
 
     /// Removes all entries across every scope from L1 and L2.
+    /// Updates the dynamic TTL configuration used by service-cache callers.
+    pub fn set_ttl_config(&self, config: crate::api::runtime::CacheTtlConfig) {
+        if let Ok(mut guard) = self.inner.ttl_config.write() {
+            *guard = config;
+        }
+    }
+
+    /// Returns a snapshot of the active dynamic TTL configuration.
+    pub fn ttl_config(&self) -> crate::api::runtime::CacheTtlConfig {
+        self.inner
+            .ttl_config
+            .read()
+            .map(|guard| guard.clone())
+            .unwrap_or_default()
+    }
+
+    /// Returns memory entry count and L2 disk file count / byte size.
+    pub fn stats(&self) -> ServiceCacheStats {
+        let memory_entries = self
+            .inner
+            .memory
+            .read()
+            .map(|guard| guard.len())
+            .unwrap_or(0);
+        let (disk_files, disk_bytes) = self
+            .inner
+            .directory
+            .as_deref()
+            .map(scan_service_cache_disk)
+            .unwrap_or((0, 0));
+        ServiceCacheStats {
+            memory_entries,
+            disk_files,
+            disk_bytes,
+        }
+    }
+
     pub fn clear_all(&self) {
         {
             let mut guard = self
@@ -613,6 +661,43 @@ fn sha1_hex(input: &str) -> String {
         let _ = write!(&mut hex, "{byte:02x}");
     }
     hex
+}
+
+fn scan_service_cache_disk(root: &Path) -> (usize, u64) {
+    let mut files = 0usize;
+    let mut bytes = 0u64;
+    let Ok(entries) = fs::read_dir(root) else {
+        return (0, 0);
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            let name = entry.file_name();
+            let name_str = name.to_string_lossy();
+            if name_str == PUBLIC_SCOPE_DIR || name_str.starts_with(ACCOUNT_SCOPE_DIR_PREFIX) {
+                let (sub_files, sub_bytes) = scan_service_cache_dir_files(&path);
+                files += sub_files;
+                bytes += sub_bytes;
+            }
+        }
+    }
+    (files, bytes)
+}
+
+fn scan_service_cache_dir_files(dir: &Path) -> (usize, u64) {
+    let mut files = 0usize;
+    let mut bytes = 0u64;
+    let Ok(entries) = fs::read_dir(dir) else {
+        return (0, 0);
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_file() {
+            files += 1;
+            bytes += entry.metadata().map(|m| m.len()).unwrap_or(0);
+        }
+    }
+    (files, bytes)
 }
 
 #[cfg(test)]

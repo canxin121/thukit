@@ -82,7 +82,7 @@ use crate::{
     overview_api::OverviewClient,
     physical_exam_read::PhysicalExamReport,
     program_read::ProgramCompletion,
-    read::{CacheFreshness, IncompleteReason, ReadCoverage, ReadMetadata, ReadResult, ReadSource},
+    read::{CacheFreshness, IncompleteReason, ReadCoverage, ReadMetadata, ReadPolicy, ReadResult, ReadSource},
     registrar_api::{
         AcademicStage, CourseGrade, Exam, ExamReport, ExamWeekday, GradeReport, GradeReportKind,
         GradeSource,
@@ -529,7 +529,26 @@ impl Client {
         &mut self,
         config: crate::api::runtime::CacheTtlConfig,
     ) -> crate::api::runtime::CacheTtlConfig {
-        self.runtime.set_cache_ttl_config(config)
+        let normalized = self.runtime.set_cache_ttl_config(config);
+        self.service_cache.set_ttl_config(normalized.clone());
+        normalized
+    }
+
+    /// Returns combined local cache statistics across both `ServiceCache`
+    /// and `CampusRuntime` disk caches as `(file_count, total_bytes, memory_entries)`.
+    pub fn local_cache_stats(&self) -> (usize, u64, usize) {
+        let sc = self.service_cache.stats();
+        let (rt_files, rt_bytes) = self.runtime.cache_disk_stats();
+        (sc.disk_files + rt_files, sc.disk_bytes + rt_bytes, sc.memory_entries)
+    }
+
+    /// Clears all local data caches (service cache + runtime data files) while
+    /// preserving authentication/session state and user preferences.
+    pub fn clear_all_local_caches(&mut self) -> u64 {
+        let sc_before = self.service_cache.stats().disk_files as u64;
+        self.service_cache.clear_all();
+        let rt_removed = self.runtime.clear_data_caches();
+        sc_before + rt_removed
     }
 
     /// Returns the current student's identity classification without issuing
@@ -1552,13 +1571,26 @@ pub struct ClassroomsClient<'client> {
 impl ClassroomsClient<'_> {
     /// Reads the validated building directory with its actual cache metadata.
     pub async fn buildings(&mut self) -> Result<ReadResult<ClassroomBuildings>, Error> {
+        self.buildings_with_policy(ReadPolicy::PreferFreshCache).await
+    }
+
+    pub async fn buildings_with_policy(
+        &mut self,
+        policy: ReadPolicy,
+    ) -> Result<ReadResult<ClassroomBuildings>, Error> {
         *self.generation = self.generation.wrapping_add(1);
         let generation = *self.generation;
         let dto = self
             .runtime
-            .load_classroom_buildings_result()
+            .load_classroom_buildings_result_with_policy(to_runtime_read_policy(policy))
             .await
-            .map_err(|_| classrooms_failure(self.runtime))?;
+            .map_err(|_| {
+                if matches!(policy, ReadPolicy::CacheOnly) {
+                    Error::new(Service::Classrooms, ErrorCode::CacheMiss)
+                } else {
+                    classrooms_failure(self.runtime)
+                }
+            })?;
         let metadata = cached_read_metadata(
             Service::Classrooms,
             &dto.generated_at,
@@ -2655,11 +2687,24 @@ impl CampusCardClient<'_> {
     /// This may return `InteractionRequired`; inspect [`Self::pending_interaction`]
     /// before asking the caller for the card-service password.
     pub async fn account(&mut self) -> Result<ReadResult<CampusCardAccount>, Error> {
+        self.account_with_policy(ReadPolicy::PreferFreshCache).await
+    }
+
+    pub async fn account_with_policy(
+        &mut self,
+        policy: ReadPolicy,
+    ) -> Result<ReadResult<CampusCardAccount>, Error> {
         let dto = self
             .runtime
-            .load_campus_card_account_result()
+            .load_campus_card_account_result_with_policy(to_runtime_read_policy(policy))
             .await
-            .map_err(|_| campus_card_failure(self.runtime))?;
+            .map_err(|_| {
+                if matches!(policy, ReadPolicy::CacheOnly) {
+                    Error::new(Service::CampusCard, ErrorCode::CacheMiss)
+                } else {
+                    campus_card_failure(self.runtime)
+                }
+            })?;
         let metadata = cached_read_metadata(
             Service::CampusCard,
             &dto.generated_at,
@@ -2781,11 +2826,24 @@ impl ElectricityClient<'_> {
     /// Reads the electricity remainder, retaining the source's numeric value
     /// without inventing an undocumented unit.
     pub async fn remainder(&mut self) -> Result<ReadResult<ElectricityRemainder>, Error> {
+        self.remainder_with_policy(ReadPolicy::PreferFreshCache).await
+    }
+
+    pub async fn remainder_with_policy(
+        &mut self,
+        policy: ReadPolicy,
+    ) -> Result<ReadResult<ElectricityRemainder>, Error> {
         let dto: ElectricityRemainderResultDto = self
             .runtime
-            .load_electricity_remainder_result()
+            .load_electricity_remainder_result_with_policy(to_runtime_read_policy(policy))
             .await
-            .map_err(|_| electricity_failure(self.runtime))?;
+            .map_err(|_| {
+                if matches!(policy, ReadPolicy::CacheOnly) {
+                    Error::new(Service::Electricity, ErrorCode::CacheMiss)
+                } else {
+                    electricity_failure(self.runtime)
+                }
+            })?;
         let metadata = cached_read_metadata(
             Service::Electricity,
             &dto.generated_at,
@@ -3245,15 +3303,28 @@ pub struct LibraryClient<'client> {
 impl LibraryClient<'_> {
     /// Reads the root library directory and preserves its cache provenance.
     pub async fn directory(&mut self) -> Result<ReadResult<LibraryDirectory>, Error> {
+        self.directory_with_policy(ReadPolicy::PreferFreshCache).await
+    }
+
+    pub async fn directory_with_policy(
+        &mut self,
+        policy: ReadPolicy,
+    ) -> Result<ReadResult<LibraryDirectory>, Error> {
         *self.directory_generation = self.directory_generation.wrapping_add(1);
         *self.floor_generation = self.floor_generation.wrapping_add(1);
         *self.section_generation = self.section_generation.wrapping_add(1);
         let generation = *self.directory_generation;
         let dto = self
             .runtime
-            .load_library_area_tree_result()
+            .load_library_area_tree_result_with_policy(to_runtime_read_policy(policy))
             .await
-            .map_err(|_| library_failure(self.runtime))?;
+            .map_err(|_| {
+                if matches!(policy, ReadPolicy::CacheOnly) {
+                    Error::new(Service::Library, ErrorCode::CacheMiss)
+                } else {
+                    library_failure(self.runtime)
+                }
+            })?;
         let metadata = cached_read_metadata(
             Service::Library,
             &dto.generated_at,
@@ -3685,6 +3756,16 @@ fn campus_card_error_code(diagnostic: &str) -> ErrorCode {
     }
 }
 
+fn to_runtime_read_policy(policy: ReadPolicy) -> crate::api::runtime::RuntimeReadPolicy {
+    match policy {
+        ReadPolicy::CacheOnly => crate::api::runtime::RuntimeReadPolicy::CacheOnly,
+        ReadPolicy::PreferFreshCache => crate::api::runtime::RuntimeReadPolicy::PreferFreshCache,
+        ReadPolicy::Refresh | ReadPolicy::RefreshOrCached => {
+            crate::api::runtime::RuntimeReadPolicy::Refresh
+        }
+    }
+}
+
 fn cached_read_metadata(
     service: Service,
     generated_at: &str,
@@ -3901,11 +3982,24 @@ impl RegistrarClient<'_> {
     /// The Runtime may return its validated cache when a live refresh is not
     /// available; source and freshness remain explicit in the result metadata.
     pub async fn semester_schedule(&mut self) -> Result<ReadResult<SemesterSchedule>, Error> {
+        self.semester_schedule_with_policy(ReadPolicy::PreferFreshCache).await
+    }
+
+    pub async fn semester_schedule_with_policy(
+        &mut self,
+        policy: ReadPolicy,
+    ) -> Result<ReadResult<SemesterSchedule>, Error> {
         let dto = self
             .runtime
-            .load_semester_schedule()
+            .load_semester_schedule_with_policy(to_runtime_read_policy(policy))
             .await
-            .map_err(|_| registrar_failure(self.runtime))?;
+            .map_err(|_| {
+                if matches!(policy, ReadPolicy::CacheOnly) {
+                    Error::new(Service::Registrar, ErrorCode::CacheMiss)
+                } else {
+                    registrar_failure(self.runtime)
+                }
+            })?;
         let metadata = registrar_metadata(
             &dto.generated_at,
             &dto.source,
@@ -3920,7 +4014,14 @@ impl RegistrarClient<'_> {
     /// Chinese transcript). The Runtime owns cache selection and fallback; this
     /// facade reports their provenance.
     pub async fn grades(&mut self) -> Result<ReadResult<GradeReport>, Error> {
-        self.grades_by_source(GradeSource::ChineseTranscript).await
+        self.grades_by_source_with_policy(GradeSource::ChineseTranscript, ReadPolicy::PreferFreshCache).await
+    }
+
+    pub async fn grades_with_policy(
+        &mut self,
+        policy: ReadPolicy,
+    ) -> Result<ReadResult<GradeReport>, Error> {
+        self.grades_by_source_with_policy(GradeSource::ChineseTranscript, policy).await
     }
 
     /// Reads the stage-specific course-grade report from a chosen official
@@ -3930,11 +4031,25 @@ impl RegistrarClient<'_> {
         &mut self,
         source: GradeSource,
     ) -> Result<ReadResult<GradeReport>, Error> {
+        self.grades_by_source_with_policy(source, ReadPolicy::PreferFreshCache).await
+    }
+
+    pub async fn grades_by_source_with_policy(
+        &mut self,
+        source: GradeSource,
+        policy: ReadPolicy,
+    ) -> Result<ReadResult<GradeReport>, Error> {
         let dto = self
             .runtime
-            .load_grades_with_source(source.into())
+            .load_grades_with_source_and_policy(source.into(), to_runtime_read_policy(policy))
             .await
-            .map_err(|_| registrar_failure(self.runtime))?;
+            .map_err(|_| {
+                if matches!(policy, ReadPolicy::CacheOnly) {
+                    Error::new(Service::Registrar, ErrorCode::CacheMiss)
+                } else {
+                    registrar_failure(self.runtime)
+                }
+            })?;
         let metadata = registrar_optional_metadata(
             dto.generated_at.as_deref(),
             dto.source.as_deref(),
@@ -3949,13 +4064,26 @@ impl RegistrarClient<'_> {
     /// its verified undergraduate page or graduate semester calendar and does
     /// not accept caller-supplied date filters.
     pub async fn exams(&mut self) -> Result<ReadResult<ExamReport>, Error> {
+        self.exams_with_policy(ReadPolicy::PreferFreshCache).await
+    }
+
+    pub async fn exams_with_policy(
+        &mut self,
+        policy: ReadPolicy,
+    ) -> Result<ReadResult<ExamReport>, Error> {
         // The legacy Runtime signature only permits empty dates. Keeping that
         // constraint here prevents arbitrary/unverified ranges reaching it.
         let dto = self
             .runtime
-            .load_exams(String::new(), String::new())
+            .load_exams_with_policy(String::new(), String::new(), to_runtime_read_policy(policy))
             .await
-            .map_err(|_| registrar_failure(self.runtime))?;
+            .map_err(|_| {
+                if matches!(policy, ReadPolicy::CacheOnly) {
+                    Error::new(Service::Registrar, ErrorCode::CacheMiss)
+                } else {
+                    registrar_failure(self.runtime)
+                }
+            })?;
         let metadata = registrar_optional_metadata(
             dto.generated_at.as_deref(),
             dto.source.as_deref(),
@@ -5051,11 +5179,24 @@ impl LearnClient<'_> {
     /// Reads the current course directory. The Runtime may use its validated
     /// account/semester cache or refresh it through the shared transport.
     pub async fn courses(&mut self) -> Result<ReadResult<CourseCatalog>, Error> {
+        self.courses_with_policy(ReadPolicy::PreferFreshCache).await
+    }
+
+    pub async fn courses_with_policy(
+        &mut self,
+        policy: ReadPolicy,
+    ) -> Result<ReadResult<CourseCatalog>, Error> {
         let dto = self
             .runtime
-            .load_learn_courses()
+            .load_learn_courses_with_policy(to_runtime_read_policy(policy))
             .await
-            .map_err(|_| learn_failure(self.runtime))?;
+            .map_err(|_| {
+                if matches!(policy, ReadPolicy::CacheOnly) {
+                    Error::new(Service::Learn, ErrorCode::CacheMiss)
+                } else {
+                    learn_failure(self.runtime)
+                }
+            })?;
         let metadata = course_metadata(&dto, self.cache_source)?;
         let generation = self.course_generation.wrapping_add(1);
         let mut seen = std::collections::HashSet::new();

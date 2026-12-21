@@ -5417,6 +5417,24 @@ pub struct CacheTtlConfigDto {
     pub announcements_secs: Option<u64>,
     pub live_balance_secs: Option<u64>,
     pub transactions_secs: Option<u64>,
+    pub overview_secs: Option<u64>,
+    pub news_secs: Option<u64>,
+    pub news_detail_secs: Option<u64>,
+    pub library_areas_secs: Option<u64>,
+    pub classroom_buildings_secs: Option<u64>,
+    pub electricity_remainder_secs: Option<u64>,
+    pub electricity_history_secs: Option<u64>,
+    pub campus_card_account_secs: Option<u64>,
+    pub campus_card_transactions_secs: Option<u64>,
+    pub hall_secs: Option<u64>,
+    pub career_secs: Option<u64>,
+    pub library_traffic_secs: Option<u64>,
+    pub discover_lib_secs: Option<u64>,
+    pub cloud_secs: Option<u64>,
+    pub yuketang_secs: Option<u64>,
+    pub mail_secs: Option<u64>,
+    pub sports_secs: Option<u64>,
+    pub stale_retention_secs: Option<u64>,
 }
 
 impl From<CacheTtlConfig> for CacheTtlConfigDto {
@@ -5429,6 +5447,24 @@ impl From<CacheTtlConfig> for CacheTtlConfigDto {
             announcements_secs: value.announcements_secs,
             live_balance_secs: value.live_balance_secs,
             transactions_secs: value.transactions_secs,
+            overview_secs: value.overview_secs,
+            news_secs: value.news_secs,
+            news_detail_secs: value.news_detail_secs,
+            library_areas_secs: value.library_areas_secs,
+            classroom_buildings_secs: value.classroom_buildings_secs,
+            electricity_remainder_secs: value.electricity_remainder_secs,
+            electricity_history_secs: value.electricity_history_secs,
+            campus_card_account_secs: value.campus_card_account_secs,
+            campus_card_transactions_secs: value.campus_card_transactions_secs,
+            hall_secs: value.hall_secs,
+            career_secs: value.career_secs,
+            library_traffic_secs: value.library_traffic_secs,
+            discover_lib_secs: value.discover_lib_secs,
+            cloud_secs: value.cloud_secs,
+            yuketang_secs: value.yuketang_secs,
+            mail_secs: value.mail_secs,
+            sports_secs: value.sports_secs,
+            stale_retention_secs: value.stale_retention_secs,
         }
     }
 }
@@ -5443,6 +5479,24 @@ impl From<CacheTtlConfigDto> for CacheTtlConfig {
             announcements_secs: value.announcements_secs,
             live_balance_secs: value.live_balance_secs,
             transactions_secs: value.transactions_secs,
+            overview_secs: value.overview_secs,
+            news_secs: value.news_secs,
+            news_detail_secs: value.news_detail_secs,
+            library_areas_secs: value.library_areas_secs,
+            classroom_buildings_secs: value.classroom_buildings_secs,
+            electricity_remainder_secs: value.electricity_remainder_secs,
+            electricity_history_secs: value.electricity_history_secs,
+            campus_card_account_secs: value.campus_card_account_secs,
+            campus_card_transactions_secs: value.campus_card_transactions_secs,
+            hall_secs: value.hall_secs,
+            career_secs: value.career_secs,
+            library_traffic_secs: value.library_traffic_secs,
+            discover_lib_secs: value.discover_lib_secs,
+            cloud_secs: value.cloud_secs,
+            yuketang_secs: value.yuketang_secs,
+            mail_secs: value.mail_secs,
+            sports_secs: value.sports_secs,
+            stale_retention_secs: value.stale_retention_secs,
         }
     }
 }
@@ -10705,6 +10759,277 @@ impl ClientHandle {
         serialize_sdk_json("registrar", &workspace)
     }
 
+    /// Loads the editable semester schedule workspace under an explicit read policy
+    /// (`CacheOnly`, `PreferFreshCache`, or `Refresh`) as JSON.
+    pub async fn schedule_workspace_with_policy_json(
+        &mut self,
+        policy: ReadPolicyDto,
+    ) -> Result<String, SdkErrorDto> {
+        let rt_policy = match policy {
+            ReadPolicyDto::CacheOnly => crate::api::runtime::RuntimeReadPolicy::CacheOnly,
+            ReadPolicyDto::PreferFreshCache => {
+                crate::api::runtime::RuntimeReadPolicy::PreferFreshCache
+            }
+            ReadPolicyDto::Refresh | ReadPolicyDto::RefreshOrCached => {
+                crate::api::runtime::RuntimeReadPolicy::Refresh
+            }
+        };
+        let workspace = self
+            .inner
+            .runtime_mut()
+            .load_schedule_workspace_with_policy(rt_policy)
+            .await
+            .map_err(|msg| {
+                if matches!(policy, ReadPolicyDto::CacheOnly) {
+                    SdkErrorDto {
+                        service: "registrar".to_owned(),
+                        code: "cache_miss".to_owned(),
+                        retry_after_ms: None,
+                        diagnostic_id: uuid::Uuid::new_v4().to_string(),
+                    }
+                } else {
+                    runtime_string_error("registrar", &msg)
+                }
+            })?;
+        serialize_sdk_json("registrar", &workspace)
+    }
+
+    pub async fn registrar_semester_schedule_with_policy(
+        &mut self,
+        policy: ReadPolicyDto,
+    ) -> Result<SemesterScheduleResultDto, SdkErrorDto> {
+        let result = self
+            .inner
+            .registrar()
+            .semester_schedule_with_policy(policy.into())
+            .await?;
+        Ok(semester_schedule_result(result))
+    }
+
+    pub async fn registrar_grades_with_policy(
+        &mut self,
+        policy: ReadPolicyDto,
+    ) -> Result<GradeReportResultDto, SdkErrorDto> {
+        let result = self
+            .inner
+            .registrar()
+            .grades_with_policy(policy.into())
+            .await?;
+        Ok(grade_report_result(result))
+    }
+
+    pub async fn registrar_grades_by_source_with_policy(
+        &mut self,
+        source: GradeSourceDto,
+        policy: ReadPolicyDto,
+    ) -> Result<GradeReportResultDto, SdkErrorDto> {
+        let result = self
+            .inner
+            .registrar()
+            .grades_by_source_with_policy(source.into(), policy.into())
+            .await?;
+        Ok(grade_report_result(result))
+    }
+
+    pub async fn registrar_exams_with_policy(
+        &mut self,
+        policy: ReadPolicyDto,
+    ) -> Result<ExamReportResultDto, SdkErrorDto> {
+        let result = self
+            .inner
+            .registrar()
+            .exams_with_policy(policy.into())
+            .await?;
+        Ok(exam_report_result(result))
+    }
+
+    pub async fn learn_courses_with_policy(
+        &mut self,
+        policy: ReadPolicyDto,
+    ) -> Result<LearnCourseCatalogResultDto, SdkErrorDto> {
+        let result = self.inner.learn().courses_with_policy(policy.into()).await?;
+        self.learn_homework_references.clear();
+        self.learn_course_file_references.clear();
+        Ok(learn_course_catalog_result(
+            result,
+            &mut self.learn_course_references,
+        ))
+    }
+
+    pub async fn campus_card_account_with_policy(
+        &mut self,
+        policy: ReadPolicyDto,
+    ) -> Result<CampusCardAccountResultDto, SdkErrorDto> {
+        let result = self
+            .inner
+            .campus_card()
+            .account_with_policy(policy.into())
+            .await?;
+        Ok(campus_card_account_result(result))
+    }
+
+    pub async fn electricity_remainder_with_policy(
+        &mut self,
+        policy: ReadPolicyDto,
+    ) -> Result<ElectricityRemainderResultDto, SdkErrorDto> {
+        let result = self
+            .inner
+            .electricity()
+            .remainder_with_policy(policy.into())
+            .await?;
+        Ok(electricity_remainder_result(result))
+    }
+
+    pub async fn classroom_buildings_with_policy(
+        &mut self,
+        policy: ReadPolicyDto,
+    ) -> Result<ClassroomBuildingsResultDto, SdkErrorDto> {
+        let result = self
+            .inner
+            .classrooms()
+            .buildings_with_policy(policy.into())
+            .await?;
+        Ok(classroom_buildings_result(
+            result,
+            &mut self.classroom_building_references,
+        ))
+    }
+
+    pub async fn library_directory_with_policy(
+        &mut self,
+        policy: ReadPolicyDto,
+    ) -> Result<LibraryDirectoryResultDto, SdkErrorDto> {
+        let result = self
+            .inner
+            .library()
+            .directory_with_policy(policy.into())
+            .await?;
+        self.library_references.clear();
+        self.clear_library_descendants();
+        Ok(library_directory_result(
+            result,
+            &mut self.library_references,
+        ))
+    }
+
+    pub async fn hall_schedule_with_policy_json(
+        &mut self,
+        page: u32,
+        policy: ReadPolicyDto,
+    ) -> Result<String, SdkErrorDto> {
+        let result = self
+            .inner
+            .hall()
+            .schedule_with_policy(page, policy.into())
+            .await?;
+        serialize_read_result_json("hall", result)
+    }
+
+    pub async fn career_day_events_with_policy_json(
+        &mut self,
+        date: String,
+        policy: ReadPolicyDto,
+    ) -> Result<String, SdkErrorDto> {
+        let result = self
+            .inner
+            .career()
+            .day_events_with_policy(&date, policy.into())
+            .await?;
+        serialize_read_result_json("career", result)
+    }
+
+    pub async fn library_traffic_snapshot_with_policy_json(
+        &mut self,
+        policy: ReadPolicyDto,
+    ) -> Result<String, SdkErrorDto> {
+        let result = self
+            .inner
+            .library_traffic()
+            .snapshot_with_policy(policy.into())
+            .await?;
+        serialize_read_result_json("library_traffic", result)
+    }
+
+    pub async fn discover_lib_search_with_policy_json(
+        &mut self,
+        keyword: String,
+        scope: String,
+        sort: String,
+        q_include: String,
+        offset: u32,
+        page_size: u32,
+        policy: ReadPolicyDto,
+    ) -> Result<String, SdkErrorDto> {
+        let options = crate::sdk::discover_lib::DiscoverSearchOptions {
+            scope,
+            sort,
+            q_include,
+            offset,
+            page_size,
+        };
+        let result = self
+            .inner
+            .discover_lib()
+            .search_with_policy(&keyword, &options, policy.into())
+            .await?;
+        serialize_read_result_json("discover_lib", result)
+    }
+
+    pub async fn discover_lib_alma_holdings_with_policy_json(
+        &mut self,
+        mms_id_or_url: String,
+        policy: ReadPolicyDto,
+    ) -> Result<String, SdkErrorDto> {
+        let result = self
+            .inner
+            .discover_lib()
+            .alma_holdings_with_policy(&mms_id_or_url, policy.into())
+            .await?;
+        serialize_read_result_json("discover_lib", result)
+    }
+
+    pub async fn discover_lib_loans_with_policy_json(
+        &mut self,
+        offset: u32,
+        bulk: u32,
+        policy: ReadPolicyDto,
+    ) -> Result<String, SdkErrorDto> {
+        let result = self
+            .inner
+            .discover_lib()
+            .loans_with_policy(offset, bulk, policy.into())
+            .await?;
+        serialize_read_result_json("discover_lib", result)
+    }
+
+    pub async fn cloud_server_info_with_policy_json(
+        &mut self,
+        auth_mode: Option<String>,
+        auth_token: Option<String>,
+        policy: ReadPolicyDto,
+    ) -> Result<String, SdkErrorDto> {
+        let auth = parse_cloud_auth(auth_mode.as_deref(), auth_token.as_deref())?;
+        let result = self
+            .inner
+            .cloud()
+            .with_auth(auth)
+            .server_info_with_policy(policy.into())
+            .await?;
+        serialize_read_result_json("cloud", result)
+    }
+
+    pub async fn campus_bus_live_or_fallback_with_policy_json(
+        &mut self,
+        policy: ReadPolicyDto,
+    ) -> Result<String, SdkErrorDto> {
+        let result = self
+            .inner
+            .campus_bus()
+            .live_or_fallback_with_policy(policy.into())
+            .await?;
+        serialize_read_result_json("campus_bus", result)
+    }
+
     /// Creates or edits a local schedule event from a `ScheduleEditDto` JSON
     /// payload and returns the updated `ScheduleWorkspaceDto` as JSON.
     pub fn schedule_save_event_json(&mut self, edit_json: String) -> Result<String, SdkErrorDto> {
@@ -10765,6 +11090,24 @@ impl ClientHandle {
     /// seconds, and returns the normalized configuration.
     pub fn set_cache_ttl_config(&mut self, config: CacheTtlConfigDto) -> CacheTtlConfigDto {
         self.inner.set_cache_ttl_config(config.into()).into()
+    }
+
+    /// Returns local cache disk & memory statistics as JSON
+    /// (`{"file_count": N, "total_bytes": B, "memory_entries": M}`).
+    pub fn cache_stats_json(&self) -> Result<String, SdkErrorDto> {
+        let (file_count, total_bytes, memory_entries) = self.inner.local_cache_stats();
+        let payload = serde_json::json!({
+            "file_count": file_count,
+            "total_bytes": total_bytes,
+            "memory_entries": memory_entries,
+        });
+        serialize_sdk_json("overview", &payload)
+    }
+
+    /// Clears all local data caches while preserving auth/session state and preferences.
+    /// Returns the number of removed cache files.
+    pub fn clear_local_cache(&mut self) -> u64 {
+        self.inner.clear_all_local_caches()
     }
 
     /// Sets the active academic semester (e.g. `"auto"` or `"2025-2026-2"`)
@@ -11223,12 +11566,46 @@ fn runtime_string_error(service: &str, message: &str) -> SdkErrorDto {
     } else {
         "service_unavailable"
     };
+    let diagnostic_id = uuid::Uuid::new_v4().to_string();
+    tracing::warn!(
+        target: "thukit::sdk",
+        event = "runtime_string_error",
+        service,
+        code,
+        diagnostic_id = %diagnostic_id,
+        reason = %crate::telemetry::diagnostic_reason(message),
+    );
     SdkErrorDto {
         service: service.to_owned(),
         code: code.to_owned(),
         retry_after_ms: None,
-        diagnostic_id: uuid::Uuid::new_v4().to_string(),
+        diagnostic_id,
     }
+}
+
+fn serialize_read_result_json<T: serde::Serialize>(
+    service: &'static str,
+    result: crate::core::read::ReadResult<T>,
+) -> Result<String, SdkErrorDto> {
+    let (data, meta) = result.into_parts();
+    let source = match meta.source() {
+        crate::core::read::ReadSource::Live => "live",
+        crate::core::read::ReadSource::MemoryCache => "memory_cache",
+        crate::core::read::ReadSource::ClientCache => "client_cache",
+        crate::core::read::ReadSource::PersistentCache => "persistent_cache",
+    };
+    let freshness = match meta.freshness() {
+        crate::core::read::CacheFreshness::Fresh => "fresh",
+        crate::core::read::CacheFreshness::Stale => "stale",
+        crate::core::read::CacheFreshness::NotApplicable => "not_applicable",
+    };
+    let envelope = serde_json::json!({
+        "data": data,
+        "source": source,
+        "freshness": freshness,
+        "observed_at": meta.observed_at().to_rfc3339(),
+    });
+    serialize_sdk_json(service, &envelope)
 }
 
 fn serialize_sdk_json<T: serde::Serialize>(
@@ -11703,4 +12080,100 @@ pub fn set_rust_log_level(
     });
     crate::telemetry::set_app_log_level(level.into(), overrides);
     Ok(())
+}
+
+#[cfg(test)]
+mod runtime_string_error_tests {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+    use tracing::field::{Field, Visit};
+    use tracing_subscriber::layer::SubscriberExt;
+
+    #[derive(Default)]
+    struct FieldCollector {
+        fields: Vec<(String, String)>,
+    }
+
+    impl Visit for FieldCollector {
+        fn record_debug(&mut self, field: &Field, value: &dyn fmt::Debug) {
+            self.fields
+                .push((field.name().to_owned(), format!("{value:?}")));
+        }
+
+        fn record_str(&mut self, field: &Field, value: &str) {
+            self.fields.push((field.name().to_owned(), value.to_owned()));
+        }
+    }
+
+    struct CaptureLayer {
+        events: Arc<Mutex<Vec<(String, Vec<(String, String)>)>>>,
+    }
+
+    impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for CaptureLayer {
+        fn on_event(
+            &self,
+            event: &tracing::Event<'_>,
+            _ctx: tracing_subscriber::layer::Context<'_, S>,
+        ) {
+            let mut collector = FieldCollector::default();
+            event.record(&mut collector);
+            self.events
+                .lock()
+                .unwrap()
+                .push((event.metadata().target().to_owned(), collector.fields));
+        }
+    }
+
+    #[test]
+    fn runtime_string_error_emits_redacted_warn_with_matching_diagnostic_id() {
+        let captured = Arc::new(Mutex::new(Vec::new()));
+        let subscriber = tracing_subscriber::registry().with(CaptureLayer {
+            events: Arc::clone(&captured),
+        });
+        let raw_message = "请求失败 https://id.tsinghua.edu.cn/auth?ticket=ST-SECRET-999 Cookie: JSESSIONID=TOPSECRET user=alice_secret";
+        let dto = tracing::subscriber::with_default(subscriber, || {
+            runtime_string_error("registrar", raw_message)
+        });
+
+        assert_eq!(dto.service, "registrar");
+        assert_eq!(dto.code, "service_unavailable");
+        assert!(!dto.diagnostic_id.is_empty());
+
+        let events = captured.lock().unwrap();
+        let (target, fields) = events
+            .iter()
+            .find(|(target, fields)| {
+                target == "thukit::sdk"
+                    && fields
+                        .iter()
+                        .any(|(k, v)| k == "event" && v == "runtime_string_error")
+            })
+            .expect("expected thukit::sdk runtime_string_error warn event");
+        assert_eq!(target, "thukit::sdk");
+
+        let field_map: HashMap<&str, &str> = fields
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.as_str()))
+            .collect();
+        assert_eq!(field_map.get("service").copied(), Some("registrar"));
+        assert_eq!(field_map.get("code").copied(), Some("service_unavailable"));
+        assert_eq!(
+            field_map.get("diagnostic_id").copied(),
+            Some(dto.diagnostic_id.as_str())
+        );
+        let reason = field_map
+            .get("reason")
+            .copied()
+            .expect("reason field must be present");
+        assert!(!reason.is_empty());
+        let joined = fields
+            .iter()
+            .map(|(_, v)| v.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(!joined.contains("ST-SECRET-999"));
+        assert!(!joined.contains("TOPSECRET"));
+        assert!(!joined.contains("alice_secret"));
+        assert!(!joined.contains("https://id.tsinghua.edu.cn"));
+    }
 }

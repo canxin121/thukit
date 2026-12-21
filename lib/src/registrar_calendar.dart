@@ -226,28 +226,54 @@ class RegistrarClient {
   final native.ClientHandle _handle;
 
   /// Reads the complete schedule selected by the current Registrar session.
-  Future<ReadResult<SemesterSchedule>> semesterSchedule() => _sdkCall(
+  Future<ReadResult<SemesterSchedule>> semesterSchedule({
+    ReadPolicy? policy,
+  }) =>
+      _sdkCall(
         () async => _semesterScheduleResult(
-          await _handle.registrarSemesterSchedule(),
+          policy == null
+              ? await _handle.registrarSemesterSchedule()
+              : await _handle.registrarSemesterScheduleWithPolicy(
+                  policy: _readPolicyDto(policy),
+                ),
         ),
       );
 
   /// Reads the complete grade report for the authenticated academic stage.
   ///
   /// When [source] is omitted, reads the default official Chinese transcript.
-  Future<ReadResult<GradeReport>> grades({GradeSource? source}) => _sdkCall(
+  Future<ReadResult<GradeReport>> grades({
+    GradeSource? source,
+    ReadPolicy? policy,
+  }) =>
+      _sdkCall(
         () async => _gradeReportResult(
-          source == null
-              ? await _handle.registrarGrades()
-              : await _handle.registrarGradesBySource(
-                  source: _gradeSourceDto(source),
-                ),
+          policy == null
+              ? (source == null
+                  ? await _handle.registrarGrades()
+                  : await _handle.registrarGradesBySource(
+                      source: _gradeSourceDto(source),
+                    ))
+              : (source == null
+                  ? await _handle.registrarGradesWithPolicy(
+                      policy: _readPolicyDto(policy),
+                    )
+                  : await _handle.registrarGradesBySourceWithPolicy(
+                      source: _gradeSourceDto(source),
+                      policy: _readPolicyDto(policy),
+                    )),
         ),
       );
 
   /// Reads the complete examination report for the authenticated stage.
-  Future<ReadResult<ExamReport>> exams() => _sdkCall(
-        () async => _examReportResult(await _handle.registrarExams()),
+  Future<ReadResult<ExamReport>> exams({ReadPolicy? policy}) => _sdkCall(
+        () async => _examReportResult(
+          policy == null
+              ? await _handle.registrarExams()
+              : await _handle.registrarExamsWithPolicy(
+                  policy: _readPolicyDto(policy),
+                ),
+        ),
       );
 
   /// Reads examination details for one specific course code, sequence, and term.
@@ -268,8 +294,16 @@ class RegistrarClient {
 
   /// Loads the editable semester schedule workspace (schedule, courses,
   /// course links, removed events, and conflict IDs).
-  Future<Map<String, dynamic>> scheduleWorkspace() async {
-    final raw = await _sdkCall(() => _handle.scheduleWorkspaceJson());
+  Future<Map<String, dynamic>> scheduleWorkspace({
+    ReadPolicy? policy,
+  }) async {
+    final raw = await _sdkCall(
+      () => policy == null
+          ? _handle.scheduleWorkspaceJson()
+          : _handle.scheduleWorkspaceWithPolicyJson(
+              policy: _readPolicyDto(policy),
+            ),
+    );
     return jsonDecode(raw) as Map<String, dynamic>;
   }
 

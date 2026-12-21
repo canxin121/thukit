@@ -373,8 +373,15 @@ class LearnClient {
 
   /// Reads the authenticated course directory. A successful new directory
   /// replaces its course references and invalidates dependent selectors.
-  Future<ReadResult<LearnCourseCatalog>> courses() => _sdkCall(
-        () async => _learnCourseCatalogResult(await _handle.learnCourses()),
+  Future<ReadResult<LearnCourseCatalog>> courses({ReadPolicy? policy}) =>
+      _sdkCall(
+        () async => _learnCourseCatalogResult(
+          policy == null
+              ? await _handle.learnCourses()
+              : await _handle.learnCoursesWithPolicy(
+                  policy: _readPolicyDto(policy),
+                ),
+        ),
       );
 
   /// Reads announcements for a course from this Client's latest directory.

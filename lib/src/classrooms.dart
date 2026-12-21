@@ -84,9 +84,14 @@ class ClassroomsClient {
 
   /// Reads the current building directory. A successful refresh invalidates
   /// references returned by the previous directory.
-  Future<ReadResult<ClassroomBuildings>> buildings() => _sdkCall(
+  Future<ReadResult<ClassroomBuildings>> buildings({ReadPolicy? policy}) =>
+      _sdkCall(
         () async => _classroomBuildingsResult(
-          await _handle.classroomBuildings(),
+          policy == null
+              ? await _handle.classroomBuildings()
+              : await _handle.classroomBuildingsWithPolicy(
+                  policy: _readPolicyDto(policy),
+                ),
         ),
       );
 

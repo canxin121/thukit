@@ -246,8 +246,15 @@ class LibraryClient {
 
   /// Reads the root library directory. A successful refresh invalidates all
   /// floor, section, opening-window, seat, and socket references.
-  Future<ReadResult<LibraryDirectory>> directory() => _sdkCall(
-        () async => _libraryDirectoryResult(await _handle.libraryDirectory()),
+  Future<ReadResult<LibraryDirectory>> directory({ReadPolicy? policy}) =>
+      _sdkCall(
+        () async => _libraryDirectoryResult(
+          policy == null
+              ? await _handle.libraryDirectory()
+              : await _handle.libraryDirectoryWithPolicy(
+                  policy: _readPolicyDto(policy),
+                ),
+        ),
       );
 
   /// Reads floors for a location from this Client's latest directory.

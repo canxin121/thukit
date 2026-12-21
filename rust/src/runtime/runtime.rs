@@ -1298,6 +1298,7 @@ struct ConfirmedSportsSlot {
 /// this reservation can no longer be cancelled, and is deliberately distinct
 /// from a row that is missing.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ffi-bridge", frb(ignore))]
 pub struct LibraryReservationsDto {
     pub reservations: Vec<LibraryReservationDto>,
     pub generated_at: String,
@@ -1308,6 +1309,7 @@ pub struct LibraryReservationsDto {
 /// One reservation row.  The selector is a per-Runtime opaque handle and the
 /// service's own cancellation identifier is never part of this DTO.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ffi-bridge", frb(ignore))]
 pub struct LibraryReservationDto {
     pub selector: Option<String>,
     pub position: String,
@@ -1319,6 +1321,7 @@ pub struct LibraryReservationDto {
 /// live-only; this envelope is limited to the slowly changing building
 /// selectors and their server-provided default week numbers.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ffi-bridge", frb(ignore))]
 pub struct ClassroomBuildingsResultDto {
     pub buildings: Vec<ClassroomBuildingDto>,
     pub generated_at: String,
@@ -1330,6 +1333,7 @@ pub struct ClassroomBuildingsResultDto {
 /// Source-aware electricity payment history.  Current remainder is deliberately
 /// not part of this cacheable envelope.
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "ffi-bridge", frb(ignore))]
 pub struct ElectricityPaymentHistoryResultDto {
     pub records: Vec<ElectricityPaymentRecordDto>,
     pub empty: bool,
@@ -1344,6 +1348,7 @@ pub struct ElectricityPaymentHistoryResultDto {
 /// returned during an outage.  Keeping the provenance on the bridge prevents
 /// a cached balance from being rendered as a current one.
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "ffi-bridge", frb(ignore))]
 pub struct ElectricityRemainderResultDto {
     pub remainder: f64,
     pub update_time: String,
@@ -1357,6 +1362,7 @@ pub struct ElectricityRemainderResultDto {
 /// is carried by `no_result` rather than by an absent envelope, so a student
 /// with no record is distinguishable from an unreadable response.
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "ffi-bridge", frb(ignore))]
 pub struct PhysicalExamResultDto {
     pub report: PhysicalExamReport,
     pub generated_at: String,
@@ -1369,6 +1375,7 @@ pub struct PhysicalExamResultDto {
 /// the live service on every request; a read that fails after the adapter was
 /// already prepared still reports the failure rather than a stale report.
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "ffi-bridge", frb(ignore))]
 pub struct ProgramCompletionResultDto {
     pub report: ProgramCompletion,
     pub generated_at: String,
@@ -1823,6 +1830,7 @@ pub struct YuketangPresentationDetailDto {
 /// Result of loading presentation slides from Hetang Yuketang (read-only).
 /// User profile returned by Hetang Yuketang (`pro.yuketang.cn`, read-only).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ffi-bridge", frb(ignore))]
 pub struct YuketangUserInfoDto {
     pub user_id: u64,
     pub name: String,
@@ -2241,6 +2249,7 @@ pub struct SportsVenuePeriodAvailabilityResultDto {
 /// questionnaire window is open, so a retained copy would present a closed
 /// window as a list that still has work left in it.
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "ffi-bridge", frb(ignore))]
 pub struct AssessmentListResultDto {
     pub items: Vec<AssessmentListItemDto>,
     pub generated_at: String,
@@ -2252,6 +2261,7 @@ pub struct AssessmentListResultDto {
 /// One evaluation row.  The form route stays in Rust: the opaque reference is
 /// what a later stage resolves, so a caller never receives a service path.
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "ffi-bridge", frb(ignore))]
 pub struct AssessmentListItemDto {
     pub name: String,
     pub evaluated: bool,
@@ -2285,6 +2295,7 @@ pub struct AssessmentFormViewDto {
 
 /// One person of one questionnaire, with their questions in page order.
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "ffi-bridge", frb(ignore))]
 pub struct AssessmentPersonDto {
     pub name: String,
     /// `true` for a teaching assistant, `false` for a teacher.
@@ -2294,6 +2305,7 @@ pub struct AssessmentPersonDto {
 
 /// One question and the answer the service currently holds for it.
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "ffi-bridge", frb(ignore))]
 pub struct AssessmentQuestionDto {
     pub text: String,
     pub score: u32,
@@ -2307,6 +2319,7 @@ pub struct AssessmentQuestionDto {
 /// A `None` comment leaves the value the service already holds; an empty
 /// string clears it.
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "ffi-bridge", frb(ignore))]
 pub struct AssessmentQuestionAnswerDto {
     pub score: u32,
     pub comment: Option<String>,
@@ -2314,6 +2327,7 @@ pub struct AssessmentQuestionAnswerDto {
 
 /// One person's answers, in the order that person's questions were listed.
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "ffi-bridge", frb(ignore))]
 pub struct AssessmentPersonAnswersDto {
     pub questions: Vec<AssessmentQuestionAnswerDto>,
 }
@@ -2324,6 +2338,7 @@ pub struct AssessmentPersonAnswersDto {
 /// shape must match the form position by position: an answer set built against
 /// a different questionnaire is refused rather than partially applied.
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "ffi-bridge", frb(ignore))]
 pub struct AssessmentAnswersDto {
     /// The overall score.
     pub score: u32,
@@ -2340,6 +2355,7 @@ pub struct AssessmentAnswersDto {
 /// current one.  Each row carries an opaque document reference; the service's
 /// own record identifier never leaves Rust.
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "ffi-bridge", frb(ignore))]
 pub struct InvoiceListResultDto {
     pub records: Vec<InvoiceListItemDto>,
     /// The service's total record count across all pages.
@@ -2379,6 +2395,7 @@ pub struct InvoiceListItemDto {
 /// and bounded; an answer that was not that document is reported as a failure
 /// rather than returned here.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ffi-bridge", frb(ignore))]
 pub struct InvoiceDocumentResultDto {
     pub bytes: Vec<u8>,
     pub generated_at: String,
@@ -2430,6 +2447,7 @@ pub struct ReservesSearchItemsResultDto {
 /// the search matched nothing; a page that did not carry the service's result
 /// counter is reported as a failure instead.
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "ffi-bridge", frb(ignore))]
 pub struct ReservesSearchResultDto {
     pub books: Vec<ReservesBook>,
     /// The service's own match count across all pages.
@@ -2450,6 +2468,7 @@ pub struct ReservesSearchResultDto {
 /// own book identifier stays inside Rust, and every cover or chapter URL is
 /// already rewritten onto the service's own mapping origin.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ffi-bridge", frb(ignore))]
 pub struct ReservesDetailResultDto {
     pub book: ReservesBookDetail,
     pub generated_at: String,
@@ -2466,6 +2485,7 @@ pub struct ReservesDetailResultDto {
 /// list is the service's own answer that nothing is currently reservable; a
 /// response that did not carry the service's envelope is a failure instead.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ffi-bridge", frb(ignore))]
 pub struct LibraryRoomCatalogResultDto {
     pub kinds: Vec<LibraryRoomCatalogKindDto>,
     /// The number of reservable devices across every kind.
@@ -2486,6 +2506,7 @@ pub struct LibraryRoomCatalogKindDto {
 
 /// One reservable study room.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ffi-bridge", frb(ignore))]
 pub struct LibraryRoomDto {
     pub device_id: u64,
     pub name: String,
@@ -2497,6 +2518,7 @@ pub struct LibraryRoomDto {
 /// The record window is the caller's, bounded in Rust before any request, so a
 /// caller cannot use this read to walk the account's history without bound.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ffi-bridge", frb(ignore))]
 pub struct LibraryRoomRecordsResultDto {
     pub records: Vec<LibraryRoomRecordDto>,
     pub generated_at: String,
@@ -2511,6 +2533,7 @@ pub struct LibraryRoomRecordsResultDto {
 /// are deliberately absent: no cancellation is reachable through this SDK, and
 /// another person's account name has no business crossing this boundary.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ffi-bridge", frb(ignore))]
 pub struct LibraryRoomRecordDto {
     pub name: String,
     pub device_name: String,
@@ -2526,6 +2549,7 @@ pub struct LibraryRoomRecordDto {
 
 /// One participant of a reservation, by printed name only.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ffi-bridge", frb(ignore))]
 pub struct LibraryRoomMemberDto {
     pub name: String,
 }
@@ -2537,6 +2561,7 @@ pub struct LibraryRoomMemberDto {
 /// current one.  Amounts cross the boundary as exact integer cents, so no
 /// caller has to round a decimal to read a payroll figure.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ffi-bridge", frb(ignore))]
 pub struct BankPaymentLedgerResultDto {
     pub months: Vec<BankReceiptMonthDto>,
     /// The number of receipt rows across every month section.
@@ -2549,6 +2574,7 @@ pub struct BankPaymentLedgerResultDto {
 
 /// One month section of payroll receipts.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ffi-bridge", frb(ignore))]
 pub struct BankReceiptMonthDto {
     pub month: String,
     pub receipts: Vec<BankReceiptDto>,
@@ -2557,6 +2583,7 @@ pub struct BankReceiptMonthDto {
 /// One payroll receipt row.  It carries only the columns the service prints;
 /// no Cookie, route, or account value is included.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ffi-bridge", frb(ignore))]
 pub struct BankReceiptDto {
     pub department: String,
     pub project: String,
@@ -2573,6 +2600,7 @@ pub struct BankReceiptDto {
 
 /// Source-aware graduate-income page.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ffi-bridge", frb(ignore))]
 pub struct GraduateIncomeResultDto {
     pub records: Vec<GraduateIncomeRecordDto>,
     /// The service's total record count, when it reported one.
@@ -2587,6 +2615,7 @@ pub struct GraduateIncomeResultDto {
 /// live service on every request: a venue's availability changes minute by
 /// minute, so a retained copy would present a taken court as free.
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "ffi-bridge", frb(ignore))]
 pub struct SportsResourcesResultDto {
     pub resources: SportsResources,
     pub generated_at: String,
@@ -2597,6 +2626,7 @@ pub struct SportsResourcesResultDto {
 
 /// Source-aware sports-venue reservation list.
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "ffi-bridge", frb(ignore))]
 pub struct SportsRecordsResultDto {
     pub records: Vec<SportsReservationRecord>,
     pub generated_at: String,
@@ -2607,6 +2637,7 @@ pub struct SportsRecordsResultDto {
 
 /// One graduate-income row with exact integer cents.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ffi-bridge", frb(ignore))]
 pub struct GraduateIncomeRecordDto {
     pub id: String,
     pub year: String,
@@ -2626,6 +2657,7 @@ pub struct GraduateIncomeRecordDto {
 /// inside Rust. A cache result is never flattened into the legacy account
 /// shape because a stale balance must not be rendered as live.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ffi-bridge", frb(ignore))]
 pub struct CampusCardAccountResultDto {
     pub account: crate::campus_card_read::CampusCardAccountDto,
     pub generated_at: String,
@@ -2637,6 +2669,7 @@ pub struct CampusCardAccountResultDto {
 /// Source-aware campus-card transaction history for one explicit query
 /// context.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ffi-bridge", frb(ignore))]
 pub struct CampusCardTransactionsResultDto {
     pub start_date: String,
     pub end_date: String,
@@ -2652,6 +2685,7 @@ pub struct CampusCardTransactionsResultDto {
 /// session, course route, CSRF token, and response envelope remain owned by
 /// Rust; the UI receives only the normalized announcement fields.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ffi-bridge", frb(ignore))]
 pub struct LearnAnnouncementDto {
     pub course_id: String,
     pub announcement_id: String,
@@ -2818,6 +2852,7 @@ pub struct LearnDiscussionListDto {
 /// A course's three student homework buckets, with only temporary selectors.
 /// Upstream assignment IDs and action URLs never cross the bridge.
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "ffi-bridge", frb(ignore))]
 pub struct LearnHomeworkDto {
     pub selector: String,
     pub title: String,
@@ -2836,6 +2871,7 @@ pub struct LearnHomeworkDto {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "ffi-bridge", frb(ignore))]
 pub struct LearnHomeworkListDto {
     pub course_id: String,
     pub items: Vec<LearnHomeworkDto>,
@@ -2845,6 +2881,7 @@ pub struct LearnHomeworkListDto {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ffi-bridge", frb(ignore))]
 pub struct LearnHomeworkAttachmentDto {
     pub kind: String,
     pub name: String,
@@ -2852,6 +2889,7 @@ pub struct LearnHomeworkAttachmentDto {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "ffi-bridge", frb(ignore))]
 pub struct LearnHomeworkDetailDto {
     pub selector: String,
     pub description: Option<String>,
@@ -2873,6 +2911,7 @@ pub struct LearnHomeworkDetailDto {
 /// `course_id` is the identifier used by the announcement endpoint; it is
 /// never generated or guessed by Flutter.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ffi-bridge", frb(ignore))]
 pub struct LearnCourseDto {
     pub course_id: String,
     pub course_code: Option<String>,
@@ -2909,6 +2948,7 @@ pub struct LearnTermDto {
 
 /// A live, account-bound read of the current and following term dates.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ffi-bridge", frb(ignore))]
 pub struct LearnTermCalendarDto {
     pub current: LearnTermDto,
     pub upcoming: Vec<LearnTermDto>,
@@ -3017,6 +3057,7 @@ pub struct TunetNetworkStatusDto {
 /// the Rust adapter; callers select a validated item by its list index when
 /// requesting weekly state.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ffi-bridge", frb(ignore))]
 pub struct ClassroomBuildingDto {
     pub name: String,
     pub week_number: u32,
@@ -3037,12 +3078,14 @@ pub struct ClassroomStateResultDto {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "ffi-bridge", frb(ignore))]
 pub struct ElectricityRemainderDto {
     pub remainder: f64,
     pub update_time: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "ffi-bridge", frb(ignore))]
 pub struct ElectricityPaymentRecordDto {
     pub source_columns: Vec<String>,
     pub sequence: Option<u64>,
@@ -3052,6 +3095,7 @@ pub struct ElectricityPaymentRecordDto {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "ffi-bridge", frb(ignore))]
 pub struct ElectricityPaymentHistoryDto {
     pub records: Vec<ElectricityPaymentRecordDto>,
     pub empty: bool,
@@ -3691,29 +3735,89 @@ pub const MAX_CACHE_TTL_SECS: u64 = 365 * 24 * 60 * 60;
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct CacheTtlConfig {
     /// Semester schedule TTL in seconds (default: 7 days).
+    #[serde(default)]
     pub schedule_secs: Option<u64>,
     /// Registrar grades TTL in seconds (default: 3 days).
+    #[serde(default)]
     pub grades_secs: Option<u64>,
     /// Registrar exams TTL in seconds (default: 3 days).
+    #[serde(default)]
     pub exams_secs: Option<u64>,
-    /// Learn courses and static campus structure (library areas/segments,
-    /// classroom buildings, news details) TTL in seconds (default: 7 days).
+    /// Learn courses and static campus structure fallback TTL in seconds (default: 7 days).
+    #[serde(default)]
     pub courses_secs: Option<u64>,
-    /// Learn announcements and INFO news list TTL in seconds (default: 2 hours).
+    /// Learn announcements and INFO news fallback TTL in seconds (default: 2 hours).
+    #[serde(default)]
     pub announcements_secs: Option<u64>,
-    /// Live balance and daily overview (campus overview, electricity remainder,
-    /// campus card account) TTL in seconds (default: 1 hour).
+    /// Live balance and daily overview fallback TTL in seconds (default: 1 hour).
+    #[serde(default)]
     pub live_balance_secs: Option<u64>,
-    /// Campus card transactions and electricity payment history TTL in seconds
-    /// (default: 2 hours for campus card transactions, 24 hours for electricity history).
+    /// Campus card transactions and electricity history fallback TTL in seconds.
+    #[serde(default)]
     pub transactions_secs: Option<u64>,
+    /// Granular daily overview TTL in seconds (falls back to `live_balance_secs`).
+    #[serde(default)]
+    pub overview_secs: Option<u64>,
+    /// Granular INFO news list TTL in seconds (falls back to `announcements_secs`).
+    #[serde(default)]
+    pub news_secs: Option<u64>,
+    /// Granular INFO news detail TTL in seconds (falls back to `courses_secs`).
+    #[serde(default)]
+    pub news_detail_secs: Option<u64>,
+    /// Granular library areas & segments directory TTL in seconds (falls back to `courses_secs`).
+    #[serde(default)]
+    pub library_areas_secs: Option<u64>,
+    /// Granular classroom buildings directory TTL in seconds (falls back to `courses_secs`).
+    #[serde(default)]
+    pub classroom_buildings_secs: Option<u64>,
+    /// Granular electricity remainder TTL in seconds (falls back to `live_balance_secs`).
+    #[serde(default)]
+    pub electricity_remainder_secs: Option<u64>,
+    /// Granular electricity payment history TTL in seconds (falls back to `transactions_secs`).
+    #[serde(default)]
+    pub electricity_history_secs: Option<u64>,
+    /// Granular campus card account/balance TTL in seconds (falls back to `live_balance_secs`).
+    #[serde(default)]
+    pub campus_card_account_secs: Option<u64>,
+    /// Granular campus card transactions TTL in seconds (falls back to `transactions_secs`).
+    #[serde(default)]
+    pub campus_card_transactions_secs: Option<u64>,
+    /// Granular Hall events & calendar TTL in seconds (default: 30 minutes).
+    #[serde(default)]
+    pub hall_secs: Option<u64>,
+    /// Granular Career jobs & talks TTL in seconds (default: 30 minutes).
+    #[serde(default)]
+    pub career_secs: Option<u64>,
+    /// Granular Library seat traffic/occupancy TTL in seconds (default: 5 minutes).
+    #[serde(default)]
+    pub library_traffic_secs: Option<u64>,
+    /// Granular Discover library catalog & loans TTL in seconds (default: 30 minutes).
+    #[serde(default)]
+    pub discover_lib_secs: Option<u64>,
+    /// Granular Tsinghua Cloud TTL in seconds (default: 30 minutes).
+    #[serde(default)]
+    pub cloud_secs: Option<u64>,
+    /// Granular Yuketang courses TTL in seconds (default: 30 minutes).
+    #[serde(default)]
+    pub yuketang_secs: Option<u64>,
+    /// Granular Campus Mail TTL in seconds (default: 5 minutes).
+    #[serde(default)]
+    pub mail_secs: Option<u64>,
+    /// Granular Sports venue & records TTL in seconds (default: 10 minutes).
+    #[serde(default)]
+    pub sports_secs: Option<u64>,
+    /// Optional global offline stale retention window in seconds (clamped to `[3600, 365d]`).
+    #[serde(default)]
+    pub stale_retention_secs: Option<u64>,
 }
 
 impl CacheTtlConfig {
     /// Returns a normalized copy with every present field clamped to
-    /// `[MIN_CACHE_TTL_SECS, MAX_CACHE_TTL_SECS]`.
+    /// `[MIN_CACHE_TTL_SECS, MAX_CACHE_TTL_SECS]` (and `stale_retention_secs`
+    /// clamped to `[3600, MAX_CACHE_TTL_SECS]`).
     pub fn normalized(self) -> Self {
         let clamp = |value: u64| value.clamp(MIN_CACHE_TTL_SECS, MAX_CACHE_TTL_SECS);
+        let clamp_stale = |value: u64| value.clamp(3600, MAX_CACHE_TTL_SECS);
         Self {
             schedule_secs: self.schedule_secs.map(clamp),
             grades_secs: self.grades_secs.map(clamp),
@@ -3722,6 +3826,24 @@ impl CacheTtlConfig {
             announcements_secs: self.announcements_secs.map(clamp),
             live_balance_secs: self.live_balance_secs.map(clamp),
             transactions_secs: self.transactions_secs.map(clamp),
+            overview_secs: self.overview_secs.map(clamp),
+            news_secs: self.news_secs.map(clamp),
+            news_detail_secs: self.news_detail_secs.map(clamp),
+            library_areas_secs: self.library_areas_secs.map(clamp),
+            classroom_buildings_secs: self.classroom_buildings_secs.map(clamp),
+            electricity_remainder_secs: self.electricity_remainder_secs.map(clamp),
+            electricity_history_secs: self.electricity_history_secs.map(clamp),
+            campus_card_account_secs: self.campus_card_account_secs.map(clamp),
+            campus_card_transactions_secs: self.campus_card_transactions_secs.map(clamp),
+            hall_secs: self.hall_secs.map(clamp),
+            career_secs: self.career_secs.map(clamp),
+            library_traffic_secs: self.library_traffic_secs.map(clamp),
+            discover_lib_secs: self.discover_lib_secs.map(clamp),
+            cloud_secs: self.cloud_secs.map(clamp),
+            yuketang_secs: self.yuketang_secs.map(clamp),
+            mail_secs: self.mail_secs.map(clamp),
+            sports_secs: self.sports_secs.map(clamp),
+            stale_retention_secs: self.stale_retention_secs.map(clamp_stale),
         }
     }
 }
@@ -4633,7 +4755,16 @@ pub fn peek_overview_fast(date: String) -> Option<CampusOverviewFacadeDto> {
     if dto.source == "cache" && (dto.status == "ready" || dto.status == "stale") {
         Some(dto)
     } else {
-        None
+        synthesize_cross_day_overview_from_cache(
+            &cache_path,
+            &overview_cache,
+            &username,
+            stage,
+            requested_date,
+            &configured_overview_semester,
+            SystemTime::now(),
+            None,
+        )
     }
 }
 
@@ -4980,11 +5111,111 @@ impl CampusRuntime {
             .unwrap_or(CAMPUS_CARD_TRANSACTION_CACHE_MAX_AGE)
     }
 
+    pub(crate) fn overview_cache_max_age(&self) -> Duration {
+        self.cache_ttl_config
+            .overview_secs
+            .or(self.cache_ttl_config.live_balance_secs)
+            .map(Duration::from_secs)
+            .unwrap_or(CAMPUS_OVERVIEW_CACHE_MAX_AGE)
+    }
+
+    pub(crate) fn info_news_cache_max_age(&self) -> Duration {
+        self.cache_ttl_config
+            .news_secs
+            .or(self.cache_ttl_config.announcements_secs)
+            .map(Duration::from_secs)
+            .unwrap_or(INFO_NEWS_CACHE_MAX_AGE)
+    }
+
+    pub(crate) fn info_news_detail_cache_max_age(&self) -> Duration {
+        self.cache_ttl_config
+            .news_detail_secs
+            .or(self.cache_ttl_config.courses_secs)
+            .map(Duration::from_secs)
+            .unwrap_or(INFO_NEWS_DETAIL_CACHE_MAX_AGE)
+    }
+
+    pub(crate) fn library_areas_cache_max_age(&self) -> Duration {
+        self.cache_ttl_config
+            .library_areas_secs
+            .or(self.cache_ttl_config.courses_secs)
+            .map(Duration::from_secs)
+            .unwrap_or(LIBRARY_AREA_CACHE_MAX_AGE)
+    }
+
+    pub(crate) fn classroom_buildings_cache_max_age(&self) -> Duration {
+        self.cache_ttl_config
+            .classroom_buildings_secs
+            .or(self.cache_ttl_config.courses_secs)
+            .map(Duration::from_secs)
+            .unwrap_or(CLASSROOM_BUILDING_CACHE_MAX_AGE)
+    }
+
+    pub(crate) fn electricity_remainder_cache_max_age(&self) -> Duration {
+        self.cache_ttl_config
+            .electricity_remainder_secs
+            .or(self.cache_ttl_config.live_balance_secs)
+            .map(Duration::from_secs)
+            .unwrap_or(ELECTRICITY_REMAINDER_CACHE_MAX_AGE)
+    }
+
     pub(crate) fn electricity_history_cache_max_age(&self) -> Duration {
         self.cache_ttl_config
-            .transactions_secs
+            .electricity_history_secs
+            .or(self.cache_ttl_config.transactions_secs)
             .map(Duration::from_secs)
             .unwrap_or(ELECTRICITY_HISTORY_CACHE_MAX_AGE)
+    }
+
+    pub(crate) fn campus_card_account_cache_max_age(&self) -> Duration {
+        self.cache_ttl_config
+            .campus_card_account_secs
+            .or(self.cache_ttl_config.live_balance_secs)
+            .map(Duration::from_secs)
+            .unwrap_or(CAMPUS_CARD_ACCOUNT_CACHE_MAX_AGE)
+    }
+
+    pub(crate) fn campus_card_transactions_cache_max_age(&self) -> Duration {
+        self.cache_ttl_config
+            .campus_card_transactions_secs
+            .or(self.cache_ttl_config.transactions_secs)
+            .map(Duration::from_secs)
+            .unwrap_or(CAMPUS_CARD_TRANSACTION_CACHE_MAX_AGE)
+    }
+
+    pub(crate) fn stale_retention_override(&self) -> Option<Duration> {
+        self.cache_ttl_config
+            .stale_retention_secs
+            .map(Duration::from_secs)
+    }
+
+    /// Scans the runtime cache directory for data cache files (excluding auth/session
+    /// and user preference files) and returns `(file_count, total_bytes)`.
+    pub(crate) fn cache_disk_stats(&self) -> (usize, u64) {
+        let root = Path::new(&self.cache_path);
+        let dir = if root.is_dir() {
+            root
+        } else if let Some(parent) = root.parent() {
+            parent
+        } else {
+            return (0, 0);
+        };
+        scan_runtime_cache_dir(dir)
+    }
+
+    /// Removes data cache files in the runtime cache directory while preserving
+    /// authentication/session files and user preferences. Returns removed file count.
+    pub(crate) fn clear_data_caches(&mut self) -> u64 {
+        self.semester_schedule_snapshot = None;
+        let root = Path::new(&self.cache_path);
+        let dir = if root.is_dir() {
+            root
+        } else if let Some(parent) = root.parent() {
+            parent
+        } else {
+            return 0;
+        };
+        clear_runtime_cache_dir(dir)
     }
 
     fn new(semester: String, graduate: bool, cache_path: String) -> Result<Self, String> {
@@ -7268,16 +7499,29 @@ impl CampusRuntime {
         } else {
             self.semester_config.trim()
         };
+        let now = SystemTime::now();
         let cached = read_account_bound_overview_cache(
             &cache,
             &user.username,
             self.stage,
             date,
             semester,
-            SystemTime::now(),
-            self.live_balance_cache_max_age(),
+            now,
+            self.overview_cache_max_age(),
         );
-        Ok(matches!(cached.status.as_str(), "ready" | "stale").then_some(cached))
+        if matches!(cached.status.as_str(), "ready" | "stale") {
+            return Ok(Some(cached));
+        }
+        Ok(synthesize_cross_day_overview_from_cache(
+            &self.cache_path,
+            &cache,
+            &user.username,
+            self.stage,
+            date,
+            semester,
+            now,
+            self.stale_retention_override(),
+        ))
     }
 
     pub fn load_experience_preferences(
@@ -7651,7 +7895,7 @@ impl CampusRuntime {
                 date,
                 &configured_overview_semester,
                 SystemTime::now(),
-                self.live_balance_cache_max_age(),
+                self.overview_cache_max_age(),
             );
             let stale_cache = (cached.status == "stale"
                 || (force_refresh && cached.status == "ready"))
@@ -8283,7 +8527,10 @@ impl CampusRuntime {
         &mut self,
         policy: RuntimeReadPolicy,
     ) -> Result<super::schedule::ScheduleWorkspaceDto, String> {
-        schedule_editor::load_with_policy(self, policy).await
+        crate::telemetry::observe("registrar", "load_schedule_workspace", async {
+            schedule_editor::load_with_policy(self, policy).await
+        })
+        .await
     }
 
     pub fn save_schedule_event(
@@ -11226,7 +11473,7 @@ impl CampusRuntime {
                         ) =>
                 {
                     let payload = envelope.payload;
-                    let fresh = cache_is_fresh(&payload.generated_at, self.announcements_cache_max_age());
+                    let fresh = cache_is_fresh(&payload.generated_at, self.info_news_cache_max_age());
                     if policy == ReadPolicy::CacheOnly
                         || (fresh
                             && policy != ReadPolicy::RefreshOrCached
@@ -11557,7 +11804,7 @@ impl CampusRuntime {
                         ) =>
                 {
                     let payload = envelope.payload;
-                    let fresh = cache_is_fresh(&payload.generated_at, self.announcements_cache_max_age());
+                    let fresh = cache_is_fresh(&payload.generated_at, self.info_news_cache_max_age());
                     if policy == ReadPolicy::CacheOnly
                         || (fresh
                             && policy != ReadPolicy::RefreshOrCached
@@ -11884,7 +12131,7 @@ impl CampusRuntime {
                         ) =>
                     {
                         let payload = envelope.payload;
-                        let fresh = cache_is_fresh(&payload.generated_at, self.courses_cache_max_age());
+                        let fresh = cache_is_fresh(&payload.generated_at, self.info_news_detail_cache_max_age());
                         if fresh
                             && policy != ReadPolicy::RefreshOrCached
                             && policy != ReadPolicy::Refresh
@@ -11919,7 +12166,7 @@ impl CampusRuntime {
                 {
                     bound_link = Some(payload.bound_link.clone());
                     bound_link_is_recovered = true;
-                    let fresh = cache_is_fresh(&payload.generated_at, self.courses_cache_max_age());
+                    let fresh = cache_is_fresh(&payload.generated_at, self.info_news_detail_cache_max_age());
                     if policy == ReadPolicy::CacheOnly
                         || (fresh
                             && policy != ReadPolicy::RefreshOrCached
@@ -12266,7 +12513,7 @@ impl CampusRuntime {
                     ) && library_area_cache_is_usable(&envelope.payload.generated_at) =>
                 {
                     let payload = envelope.payload;
-                    let fresh = cache_is_fresh(&payload.generated_at, self.courses_cache_max_age());
+                    let fresh = cache_is_fresh(&payload.generated_at, self.library_areas_cache_max_age());
                     if policy == RuntimeReadPolicy::CacheOnly
                         || (fresh && policy != RuntimeReadPolicy::Refresh)
                     {
@@ -12727,7 +12974,7 @@ impl CampusRuntime {
                             || campus_date_at(payload.generated_at) == campus_date_at(Utc::now())
                     });
                     if covers_day {
-                        if cache_is_fresh(&payload.generated_at, self.courses_cache_max_age()) {
+                        if cache_is_fresh(&payload.generated_at, self.library_areas_cache_max_age()) {
                             self.last_error = None;
                             return Ok(map_library_segment_cache_payload(
                                 &payload, "cache", "ready", None,
@@ -13172,7 +13419,7 @@ impl CampusRuntime {
                     ) && classroom_building_cache_is_usable(&envelope.payload.generated_at) =>
                 {
                     let payload = envelope.payload;
-                    let fresh = cache_is_fresh(&payload.generated_at, self.courses_cache_max_age());
+                    let fresh = cache_is_fresh(&payload.generated_at, self.classroom_buildings_cache_max_age());
                     if policy == RuntimeReadPolicy::CacheOnly
                         || (fresh && policy != RuntimeReadPolicy::Refresh)
                     {
@@ -13510,7 +13757,7 @@ impl CampusRuntime {
                     ) =>
                 {
                     let payload = envelope.payload;
-                    let fresh = cache_is_fresh(&payload.generated_at, self.live_balance_cache_max_age());
+                    let fresh = cache_is_fresh(&payload.generated_at, self.electricity_remainder_cache_max_age());
                     if policy == RuntimeReadPolicy::CacheOnly
                         || (fresh && policy != RuntimeReadPolicy::Refresh)
                     {
@@ -14290,7 +14537,7 @@ impl CampusRuntime {
                     ) && campus_card_account_cache_is_usable(&envelope.payload.generated_at) =>
                 {
                     let payload = envelope.payload;
-                    let fresh = cache_is_fresh(&payload.generated_at, self.live_balance_cache_max_age());
+                    let fresh = cache_is_fresh(&payload.generated_at, self.campus_card_account_cache_max_age());
                     if policy == RuntimeReadPolicy::CacheOnly
                         || (fresh && policy != RuntimeReadPolicy::Refresh)
                     {
@@ -14644,7 +14891,7 @@ impl CampusRuntime {
                         ) =>
                     {
                         let payload = envelope.payload;
-                        let fresh = cache_is_fresh(&payload.generated_at, self.transactions_cache_max_age());
+                        let fresh = cache_is_fresh(&payload.generated_at, self.campus_card_transactions_cache_max_age());
                         if policy == RuntimeReadPolicy::CacheOnly
                             || (fresh && policy != RuntimeReadPolicy::Refresh)
                         {
@@ -24616,6 +24863,224 @@ fn campus_overview_cache_saved_at_is_usable(saved_at: &str, now: SystemTime) -> 
     age_millis <= max_stale_millis
 }
 
+fn synthesize_cross_day_overview_from_cache(
+    cache_path: &Path,
+    overview_cache: &JsonFileCache<CampusOverviewCachePayload>,
+    username: &str,
+    stage: AcademicStage,
+    requested_date: NaiveDate,
+    configured_semester: &str,
+    now: SystemTime,
+    stale_retention_override: Option<Duration>,
+) -> Option<CampusOverviewFacadeDto> {
+    let expected_scope = cache_account_scope(username);
+    let max_stale = stale_retention_override.unwrap_or(CAMPUS_OVERVIEW_CACHE_MAX_STALE_AGE);
+
+    let prior_overview = overview_cache.read().ok().flatten().and_then(|envelope| {
+        let p = envelope.payload;
+        if p.account_scope != expected_scope || p.stage != stage {
+            return None;
+        }
+        let Ok(saved_at_millis) = envelope.saved_at.parse::<u128>() else {
+            return None;
+        };
+        let Ok(now_millis) = now.duration_since(std::time::UNIX_EPOCH) else {
+            return None;
+        };
+        let age_millis = now_millis.as_millis().saturating_sub(saved_at_millis);
+        if age_millis > max_stale.as_millis() {
+            return None;
+        }
+        if !configured_semester.is_empty()
+            && configured_semester != AUTO_SEMESTER
+            && p.overview.semester.as_deref() != Some(configured_semester)
+        {
+            return None;
+        }
+        Some((p.overview, p.generated_at, envelope.saved_at))
+    });
+
+    let schedule_semester = if !configured_semester.is_empty() && configured_semester != AUTO_SEMESTER {
+        Some(configured_semester.to_owned())
+    } else if let Some((ref ov, _, _)) = prior_overview {
+        ov.semester.clone().or_else(|| find_registrar_cache_semester(cache_path, username, stage))
+    } else {
+        find_registrar_cache_semester(cache_path, username, stage)
+    };
+
+    let schedule_payload = schedule_semester.and_then(|sem| {
+        let path = academic_schedule_cache_path(cache_path, username, &sem, stage);
+        let cache = JsonFileCache::<SemesterScheduleCachePayload>::new(
+            path,
+            SEMESTER_SCHEDULE_CACHE_SCHEMA_VERSION,
+            SEMESTER_SCHEDULE_CACHE_SERVICE,
+        );
+        let env = cache.read().ok()??;
+        if env.payload.account_scope == expected_scope
+            && env.payload.stage == stage
+            && schedule_cache_is_usable(&env.payload.generated_at)
+        {
+            Some(env.payload)
+        } else {
+            None
+        }
+    });
+
+    if prior_overview.is_none() && schedule_payload.is_none() {
+        return None;
+    }
+
+    let beijing = chrono::FixedOffset::east_opt(8 * 3600)?;
+    let now_utc = DateTime::<Utc>::from(now);
+
+    let (today_schedule, next_schedule, schedule_semester_opt, schedule_generated_at) =
+        if let Some(ref sched) = schedule_payload {
+            let mut today_items: Vec<ScheduleItem> = sched
+                .events
+                .iter()
+                .filter(|item| item.starts_at.with_timezone(&beijing).date_naive() == requested_date)
+                .cloned()
+                .collect();
+            today_items.sort_by_key(|item| item.starts_at);
+
+            let next_item = today_items
+                .iter()
+                .find(|item| item.effective_end() >= now_utc)
+                .cloned()
+                .or_else(|| {
+                    sched
+                        .events
+                        .iter()
+                        .filter(|item| item.starts_at >= now_utc)
+                        .min_by_key(|item| item.starts_at)
+                        .cloned()
+                });
+            (
+                today_items,
+                next_item,
+                Some(sched.semester.clone()),
+                Some(sched.generated_at),
+            )
+        } else {
+            (Vec::new(), None, None, None)
+        };
+
+    let generated_at = match (&prior_overview, schedule_generated_at) {
+        (Some((_, ov_ts, _)), Some(sched_ts)) => (*ov_ts).min(sched_ts),
+        (Some((_, ov_ts, _)), None) => *ov_ts,
+        (None, Some(sched_ts)) => sched_ts,
+        (None, None) => return None,
+    };
+
+    let (semester, course_count, pending_todo_count, completed_todo_count, upcoming_todos) =
+        if let Some((ov, _, _)) = prior_overview {
+            (
+                schedule_semester_opt.or(ov.semester),
+                ov.course_count,
+                ov.pending_todo_count,
+                ov.completed_todo_count,
+                ov.upcoming_todos,
+            )
+        } else {
+            (schedule_semester_opt, 0, 0, 0, Vec::new())
+        };
+
+    let synthesized = CampusOverview {
+        date: requested_date,
+        generated_at,
+        semester,
+        course_count,
+        pending_todo_count,
+        completed_todo_count,
+        today_schedule,
+        upcoming_todos,
+        next_schedule,
+    };
+
+    let saved_at_millis = generated_at.timestamp_millis().max(0).to_string();
+    let dto = CampusOverviewFacade::from_cache(
+        requested_date,
+        Ok(Some(JsonCacheEnvelope {
+            schema_version: CAMPUS_OVERVIEW_CACHE_SCHEMA_VERSION,
+            service: CAMPUS_OVERVIEW_CACHE_SERVICE.to_owned(),
+            saved_at: saved_at_millis,
+            payload: synthesized,
+        })),
+        now,
+        Duration::ZERO,
+    );
+    matches!(dto.status.as_str(), "ready" | "stale").then_some(dto)
+}
+
+fn is_protected_runtime_file(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.contains("session")
+        || lower.contains("auth")
+        || lower.contains("credential")
+        || lower.contains("cookie")
+        || lower.contains("identity")
+        || lower.contains("preference")
+        || lower.contains("schedule-edits")
+        || lower.contains("custom-events")
+        || lower.contains("cache_ttl")
+}
+
+fn scan_runtime_cache_dir(dir: &Path) -> (usize, u64) {
+    let mut files = 0usize;
+    let mut bytes = 0u64;
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return (0, 0);
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            let dir_name = entry.file_name();
+            let dir_str = dir_name.to_string_lossy();
+            if dir_str.starts_with("sc_") {
+                continue;
+            }
+            let (sub_files, sub_bytes) = scan_runtime_cache_dir(&path);
+            files += sub_files;
+            bytes += sub_bytes;
+        } else if path.is_file() {
+            let name = entry.file_name();
+            let name_str = name.to_string_lossy();
+            if name_str.ends_with(".json") && !is_protected_runtime_file(&name_str) {
+                files += 1;
+                bytes += entry.metadata().map(|m| m.len()).unwrap_or(0);
+            }
+        }
+    }
+    (files, bytes)
+}
+
+fn clear_runtime_cache_dir(dir: &Path) -> u64 {
+    let mut removed = 0u64;
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            let dir_name = entry.file_name();
+            let dir_str = dir_name.to_string_lossy();
+            if dir_str.starts_with("sc_") {
+                continue;
+            }
+            removed += clear_runtime_cache_dir(&path);
+        } else if path.is_file() {
+            let name = entry.file_name();
+            let name_str = name.to_string_lossy();
+            if name_str.ends_with(".json") && !is_protected_runtime_file(&name_str) {
+                if std::fs::remove_file(&path).is_ok() {
+                    removed += 1;
+                }
+            }
+        }
+    }
+    removed
+}
+
 fn cache_context_text_is_safe(value: &str, allow_empty: bool) -> bool {
     let value = value.trim();
     (allow_empty || !value.is_empty())
@@ -34280,6 +34745,7 @@ Connection: close
             announcements_secs: Some(0),              // clamped to 60
             live_balance_secs: Some(120),
             transactions_secs: Some(900),
+            ..Default::default()
         });
 
         assert_eq!(applied.schedule_secs, Some(MIN_CACHE_TTL_SECS));

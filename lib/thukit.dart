@@ -195,32 +195,51 @@ class CacheTtlConfig {
     this.announcementsSecs,
     this.liveBalanceSecs,
     this.transactionsSecs,
+    this.overviewSecs,
+    this.newsSecs,
+    this.newsDetailSecs,
+    this.libraryAreasSecs,
+    this.classroomBuildingsSecs,
+    this.electricityRemainderSecs,
+    this.electricityHistorySecs,
+    this.campusCardAccountSecs,
+    this.campusCardTransactionsSecs,
+    this.hallSecs,
+    this.careerSecs,
+    this.libraryTrafficSecs,
+    this.discoverLibSecs,
+    this.cloudSecs,
+    this.yuketangSecs,
+    this.mailSecs,
+    this.sportsSecs,
+    this.staleRetentionSecs,
   });
 
-  /// Semester schedule TTL in seconds (default: 7 days).
   final int? scheduleSecs;
-
-  /// Registrar grades TTL in seconds (default: 3 days).
   final int? gradesSecs;
-
-  /// Registrar exams TTL in seconds (default: 3 days).
   final int? examsSecs;
-
-  /// Learn courses and static campus structure (library areas/segments,
-  /// classroom buildings, news details) TTL in seconds (default: 7 days).
   final int? coursesSecs;
-
-  /// Learn announcements and INFO news list TTL in seconds (default: 2 hours).
   final int? announcementsSecs;
-
-  /// Live balance and daily overview (campus overview, electricity remainder,
-  /// campus card account) TTL in seconds (default: 1 hour).
   final int? liveBalanceSecs;
-
-  /// Campus card transactions and electricity payment history TTL in seconds
-  /// (default: 2 hours for campus card transactions, 24 hours for electricity
-  /// history).
   final int? transactionsSecs;
+  final int? overviewSecs;
+  final int? newsSecs;
+  final int? newsDetailSecs;
+  final int? libraryAreasSecs;
+  final int? classroomBuildingsSecs;
+  final int? electricityRemainderSecs;
+  final int? electricityHistorySecs;
+  final int? campusCardAccountSecs;
+  final int? campusCardTransactionsSecs;
+  final int? hallSecs;
+  final int? careerSecs;
+  final int? libraryTrafficSecs;
+  final int? discoverLibSecs;
+  final int? cloudSecs;
+  final int? yuketangSecs;
+  final int? mailSecs;
+  final int? sportsSecs;
+  final int? staleRetentionSecs;
 
   static BigInt? _toBigInt(int? value) =>
       value == null ? null : (value < 0 ? BigInt.zero : BigInt.from(value));
@@ -233,6 +252,24 @@ class CacheTtlConfig {
         announcementsSecs: _toBigInt(announcementsSecs),
         liveBalanceSecs: _toBigInt(liveBalanceSecs),
         transactionsSecs: _toBigInt(transactionsSecs),
+        overviewSecs: _toBigInt(overviewSecs),
+        newsSecs: _toBigInt(newsSecs),
+        newsDetailSecs: _toBigInt(newsDetailSecs),
+        libraryAreasSecs: _toBigInt(libraryAreasSecs),
+        classroomBuildingsSecs: _toBigInt(classroomBuildingsSecs),
+        electricityRemainderSecs: _toBigInt(electricityRemainderSecs),
+        electricityHistorySecs: _toBigInt(electricityHistorySecs),
+        campusCardAccountSecs: _toBigInt(campusCardAccountSecs),
+        campusCardTransactionsSecs: _toBigInt(campusCardTransactionsSecs),
+        hallSecs: _toBigInt(hallSecs),
+        careerSecs: _toBigInt(careerSecs),
+        libraryTrafficSecs: _toBigInt(libraryTrafficSecs),
+        discoverLibSecs: _toBigInt(discoverLibSecs),
+        cloudSecs: _toBigInt(cloudSecs),
+        yuketangSecs: _toBigInt(yuketangSecs),
+        mailSecs: _toBigInt(mailSecs),
+        sportsSecs: _toBigInt(sportsSecs),
+        staleRetentionSecs: _toBigInt(staleRetentionSecs),
       );
 
   factory CacheTtlConfig._fromNative(native.CacheTtlConfigDto dto) =>
@@ -244,6 +281,24 @@ class CacheTtlConfig {
         announcementsSecs: dto.announcementsSecs?.toInt(),
         liveBalanceSecs: dto.liveBalanceSecs?.toInt(),
         transactionsSecs: dto.transactionsSecs?.toInt(),
+        overviewSecs: dto.overviewSecs?.toInt(),
+        newsSecs: dto.newsSecs?.toInt(),
+        newsDetailSecs: dto.newsDetailSecs?.toInt(),
+        libraryAreasSecs: dto.libraryAreasSecs?.toInt(),
+        classroomBuildingsSecs: dto.classroomBuildingsSecs?.toInt(),
+        electricityRemainderSecs: dto.electricityRemainderSecs?.toInt(),
+        electricityHistorySecs: dto.electricityHistorySecs?.toInt(),
+        campusCardAccountSecs: dto.campusCardAccountSecs?.toInt(),
+        campusCardTransactionsSecs: dto.campusCardTransactionsSecs?.toInt(),
+        hallSecs: dto.hallSecs?.toInt(),
+        careerSecs: dto.careerSecs?.toInt(),
+        libraryTrafficSecs: dto.libraryTrafficSecs?.toInt(),
+        discoverLibSecs: dto.discoverLibSecs?.toInt(),
+        cloudSecs: dto.cloudSecs?.toInt(),
+        yuketangSecs: dto.yuketangSecs?.toInt(),
+        mailSecs: dto.mailSecs?.toInt(),
+        sportsSecs: dto.sportsSecs?.toInt(),
+        staleRetentionSecs: dto.staleRetentionSecs?.toInt(),
       );
 
   @override
@@ -257,10 +312,28 @@ class CacheTtlConfig {
           coursesSecs == other.coursesSecs &&
           announcementsSecs == other.announcementsSecs &&
           liveBalanceSecs == other.liveBalanceSecs &&
-          transactionsSecs == other.transactionsSecs;
+          transactionsSecs == other.transactionsSecs &&
+          overviewSecs == other.overviewSecs &&
+          newsSecs == other.newsSecs &&
+          newsDetailSecs == other.newsDetailSecs &&
+          libraryAreasSecs == other.libraryAreasSecs &&
+          classroomBuildingsSecs == other.classroomBuildingsSecs &&
+          electricityRemainderSecs == other.electricityRemainderSecs &&
+          electricityHistorySecs == other.electricityHistorySecs &&
+          campusCardAccountSecs == other.campusCardAccountSecs &&
+          campusCardTransactionsSecs == other.campusCardTransactionsSecs &&
+          hallSecs == other.hallSecs &&
+          careerSecs == other.careerSecs &&
+          libraryTrafficSecs == other.libraryTrafficSecs &&
+          discoverLibSecs == other.discoverLibSecs &&
+          cloudSecs == other.cloudSecs &&
+          yuketangSecs == other.yuketangSecs &&
+          mailSecs == other.mailSecs &&
+          sportsSecs == other.sportsSecs &&
+          staleRetentionSecs == other.staleRetentionSecs;
 
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll([
         scheduleSecs,
         gradesSecs,
         examsSecs,
@@ -268,7 +341,25 @@ class CacheTtlConfig {
         announcementsSecs,
         liveBalanceSecs,
         transactionsSecs,
-      );
+        overviewSecs,
+        newsSecs,
+        newsDetailSecs,
+        libraryAreasSecs,
+        classroomBuildingsSecs,
+        electricityRemainderSecs,
+        electricityHistorySecs,
+        campusCardAccountSecs,
+        campusCardTransactionsSecs,
+        hallSecs,
+        careerSecs,
+        libraryTrafficSecs,
+        discoverLibSecs,
+        cloudSecs,
+        yuketangSecs,
+        mailSecs,
+        sportsSecs,
+        staleRetentionSecs,
+      ]);
 
   @override
   String toString() => 'CacheTtlConfig('
@@ -278,7 +369,9 @@ class CacheTtlConfig {
       'coursesSecs: $coursesSecs, '
       'announcementsSecs: $announcementsSecs, '
       'liveBalanceSecs: $liveBalanceSecs, '
-      'transactionsSecs: $transactionsSecs)';
+      'transactionsSecs: $transactionsSecs, '
+      'overviewSecs: $overviewSecs, '
+      'staleRetentionSecs: $staleRetentionSecs)';
 }
 
 /// Persistence choices for non-secret service read caches.
@@ -519,6 +612,18 @@ class ThuKitClient {
           await _handle.setCacheTtlConfig(config: config._toNative()),
         ),
       );
+
+  /// Returns local cache statistics (`file_count`, `total_bytes`, `memory_entries`).
+  Future<Map<String, dynamic>> getCacheStats() async {
+    final raw = await _sdkCall(() => _handle.cacheStatsJson());
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  /// Clears all local data caches while preserving auth/session state and preferences.
+  Future<int> clearLocalCache() async {
+    final removed = await _sdkCall(() => _handle.clearLocalCache());
+    return removed.toInt();
+  }
 
   /// Sets the active academic semester (e.g. `"auto"` or `"2025-2026-2"`)
   /// on this client's runtime and returns the normalized semester value.

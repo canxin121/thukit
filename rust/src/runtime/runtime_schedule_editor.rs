@@ -519,6 +519,7 @@ pub(super) async fn load_with_policy(
     let expected_semester = runtime.semester.clone();
     let stage = runtime.stage;
     let dates = (runtime.semester_first_day, runtime.semester_last_day);
+    let snapshot = runtime.semester_schedule_snapshot.clone();
     let error = match runtime.load_learn_courses_with_policy(policy).await {
         Ok(list)
             if list.semester == expected_semester && list.stage == academic_stage_name(stage) =>
@@ -529,12 +530,15 @@ pub(super) async fn load_with_policy(
         Err(_) if policy == RuntimeReadPolicy::CacheOnly => None,
         Err(error) => Some(public_error(error)),
     };
-    // The calendar owns this workspace's term; a different Learn term must
-    // never make the following personal edits write into another semester.
+    // The calendar owns this workspace's term; a different Learn term or Learn
+    // session invalidation must never clear the schedule snapshot or make the
+    // following personal edits write into another semester.
     runtime.semester = expected_semester;
     runtime.stage = stage;
     runtime.semester_first_day = dates.0;
     runtime.semester_last_day = dates.1;
+    runtime.semester_schedule_snapshot = snapshot;
+    runtime.sync_fast_cache_context();
     workspace(runtime, error)
 }
 
@@ -816,4 +820,226 @@ pub(super) fn overlay_overview(
             .map(|r| display_event(r, &state, &known_courses));
     }
     Ok(facade)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::{ScheduleItem, ScheduleKind};
+    use chrono::TimeZone;
+
+    fn sample_schedule_event() -> ScheduleItem {
+        let tz = chrono::FixedOffset::east_opt(8 * 3600).unwrap();
+        ScheduleItem {
+            id: Uuid::new_v4(),
+            title: "高等数值分析".to_owned(),
+            kind: ScheduleKind::Course,
+            starts_at: tz.with_ymd_and_hms(2026, 9, 14, 8, 0, 0).unwrap().into(),
+            ends_at: Some(tz.with_ymd_and_hms(2026, 9, 14, 9, 35, 0).unwrap().into()),
+            all_day: false,
+            location: Some("六教 6A101".to_owned()),
+            course_id: Some(Uuid::new_v4()),
+            description: Some("张老师".to_owned()),
+        }
+    }
+
+    #[tokio::test]
+    async fn load_schedule_workspace_survives_learn_failure_and_preserves_snapshot() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("thukit_sched_ws_test_{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&temp_dir).expect("create temp dir");
+        let cache_path = temp_dir.join("cache.json");
+
+        let mut runtime = CampusRuntime::new_with_stage_mode(
+            AUTO_SEMESTER.to_owned(),
+            true, // graduate
+            cache_path.to_string_lossy().into_owned(),
+            false,
+            false,
+            None,
+            Some(temp_dir.clone()),
+            None,
+        )
+        .expect("construct runtime");
+
+        runtime.resume_account_metadata = Some(
+            serde_json::from_value(serde_json::json!({
+                "schema": 1,
+                "username": "grad_tester",
+                "academic_stage": "graduate",
+                "last_successful_login": Utc::now().to_rfc3339(),
+            }))
+            .expect("resume metadata"),
+        );
+
+        let first_day = NaiveDate::from_ymd_opt(2026, 9, 14).unwrap();
+        let last_day = NaiveDate::from_ymd_opt(2027, 1, 17).unwrap();
+        let snapshot = SemesterScheduleSnapshot {
+            payload: SemesterScheduleCachePayload {
+                account_scope: cache_account_scope("grad_tester"),
+                semester: "2026-2027-1".to_owned(),
+                stage: AcademicStage::Graduate,
+                first_day,
+                last_day,
+                generated_at: Utc::now(),
+                events: vec![sample_schedule_event()],
+            },
+            source: "live",
+            status: "ready",
+            error: None,
+        };
+        // Memory-only snapshot (no disk cache file written) so if Learn clears
+        // `runtime.semester_schedule_snapshot` without restoration, `raw_report`
+        // would fail with "请先加载当前学期课表".
+        runtime.semester_schedule_snapshot = Some(snapshot);
+
+        // Write a Learn semester cache for a DIFFERENT semester so if Learn
+        // reads it or invalidates its session, it mutates semester/snapshot.
+        let learn_sem_cache = JsonFileCache::<LearnSemesterCachePayload>::new(
+            learn_semester_cache_path_for_account_stage(
+                &runtime.cache_path,
+                "grad_tester",
+                AcademicStage::Graduate,
+            ),
+            LEARN_CACHE_SCHEMA_VERSION,
+            LEARN_SEMESTER_CACHE_SERVICE,
+        );
+        let _ = learn_sem_cache.write(&LearnSemesterCachePayload {
+            account_scope: cache_account_scope("grad_tester"),
+            semester: "2025-2026-2".to_owned(),
+            stage: AcademicStage::Graduate,
+            first_day: NaiveDate::from_ymd_opt(2026, 2, 23).unwrap(),
+            last_day: NaiveDate::from_ymd_opt(2026, 6, 28).unwrap(),
+            available_semesters: vec!["2025-2026-2".to_owned()],
+            generated_at: Utc::now(),
+        });
+
+        let workspace = runtime
+            .load_schedule_workspace_with_policy(RuntimeReadPolicy::PreferFreshCache)
+            .await
+            .expect("workspace load must succeed even when Learn fails or clears snapshot");
+
+        assert_eq!(workspace.schedule.semester, "2026-2027-1");
+        assert_eq!(workspace.schedule.stage, "graduate");
+        assert_eq!(workspace.schedule.first_day, "2026-09-14");
+        assert_eq!(workspace.schedule.last_day, "2027-01-17");
+        assert_eq!(workspace.schedule.events.len(), 1);
+        assert_eq!(workspace.schedule.events[0].title, "高等数值分析");
+        assert!(
+            workspace.course_error.is_some(),
+            "Learn failure should surface in course_error without failing workspace"
+        );
+        assert!(
+            runtime.semester_schedule_snapshot.is_some(),
+            "semester_schedule_snapshot must remain restored on runtime"
+        );
+        assert_eq!(runtime.semester, "2026-2027-1");
+        assert_eq!(runtime.semester_first_day, Some(first_day));
+        assert_eq!(runtime.semester_last_day, Some(last_day));
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn schedule_workspace_dto_json_matches_dart_contract() {
+        let dto = ScheduleWorkspaceDto {
+            schedule: CampusSemesterScheduleDto {
+                semester: "2026-2027-1".to_owned(),
+                stage: "graduate".to_owned(),
+                first_day: "2026-09-14".to_owned(),
+                last_day: "2027-01-17".to_owned(),
+                week_count: 18,
+                current_week: 15,
+                generated_at: "2026-12-21T08:00:00Z".to_owned(),
+                source: "live".to_owned(),
+                status: "ready".to_owned(),
+                error: None,
+                events: vec![CampusScheduleDto::from(sample_schedule_event())],
+            },
+            courses: vec![LearnCourseDto {
+                course_id: "c-1".to_owned(),
+                course_code: Some("60240013".to_owned()),
+                title: "高等数值分析".to_owned(),
+                instructor: Some("张老师".to_owned()),
+                semester: Some("2026-2027-1".to_owned()),
+            }],
+            links: vec![ScheduleCourseLinkDto {
+                event_id: "course-grad-1".to_owned(),
+                course_id: Some("c-1".to_owned()),
+                method: "auto_code".to_owned(),
+                candidate_ids: vec!["c-1".to_owned()],
+                locally_edited: false,
+                series_count: 16,
+            }],
+            removed_events: vec![],
+            conflict_ids: vec![],
+            course_error: Some("网络学堂暂不可用".to_owned()),
+        };
+
+        let value = serde_json::to_value(&dto).expect("serialize ScheduleWorkspaceDto");
+        let obj = value.as_object().expect("top-level JSON object");
+        for key in [
+            "schedule",
+            "courses",
+            "links",
+            "removed_events",
+            "conflict_ids",
+            "course_error",
+        ] {
+            assert!(obj.contains_key(key), "missing top-level key {key}");
+        }
+
+        let sched = obj["schedule"].as_object().expect("schedule object");
+        for key in [
+            "semester",
+            "stage",
+            "first_day",
+            "last_day",
+            "week_count",
+            "current_week",
+            "generated_at",
+            "source",
+            "status",
+            "error",
+            "events",
+        ] {
+            assert!(sched.contains_key(key), "missing schedule key {key}");
+        }
+        assert_eq!(sched["week_count"].as_u64(), Some(18));
+        assert_eq!(sched["current_week"].as_u64(), Some(15));
+
+        let ev = sched["events"][0].as_object().expect("event object");
+        for key in [
+            "id",
+            "title",
+            "kind",
+            "starts_at",
+            "ends_at",
+            "all_day",
+            "location",
+            "course_id",
+            "description",
+        ] {
+            assert!(ev.contains_key(key), "missing event key {key}");
+        }
+
+        let course = obj["courses"][0].as_object().expect("course object");
+        for key in ["course_id", "course_code", "title", "instructor", "semester"] {
+            assert!(course.contains_key(key), "missing course key {key}");
+        }
+
+        let link = obj["links"][0].as_object().expect("link object");
+        for key in [
+            "event_id",
+            "course_id",
+            "method",
+            "candidate_ids",
+            "locally_edited",
+            "series_count",
+        ] {
+            assert!(link.contains_key(key), "missing link key {key}");
+        }
+        assert_eq!(link["locally_edited"].as_bool(), Some(false));
+        assert_eq!(link["series_count"].as_u64(), Some(16));
+    }
 }
