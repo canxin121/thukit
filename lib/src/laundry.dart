@@ -173,31 +173,41 @@ class LaundryClient {
 
   /// Reads one vendor's building groups.
   ///
-  /// A provider this client does not read is refused before any request is
-  /// built.
-  Future<List<LaundryBuildingGroup>> buildings({required String provider}) =>
-      _sdkCall(
-        () async => (await _handle.laundryBuildings(provider: provider))
+  /// Defaults to [ReadPolicy.preferFreshCache] so building directories load
+  /// instantaneously from the Rust L1/L2 cache; pass [ReadPolicy.refresh] to
+  /// force a live vendor fetch.
+  Future<List<LaundryBuildingGroup>> buildings({
+    required String provider,
+    ReadPolicy policy = ReadPolicy.preferFreshCache,
+  }) => _sdkCall(
+    () async =>
+        (await _handle.laundryBuildingsWithPolicy(
+              provider: provider,
+              policy: _readPolicyDto(policy),
+            ))
             .map(_laundryGroup)
             .toList(growable: false),
-      );
+  );
 
   /// Reads one building's rooms and machines.
   ///
   /// [buildingId] must come from a previous [buildings] call for the same
-  /// [provider].
+  /// [provider]. Defaults to [ReadPolicy.refresh] for live machine status;
+  /// pass [ReadPolicy.cacheOnly] or [ReadPolicy.preferFreshCache] for instant
+  /// cached reads.
   Future<LaundryRoomsReport> rooms({
     required String provider,
     required String buildingId,
-  }) =>
-      _sdkCall(
-        () async => _laundryRooms(
-          await _handle.laundryRooms(
-            provider: provider,
-            buildingId: buildingId,
-          ),
-        ),
-      );
+    ReadPolicy policy = ReadPolicy.refresh,
+  }) => _sdkCall(
+    () async => _laundryRooms(
+      await _handle.laundryRoomsWithPolicy(
+        provider: provider,
+        buildingId: buildingId,
+        policy: _readPolicyDto(policy),
+      ),
+    ),
+  );
 }
 
 LaundryBuildingGroup _laundryGroup(native.LaundryBuildingGroupDto value) =>

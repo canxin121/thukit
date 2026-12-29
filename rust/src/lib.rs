@@ -14,6 +14,7 @@ mod frb_generated;
 
 pub mod auth;
 pub mod core;
+#[cfg_attr(feature = "ffi-bridge", flutter_rust_bridge::frb(ignore))]
 pub mod runtime;
 pub mod sdk;
 pub mod sdk_api;

@@ -315,10 +315,10 @@ impl WasherAdapterConfig {
     }
 
     fn transport(&self) -> Result<CampusHttpTransport, WasherError> {
-        // A dedicated, Cookie-free transport: this boundary must never carry a
-        // campus session to a third-party host.  Requests still pass through
-        // the shared process-wide request gate.
-        CampusHttpTransport::with_timeout(&self.user_agent, self.timeout)
+        // A dedicated, Cookie-free third-party transport: this boundary must
+        // never carry a campus session to a third-party host and must never
+        // block on or contend with the Tsinghua campus RequestGate.
+        CampusHttpTransport::third_party_with_timeout(&self.user_agent, self.timeout)
             .map_err(WasherError::Transport)
     }
 }

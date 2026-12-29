@@ -45,8 +45,7 @@ use crate::sdk::{
     invoice::{InvoiceDocument, InvoicePage, InvoiceRef},
     laundry::{
         LAUNDRY_PROVIDERS, LaundryBuilding, LaundryBuildingGroup, LaundryError, LaundryMachine,
-        LaundryRoom, LaundryRoomsReport, read_laundry_buildings as sdk_read_laundry_buildings,
-        read_laundry_rooms as sdk_read_laundry_rooms,
+        LaundryRoom, LaundryRoomsReport,
     },
     learn::{
         CourseAnnouncements, CourseCatalog, CourseDiscussions, CourseFileCategories, CourseFileRef,
@@ -5550,10 +5549,11 @@ impl From<CacheTtlConfigDto> for CacheTtlConfig {
     }
 }
 
-/// One Flutter-owned handle over the public SDK's single Rust Client.
-#[cfg_attr(feature = "ffi-bridge", flutter_rust_bridge::frb(opaque))]
-pub struct ClientHandle {
-    inner: SdkClient,
+/// Reference maps owned by [`ClientHandle`], protected by a short-lived
+/// `std::sync::RwLock` that is never held across `.await` points.
+#[cfg_attr(feature = "ffi-bridge", flutter_rust_bridge::frb(ignore))]
+#[derive(Default)]
+struct ClientHandleRefs {
     service_hall_phase_references: HashMap<String, WorkflowTaskRef>,
     service_hall_phase_reference_ids: HashMap<WorkflowTaskRef, String>,
     self_service_device_references: HashMap<String, DeviceRef>,
@@ -5574,17 +5574,23 @@ pub struct ClientHandle {
     library_availability_references: HashMap<String, LibraryAvailability>,
     library_seat_reference_ids: HashMap<SeatRef, String>,
     library_reservation_references: HashMap<String, LibraryReservationRef>,
-    /// The venue-slot handles of the latest slot read, and the account they were
-    /// minted for.
-    ///
-    /// A handle is consumed by the one order it names and is dropped by any
-    /// newer read, so it can never dispatch two orders or be used by another
-    /// account's read.
     sports_slot_references: HashMap<String, SportsSlotRef>,
-    /// The venue-reservation handles of the latest reservation read.  Same
-    /// lifetime rule as [`Self::sports_slot_references`].
     sports_reservation_references: HashMap<String, SportsReservationRef>,
     classroom_building_references: HashMap<String, BuildingRef>,
+}
+
+/// One Flutter-owned handle over the public SDK's single Rust Client.
+///
+/// All methods take `&self` so Flutter Rust Bridge acquires only a shared read
+/// lock on the opaque handle rather than serializing unrelated calls behind a
+/// global exclusive write lock. Independent third-party/public operations (such
+/// as laundry, water, and direct cache reads) bypass the authenticated runtime
+/// mutex completely.
+#[cfg_attr(feature = "ffi-bridge", flutter_rust_bridge::frb(opaque))]
+pub struct ClientHandle {
+    inner: std::sync::Arc<tokio::sync::Mutex<SdkClient>>,
+    service_cache: crate::service_cache::ServiceCache,
+    refs: std::sync::Arc<std::sync::RwLock<ClientHandleRefs>>,
 }
 
 impl ClientHandle {
@@ -5678,62 +5684,56 @@ impl ClientHandle {
             builder = builder.device_identity_seed(seed);
         }
         let inner = builder.build()?;
+        let service_cache = inner.service_cache().clone();
         Ok(Self {
-            inner,
-            service_hall_phase_references: HashMap::new(),
-            service_hall_phase_reference_ids: HashMap::new(),
-            self_service_device_references: HashMap::new(),
-            news_source_references: HashMap::new(),
-            news_channel_references: HashMap::new(),
-            news_article_references: HashMap::new(),
-            news_subscription_references: HashMap::new(),
-            learn_course_references: HashMap::new(),
-            learn_homework_references: HashMap::new(),
-            learn_course_file_references: HashMap::new(),
-            library_references: HashMap::new(),
-            invoice_references: HashMap::new(),
-            reserves_references: HashMap::new(),
-            assessment_references: HashMap::new(),
-            library_floor_references: HashMap::new(),
-            library_section_references: HashMap::new(),
-            library_window_references: HashMap::new(),
-            library_availability_references: HashMap::new(),
-            library_seat_reference_ids: HashMap::new(),
-            library_reservation_references: HashMap::new(),
-            sports_slot_references: HashMap::new(),
-            sports_reservation_references: HashMap::new(),
-            classroom_building_references: HashMap::new(),
+            inner: std::sync::Arc::new(tokio::sync::Mutex::new(inner)),
+            service_cache,
+            refs: std::sync::Arc::new(std::sync::RwLock::new(ClientHandleRefs::default())),
         })
     }
 
     /// Returns the two independent Auth slots owned by this Client.
-    pub fn auth_status(&mut self) -> AuthStatusDto {
+
+    fn lock_inner_sync(&self) -> tokio::sync::MutexGuard<'_, SdkClient> {
+        if let Ok(guard) = self.inner.try_lock() {
+            return guard;
+        }
+        if tokio::runtime::Handle::try_current().is_ok() {
+            tokio::task::block_in_place(|| self.inner.blocking_lock())
+        } else {
+            self.inner.blocking_lock()
+        }
+    }
+    pub fn auth_status(&self) -> AuthStatusDto {
+        let mut inner = self.lock_inner_sync();
         map_auth_status(
-            self.inner.auth().status(),
-            self.inner.runtime().status().trusted_device_status,
+            inner.auth().status(),
+            inner.runtime().status().trusted_device_status,
         )
     }
 
     /// Reads a validated, account-bound campus day. CacheOnly performs no
     /// network request and a missing cache yields an explicit CacheMiss.
     pub async fn overview_day(
-        &mut self,
+        &self,
         date: String,
         policy: ReadPolicyDto,
     ) -> Result<DailyOverviewResultDto, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let parsed = chrono::NaiveDate::parse_from_str(&date, "%Y-%m-%d")
             .map_err(|_| invalid_input("overview"))?;
         if parsed.to_string() != date {
             return Err(invalid_input("overview"));
         }
-        let result = self.inner.overview().day(parsed, policy.into()).await?;
+        let result = inner.overview().day(parsed, policy.into()).await?;
         Ok(daily_overview_result(result))
     }
 
     /// Loads account-scoped dashboard and location preferences. This is a
     /// local read and never contacts a campus service.
     pub fn load_experience_preferences(&self) -> Result<ExperiencePreferencesDto, SdkErrorDto> {
-        self.inner
+        let mut inner = self.lock_inner_sync();
+        inner
             .load_experience_preferences()
             .map(Into::into)
             .map_err(Into::into)
@@ -5746,7 +5746,8 @@ impl ClientHandle {
         &self,
         preferences: ExperiencePreferencesDto,
     ) -> Result<ExperiencePreferencesDto, SdkErrorDto> {
-        self.inner
+        let mut inner = self.lock_inner_sync();
+        inner
             .save_experience_preferences(preferences.into())
             .map(Into::into)
             .map_err(Into::into)
@@ -5754,86 +5755,89 @@ impl ClientHandle {
 
     /// Reads the current Identity second-factor interaction without starting
     /// or replaying a login operation.
-    pub fn identity_interaction(&mut self) -> Result<Option<IdentityLoginResultDto>, SdkErrorDto> {
-        let interaction = self.inner.auth().identity().interaction()?;
-        Ok(interaction.map(|outcome| map_identity_outcome(&mut self.inner, outcome)))
+    pub fn identity_interaction(&self) -> Result<Option<IdentityLoginResultDto>, SdkErrorDto> {
+        let mut inner = self.lock_inner_sync();
+        let interaction = inner.auth().identity().interaction()?;
+        Ok(interaction.map(|outcome| map_identity_outcome(&mut inner, outcome)))
     }
 
     /// Revalidates an explicitly restored Identity session. A fresh Client
     /// returns its current signed-out state without network I/O.
     pub async fn identity_revalidate_restored_session(
-        &mut self,
+        &self,
     ) -> Result<AuthStatusDto, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let was_restored =
-            self.inner.auth().status().identity().state() == AccountAuthState::RestoredUnverified;
+            inner.auth().status().identity().state() == AccountAuthState::RestoredUnverified;
         if was_restored {
             self.invalidate_auth_bound_references();
         }
-        let status = self
-            .inner
+        let status = inner
             .auth()
             .identity()
             .revalidate_restored_session()
             .await?;
         Ok(map_auth_status(
             status,
-            self.inner.runtime().status().trusted_device_status,
+            inner.runtime().status().trusted_device_status,
         ))
     }
 
     /// Reads online service-hall pending tasks through this Client's shared
     /// Runtime and with an explicit cache policy.
     pub async fn service_hall_pending(
-        &mut self,
+        &self,
         policy: ServiceHallReadPolicyDto,
     ) -> Result<ServiceHallPendingResultDto, SdkErrorDto> {
-        let result = self.inner.service_hall().pending(policy.into()).await?;
+        let mut inner = self.inner.lock().await;
+        let result = inner.service_hall().pending(policy.into()).await?;
         Ok(service_hall_pending_result(result))
     }
 
     /// Reads the complete online service-hall catalogue through the same
     /// Client and with an explicit cache policy.
     pub async fn service_hall_services(
-        &mut self,
+        &self,
         policy: ServiceHallReadPolicyDto,
     ) -> Result<ServiceHallDirectoryResultDto, SdkErrorDto> {
-        let result = self.inner.service_hall().services(policy.into()).await?;
+        let mut inner = self.inner.lock().await;
+        let result = inner.service_hall().services(policy.into()).await?;
         Ok(service_hall_directory_result(result))
     }
 
     /// Reads one fixed service-hall task view. Phase references remain
     /// opaque, short-lived, and bound to this ClientHandle.
     pub async fn service_hall_tasks(
-        &mut self,
+        &self,
         view: ServiceHallTaskViewDto,
         policy: ServiceHallReadPolicyDto,
     ) -> Result<ServiceHallTaskListResultDto, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let view = TaskView::try_from(view)?;
-        let result = self.inner.service_hall().tasks(view, policy.into()).await?;
+        let result = inner.service_hall().tasks(view, policy.into()).await?;
         Ok(service_hall_task_list_result(
             result,
             policy,
-            &mut self.service_hall_phase_references,
-            &mut self.service_hall_phase_reference_ids,
+            &mut self.refs.write().expect("refs").service_hall_phase_references,
+            &mut self.refs.write().expect("refs").service_hall_phase_reference_ids,
         ))
     }
 
     /// Reads stage details for a phase-list entry previously returned by this
     /// ClientHandle. Raw service selectors never cross the bridge.
     pub async fn service_hall_phase_details(
-        &mut self,
+        &self,
         reference_id: String,
         policy: ServiceHallReadPolicyDto,
     ) -> Result<ServiceHallPhaseDetailsResultDto, SdkErrorDto> {
-        let Some(reference) = self
-            .service_hall_phase_references
+        let mut inner = self.inner.lock().await;
+        let Some(reference) = self.refs.read().expect("refs").service_hall_phase_references
             .get(&reference_id)
             .cloned()
         else {
             return Err(context_mismatch("service_hall"));
         };
-        let result = self
-            .inner
+        let result = inner
             .service_hall()
             .phase_details(&reference, policy.into())
             .await?;
@@ -5842,11 +5846,11 @@ impl ClientHandle {
 
     /// Reads the approval history timeline for one THOS task (`proc_inst_id`).
     pub async fn service_hall_task_history_json(
-        &mut self,
+        &self,
         proc_inst_id: String,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .service_hall()
             .task_history(proc_inst_id)
             .await?;
@@ -5854,24 +5858,26 @@ impl ClientHandle {
     }
 
     /// Reads the authenticated user's collected (favorited) THOS services.
-    pub async fn service_hall_collected_services_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.service_hall().collected_services().await?;
+    pub async fn service_hall_collected_services_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner.service_hall().collected_services().await?;
         serialize_portal_json(&value)
     }
 
     /// Reads THOS service directory filter metadata (units, categories, scenes, recent searches).
-    pub async fn service_hall_filter_metadata_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.service_hall().filter_metadata().await?;
+    pub async fn service_hall_filter_metadata_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner.service_hall().filter_metadata().await?;
         serialize_portal_json(&value)
     }
 
     /// Reads the pre-application reminder info for one THOS service.
     pub async fn service_hall_service_reminder_json(
-        &mut self,
+        &self,
         service_id: String,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .service_hall()
             .service_reminder(service_id)
             .await?;
@@ -5880,11 +5886,12 @@ impl ClientHandle {
 
     /// Collects or uncollects a THOS service.
     pub async fn service_hall_set_service_collected(
-        &mut self,
+        &self,
         service_id: String,
         collected: bool,
     ) -> Result<(), SdkErrorDto> {
-        self.inner
+        let mut inner = self.inner.lock().await;
+        inner
             .service_hall()
             .set_service_collected(service_id, collected)
             .await?;
@@ -5893,29 +5900,32 @@ impl ClientHandle {
 
     /// Aborts (withdraws) an active THOS application.
     pub async fn service_hall_abort_task(
-        &mut self,
+        &self,
         proc_inst_id: String,
     ) -> Result<(), SdkErrorDto> {
-        self.inner.service_hall().abort_task(proc_inst_id).await?;
+        let mut inner = self.inner.lock().await;
+        inner.service_hall().abort_task(proc_inst_id).await?;
         Ok(())
     }
 
     /// Deletes a THOS draft.
     pub async fn service_hall_delete_draft(
-        &mut self,
+        &self,
         proc_inst_id: String,
     ) -> Result<(), SdkErrorDto> {
-        self.inner.service_hall().delete_draft(proc_inst_id).await?;
+        let mut inner = self.inner.lock().await;
+        inner.service_hall().delete_draft(proc_inst_id).await?;
         Ok(())
     }
 
     /// Marks one THOS unread copy item as read.
     pub async fn service_hall_mark_unread_read(
-        &mut self,
+        &self,
         proc_inst_id: String,
         workitem_id: String,
     ) -> Result<(), SdkErrorDto> {
-        self.inner
+        let mut inner = self.inner.lock().await;
+        inner
             .service_hall()
             .mark_unread_read(proc_inst_id, workitem_id)
             .await?;
@@ -5923,20 +5933,22 @@ impl ClientHandle {
     }
 
     /// Marks all THOS unread copy items as read.
-    pub async fn service_hall_mark_all_unread_read(&mut self) -> Result<(), SdkErrorDto> {
-        self.inner.service_hall().mark_all_unread_read().await?;
+    pub async fn service_hall_mark_all_unread_read(&self) -> Result<(), SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        inner.service_hall().mark_all_unread_read().await?;
         Ok(())
     }
 
     /// Submits a service evaluation (1..=5 stars; content required when score <= 3).
     pub async fn service_hall_submit_service_comment(
-        &mut self,
+        &self,
         service_id: String,
         proc_inst_id: String,
         score: u32,
         content: String,
     ) -> Result<(), SdkErrorDto> {
-        self.inner
+        let mut inner = self.inner.lock().await;
+        inner
             .service_hall()
             .submit_service_comment(service_id, proc_inst_id, score, content)
             .await?;
@@ -5945,27 +5957,29 @@ impl ClientHandle {
 
     /// Reads the current INFO source and channel directory. Returned selectors
     /// are random handles scoped to this ClientHandle and catalog generation.
-    pub async fn news_catalog(&mut self) -> Result<NewsCatalogResultDto, SdkErrorDto> {
-        let result = self.inner.news().catalog().await?;
+    pub async fn news_catalog(&self) -> Result<NewsCatalogResultDto, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let result = inner.news().catalog().await?;
         Ok(news_catalog_result(
             result,
-            &mut self.news_source_references,
-            &mut self.news_channel_references,
+            &mut self.refs.write().expect("refs").news_source_references,
+            &mut self.refs.write().expect("refs").news_channel_references,
         ))
     }
 
     /// Reads a validated INFO news list page with optional catalog references.
     pub async fn news_articles(
-        &mut self,
+        &self,
         page: u32,
         page_size: u32,
         source_reference_id: Option<String>,
         channel_reference_id: Option<String>,
         policy: ReadPolicyDto,
     ) -> Result<NewsPageResultDto, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let source = source_reference_id
             .map(|id| {
-                self.news_source_references
+                self.refs.read().expect("refs").news_source_references
                     .get(&id)
                     .cloned()
                     .ok_or_else(|| context_mismatch("news"))
@@ -5973,7 +5987,7 @@ impl ClientHandle {
             .transpose()?;
         let channel = channel_reference_id
             .map(|id| {
-                self.news_channel_references
+                self.refs.read().expect("refs").news_channel_references
                     .get(&id)
                     .cloned()
                     .ok_or_else(|| context_mismatch("news"))
@@ -5986,23 +6000,24 @@ impl ClientHandle {
         if let Some(channel) = channel.as_ref() {
             query = query.with_channel(channel)?;
         }
-        let result = self.inner.news().articles(query, policy.into()).await?;
-        Ok(news_page_result(result, &mut self.news_article_references))
+        let result = inner.news().articles(query, policy.into()).await?;
+        Ok(news_page_result(result, &mut self.refs.write().expect("refs").news_article_references))
     }
 
     /// Searches INFO news using a caller-provided term and optional channel
     /// reference. Query validation and the requested cache policy stay in Rust.
     pub async fn news_search(
-        &mut self,
+        &self,
         page: u32,
         keyword: String,
         channel_reference_id: Option<String>,
         exact_match: bool,
         policy: ReadPolicyDto,
     ) -> Result<NewsPageResultDto, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let channel = channel_reference_id
             .map(|id| {
-                self.news_channel_references
+                self.refs.read().expect("refs").news_channel_references
                     .get(&id)
                     .cloned()
                     .ok_or_else(|| context_mismatch("news"))
@@ -6013,64 +6028,66 @@ impl ClientHandle {
             query = query.with_search_channel(channel)?;
         }
         query = query.exact_match(exact_match)?;
-        let result = self.inner.news().articles(query, policy.into()).await?;
-        Ok(news_page_result(result, &mut self.news_article_references))
+        let result = inner.news().articles(query, policy.into()).await?;
+        Ok(news_page_result(result, &mut self.refs.write().expect("refs").news_article_references))
     }
 
     /// Reads detail only for an article reference returned by this Client's
     /// current page. The FFI identifier never contains the upstream article ID.
     pub async fn news_article(
-        &mut self,
+        &self,
         reference_id: String,
         policy: ReadPolicyDto,
     ) -> Result<ArticleDetailResultDto, SdkErrorDto> {
-        let Some(reference) = self.news_article_references.get(&reference_id).cloned() else {
+        let mut inner = self.inner.lock().await;
+        let Some(reference) = self.refs.read().expect("refs").news_article_references.get(&reference_id).cloned() else {
             return Err(context_mismatch("news"));
         };
-        let result = self.inner.news().article(&reference, policy.into()).await?;
+        let result = inner.news().article(&reference, policy.into()).await?;
         Ok(article_detail_result(result))
     }
 
     /// Reads all current-account favorites after Rust proves bounded pagination
     /// complete. The returned article references are bound to this Client.
-    pub async fn news_favorites(&mut self) -> Result<NewsFavoritesResultDto, SdkErrorDto> {
-        let result = self.inner.news().favorites().await?;
+    pub async fn news_favorites(&self) -> Result<NewsFavoritesResultDto, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let result = inner.news().favorites().await?;
         Ok(news_favorites_result(
             result,
-            &mut self.news_article_references,
+            &mut self.refs.write().expect("refs").news_article_references,
         ))
     }
 
     /// Reads the current Identity account's INFO subscriptions and replaces
     /// handles returned by any earlier subscription-list read.
-    pub async fn news_subscriptions(&mut self) -> Result<NewsSubscriptionsResultDto, SdkErrorDto> {
-        let result = self.inner.news().subscriptions().await?;
+    pub async fn news_subscriptions(&self) -> Result<NewsSubscriptionsResultDto, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let result = inner.news().subscriptions().await?;
         Ok(news_subscriptions_result(
             result,
-            &mut self.news_subscription_references,
+            &mut self.refs.write().expect("refs").news_subscription_references,
         ))
     }
 
     /// Reads one page selected by a handle from this Client's latest
     /// subscription list.
     pub async fn news_subscription_articles(
-        &mut self,
+        &self,
         reference_id: String,
         page: u32,
     ) -> Result<NewsPageResultDto, SdkErrorDto> {
-        let Some(reference) = self
-            .news_subscription_references
+        let mut inner = self.inner.lock().await;
+        let Some(reference) = self.refs.read().expect("refs").news_subscription_references
             .get(&reference_id)
             .cloned()
         else {
             return Err(context_mismatch("news"));
         };
-        let result = self
-            .inner
+        let result = inner
             .news()
             .subscription_articles(&reference, page)
             .await?;
-        Ok(news_page_result(result, &mut self.news_article_references))
+        Ok(news_page_result(result, &mut self.refs.write().expect("refs").news_article_references))
     }
 
     /// Adds one article from this Client's current news page to the account's
@@ -6081,11 +6098,12 @@ impl ClientHandle {
     /// through this Client.  Only a fresh page read makes the article
     /// writable again, and the account's own favorites read says what it now
     /// holds.
-    pub async fn news_add_favorite(&mut self, reference_id: String) -> Result<(), SdkErrorDto> {
-        let Some(reference) = self.news_article_references.remove(&reference_id) else {
+    pub async fn news_add_favorite(&self, reference_id: String) -> Result<(), SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let Some(reference) = self.refs.write().expect("refs").news_article_references.remove(&reference_id) else {
             return Err(context_mismatch("news"));
         };
-        self.inner
+        inner
             .news()
             .add_favorite(&reference)
             .await
@@ -6095,11 +6113,12 @@ impl ClientHandle {
     /// Removes one article from this Client's current news page from the
     /// account's favorites. The handle is consumed exactly as
     /// [`Self::news_add_favorite`] does and for the same reason.
-    pub async fn news_remove_favorite(&mut self, reference_id: String) -> Result<(), SdkErrorDto> {
-        let Some(reference) = self.news_article_references.remove(&reference_id) else {
+    pub async fn news_remove_favorite(&self, reference_id: String) -> Result<(), SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let Some(reference) = self.refs.write().expect("refs").news_article_references.remove(&reference_id) else {
             return Err(context_mismatch("news"));
         };
-        self.inner
+        inner
             .news()
             .remove_favorite(&reference)
             .await
@@ -6114,14 +6133,15 @@ impl ClientHandle {
     /// deduplicating it, so the repeat is refused inside Rust before any
     /// request is built.
     pub async fn news_add_subscription(
-        &mut self,
+        &self,
         channel_reference_id: Option<String>,
         source_reference_id: Option<String>,
         keyword: Option<String>,
     ) -> Result<(), SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let channel = channel_reference_id
             .map(|id| {
-                self.news_channel_references
+                self.refs.read().expect("refs").news_channel_references
                     .get(&id)
                     .cloned()
                     .ok_or_else(|| context_mismatch("news"))
@@ -6129,13 +6149,13 @@ impl ClientHandle {
             .transpose()?;
         let source = source_reference_id
             .map(|id| {
-                self.news_source_references
+                self.refs.read().expect("refs").news_source_references
                     .get(&id)
                     .cloned()
                     .ok_or_else(|| context_mismatch("news"))
             })
             .transpose()?;
-        self.inner
+        inner
             .news()
             .add_subscription(channel.as_ref(), source.as_ref(), keyword.as_deref())
             .await
@@ -6145,13 +6165,14 @@ impl ClientHandle {
     /// Removes one subscription rule selected from this Client's latest
     /// subscription list. The handle is consumed before dispatch.
     pub async fn news_remove_subscription(
-        &mut self,
+        &self,
         reference_id: String,
     ) -> Result<(), SdkErrorDto> {
-        let Some(reference) = self.news_subscription_references.remove(&reference_id) else {
+        let mut inner = self.inner.lock().await;
+        let Some(reference) = self.refs.write().expect("refs").news_subscription_references.remove(&reference_id) else {
             return Err(context_mismatch("news"));
         };
-        self.inner
+        inner
             .news()
             .remove_subscription(&reference)
             .await
@@ -6160,25 +6181,27 @@ impl ClientHandle {
 
     /// Reads the complete schedule for the Runtime-selected semester.
     pub async fn registrar_semester_schedule(
-        &mut self,
+        &self,
     ) -> Result<SemesterScheduleResultDto, SdkErrorDto> {
-        let result = self.inner.registrar().semester_schedule().await?;
+        let mut inner = self.inner.lock().await;
+        let result = inner.registrar().semester_schedule().await?;
         Ok(semester_schedule_result(result))
     }
 
     /// Reads the verified grade report for the authenticated academic stage.
-    pub async fn registrar_grades(&mut self) -> Result<GradeReportResultDto, SdkErrorDto> {
-        let result = self.inner.registrar().grades().await?;
+    pub async fn registrar_grades(&self) -> Result<GradeReportResultDto, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let result = inner.registrar().grades().await?;
         Ok(grade_report_result(result))
     }
 
     /// Reads the verified grade report for a chosen official Registrar source.
     pub async fn registrar_grades_by_source(
-        &mut self,
+        &self,
         source: GradeSourceDto,
     ) -> Result<GradeReportResultDto, SdkErrorDto> {
-        let result = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let result = inner
             .registrar()
             .grades_by_source(source.into())
             .await?;
@@ -6186,27 +6209,30 @@ impl ClientHandle {
     }
 
     /// Reads the complete examination report for the authenticated stage.
-    pub async fn registrar_exams(&mut self) -> Result<ExamReportResultDto, SdkErrorDto> {
-        let result = self.inner.registrar().exams().await?;
+    pub async fn registrar_exams(&self) -> Result<ExamReportResultDto, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let result = inner.registrar().exams().await?;
         Ok(exam_report_result(result))
     }
 
     /// Reads Learn's current and following academic terms through this Client.
     pub async fn calendar_learn_terms(
-        &mut self,
+        &self,
     ) -> Result<LearnTermCalendarResultDto, SdkErrorDto> {
-        let result = self.inner.calendar().learn_terms().await?;
+        let mut inner = self.inner.lock().await;
+        let result = inner.calendar().learn_terms().await?;
         Ok(learn_term_calendar_result(result))
     }
 
     /// Reads a verified school-calendar image using fixed semester/language
     /// enums and an optional bounded year.
     pub async fn calendar_school_image(
-        &mut self,
+        &self,
         year: Option<u32>,
         semester: SchoolCalendarSemesterDto,
         language: SchoolCalendarLanguageDto,
     ) -> Result<SchoolCalendarImageResultDto, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let semester = match semester {
             SchoolCalendarSemesterDto::Autumn => SchoolCalendarSemester::Autumn,
             SchoolCalendarSemesterDto::Spring => SchoolCalendarSemester::Spring,
@@ -6221,19 +6247,22 @@ impl ClientHandle {
             Some(year) => SchoolCalendarQuery::for_year(year, semester, language)?,
             None => SchoolCalendarQuery::latest(semester, language),
         };
-        let result = self.inner.calendar().school_calendar(query).await?;
+        let result = inner.calendar().school_calendar(query).await?;
         Ok(school_calendar_image_result(result))
     }
 
     /// Reads the verified current Learn course catalog. A successful read
     /// replaces course references and invalidates dependent homework/file refs.
-    pub async fn learn_courses(&mut self) -> Result<LearnCourseCatalogResultDto, SdkErrorDto> {
-        let result = self.inner.learn().courses().await?;
-        let dto = learn_course_catalog_result(result, &mut self.learn_course_references);
+    pub async fn learn_courses(&self) -> Result<LearnCourseCatalogResultDto, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let result = inner.learn().courses().await?;
+        let mut refs = self.refs.write().expect("refs");
+        let refs = &mut *refs;
+        let dto = learn_course_catalog_result(result, &mut refs.learn_course_references);
         retain_valid_learn_sub_references(
-            &self.learn_course_references,
-            &mut self.learn_homework_references,
-            &mut self.learn_course_file_references,
+            &refs.learn_course_references,
+            &mut refs.learn_homework_references,
+            &mut refs.learn_course_file_references,
         );
         Ok(dto)
     }
@@ -6241,139 +6270,139 @@ impl ClientHandle {
     /// Reads announcements for a course returned by this Client's latest
     /// course-directory observation.
     pub async fn learn_announcements(
-        &mut self,
+        &self,
         course_reference_id: String,
     ) -> Result<LearnAnnouncementsResultDto, SdkErrorDto> {
-        let Some(course) = self
-            .learn_course_references
+        let mut inner = self.inner.lock().await;
+        let Some(course) = self.refs.read().expect("refs").learn_course_references
             .get(&course_reference_id)
             .cloned()
         else {
             return Err(context_mismatch("learn"));
         };
-        let result = self.inner.learn().announcements(&course).await?;
+        let result = inner.learn().announcements(&course).await?;
         Ok(learn_announcements_result(result))
     }
 
     /// Reads all homework buckets for a course selected from this Client's
     /// current catalog. A successful read replaces previous homework handles.
     pub async fn learn_homework(
-        &mut self,
+        &self,
         course_reference_id: String,
     ) -> Result<LearnHomeworkListResultDto, SdkErrorDto> {
-        let Some(course) = self
-            .learn_course_references
+        let mut inner = self.inner.lock().await;
+        let Some(course) = self.refs.read().expect("refs").learn_course_references
             .get(&course_reference_id)
             .cloned()
         else {
             return Err(context_mismatch("learn"));
         };
-        let result = self.inner.learn().homework(&course).await?;
+        let result = inner.learn().homework(&course).await?;
         Ok(learn_homework_list_result(
             result,
             &course,
-            &mut self.learn_homework_references,
+            &mut self.refs.write().expect("refs").learn_homework_references,
         ))
     }
 
     /// Reads detail for one assignment from this Client's latest homework list.
     pub async fn learn_homework_detail(
-        &mut self,
+        &self,
         homework_reference_id: String,
     ) -> Result<LearnHomeworkDetailResultDto, SdkErrorDto> {
-        let Some(homework) = self
-            .learn_homework_references
+        let mut inner = self.inner.lock().await;
+        let Some(homework) = self.refs.read().expect("refs").learn_homework_references
             .get(&homework_reference_id)
             .cloned()
         else {
             return Err(context_mismatch("learn"));
         };
-        let result = self.inner.learn().homework_detail(&homework).await?;
+        let result = inner.learn().homework_detail(&homework).await?;
         Ok(learn_homework_detail_result(result))
     }
 
     /// Reads the course's homework grade summary and itemized assignments
     /// (scores, grade levels, grader names, and teacher comments).
     pub async fn learn_homework_grades(
-        &mut self,
+        &self,
         course_reference_id: String,
     ) -> Result<LearnHomeworkGradeReportResultDto, SdkErrorDto> {
-        let Some(course) = self
-            .learn_course_references
+        let mut inner = self.inner.lock().await;
+        let Some(course) = self.refs.read().expect("refs").learn_course_references
             .get(&course_reference_id)
             .cloned()
         else {
             return Err(context_mismatch("learn"));
         };
-        let result = self.inner.learn().homework_grades(&course).await?;
+        let result = inner.learn().homework_grades(&course).await?;
         Ok(learn_homework_grades_result(
             result,
             &course,
-            &mut self.learn_homework_references,
+            &mut self.refs.write().expect("refs").learn_homework_references,
         ))
     }
 
     /// Reads the bounded course-file list selected by a current course ref.
     /// Successful results replace the prior file references.
     pub async fn learn_files(
-        &mut self,
+        &self,
         course_reference_id: String,
     ) -> Result<LearnCourseFilesResultDto, SdkErrorDto> {
-        let Some(course) = self
-            .learn_course_references
+        let mut inner = self.inner.lock().await;
+        let Some(course) = self.refs.read().expect("refs").learn_course_references
             .get(&course_reference_id)
             .cloned()
         else {
             return Err(context_mismatch("learn"));
         };
-        let result = self.inner.learn().files(&course).await?;
+        let result = inner.learn().files(&course).await?;
         Ok(learn_course_files_result(
             result,
             &course,
-            &mut self.learn_course_file_references,
+            &mut self.refs.write().expect("refs").learn_course_file_references,
         ))
     }
 
     /// Reads verified file-category labels for a current course reference.
     pub async fn learn_file_categories(
-        &mut self,
+        &self,
         course_reference_id: String,
     ) -> Result<LearnCourseFileCategoriesResultDto, SdkErrorDto> {
-        let Some(course) = self
-            .learn_course_references
+        let mut inner = self.inner.lock().await;
+        let Some(course) = self.refs.read().expect("refs").learn_course_references
             .get(&course_reference_id)
             .cloned()
         else {
             return Err(context_mismatch("learn"));
         };
-        let result = self.inner.learn().file_categories(&course).await?;
+        let result = inner.learn().file_categories(&course).await?;
         Ok(learn_course_file_categories_result(result))
     }
 
     /// Reads the live discussion list for a current course reference.
     pub async fn learn_discussions(
-        &mut self,
+        &self,
         course_reference_id: String,
     ) -> Result<LearnCourseDiscussionsResultDto, SdkErrorDto> {
-        let Some(course) = self
-            .learn_course_references
+        let mut inner = self.inner.lock().await;
+        let Some(course) = self.refs.read().expect("refs").learn_course_references
             .get(&course_reference_id)
             .cloned()
         else {
             return Err(context_mismatch("learn"));
         };
-        let result = self.inner.learn().discussions(&course).await?;
+        let result = inner.learn().discussions(&course).await?;
         Ok(learn_course_discussions_result(result))
     }
 
     /// Reads one Learn course discussion topic and its replies.
     pub async fn learn_discussion_detail(
-        &mut self,
+        &self,
         course_id: String,
         discussion_selector: String,
     ) -> Result<LearnDiscussionDetailDto, SdkErrorDto> {
-        let detail = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let detail = inner
             .learn()
             .discussion_detail(&course_id, &discussion_selector)
             .await?;
@@ -6405,19 +6434,18 @@ impl ClientHandle {
     /// explicitly chosen destination. Rust validates the path and refuses
     /// to overwrite an existing file.
     pub async fn learn_save_file(
-        &mut self,
+        &self,
         file_reference_id: String,
         destination_path: String,
     ) -> Result<SavedLearnCourseFileDto, SdkErrorDto> {
-        let Some(file) = self
-            .learn_course_file_references
+        let mut inner = self.inner.lock().await;
+        let Some(file) = self.refs.read().expect("refs").learn_course_file_references
             .get(&file_reference_id)
             .cloned()
         else {
             return Err(context_mismatch("learn"));
         };
-        let saved = self
-            .inner
+        let saved = inner
             .learn()
             .save_file(&file, PathBuf::from(destination_path))
             .await?;
@@ -6425,117 +6453,119 @@ impl ClientHandle {
     }
 
     /// Reads library locations through this Client's shared Runtime.
-    pub async fn library_directory(&mut self) -> Result<LibraryDirectoryResultDto, SdkErrorDto> {
-        let result = self.inner.library().directory().await?;
-        self.library_references.clear();
+    pub async fn library_directory(&self) -> Result<LibraryDirectoryResultDto, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let result = inner.library().directory().await?;
+        self.refs.write().expect("refs").library_references.clear();
         self.clear_library_descendants();
         Ok(library_directory_result(
             result,
-            &mut self.library_references,
+            &mut self.refs.write().expect("refs").library_references,
         ))
     }
 
     /// Reads floors for a location from this Client's latest library directory.
     pub async fn library_floors(
-        &mut self,
+        &self,
         library_reference_id: String,
     ) -> Result<LibraryFloorsResultDto, SdkErrorDto> {
-        let Some(library) = self.library_references.get(&library_reference_id).cloned() else {
+        let mut inner = self.inner.lock().await;
+        let Some(library) = self.refs.read().expect("refs").library_references.get(&library_reference_id).cloned() else {
             return Err(context_mismatch("library"));
         };
-        let result = self.inner.library().floors(&library).await?;
-        self.library_floor_references.clear();
+        let result = inner.library().floors(&library).await?;
+        self.refs.write().expect("refs").library_floor_references.clear();
         self.clear_library_section_descendants();
         Ok(library_floors_result(
             result,
-            &mut self.library_floor_references,
+            &mut self.refs.write().expect("refs").library_floor_references,
         ))
     }
 
     /// Reads sections for today or tomorrow from a current floor reference.
     pub async fn library_sections(
-        &mut self,
+        &self,
         floor_reference_id: String,
         day: LibraryDayDto,
     ) -> Result<LibrarySectionsResultDto, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let day = match day {
             LibraryDayDto::Today => LibraryDay::Today,
             LibraryDayDto::Tomorrow => LibraryDay::Tomorrow,
             LibraryDayDto::Unknown => return Err(invalid_input("library")),
         };
-        let Some(floor) = self
-            .library_floor_references
+        let Some(floor) = self.refs.read().expect("refs").library_floor_references
             .get(&floor_reference_id)
             .cloned()
         else {
             return Err(context_mismatch("library"));
         };
-        let result = self.inner.library().sections(&floor, day).await?;
-        self.library_section_references.clear();
+        let result = inner.library().sections(&floor, day).await?;
+        self.refs.write().expect("refs").library_section_references.clear();
         self.clear_library_window_descendants();
         Ok(library_sections_result(
             result,
-            &mut self.library_section_references,
+            &mut self.refs.write().expect("refs").library_section_references,
         ))
     }
 
     /// Reads opening windows for a section from the latest section response.
     pub async fn library_time_windows(
-        &mut self,
+        &self,
         section_reference_id: String,
     ) -> Result<LibraryTimeWindowsResultDto, SdkErrorDto> {
-        let Some(section) = self
-            .library_section_references
+        let mut inner = self.inner.lock().await;
+        let Some(section) = self.refs.read().expect("refs").library_section_references
             .get(&section_reference_id)
             .cloned()
         else {
             return Err(context_mismatch("library"));
         };
-        let result = self.inner.library().time_windows(&section).await?;
-        self.library_window_references.clear();
+        let result = inner.library().time_windows(&section).await?;
+        self.refs.write().expect("refs").library_window_references.clear();
         self.clear_library_availability_descendants();
         Ok(library_time_windows_result(
             result,
-            &mut self.library_window_references,
+            &mut self.refs.write().expect("refs").library_window_references,
         ))
     }
 
     /// Reads live seats for one current opening-window reference.
     pub async fn library_seats(
-        &mut self,
+        &self,
         window_reference_id: String,
     ) -> Result<LibraryAvailabilityResultDto, SdkErrorDto> {
-        let Some(window) = self
-            .library_window_references
+        let mut inner = self.inner.lock().await;
+        let Some(window) = self.refs.read().expect("refs").library_window_references
             .get(&window_reference_id)
             .cloned()
         else {
             return Err(context_mismatch("library"));
         };
-        let result = self.inner.library().seats(&window).await?;
-        self.library_availability_references.clear();
-        self.library_seat_reference_ids.clear();
+        let result = inner.library().seats(&window).await?;
+        self.refs.write().expect("refs").library_availability_references.clear();
+        self.refs.write().expect("refs").library_seat_reference_ids.clear();
         Ok(library_availability_result(
             result,
-            &mut self.library_availability_references,
-            &mut self.library_seat_reference_ids,
+            &mut self.refs.write().expect("refs").library_availability_references,
+            &mut self.refs.write().expect("refs").library_seat_reference_ids,
         ))
     }
 
     /// Reads socket states for the seats in a prior availability result.
     pub async fn library_sockets(
-        &mut self,
+        &self,
         availability_reference_id: String,
     ) -> Result<LibrarySocketsResultDto, SdkErrorDto> {
-        let Some(availability) = self
-            .library_availability_references
+        let mut inner = self.inner.lock().await;
+        let Some(availability) = self.refs.read().expect("refs").library_availability_references
             .get(&availability_reference_id)
             .cloned()
         else {
             return Err(context_mismatch("library"));
         };
-        let result = self.inner.library().sockets(&availability).await?;
-        library_sockets_result(result, &self.library_seat_reference_ids)
+        let result = inner.library().sockets(&availability).await?;
+        library_sockets_result(result, &self.refs.read().expect("refs").library_seat_reference_ids)
     }
 
     /// Reads the account's own reservation list and replaces its handles.
@@ -6545,12 +6575,13 @@ impl ClientHandle {
     /// which is the service's own statement about that reservation rather than
     /// a read failure.
     pub async fn library_reservations(
-        &mut self,
+        &self,
     ) -> Result<LibraryReservationsResultDto, SdkErrorDto> {
-        let result = self.inner.library().reservations().await?;
+        let mut inner = self.inner.lock().await;
+        let result = inner.library().reservations().await?;
         Ok(library_reservations_result(
             result,
-            &mut self.library_reservation_references,
+            &mut self.refs.write().expect("refs").library_reservation_references,
         ))
     }
 
@@ -6566,12 +6597,12 @@ impl ClientHandle {
     /// reservable again, and the account's own reservation list says what it now
     /// holds.
     pub async fn library_reserve(
-        &mut self,
+        &self,
         window_reference_id: String,
         seat_reference_id: String,
     ) -> Result<(), SdkErrorDto> {
-        let Some(window) = self
-            .library_window_references
+        let mut inner = self.inner.lock().await;
+        let Some(window) = self.refs.read().expect("refs").library_window_references
             .get(&window_reference_id)
             .cloned()
         else {
@@ -6579,15 +6610,14 @@ impl ClientHandle {
         };
         // The seat handle is taken out of the map rather than borrowed: after
         // this call the same handle can never dispatch a second reservation.
-        let Some(seat) = self
-            .library_seat_reference_ids
+        let Some(seat) = self.refs.read().expect("refs").library_seat_reference_ids
             .iter()
             .find_map(|(seat, id)| (*id == seat_reference_id).then(|| seat.clone()))
         else {
             return Err(context_mismatch("library"));
         };
-        self.library_seat_reference_ids.remove(&seat);
-        self.inner
+        self.refs.write().expect("refs").library_seat_reference_ids.remove(&seat);
+        inner
             .library()
             .reserve(&window, &seat)
             .await
@@ -6600,16 +6630,16 @@ impl ClientHandle {
     /// [`Self::library_reserve`] consumes the seat: a cancellation whose result
     /// is unconfirmed must not be sent twice.
     pub async fn library_cancel(
-        &mut self,
+        &self,
         reservation_reference_id: String,
     ) -> Result<(), SdkErrorDto> {
-        let Some(reference) = self
-            .library_reservation_references
+        let mut inner = self.inner.lock().await;
+        let Some(reference) = self.refs.write().expect("refs").library_reservation_references
             .remove(&reservation_reference_id)
         else {
             return Err(context_mismatch("library"));
         };
-        self.inner
+        inner
             .library()
             .cancel(&reference)
             .await
@@ -6618,37 +6648,37 @@ impl ClientHandle {
 
     /// Reads the classroom building directory and replaces its references.
     pub async fn classroom_buildings(
-        &mut self,
+        &self,
     ) -> Result<ClassroomBuildingsResultDto, SdkErrorDto> {
-        let result = self.inner.classrooms().buildings().await?;
+        let mut inner = self.inner.lock().await;
+        let result = inner.classrooms().buildings().await?;
         Ok(classroom_buildings_result(
             result,
-            &mut self.classroom_building_references,
+            &mut self.refs.write().expect("refs").classroom_building_references,
         ))
     }
 
     /// Reads one building's weekly room matrix. A missing week selects the
     /// source-provided building default; supplied weeks are validated first.
     pub async fn classroom_availability(
-        &mut self,
+        &self,
         building_reference_id: String,
         week: Option<u32>,
     ) -> Result<ClassroomAvailabilityResultDto, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let selection = match week {
             None => ClassroomWeekSelection::BuildingDefault,
             Some(value) => ClassroomWeek::new(value)
                 .map(ClassroomWeekSelection::Week)
                 .ok_or_else(|| invalid_input("classrooms"))?,
         };
-        let Some(building) = self
-            .classroom_building_references
+        let Some(building) = self.refs.read().expect("refs").classroom_building_references
             .get(&building_reference_id)
             .cloned()
         else {
             return Err(context_mismatch("classrooms"));
         };
-        let result = self
-            .inner
+        let result = inner
             .classrooms()
             .availability(&building, selection)
             .await?;
@@ -6656,39 +6686,43 @@ impl ClientHandle {
     }
 
     /// Returns a one-shot campus-card interaction requested by a prior read.
-    pub fn campus_card_pending_interaction(&mut self) -> Option<CampusCardInteractionDto> {
-        self.inner
+    pub fn campus_card_pending_interaction(&self) -> Option<CampusCardInteractionDto> {
+        let mut inner = self.lock_inner_sync();
+        inner
             .campus_card()
             .pending_interaction()
             .map(Into::into)
     }
 
     /// Reads the current campus-card account through the shared Runtime.
-    pub async fn campus_card_account(&mut self) -> Result<CampusCardAccountResultDto, SdkErrorDto> {
-        let result = self.inner.campus_card().account().await?;
+    pub async fn campus_card_account(&self) -> Result<CampusCardAccountResultDto, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let result = inner.campus_card().account().await?;
         Ok(campus_card_account_result(result))
     }
 
     /// Reads a complete transaction range of at most 31 campus days.
     pub async fn campus_card_transactions(
-        &mut self,
+        &self,
         start_date: String,
         end_date: String,
         transaction_type: CampusCardTransactionTypeDto,
     ) -> Result<CampusCardTransactionsResultDto, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let transaction_type = transaction_type.try_into()?;
         let range = CampusCardTransactionRange::new(&start_date, &end_date, transaction_type)?;
-        let result = self.inner.campus_card().transactions(range).await?;
+        let result = inner.campus_card().transactions(range).await?;
         Ok(campus_card_transactions_result(result))
     }
 
     /// Submits the target-specific campus-card password requested by the
     /// current Client. Rust consumes and zeroizes the one-shot input.
     pub async fn campus_card_submit_password(
-        &mut self,
+        &self,
         password: String,
     ) -> Result<(), SdkErrorDto> {
-        self.inner
+        let mut inner = self.inner.lock().await;
+        inner
             .campus_card()
             .submit_password(CampusCardPasswordRequest::new(password))
             .await?;
@@ -6696,39 +6730,44 @@ impl ClientHandle {
     }
 
     /// Cancels the pending card password prompt without sending a request.
-    pub fn campus_card_cancel_password_challenge(&mut self) -> bool {
-        self.inner.campus_card().cancel_password_challenge()
+    pub fn campus_card_cancel_password_challenge(&self) -> bool {
+        let mut inner = self.lock_inner_sync();
+        inner.campus_card().cancel_password_challenge()
     }
 
     /// Reads the current dorm-electricity remainder.
     pub async fn electricity_remainder(
-        &mut self,
+        &self,
     ) -> Result<ElectricityRemainderResultDto, SdkErrorDto> {
-        let result = self.inner.electricity().remainder().await?;
+        let mut inner = self.inner.lock().await;
+        let result = inner.electricity().remainder().await?;
         Ok(electricity_remainder_result(result))
     }
 
     /// Reads the complete validated dorm-electricity payment history.
     pub async fn electricity_payment_history(
-        &mut self,
+        &self,
     ) -> Result<ElectricityPaymentHistoryResultDto, SdkErrorDto> {
-        let result = self.inner.electricity().payment_history().await?;
+        let mut inner = self.inner.lock().await;
+        let result = inner.electricity().payment_history().await?;
         Ok(electricity_payment_history_result(result))
     }
 
     /// Reads the validated physical-education test report.  The service's own
     /// "no result" answer is reported as `no_result`, not as an error.
-    pub async fn physical_exam_result(&mut self) -> Result<PhysicalExamResultDto, SdkErrorDto> {
-        let result = self.inner.physical_exam().result().await?;
+    pub async fn physical_exam_result(&self) -> Result<PhysicalExamResultDto, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let result = inner.physical_exam().result().await?;
         Ok(physical_exam_result(result))
     }
 
     /// Reads the degree-program completion report.  The report is read live on
     /// every call; there is no cached fallback to mistake for a current one.
     pub async fn program_completion_result(
-        &mut self,
+        &self,
     ) -> Result<ProgramCompletionResultDto, SdkErrorDto> {
-        let result = self.inner.program().completion().await?;
+        let mut inner = self.inner.lock().await;
+        let result = inner.program().completion().await?;
         Ok(program_completion_result(result))
     }
 
@@ -6744,13 +6783,13 @@ impl ClientHandle {
     /// working rather than booking against a slot list the venue has moved on
     /// from.
     pub async fn sports_resources_result(
-        &mut self,
+        &self,
         gym_id: String,
         item_id: String,
         date: String,
     ) -> Result<SportsResourcesResultDto, SdkErrorDto> {
-        let result = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let result = inner
             .sports()
             .resources(&gym_id, &item_id, &date)
             .await?;
@@ -6765,8 +6804,9 @@ impl ClientHandle {
     /// venue printed with a cancellation control gets a fresh `selector`, and a
     /// [`SportsReservationRecordDto`] without one cannot be withdrawn.  Any
     /// newer read replaces the whole set.
-    pub async fn sports_records_result(&mut self) -> Result<SportsRecordsResultDto, SdkErrorDto> {
-        let result = self.inner.sports().records().await?;
+    pub async fn sports_records_result(&self) -> Result<SportsRecordsResultDto, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let result = inner.sports().records().await?;
         self.replace_sports_reservation_references(&result);
         Ok(sports_records_result(result))
     }
@@ -6799,16 +6839,17 @@ impl ClientHandle {
     /// answer was lost may already be in effect.  Re-read
     /// [`Self::sports_records_result`] to learn what the account now holds.
     pub async fn sports_make_order(
-        &mut self,
+        &self,
         slot_reference_id: String,
         captcha: String,
     ) -> Result<(), SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         // The handle is taken out of the map rather than borrowed: after this
         // call the same handle can never dispatch a second order.
-        let Some(reference) = self.sports_slot_references.remove(&slot_reference_id) else {
+        let Some(reference) = self.refs.write().expect("refs").sports_slot_references.remove(&slot_reference_id) else {
             return Err(context_mismatch("sports"));
         };
-        self.inner
+        inner
             .sports()
             .make_order(reference.selector(), &captcha)
             .await
@@ -6825,16 +6866,16 @@ impl ClientHandle {
     /// answer that is not affirmative is reported as `outcome_unconfirmed`
     /// rather than as a refusal.
     pub async fn sports_cancel_reservation(
-        &mut self,
+        &self,
         reservation_reference_id: String,
     ) -> Result<(), SdkErrorDto> {
-        let Some(reference) = self
-            .sports_reservation_references
+        let mut inner = self.inner.lock().await;
+        let Some(reference) = self.refs.write().expect("refs").sports_reservation_references
             .remove(&reservation_reference_id)
         else {
             return Err(context_mismatch("sports"));
         };
-        self.inner
+        inner
             .sports()
             .unsubscribe(reference.selector())
             .await
@@ -6853,15 +6894,16 @@ impl ClientHandle {
     /// replaced by each new search and cleared whenever the account context
     /// changes.
     pub async fn reserves_search_result(
-        &mut self,
+        &self,
         book_name: String,
         page: u32,
     ) -> Result<ReservesSearchResultDto, SdkErrorDto> {
-        self.reserves_references.clear();
-        let result = self.inner.reserves().search(&book_name, page).await?;
+        let mut inner = self.inner.lock().await;
+        self.refs.write().expect("refs").reserves_references.clear();
+        let result = inner.reserves().search(&book_name, page).await?;
         Ok(reserves_search_result(
             result,
-            &mut self.reserves_references,
+            &mut self.refs.write().expect("refs").reserves_references,
         ))
     }
 
@@ -6872,13 +6914,14 @@ impl ClientHandle {
     /// client does not resolve, and the call fails rather than reading a
     /// different book.
     pub async fn reserves_detail_result(
-        &mut self,
+        &self,
         reference_id: String,
     ) -> Result<ReservesDetailResultDto, SdkErrorDto> {
-        let Some(reference) = self.reserves_references.get(&reference_id).cloned() else {
+        let mut inner = self.inner.lock().await;
+        let Some(reference) = self.refs.read().expect("refs").reserves_references.get(&reference_id).cloned() else {
             return Err(context_mismatch("reserves"));
         };
-        let result = self.inner.reserves().detail(&reference).await?;
+        let result = inner.reserves().detail(&reference).await?;
         Ok(reserves_detail_result(result))
     }
 
@@ -6894,9 +6937,10 @@ impl ClientHandle {
     /// campus login is deliberately not implemented, so a caller has no way to
     /// turn a room identifier into a booking.
     pub async fn library_room_catalog_result(
-        &mut self,
+        &self,
     ) -> Result<LibraryRoomCatalogResultDto, SdkErrorDto> {
-        let result = self.inner.library_room().catalog().await?;
+        let mut inner = self.inner.lock().await;
+        let result = inner.library_room().catalog().await?;
         Ok(library_room_catalog_result(result))
     }
 
@@ -6907,19 +6951,21 @@ impl ClientHandle {
     /// refused as invalid input rather than becoming a service query.  An empty
     /// list is only ever the service's own answer that the window holds nothing.
     pub async fn library_room_records_result(
-        &mut self,
+        &self,
         begin: String,
         end: String,
     ) -> Result<LibraryRoomRecordsResultDto, SdkErrorDto> {
-        let result = self.inner.library_room().records(&begin, &end).await?;
+        let mut inner = self.inner.lock().await;
+        let result = inner.library_room().records(&begin, &end).await?;
         Ok(library_room_records_result(result))
     }
 
     /// Reads the signed-in CAB study-room account profile (`GET /ic-web/auth/userInfo`).
     pub async fn library_room_account_info(
-        &mut self,
+        &self,
     ) -> Result<LibraryRoomAccountInfoDto, SdkErrorDto> {
-        let profile = self.inner.library_room().account_info().await?;
+        let mut inner = self.inner.lock().await;
+        let profile = inner.library_room().account_info().await?;
         Ok(LibraryRoomAccountInfoDto {
             acc_no: profile.acc_no,
             email: profile.email,
@@ -6931,13 +6977,13 @@ impl ClientHandle {
 
     /// Reads real-time room availability and existing bookings for a date (`GET /ic-web/reserve`).
     pub async fn library_room_availability(
-        &mut self,
+        &self,
         date: String,
         kind_id: Option<u64>,
         device_id: Option<u64>,
     ) -> Result<Vec<LibraryRoomAvailabilityDto>, SdkErrorDto> {
-        let items = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let items = inner
             .library_room()
             .availability(&date, kind_id, device_id)
             .await?;
@@ -6970,10 +7016,11 @@ impl ClientHandle {
 
     /// Searches CAB member accounts by name or student ID (`GET /ic-web/account/getMembers`).
     pub async fn library_room_search_members(
-        &mut self,
+        &self,
         query: String,
     ) -> Result<Vec<LibraryRoomMemberCandidateDto>, SdkErrorDto> {
-        let items = self.inner.library_room().search_members(&query).await?;
+        let mut inner = self.inner.lock().await;
+        let items = inner.library_room().search_members(&query).await?;
         Ok(items
             .into_iter()
             .map(|item| LibraryRoomMemberCandidateDto {
@@ -6986,15 +7033,16 @@ impl ClientHandle {
 
     /// Updates the signed-in CAB account's email and/or phone (`POST /ic-web/account/update`).
     pub async fn library_room_update_contact(
-        &mut self,
+        &self,
         email: Option<String>,
         phone: Option<String>,
     ) -> Result<(), SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let request = crate::library_room_write::LibraryRoomUpdateContactRequest {
             email,
             phone,
         };
-        self.inner.library_room().update_contact(&request).await?;
+        inner.library_room().update_contact(&request).await?;
         Ok(())
     }
 
@@ -7005,12 +7053,13 @@ impl ClientHandle {
     /// Every row's `reference_id` is an opaque handle into this call's list
     /// generation; it is refreshed by each list read and cleared whenever the
     /// handle's account context changes.
-    pub async fn assessment_list_result(&mut self) -> Result<AssessmentListResultDto, SdkErrorDto> {
-        self.assessment_references.clear();
-        let result = self.inner.assessment().list().await?;
+    pub async fn assessment_list_result(&self) -> Result<AssessmentListResultDto, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        self.refs.write().expect("refs").assessment_references.clear();
+        let result = inner.assessment().list().await?;
         Ok(assessment_list_result(
             result,
-            &mut self.assessment_references,
+            &mut self.refs.write().expect("refs").assessment_references,
         ))
     }
 
@@ -7025,13 +7074,14 @@ impl ClientHandle {
     /// The result is a display copy: it carries no submission state and cannot
     /// be posted back.
     pub async fn assessment_form_result(
-        &mut self,
+        &self,
         reference_id: String,
     ) -> Result<AssessmentFormDto, SdkErrorDto> {
-        let Some(reference) = self.assessment_references.get(&reference_id).cloned() else {
+        let mut inner = self.inner.lock().await;
+        let Some(reference) = self.refs.read().expect("refs").assessment_references.get(&reference_id).cloned() else {
             return Err(context_mismatch("assessment"));
         };
-        let view = self.inner.assessment().form(&reference).await?;
+        let view = inner.assessment().form(&reference).await?;
         Ok(assessment_form_dto(view, reference_id))
     }
 
@@ -7043,10 +7093,11 @@ impl ClientHandle {
     /// before any request, so a value this client will not send is reported as
     /// invalid input rather than becoming a service-side query.
     pub async fn course_score_result(
-        &mut self,
+        &self,
         course_id: String,
     ) -> Result<CourseScoreResultDto, SdkErrorDto> {
-        let result = self.inner.course_score().lookup(&course_id).await?;
+        let mut inner = self.inner.lock().await;
+        let result = inner.course_score().lookup(&course_id).await?;
         Ok(course_score_result(result))
     }
 
@@ -7056,11 +7107,12 @@ impl ClientHandle {
     /// page is read live on every call; a retained page would present a
     /// superseded reimbursement state as the current one.
     pub async fn invoice_list_result(
-        &mut self,
+        &self,
         page: u32,
     ) -> Result<InvoiceListResultDto, SdkErrorDto> {
-        let result = self.inner.invoice().list(page).await?;
-        Ok(invoice_page_result(result, &mut self.invoice_references))
+        let mut inner = self.inner.lock().await;
+        let result = inner.invoice().list(page).await?;
+        Ok(invoice_page_result(result, &mut self.refs.write().expect("refs").invoice_references))
     }
 
     /// Reads one invoice document from the most recent invoice page.
@@ -7071,13 +7123,14 @@ impl ClientHandle {
     /// service's own PDF bytes are returned only when the answer really was
     /// that document.
     pub async fn invoice_document_result(
-        &mut self,
+        &self,
         reference_id: String,
     ) -> Result<InvoiceDocumentResultDto, SdkErrorDto> {
-        let Some(reference) = self.invoice_references.get(&reference_id).cloned() else {
+        let mut inner = self.inner.lock().await;
+        let Some(reference) = self.refs.read().expect("refs").invoice_references.get(&reference_id).cloned() else {
             return Err(context_mismatch("invoice"));
         };
-        let result = self.inner.invoice().document(&reference).await?;
+        let result = inner.invoice().document(&reference).await?;
         Ok(invoice_document_result(result))
     }
 
@@ -7088,10 +7141,11 @@ impl ClientHandle {
     /// read separately.  Amounts cross the bridge as exact integer cents and
     /// never through a floating-point type.
     pub async fn bank_payment_ledger_result(
-        &mut self,
+        &self,
         ledger: BankLedgerDto,
     ) -> Result<BankPaymentLedgerResultDto, SdkErrorDto> {
-        let result = self.inner.bank().ledger(ledger.into()).await?;
+        let mut inner = self.inner.lock().await;
+        let result = inner.bank().ledger(ledger.into()).await?;
         Ok(bank_payment_ledger_result(result))
     }
 
@@ -7100,20 +7154,22 @@ impl ClientHandle {
     /// Both bounds must be eight digits.  A range that is not is refused before
     /// any request, so caller text never becomes a service-side filter.
     pub async fn graduate_income_result(
-        &mut self,
+        &self,
         begin: String,
         end: String,
     ) -> Result<GraduateIncomeResultDto, SdkErrorDto> {
-        let result = self.inner.bank().graduate_income(&begin, &end).await?;
+        let mut inner = self.inner.lock().await;
+        let result = inner.bank().graduate_income(&begin, &end).await?;
         Ok(graduate_income_result(result))
     }
 
     /// Reads only the TUNet portal's registration state for the current local
     /// IPv4. This does not identify system-managed Wi-Fi such as Tsinghua Secure.
     pub async fn network_portal_observation(
-        &mut self,
+        &self,
     ) -> Result<PortalObservationDto, SdkErrorDto> {
-        let observation = self.inner.network().observe_portal_status().await?;
+        let mut inner = self.inner.lock().await;
+        let observation = inner.network().observe_portal_status().await?;
         Ok(PortalObservationDto {
             registration: observation.registration().into(),
             observed_at_utc: observation
@@ -7127,12 +7183,12 @@ impl ClientHandle {
     /// uses only a profile password explicitly saved earlier. EAP profiles
     /// are rejected with `unsupported` and remain OS-managed.
     pub async fn network_connect_portal(
-        &mut self,
+        &self,
         prepared: &PreparedNetworkProfile,
         password: Option<String>,
     ) -> Result<PortalConnectionResultDto, SdkErrorDto> {
-        let result = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let result = inner
             .network()
             .connect_portal_profile(&prepared.inner, password)
             .await?;
@@ -7143,57 +7199,65 @@ impl ClientHandle {
     /// The operation cannot be recreated from a saved profile or an
     /// observation after this Client is disposed.
     pub async fn network_disconnect_portal(
-        &mut self,
+        &self,
     ) -> Result<PortalConnectionResultDto, SdkErrorDto> {
-        let result = self.inner.network().disconnect_portal().await?;
+        let mut inner = self.inner.lock().await;
+        let result = inner.network().disconnect_portal().await?;
         Ok(portal_connection_result(result))
     }
 
-    fn clear_library_availability_descendants(&mut self) {
-        self.library_availability_references.clear();
-        self.library_seat_reference_ids.clear();
+    fn clear_library_availability_descendants(&self) {
+        let mut refs = self.refs.write().expect("client handle refs lock");
+        refs.library_availability_references.clear();
+        refs.library_seat_reference_ids.clear();
     }
 
-    fn clear_library_window_descendants(&mut self) {
-        self.library_window_references.clear();
+    fn clear_library_window_descendants(&self) {
+        let mut refs = self.refs.write().expect("client handle refs lock");
+        refs.library_window_references.clear();
         self.clear_library_availability_descendants();
     }
 
-    fn clear_library_section_descendants(&mut self) {
-        self.library_section_references.clear();
+    fn clear_library_section_descendants(&self) {
+        let mut refs = self.refs.write().expect("client handle refs lock");
+        refs.library_section_references.clear();
         self.clear_library_window_descendants();
     }
 
-    fn clear_library_descendants(&mut self) {
-        self.library_floor_references.clear();
+    fn clear_library_descendants(&self) {
+        let mut refs = self.refs.write().expect("client handle refs lock");
+        refs.library_floor_references.clear();
         self.clear_library_section_descendants();
     }
 
     /// Reads the account profile belonging only to the SelfService account.
     pub async fn self_service_account(
-        &mut self,
+        &self,
     ) -> Result<SelfServiceAccountResultDto, SdkErrorDto> {
-        let result = self.inner.self_service().account().await?;
+        let mut inner = self.inner.lock().await;
+        let result = inner.self_service().account().await?;
         Ok(self_service_account_result(result))
     }
 
     /// Reads the current SelfService device list and creates opaque handles
     /// tied to this ClientHandle and exactly this list snapshot.
     pub async fn self_service_online_devices(
-        &mut self,
+        &self,
     ) -> Result<SelfServiceDevicesResultDto, SdkErrorDto> {
-        self.self_service_device_references.clear();
-        let result = self.inner.self_service().online_devices().await?;
+        let mut inner = self.inner.lock().await;
+        self.refs.write().expect("refs").self_service_device_references.clear();
+        let result = inner.self_service().online_devices().await?;
         Ok(self_service_devices_result(
             result,
-            &mut self.self_service_device_references,
+            &mut self.refs.write().expect("refs").self_service_device_references,
         ))
     }
 
     /// Reads SelfService usage and balance values in the units supplied by
     /// the service.
-    pub async fn self_service_usage(&mut self) -> Result<SelfServiceUsageResultDto, SdkErrorDto> {
-        let result = self.inner.self_service().usage().await?;
+    pub async fn self_service_usage(&self) -> Result<SelfServiceUsageResultDto, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let result = inner.self_service().usage().await?;
         Ok(self_service_usage_result(result))
     }
 
@@ -7203,8 +7267,9 @@ impl ClientHandle {
     /// superseded slot read stops resolving instead of naming a slot the venue
     /// has since changed.  A row the venue does not offer for online booking has
     /// no selector, and so gets no handle.
-    fn replace_sports_slot_references(&mut self, value: &ReadResult<SportsResources>) {
-        self.sports_slot_references = value
+    fn replace_sports_slot_references(&self, value: &ReadResult<SportsResources>) {
+        let mut refs = self.refs.write().expect("client handle refs lock");
+        refs.sports_slot_references = value
             .data()
             .data
             .iter()
@@ -7222,10 +7287,11 @@ impl ClientHandle {
     /// row the venue printed without a cancellation control has no selector and
     /// so gets no handle.
     fn replace_sports_reservation_references(
-        &mut self,
+        &self,
         value: &ReadResult<Vec<SportsReservationRecord>>,
     ) {
-        self.sports_reservation_references = value
+        let mut refs = self.refs.write().expect("client handle refs lock");
+        refs.sports_reservation_references = value
             .data()
             .iter()
             .filter_map(|record| {
@@ -7239,99 +7305,102 @@ impl ClientHandle {
             .collect();
     }
 
-    fn invalidate_auth_bound_references(&mut self) {
-        self.service_hall_phase_references.clear();
-        self.service_hall_phase_reference_ids.clear();
-        self.self_service_device_references.clear();
-        self.news_source_references.clear();
-        self.news_channel_references.clear();
-        self.news_article_references.clear();
-        self.news_subscription_references.clear();
-        self.learn_course_references.clear();
-        self.learn_homework_references.clear();
-        self.learn_course_file_references.clear();
-        self.library_references.clear();
+    fn invalidate_auth_bound_references(&self) {
+        let mut refs = self.refs.write().expect("client handle refs lock");
+        refs.service_hall_phase_references.clear();
+        refs.service_hall_phase_reference_ids.clear();
+        refs.self_service_device_references.clear();
+        refs.news_source_references.clear();
+        refs.news_channel_references.clear();
+        refs.news_article_references.clear();
+        refs.news_subscription_references.clear();
+        refs.learn_course_references.clear();
+        refs.learn_homework_references.clear();
+        refs.learn_course_file_references.clear();
+        refs.library_references.clear();
         self.clear_library_descendants();
-        self.invoice_references.clear();
-        self.reserves_references.clear();
-        self.assessment_references.clear();
-        self.sports_slot_references.clear();
-        self.sports_reservation_references.clear();
-        self.classroom_building_references.clear();
+        refs.invoice_references.clear();
+        refs.reserves_references.clear();
+        refs.assessment_references.clear();
+        refs.sports_slot_references.clear();
+        refs.sports_reservation_references.clear();
+        refs.classroom_building_references.clear();
     }
 
     /// Starts one Identity login attempt. The password is consumed by Rust
     /// and is never included in a return value or diagnostic.
     pub async fn login_identity(
-        &mut self,
+        &self,
         username: String,
         password: String,
         stage: LoginStageDto,
         trust_device: bool,
         remember_credentials: bool,
     ) -> Result<IdentityLoginResultDto, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         self.invalidate_auth_bound_references();
         let request = IdentityLoginRequest::new(username, password)
             .stage(stage.into())
             .trust_device(trust_device)
             .remember_credentials(remember_credentials);
-        let outcome = self.inner.auth().identity().login(request).await?;
-        Ok(map_identity_outcome(&mut self.inner, outcome))
+        let outcome = inner.auth().identity().login(request).await?;
+        Ok(map_identity_outcome(&mut inner, outcome))
     }
 
     /// Sends one second-factor code request for the current Identity flow.
     pub async fn send_identity_code(
-        &mut self,
+        &self,
         method: SecondFactorMethodDto,
     ) -> Result<IdentityLoginResultDto, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         self.invalidate_auth_bound_references();
-        let outcome = self
-            .inner
+        let outcome = inner
             .auth()
             .identity()
             .send_code(method.into())
             .await?;
-        Ok(map_identity_outcome(&mut self.inner, outcome))
+        Ok(map_identity_outcome(&mut inner, outcome))
     }
 
     /// Submits one user-entered Identity code. The SDK does not replay an
     /// ambiguous one-shot submission.
     pub async fn submit_identity_code(
-        &mut self,
+        &self,
         method: SecondFactorMethodDto,
         code: String,
     ) -> Result<IdentityLoginResultDto, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         self.invalidate_auth_bound_references();
-        let outcome = self
-            .inner
+        let outcome = inner
             .auth()
             .identity()
             .submit_code(method.into(), code)
             .await?;
-        Ok(map_identity_outcome(&mut self.inner, outcome))
+        Ok(map_identity_outcome(&mut inner, outcome))
     }
 
     /// Logs out Identity and its derived services. A selected SelfService
     /// account is retained as expired because it shares Identity's route.
-    pub fn logout_identity(&mut self) -> Result<AuthStatusDto, SdkErrorDto> {
+    pub fn logout_identity(&self) -> Result<AuthStatusDto, SdkErrorDto> {
+        let mut inner = self.lock_inner_sync();
         self.invalidate_auth_bound_references();
-        let status = self.inner.auth().identity().logout()?;
+        let status = inner.auth().identity().logout()?;
         Ok(map_auth_status(
             status,
-            self.inner.runtime().status().trusted_device_status,
+            inner.runtime().status().trusted_device_status,
         ))
     }
 
     /// Starts the independent SelfService captcha flow.
     pub async fn start_self_service_login(
-        &mut self,
+        &self,
         username: String,
         password: String,
         remember_credentials: bool,
     ) -> Result<SelfServiceCaptchaDto, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         self.invalidate_auth_bound_references();
-        let captcha = self
-            .inner
+        let captcha = inner
             .auth()
             .self_service()
             .start_login(
@@ -7348,12 +7417,12 @@ impl ClientHandle {
     /// Starts the SelfService captcha flow using an explicitly requested
     /// stored credential. Passwords remain inside Rust.
     pub async fn start_saved_self_service_login(
-        &mut self,
+        &self,
         username: String,
     ) -> Result<SelfServiceCaptchaDto, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         self.invalidate_auth_bound_references();
-        let captcha = self
-            .inner
+        let captcha = inner
             .auth()
             .self_service()
             .start_saved_login(username)
@@ -7366,10 +7435,11 @@ impl ClientHandle {
 
     /// Forgets one stored SelfService password without changing its session.
     pub fn forget_saved_self_service_credentials(
-        &mut self,
+        &self,
         username: String,
     ) -> Result<(), SdkErrorDto> {
-        self.inner
+        let mut inner = self.lock_inner_sync();
+        inner
             .auth()
             .self_service()
             .forget_saved_credentials(&username)?;
@@ -7378,10 +7448,11 @@ impl ClientHandle {
 
     /// Explicitly refreshes the current SelfService image challenge.
     pub async fn refresh_self_service_captcha(
-        &mut self,
+        &self,
     ) -> Result<SelfServiceCaptchaDto, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         self.invalidate_auth_bound_references();
-        let captcha = self.inner.auth().self_service().refresh_captcha().await?;
+        let captcha = inner.auth().self_service().refresh_captcha().await?;
         Ok(SelfServiceCaptchaDto {
             content_type: captcha.content_type().to_owned(),
             bytes: captcha.bytes().to_vec(),
@@ -7390,13 +7461,13 @@ impl ClientHandle {
 
     /// Submits a human-entered captcha and optional SMS code once.
     pub async fn submit_self_service_captcha(
-        &mut self,
+        &self,
         answer: String,
         sms_code: Option<String>,
     ) -> Result<SelfServiceLoginResultDto, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         self.invalidate_auth_bound_references();
-        let outcome = self
-            .inner
+        let outcome = inner
             .auth()
             .self_service()
             .submit_captcha(answer, sms_code)
@@ -7410,8 +7481,8 @@ impl ClientHandle {
         );
         Ok(SelfServiceLoginResultDto {
             status: map_auth_status(
-                self.inner.auth().status(),
-                self.inner.runtime().status().trusted_device_status,
+                inner.auth().status(),
+                inner.runtime().status().trusted_device_status,
             ),
             requires_interaction: matches!(outcome, SelfServiceLoginOutcome::NeedsInteraction),
             credentials_saved,
@@ -7419,37 +7490,42 @@ impl ClientHandle {
     }
 
     /// Returns the current local captcha phase without making a request.
-    pub fn self_service_login_phase(&mut self) -> SelfServiceLoginPhaseDto {
-        self.inner.auth().self_service().login_phase().into()
+    pub fn self_service_login_phase(&self) -> SelfServiceLoginPhaseDto {
+        let mut inner = self.lock_inner_sync();
+        inner.auth().self_service().login_phase().into()
     }
 
     /// Cancels only the pending SelfService login interaction.
-    pub fn cancel_self_service_login(&mut self) {
+    pub fn cancel_self_service_login(&self) {
+        let mut inner = self.lock_inner_sync();
         self.invalidate_auth_bound_references();
-        self.inner.auth().self_service().cancel_login();
+        inner.auth().self_service().cancel_login();
     }
 
     /// Logs out SelfService without changing Identity or local network data.
-    pub fn logout_self_service(&mut self) -> AuthStatusDto {
+    pub fn logout_self_service(&self) -> AuthStatusDto {
+        let mut inner = self.lock_inner_sync();
         self.invalidate_auth_bound_references();
-        let status = self.inner.auth().self_service().logout();
-        map_auth_status(status, self.inner.runtime().status().trusted_device_status)
+        let status = inner.auth().self_service().logout();
+        map_auth_status(status, inner.runtime().status().trusted_device_status)
     }
 
     /// Explicitly logs out both account domains. Local connection profiles
     /// are not affected.
-    pub fn logout_all(&mut self) -> Result<AuthStatusDto, SdkErrorDto> {
+    pub fn logout_all(&self) -> Result<AuthStatusDto, SdkErrorDto> {
+        let mut inner = self.lock_inner_sync();
         self.invalidate_auth_bound_references();
-        let status = self.inner.auth().logout_all()?;
+        let status = inner.auth().logout_all()?;
         Ok(map_auth_status(
             status,
-            self.inner.runtime().status().trusted_device_status,
+            inner.runtime().status().trusted_device_status,
         ))
     }
 
     /// Lists this Client's local network profiles without revealing secrets.
-    pub fn network_profiles(&mut self) -> Vec<NetworkProfileDto> {
-        self.inner
+    pub fn network_profiles(&self) -> Vec<NetworkProfileDto> {
+        let mut inner = self.lock_inner_sync();
+        inner
             .network()
             .profiles()
             .list()
@@ -7462,65 +7538,71 @@ impl ClientHandle {
     /// either Auth domain. Password storage occurs only when `password` is
     /// explicitly supplied.
     pub fn save_network_profile(
-        &mut self,
+        &self,
         label: String,
         username: String,
         method: NetworkAccessMethodDto,
         password: Option<String>,
     ) -> Result<NetworkProfileDto, SdkErrorDto> {
+        let mut inner = self.lock_inner_sync();
         let mut input = NetworkProfileInput::new(label, username, access_method(method)?)?;
         if let Some(password) = password {
             input = input.save_password(password)?;
         }
-        let summary = self.inner.network().profiles().save(input)?;
+        let summary = inner.network().profiles().save(input)?;
         Ok(NetworkProfileDto::from(&summary))
     }
 
     /// Updates one local profile and invalidates earlier prepared references.
     pub fn update_network_profile(
-        &mut self,
+        &self,
         id: String,
         label: String,
         username: String,
         method: NetworkAccessMethodDto,
         password: Option<String>,
     ) -> Result<NetworkProfileDto, SdkErrorDto> {
+        let mut inner = self.lock_inner_sync();
         let id = NetworkProfileId::parse(&id).map_err(|_| invalid_input("network"))?;
         let mut input = NetworkProfileInput::new(label, username, access_method(method)?)?;
         if let Some(password) = password {
             input = input.save_password(password)?;
         }
-        let summary = self.inner.network().profiles().update(id, input)?;
+        let summary = inner.network().profiles().update(id, input)?;
         Ok(NetworkProfileDto::from(&summary))
     }
 
     /// Deletes a local profile without changing Auth or network state.
-    pub fn delete_network_profile(&mut self, id: String) -> Result<bool, SdkErrorDto> {
+    pub fn delete_network_profile(&self, id: String) -> Result<bool, SdkErrorDto> {
+        let mut inner = self.lock_inner_sync();
         let id = NetworkProfileId::parse(&id).map_err(|_| invalid_input("network"))?;
-        Ok(self.inner.network().profiles().delete(id)?)
+        Ok(inner.network().profiles().delete(id)?)
     }
 
     /// Prepares non-secret form fields and a Client/version-bound handle.
     pub fn prepare_network_profile_fill(
-        &mut self,
+        &self,
         id: String,
     ) -> Result<PreparedNetworkProfile, SdkErrorDto> {
+        let mut inner = self.lock_inner_sync();
         let id = NetworkProfileId::parse(&id).map_err(|_| invalid_input("network"))?;
-        let prepared = self.inner.network().profiles().prepare_fill(id)?;
+        let prepared = inner.network().profiles().prepare_fill(id)?;
         Ok(PreparedNetworkProfile { inner: prepared })
     }
 
     /// Reports whether a prepared form still refers to the current profile.
-    pub fn is_current_network_profile_fill(&mut self, prepared: &PreparedNetworkProfile) -> bool {
-        self.inner.network().profiles().is_current(&prepared.inner)
+    pub fn is_current_network_profile_fill(&self, prepared: &PreparedNetworkProfile) -> bool {
+        let mut inner = self.lock_inner_sync();
+        inner.network().profiles().is_current(&prepared.inner)
     }
 
     /// Returns an opaque password handle only after an explicit caller action.
     pub fn network_profile_password_for_fill(
-        &mut self,
+        &self,
         prepared: &PreparedNetworkProfile,
     ) -> Result<Option<NetworkProfilePasswordHandle>, SdkErrorDto> {
-        self.inner
+        let mut inner = self.lock_inner_sync();
+        inner
             .network()
             .profiles()
             .password_for_fill(&prepared.inner)
@@ -7535,37 +7617,55 @@ impl ClientHandle {
     /// campus credential and is not gated on a campus login.  A provider this
     /// client does not read is refused before any request is built.
     pub async fn laundry_buildings(
-        &mut self,
+        &self,
         provider: String,
     ) -> Result<Vec<LaundryBuildingGroupDto>, SdkErrorDto> {
-        sdk_read_laundry_buildings(&provider)
+        self.laundry_buildings_with_policy(provider, ReadPolicyDto::PreferFreshCache)
             .await
-            .map(|groups| groups.into_iter().map(laundry_group_dto).collect())
-            .map_err(|error| laundry_error(&error))
     }
 
-    /// Reads one building's rooms and machines from one laundry vendor.
-    ///
-    /// `building_id` comes from a previous [`Self::laundry_buildings`] call.
-    /// It is the caller's own value, so a value this client will not send is
-    /// reported as invalid input without a request.
+    /// Reads the building groups one laundry vendor offers with explicit cache policy.
+    pub async fn laundry_buildings_with_policy(
+        &self,
+        provider: String,
+        policy: ReadPolicyDto,
+    ) -> Result<Vec<LaundryBuildingGroupDto>, SdkErrorDto> {
+        crate::laundry_api::read_laundry_buildings_with_policy(
+            &self.service_cache,
+            &provider,
+            policy.into(),
+        )
+        .await
+        .map(|res| res.into_data().into_iter().map(laundry_group_dto).collect())
+        .map_err(|error| laundry_error(&error))
+    }
     pub async fn laundry_rooms(
-        &mut self,
+        &self,
         provider: String,
         building_id: String,
     ) -> Result<LaundryRoomsDto, SdkErrorDto> {
-        sdk_read_laundry_rooms(&provider, &building_id)
+        self.laundry_rooms_with_policy(provider, building_id, ReadPolicyDto::Refresh)
             .await
-            .map(laundry_rooms_dto)
-            .map_err(|error| laundry_error(&error))
     }
 
-    /// Looks up the water vendor's record for one delivery number.
-    ///
-    /// The number is the caller's own input; a refused value costs no request.
-    /// The vendor places real orders through a different endpoint, which this
-    /// bridge does not expose at all.
-    pub async fn water_user(&mut self, delivery_id: String) -> Result<WaterUserDto, SdkErrorDto> {
+    /// Reads one building's rooms and machines from one laundry vendor with explicit cache policy.
+    pub async fn laundry_rooms_with_policy(
+        &self,
+        provider: String,
+        building_id: String,
+        policy: ReadPolicyDto,
+    ) -> Result<LaundryRoomsDto, SdkErrorDto> {
+        crate::laundry_api::read_laundry_rooms_with_policy(
+            &self.service_cache,
+            &provider,
+            &building_id,
+            policy.into(),
+        )
+        .await
+        .map(|res| laundry_rooms_dto(res.into_data()))
+        .map_err(|error| laundry_error(&error))
+    }
+    pub async fn water_user(&self, delivery_id: String) -> Result<WaterUserDto, SdkErrorDto> {
         sdk_read_water_user(&delivery_id)
             .await
             .map(|user| WaterUserDto {
@@ -7588,19 +7688,20 @@ impl ClientHandle {
     // -----------------------------------------------------------------------
 
     /// Loads the aggregated INFO workbench snapshot as JSON.
-    pub async fn info_workbench_summary_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.info_portal().workbench_summary().await?;
+    pub async fn info_workbench_summary_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner.info_portal().workbench_summary().await?;
         serialize_portal_json(&value)
     }
 
     /// Loads one page of INFO portal messages as JSON.
     pub async fn info_portal_messages_json(
-        &mut self,
+        &self,
         read_only_flag: bool,
         page: u32,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .portal_messages(read_only_flag, page)
             .await?;
@@ -7609,11 +7710,11 @@ impl ClientHandle {
 
     /// Loads one INFO portal message detail as JSON.
     pub async fn info_portal_message_detail_json(
-        &mut self,
+        &self,
         msg_id: String,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .portal_message_detail(&msg_id)
             .await?;
@@ -7622,10 +7723,11 @@ impl ClientHandle {
 
     /// Marks one INFO portal message as read.
     pub async fn mark_info_portal_message_read(
-        &mut self,
+        &self,
         msg_id: String,
     ) -> Result<(), SdkErrorDto> {
-        self.inner
+        let mut inner = self.inner.lock().await;
+        inner
             .info_portal()
             .mark_portal_message_read(&msg_id)
             .await
@@ -7633,8 +7735,9 @@ impl ClientHandle {
     }
 
     /// Loads frequent and favorite INFO workbench apps as JSON (`{"frequent": [...], "favorite": [...]}`).
-    pub async fn info_workbench_apps_json(&mut self) -> Result<String, SdkErrorDto> {
-        let (frequent, favorite) = self.inner.info_portal().workbench_apps().await?;
+    pub async fn info_workbench_apps_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let (frequent, favorite) = inner.info_portal().workbench_apps().await?;
         serialize_portal_json(&serde_json::json!({
             "frequent": frequent,
             "favorite": favorite,
@@ -7642,20 +7745,21 @@ impl ClientHandle {
     }
 
     /// Loads INFO portal login logs as JSON.
-    pub async fn info_login_logs_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.info_portal().login_logs().await?;
+    pub async fn info_login_logs_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner.info_portal().login_logs().await?;
         serialize_portal_json(&value)
     }
 
     /// Loads paginated campus events as JSON.
     pub async fn info_events_json(
-        &mut self,
+        &self,
         category: Option<String>,
         department: Option<String>,
         page: u32,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .events(category.as_deref(), department.as_deref(), page)
             .await?;
@@ -7663,8 +7767,9 @@ impl ClientHandle {
     }
 
     /// Loads event category and department filter options as JSON (`{"categories": [...], "departments": [...]}`).
-    pub async fn info_event_filters_json(&mut self) -> Result<String, SdkErrorDto> {
-        let (categories, departments) = self.inner.info_portal().event_filters().await?;
+    pub async fn info_event_filters_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let (categories, departments) = inner.info_portal().event_filters().await?;
         serialize_portal_json(&serde_json::json!({
             "categories": categories,
             "departments": departments,
@@ -7673,30 +7778,33 @@ impl ClientHandle {
 
     /// Loads one campus event detail page as JSON.
     pub async fn info_event_detail_json(
-        &mut self,
+        &self,
         event_id: String,
     ) -> Result<String, SdkErrorDto> {
-        let value = self.inner.info_portal().event_detail(&event_id).await?;
+        let mut inner = self.inner.lock().await;
+        let value = inner.info_portal().event_detail(&event_id).await?;
         serialize_portal_json(&value)
     }
 
     /// Loads paginated favorited campus events as JSON.
     pub async fn info_favorite_events_json(
-        &mut self,
+        &self,
         past: bool,
         page: u32,
     ) -> Result<String, SdkErrorDto> {
-        let value = self.inner.info_portal().favorite_events(past, page).await?;
+        let mut inner = self.inner.lock().await;
+        let value = inner.info_portal().favorite_events(past, page).await?;
         serialize_portal_json(&value)
     }
 
     /// Adds or removes a campus event favorite.
     pub async fn set_info_event_favorite(
-        &mut self,
+        &self,
         event_id: String,
         favorited: bool,
     ) -> Result<(), SdkErrorDto> {
-        self.inner
+        let mut inner = self.inner.lock().await;
+        inner
             .info_portal()
             .set_event_favorite(&event_id, favorited)
             .await
@@ -7704,31 +7812,35 @@ impl ClientHandle {
     }
 
     /// Pure RFC 5545 `.ics` export for an `InfoEventItem` supplied as JSON.
-    pub fn export_info_event_ics(&mut self, event_json: String) -> Result<String, SdkErrorDto> {
+    pub fn export_info_event_ics(&self, event_json: String) -> Result<String, SdkErrorDto> {
+        let mut inner = self.lock_inner_sync();
         let event: crate::sdk::info_events::InfoEventItem =
             serde_json::from_str(&event_json).map_err(|_| invalid_input("info"))?;
-        Ok(self.inner.info_portal().export_event_ics(&event))
+        Ok(inner.info_portal().export_event_ics(&event))
     }
 
     /// Loads portal app filters (categories & departments) as JSON.
-    pub async fn info_portal_app_filters_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.info_portal().portal_app_filters().await?;
+    pub async fn info_portal_app_filters_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner.info_portal().portal_app_filters().await?;
         serialize_portal_json(&value)
     }
 
     /// Loads all grouped student portal apps as JSON.
-    pub async fn info_portal_apps_all_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.info_portal().portal_apps_all().await?;
+    pub async fn info_portal_apps_all_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner.info_portal().portal_apps_all().await?;
         serialize_portal_json(&value)
     }
 
     /// Adds or removes a portal app favorite.
     pub async fn set_info_portal_app_favorite(
-        &mut self,
+        &self,
         yyfw_id: String,
         favorited: bool,
     ) -> Result<(), SdkErrorDto> {
-        self.inner
+        let mut inner = self.inner.lock().await;
+        inner
             .info_portal()
             .set_portal_app_favorite(&yyfw_id, favorited)
             .await
@@ -7736,18 +7848,19 @@ impl ClientHandle {
     }
 
     /// Loads department service guide units as JSON.
-    pub async fn department_guide_units_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.info_portal().department_guide_units().await?;
+    pub async fn department_guide_units_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner.info_portal().department_guide_units().await?;
         serialize_portal_json(&value)
     }
 
     /// Loads department phonebook entries for a unit code as JSON.
     pub async fn department_phonebook_json(
-        &mut self,
+        &self,
         unit_code: String,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .department_phonebook(&unit_code)
             .await?;
@@ -7755,24 +7868,27 @@ impl ClientHandle {
     }
 
     /// Loads campus news headline carousel items as JSON.
-    pub async fn campus_headlines_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.info_portal().campus_headlines().await?;
+    pub async fn campus_headlines_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner.info_portal().campus_headlines().await?;
         serialize_portal_json(&value)
     }
 
     /// Loads student news channels as JSON.
-    pub async fn student_news_channels_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.info_portal().student_news_channels().await?;
+    pub async fn student_news_channels_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner.info_portal().student_news_channels().await?;
         serialize_portal_json(&value)
     }
 
     /// Likes or unlikes an INFO news article.
     pub async fn set_info_news_like(
-        &mut self,
+        &self,
         xxid: String,
         liked: bool,
     ) -> Result<(), SdkErrorDto> {
-        self.inner
+        let mut inner = self.inner.lock().await;
+        inner
             .info_portal()
             .set_news_like(&xxid, liked)
             .await
@@ -7780,9 +7896,9 @@ impl ClientHandle {
     }
 
     /// Loads the read-only graduate academic progress overview (`zhjw`) as JSON.
-    pub async fn graduate_progress_overview_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+    pub async fn graduate_progress_overview_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .graduate_progress_overview()
             .await?;
@@ -7791,26 +7907,28 @@ impl ClientHandle {
 
 
     /// Loads additional pending workbench todo groups as JSON.
-    pub async fn info_workbench_todos_more_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.info_portal().workbench_todos_more().await?;
+    pub async fn info_workbench_todos_more_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner.info_portal().workbench_todos_more().await?;
         serialize_portal_json(&value)
     }
 
     /// Loads paginated completed workbench todos as JSON.
     pub async fn info_workbench_todos_done_json(
-        &mut self,
+        &self,
         page: u32,
     ) -> Result<String, SdkErrorDto> {
-        let value = self.inner.info_portal().workbench_todos_done(page).await?;
+        let mut inner = self.inner.lock().await;
+        let value = inner.info_portal().workbench_todos_done(page).await?;
         serialize_portal_json(&value)
     }
 
     /// Loads favorited workbench departments as JSON.
     pub async fn info_workbench_favorite_departments_json(
-        &mut self,
+        &self,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .workbench_favorite_departments()
             .await?;
@@ -7818,8 +7936,9 @@ impl ClientHandle {
     }
 
     /// Clears the server-side INFO workbench todo cache.
-    pub async fn clear_info_workbench_todo_cache(&mut self) -> Result<(), SdkErrorDto> {
-        self.inner
+    pub async fn clear_info_workbench_todo_cache(&self) -> Result<(), SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        inner
             .info_portal()
             .clear_workbench_todo_cache()
             .await
@@ -7828,11 +7947,12 @@ impl ClientHandle {
 
     /// Updates the display order of favorited workbench apps.
     pub async fn update_info_workbench_favorite_sort(
-        &mut self,
+        &self,
         scids: Vec<String>,
     ) -> Result<(), SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let refs: Vec<&str> = scids.iter().map(String::as_str).collect();
-        self.inner
+        inner
             .info_portal()
             .update_workbench_favorite_sort(&refs)
             .await
@@ -7841,12 +7961,12 @@ impl ClientHandle {
 
     /// Loads monthly campus events calendar counts as JSON.
     pub async fn info_events_month_calendar_json(
-        &mut self,
+        &self,
         year: u32,
         month: u32,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .events_month_calendar(year, month)
             .await?;
@@ -7854,19 +7974,20 @@ impl ClientHandle {
     }
 
     /// Loads campus events for a specific date (`YYYY-MM-DD`) as JSON.
-    pub async fn info_events_day_json(&mut self, date: String) -> Result<String, SdkErrorDto> {
-        let value = self.inner.info_portal().events_day(&date).await?;
+    pub async fn info_events_day_json(&self, date: String) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner.info_portal().events_day(&date).await?;
         serialize_portal_json(&value)
     }
 
     /// Loads paginated subscribed campus events as JSON.
     pub async fn info_subscribed_events_json(
-        &mut self,
+        &self,
         past: bool,
         page: u32,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .subscribed_events(past, page)
             .await?;
@@ -7874,20 +7995,21 @@ impl ClientHandle {
     }
 
     /// Loads saved campus event subscription rules as JSON.
-    pub async fn info_event_subscription_rules_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.info_portal().event_subscription_rules().await?;
+    pub async fn info_event_subscription_rules_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner.info_portal().event_subscription_rules().await?;
         serialize_portal_json(&value)
     }
 
     /// Adds a campus event subscription rule and returns the write result as JSON.
     pub async fn add_info_event_subscription_json(
-        &mut self,
+        &self,
         category_code: Option<String>,
         department_code: Option<String>,
         keyword: Option<String>,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .add_event_subscription(
                 category_code.as_deref(),
@@ -7900,10 +8022,11 @@ impl ClientHandle {
 
     /// Deletes a campus event subscription rule by ID.
     pub async fn delete_info_event_subscription(
-        &mut self,
+        &self,
         rule_id: String,
     ) -> Result<(), SdkErrorDto> {
-        self.inner
+        let mut inner = self.inner.lock().await;
+        inner
             .info_portal()
             .delete_event_subscription(&rule_id)
             .await
@@ -7912,11 +8035,12 @@ impl ClientHandle {
 
     /// Likes or unlikes a campus event.
     pub async fn set_info_event_like(
-        &mut self,
+        &self,
         event_id: String,
         liked: bool,
     ) -> Result<(), SdkErrorDto> {
-        self.inner
+        let mut inner = self.inner.lock().await;
+        inner
             .info_portal()
             .set_event_like(&event_id, liked)
             .await
@@ -7925,15 +8049,15 @@ impl ClientHandle {
 
     /// Loads filtered and paginated portal apps as JSON.
     pub async fn info_portal_apps_json(
-        &mut self,
+        &self,
         category_code: Option<String>,
         department_code: Option<String>,
         keyword: Option<String>,
         page: u32,
         page_size: u32,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .portal_apps(
                 category_code.as_deref(),
@@ -7947,14 +8071,16 @@ impl ClientHandle {
     }
 
     /// Loads suggested portal apps as JSON.
-    pub async fn info_portal_suggested_apps_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.info_portal().portal_suggested_apps().await?;
+    pub async fn info_portal_suggested_apps_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner.info_portal().portal_suggested_apps().await?;
         serialize_portal_json(&value)
     }
 
     /// Loads the user's favorited portal app IDs.
-    pub async fn info_portal_self_favorite_app_ids(&mut self) -> Result<Vec<String>, SdkErrorDto> {
-        self.inner
+    pub async fn info_portal_self_favorite_app_ids(&self) -> Result<Vec<String>, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        inner
             .info_portal()
             .portal_self_favorite_app_ids()
             .await
@@ -7963,11 +8089,11 @@ impl ClientHandle {
 
     /// Loads unified portal search result counts across categories as JSON.
     pub async fn info_unified_search_counts_json(
-        &mut self,
+        &self,
         keyword: String,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .unified_search_counts(&keyword)
             .await?;
@@ -7976,13 +8102,13 @@ impl ClientHandle {
 
     /// Executes unified portal search as JSON.
     pub async fn info_unified_search_json(
-        &mut self,
+        &self,
         keyword: String,
         page: u32,
         page_size: u32,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .unified_search(&keyword, page, page_size)
             .await?;
@@ -7991,11 +8117,11 @@ impl ClientHandle {
 
     /// Searches department service guide items by keyword as JSON.
     pub async fn search_info_department_service_items_json(
-        &mut self,
+        &self,
         keyword: String,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .search_department_service_items(&keyword)
             .await?;
@@ -8004,16 +8130,18 @@ impl ClientHandle {
 
     /// Loads INFO home news items for a channel ID as JSON.
     pub async fn info_home_news_json(
-        &mut self,
+        &self,
         channel_id: String,
     ) -> Result<String, SdkErrorDto> {
-        let value = self.inner.info_portal().home_news(&channel_id).await?;
+        let mut inner = self.inner.lock().await;
+        let value = inner.info_portal().home_news(&channel_id).await?;
         serialize_portal_json(&value)
     }
 
     /// Checks whether the current user has liked an INFO news article.
-    pub async fn info_news_is_like(&mut self, xxid: String) -> Result<bool, SdkErrorDto> {
-        self.inner
+    pub async fn info_news_is_like(&self, xxid: String) -> Result<bool, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        inner
             .info_portal()
             .news_is_like(&xxid)
             .await
@@ -8022,11 +8150,11 @@ impl ClientHandle {
 
     /// Downloads an INFO news attachment by file ID.
     pub async fn download_info_news_attachment(
-        &mut self,
+        &self,
         file_id: String,
     ) -> Result<InfoDownloadedFileDto, SdkErrorDto> {
-        let file = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let file = inner
             .info_portal()
             .download_news_attachment(&file_id)
             .await?;
@@ -8039,9 +8167,9 @@ impl ClientHandle {
 
 
     /// Loads the graduate English transcript (`zhjw`) as JSON.
-    pub async fn graduate_english_transcript_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+    pub async fn graduate_english_transcript_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .graduate_english_transcript()
             .await?;
@@ -8049,17 +8177,19 @@ impl ClientHandle {
     }
 
     /// Loads the INFO portal user profile (`grjbxx`) as JSON.
-    pub async fn info_user_profile_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.info_portal().user_profile().await?;
+    pub async fn info_user_profile_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner.info_portal().user_profile().await?;
         serialize_portal_json(&value)
     }
 
     /// Resolves an INFO portal app roaming URL or `yyfwId` to its target URL.
     pub async fn resolve_info_app_redirect_url(
-        &mut self,
+        &self,
         yyfw_id_or_roaming_url: String,
     ) -> Result<String, SdkErrorDto> {
-        self.inner
+        let mut inner = self.inner.lock().await;
+        inner
             .info_portal()
             .resolve_app_redirect_url(&yyfw_id_or_roaming_url)
             .await
@@ -8067,15 +8197,16 @@ impl ClientHandle {
     }
 
     /// Loads 师生综合服务大厅 summary counts (`queryServiceCount`) as JSON.
-    pub async fn info_service_hall_count_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.info_portal().service_hall_count().await?;
+    pub async fn info_service_hall_count_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner.info_portal().service_hall_count().await?;
         serialize_portal_json(&value)
     }
 
     /// Loads a paginated & filtered 师生综合服务大厅 service list (`queryServiceList`) as JSON.
     #[allow(clippy::too_many_arguments)]
     pub async fn info_service_hall_list_json(
-        &mut self,
+        &self,
         current_page: u32,
         per_page_num: u32,
         keyword: Option<String>,
@@ -8085,6 +8216,7 @@ impl ClientHandle {
         department_code: Option<String>,
         order_by: Option<String>,
     ) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let query = crate::sdk::info_service_hall::InfoServiceHallQuery {
             current_page,
             per_page_num,
@@ -8095,26 +8227,28 @@ impl ClientHandle {
             department_code,
             order_by,
         };
-        let value = self.inner.info_portal().service_hall_list(&query).await?;
+        let value = inner.info_portal().service_hall_list(&query).await?;
         serialize_portal_json(&value)
     }
 
     /// Loads 师生综合服务大厅 filter dictionaries (`queryServiceInitCode`) as JSON.
-    pub async fn info_service_hall_init_codes_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.info_portal().service_hall_init_codes().await?;
+    pub async fn info_service_hall_init_codes_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner.info_portal().service_hall_init_codes().await?;
         serialize_portal_json(&value)
     }
 
     /// Loads common 师生综合服务大厅 items (`queryCommonServiceList`) as JSON.
-    pub async fn info_service_hall_common_list_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.info_portal().service_hall_common_list().await?;
+    pub async fn info_service_hall_common_list_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner.info_portal().service_hall_common_list().await?;
         serialize_portal_json(&value)
     }
 
     /// Loads favorited 师生综合服务大厅 items (`queryFavoritesServiceList`) as JSON.
-    pub async fn info_service_hall_favorites_list_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+    pub async fn info_service_hall_favorites_list_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .service_hall_favorites_list()
             .await?;
@@ -8122,8 +8256,9 @@ impl ClientHandle {
     }
 
     /// Loads the portal app category & responsible department filter tree (`getYwlbAndFzbm?sbsp=p`) as JSON.
-    pub async fn info_portal_filter_tree_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.info_portal().portal_filter_tree().await?;
+    pub async fn info_portal_filter_tree_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner.info_portal().portal_filter_tree().await?;
         serialize_portal_json(&value)
     }
 
@@ -8134,38 +8269,41 @@ impl ClientHandle {
 
     /// Loads AI translation for an INFO news article (`xxid`) as JSON.
     pub async fn info_news_ai_translate_json(
-        &mut self,
+        &self,
         xxid: String,
     ) -> Result<String, SdkErrorDto> {
-        let value = self.inner.info_portal().ai_translate_news(&xxid).await?;
+        let mut inner = self.inner.lock().await;
+        let value = inner.info_portal().ai_translate_news(&xxid).await?;
         serialize_portal_json(&value)
     }
 
     /// Loads INFO news department filter options for channel `lmid` as JSON.
     pub async fn info_news_departments_json(
-        &mut self,
+        &self,
         lmid: String,
     ) -> Result<String, SdkErrorDto> {
-        let value = self.inner.info_portal().news_departments(&lmid).await?;
+        let mut inner = self.inner.lock().await;
+        let value = inner.info_portal().news_departments(&lmid).await?;
         serialize_portal_json(&value)
     }
 
     /// Loads INFO news subcategory filter options for channel `lmid` as JSON.
     pub async fn info_news_subcategories_json(
-        &mut self,
+        &self,
         lmid: String,
     ) -> Result<String, SdkErrorDto> {
-        let value = self.inner.info_portal().news_subcategories(&lmid).await?;
+        let mut inner = self.inner.lock().await;
+        let value = inner.info_portal().news_subcategories(&lmid).await?;
         serialize_portal_json(&value)
     }
 
     /// Loads INFO news banner items (optionally filtered by `lmid`) as JSON.
     pub async fn info_news_banner_json(
-        &mut self,
+        &self,
         lmid: Option<String>,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .news_banner(lmid.as_deref())
             .await?;
@@ -8174,21 +8312,22 @@ impl ClientHandle {
 
     /// Loads batch INFO news image/video media metadata for `xxids` as JSON.
     pub async fn info_news_media_json(
-        &mut self,
+        &self,
         xxids: Vec<String>,
     ) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let refs: Vec<&str> = xxids.iter().map(String::as_str).collect();
-        let value = self.inner.info_portal().news_media(&refs).await?;
+        let value = inner.info_portal().news_media(&refs).await?;
         serialize_portal_json(&value)
     }
 
     /// Loads the INFO events week calendar around `date_str` (`YYYY-MM-DD`) as JSON.
     pub async fn info_event_week_calendar_json(
-        &mut self,
+        &self,
         date_str: String,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .event_week_calendar(&date_str)
             .await?;
@@ -8197,12 +8336,12 @@ impl ClientHandle {
 
     /// Resolves an INFO event attachment download URL (`wjid`) as JSON.
     pub async fn info_event_attachment_url_json(
-        &mut self,
+        &self,
         wjid: String,
         event_id: Option<String>,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .event_attachment_url(&wjid, event_id.as_deref())
             .await?;
@@ -8211,21 +8350,22 @@ impl ClientHandle {
 
     /// Loads batch INFO event media metadata for `hdrc_ids` as JSON.
     pub async fn info_event_media_json(
-        &mut self,
+        &self,
         hdrc_ids: Vec<String>,
     ) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let refs: Vec<&str> = hdrc_ids.iter().map(String::as_str).collect();
-        let value = self.inner.info_portal().event_media(&refs).await?;
+        let value = inner.info_portal().event_media(&refs).await?;
         serialize_portal_json(&value)
     }
 
     /// Loads favorited INFO events for a specific day (`YYYY-MM-DD`) as JSON.
     pub async fn info_favorite_events_by_day_json(
-        &mut self,
+        &self,
         day: String,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .favorite_events_by_day(&day)
             .await?;
@@ -8234,11 +8374,11 @@ impl ClientHandle {
 
     /// Loads favorited INFO events for a specific month (`YYYY-MM`) as JSON.
     pub async fn info_favorite_events_by_month_json(
-        &mut self,
+        &self,
         month: String,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .favorite_events_by_month(&month)
             .await?;
@@ -8246,27 +8386,29 @@ impl ClientHandle {
     }
 
     /// Loads hot/popular INFO portal apps as JSON.
-    pub async fn info_hot_apps_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.info_portal().hot_apps().await?;
+    pub async fn info_hot_apps_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner.info_portal().hot_apps().await?;
         serialize_portal_json(&value)
     }
 
     /// Loads hot INFO portal apps for department `dwnm` as JSON.
     pub async fn info_dept_hot_apps_json(
-        &mut self,
+        &self,
         dwnm: String,
     ) -> Result<String, SdkErrorDto> {
-        let value = self.inner.info_portal().dept_hot_apps(&dwnm).await?;
+        let mut inner = self.inner.lock().await;
+        let value = inner.info_portal().dept_hot_apps(&dwnm).await?;
         serialize_portal_json(&value)
     }
 
     /// Records a portal search history keyword and returns the write result as JSON.
     pub async fn info_record_search_history_json(
-        &mut self,
+        &self,
         keyword: String,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .record_search_history(&keyword)
             .await?;
@@ -8275,11 +8417,11 @@ impl ClientHandle {
 
     /// Loads 师生综合服务大厅 search autocomplete tips for `query` as JSON.
     pub async fn info_service_search_tips_json(
-        &mut self,
+        &self,
         query: String,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .service_search_tips(&query)
             .await?;
@@ -8287,24 +8429,27 @@ impl ClientHandle {
     }
 
     /// Loads 师生综合服务大厅 responsible departments as JSON.
-    pub async fn info_service_departments_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.info_portal().service_departments().await?;
+    pub async fn info_service_departments_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner.info_portal().service_departments().await?;
         serialize_portal_json(&value)
     }
 
     /// Loads 师生综合服务大厅 notices as JSON.
-    pub async fn info_service_hall_notices_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.info_portal().service_hall_notices().await?;
+    pub async fn info_service_hall_notices_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner.info_portal().service_hall_notices().await?;
         serialize_portal_json(&value)
     }
 
     /// Updates an INFO workbench profile preference (`key`, `value`).
     pub async fn info_set_profile_preference(
-        &mut self,
+        &self,
         key: String,
         value: String,
     ) -> Result<(), SdkErrorDto> {
-        self.inner
+        let mut inner = self.inner.lock().await;
+        inner
             .info_portal()
             .set_profile_preference(&key, &value)
             .await
@@ -8312,8 +8457,9 @@ impl ClientHandle {
     }
 
     /// Updates the INFO portal UI language (`lang`, e.g. `"zh"` or `"en"`).
-    pub async fn info_set_portal_language(&mut self, lang: String) -> Result<(), SdkErrorDto> {
-        self.inner
+    pub async fn info_set_portal_language(&self, lang: String) -> Result<(), SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        inner
             .info_portal()
             .set_portal_language(&lang)
             .await
@@ -8321,14 +8467,16 @@ impl ClientHandle {
     }
 
     /// Loads the INFO workbench common services list as JSON.
-    pub async fn info_common_services_list_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.info_portal().common_services_list().await?;
+    pub async fn info_common_services_list_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner.info_portal().common_services_list().await?;
         serialize_portal_json(&value)
     }
 
     /// Checks whether a department (`code`) is favorited on INFO.
-    pub async fn info_department_is_favorite(&mut self, code: String) -> Result<bool, SdkErrorDto> {
-        self.inner
+    pub async fn info_department_is_favorite(&self, code: String) -> Result<bool, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        inner
             .info_portal()
             .is_department_favorite(&code)
             .await
@@ -8337,11 +8485,11 @@ impl ClientHandle {
 
     /// Adds a department (`code`) to INFO favorites and returns the write result as JSON.
     pub async fn info_add_department_favorite_json(
-        &mut self,
+        &self,
         code: String,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .add_department_favorite(&code)
             .await?;
@@ -8350,11 +8498,11 @@ impl ClientHandle {
 
     /// Removes a department (`code`) from INFO favorites and returns the write result as JSON.
     pub async fn info_remove_department_favorite_json(
-        &mut self,
+        &self,
         code: String,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .remove_department_favorite(&code)
             .await?;
@@ -8362,33 +8510,37 @@ impl ClientHandle {
     }
 
     /// Loads all completed grades from `zhjw` as JSON.
-    pub async fn info_all_completed_grades_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.info_portal().all_completed_grades().await?;
+    pub async fn info_all_completed_grades_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner.info_portal().all_completed_grades().await?;
         serialize_portal_json(&value)
     }
 
     /// Loads student academic status info (`学籍信息`) from `zhjw` as JSON.
-    pub async fn info_student_status_info_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.info_portal().student_status_info().await?;
+    pub async fn info_student_status_info_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner.info_portal().student_status_info().await?;
         serialize_portal_json(&value)
     }
 
     /// Loads teacher open office hours (`师生开放交流时间`) from `zhjw` as JSON.
-    pub async fn info_open_office_hours_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.info_portal().open_office_hours().await?;
+    pub async fn info_open_office_hours_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner.info_portal().open_office_hours().await?;
         serialize_portal_json(&value)
     }
 
     /// Loads CET-4/6 admission ticket info (`四六级准考证`) from `zhjw` as JSON.
-    pub async fn info_cet_ticket_info_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.info_portal().cet_ticket_info().await?;
+    pub async fn info_cet_ticket_info_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner.info_portal().cet_ticket_info().await?;
         serialize_portal_json(&value)
     }
 
     /// Loads graduation clearance checklist status (`离校手续状态`) from `zhjw` as JSON.
-    pub async fn info_graduation_clearance_status_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+    pub async fn info_graduation_clearance_status_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .graduation_clearance_status()
             .await?;
@@ -8401,11 +8553,11 @@ impl ClientHandle {
 
     /// Loads structured service hall item guide detail (`getYfbDetail`) as JSON.
     pub async fn info_service_hall_detail_json(
-        &mut self,
+        &self,
         sxid: String,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .service_hall_detail(&sxid)
             .await?;
@@ -8414,13 +8566,13 @@ impl ClientHandle {
 
     /// Searches service hall items by keyword (`POST /b/service/yzs_sxb/searchService`) as JSON.
     pub async fn info_service_hall_search_json(
-        &mut self,
+        &self,
         keyword: String,
         page: u32,
         rows: u32,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .search_service_hall(&keyword, page, rows)
             .await?;
@@ -8429,11 +8581,12 @@ impl ClientHandle {
 
     /// Adds or removes a service hall item from user favorites.
     pub async fn info_service_hall_set_favorite(
-        &mut self,
+        &self,
         sxid: String,
         favorite: bool,
     ) -> Result<(), SdkErrorDto> {
-        self.inner
+        let mut inner = self.inner.lock().await;
+        inner
             .info_portal()
             .set_service_hall_favorite(&sxid, favorite)
             .await
@@ -8442,11 +8595,11 @@ impl ClientHandle {
 
     /// Downloads a service hall attachment file (`/b/info/wj/download/{wjid}`).
     pub async fn info_service_hall_download_file(
-        &mut self,
+        &self,
         wjid: String,
     ) -> Result<InfoDownloadedFileDto, SdkErrorDto> {
-        let bytes = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let bytes = inner
             .info_portal()
             .download_service_hall_file(&wjid)
             .await?;
@@ -8459,12 +8612,13 @@ impl ClientHandle {
 
     /// Edits an existing INFO subscription condition (`editSubscribeCondition`).
     pub async fn info_edit_subscribe_condition(
-        &mut self,
+        &self,
         rule_id: String,
         module_id: String,
         dygz: String,
     ) -> Result<(), SdkErrorDto> {
-        self.inner
+        let mut inner = self.inner.lock().await;
+        inner
             .info_portal()
             .edit_subscribe_condition(&rule_id, &module_id, &dygz)
             .await
@@ -8472,9 +8626,9 @@ impl ClientHandle {
     }
 
     /// Loads the authenticated user's IC card photo bytes from INFO workbench.
-    pub async fn info_ic_card_picture_bytes(&mut self) -> Result<InfoDownloadedFileDto, SdkErrorDto> {
-        let bytes = self
-            .inner
+    pub async fn info_ic_card_picture_bytes(&self) -> Result<InfoDownloadedFileDto, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let bytes = inner
             .info_portal()
             .ic_card_picture_bytes()
             .await?;
@@ -8486,9 +8640,9 @@ impl ClientHandle {
     }
 
     /// Loads grouped favorite apps (`lx=1`) from INFO workbench as JSON.
-    pub async fn info_favorite_apps_grouped_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+    pub async fn info_favorite_apps_grouped_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .favorite_apps_grouped()
             .await?;
@@ -8496,8 +8650,9 @@ impl ClientHandle {
     }
 
     /// Checks whether a campus event is liked (`isLike/hdrc/{id}`).
-    pub async fn info_event_is_like(&mut self, event_id: String) -> Result<bool, SdkErrorDto> {
-        self.inner
+    pub async fn info_event_is_like(&self, event_id: String) -> Result<bool, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        inner
             .info_portal()
             .check_event_is_like(&event_id)
             .await
@@ -8505,8 +8660,9 @@ impl ClientHandle {
     }
 
     /// Translates a campus event description via AI (`hdrcTranslate`).
-    pub async fn info_event_ai_translate(&mut self, event_id: String) -> Result<String, SdkErrorDto> {
-        self.inner
+    pub async fn info_event_ai_translate(&self, event_id: String) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        inner
             .info_portal()
             .event_ai_translate(&event_id)
             .await
@@ -8515,11 +8671,11 @@ impl ClientHandle {
 
     /// Loads batch plain-text summaries for event IDs (`getHdNr`) as JSON.
     pub async fn info_event_summaries_json(
-        &mut self,
+        &self,
         event_ids: Vec<String>,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .event_summaries(&event_ids)
             .await?;
@@ -8528,11 +8684,11 @@ impl ClientHandle {
 
     /// Loads child subcategories for a news subcategory (`lmxxflb/getChild`) as JSON.
     pub async fn info_news_subcategory_children_json(
-        &mut self,
+        &self,
         parent_id: String,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .news_subcategory_children(&parent_id)
             .await?;
@@ -8541,12 +8697,12 @@ impl ClientHandle {
 
     /// Loads batch focus/favorite status for news IDs (`getXnzxFocus`) as JSON.
     pub async fn info_news_focus_status_json(
-        &mut self,
+        &self,
         xxids: Vec<String>,
     ) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let refs: Vec<&str> = xxids.iter().map(String::as_str).collect();
-        let value = self
-            .inner
+        let value = inner
             .info_portal()
             .news_focus_status(&refs)
             .await?;
@@ -8555,12 +8711,12 @@ impl ClientHandle {
 
     /// Loads batch top/pinned status for news IDs (`getXxIsTop`) as JSON.
     pub async fn info_news_top_status_json(
-        &mut self,
+        &self,
         xxids: Vec<String>,
     ) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let refs: Vec<&str> = xxids.iter().map(String::as_str).collect();
-        let value = self
-            .inner
+        let value = inner
             .info_portal()
             .news_top_status(&refs)
             .await?;
@@ -8569,12 +8725,12 @@ impl ClientHandle {
 
     /// Loads batch plain-text summaries for news IDs (`getXnzxNr`) as JSON.
     pub async fn info_news_summaries_json(
-        &mut self,
+        &self,
         xxids: Vec<String>,
     ) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let refs: Vec<&str> = xxids.iter().map(String::as_str).collect();
-        let value = self
-            .inner
+        let value = inner
             .info_portal()
             .news_summaries(&refs)
             .await?;
@@ -8583,11 +8739,11 @@ impl ClientHandle {
 
     /// Loads secondary subcategories for a portal app category (`getEjfl`) as JSON.
     pub async fn info_portal_app_subcategories_json(
-        &mut self,
+        &self,
         category_code: String,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .portal_app_subcategories(&category_code)
             .await?;
@@ -8596,11 +8752,11 @@ impl ClientHandle {
 
     /// Loads responsible departments for a portal app category (`getFzbmListByYwlb`) as JSON.
     pub async fn info_portal_app_departments_by_category_json(
-        &mut self,
+        &self,
         category_code: String,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .portal_app_departments_by_category(&category_code)
             .await?;
@@ -8608,9 +8764,9 @@ impl ClientHandle {
     }
 
     /// Loads the portal application menu list (`getAppMenuList`) as JSON.
-    pub async fn info_portal_app_menu_list_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+    pub async fn info_portal_app_menu_list_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .portal_app_menu_list()
             .await?;
@@ -8619,11 +8775,11 @@ impl ClientHandle {
 
     /// Searches personal applications (`personal/getYyfw`) as JSON.
     pub async fn info_search_personal_apps_json(
-        &mut self,
+        &self,
         keyword: String,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .search_personal_apps(&keyword)
             .await?;
@@ -8632,11 +8788,11 @@ impl ClientHandle {
 
     /// Searches personal favorite departments (`personal/getFavoriteDw`) as JSON.
     pub async fn info_search_personal_favorite_departments_json(
-        &mut self,
+        &self,
         keyword: String,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .search_personal_favorite_departments(&keyword)
             .await?;
@@ -8644,9 +8800,9 @@ impl ClientHandle {
     }
 
     /// Loads the canonical 72-unit Tsinghua department directory as JSON.
-    pub async fn info_department_directory_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+    pub async fn info_department_directory_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .department_directory()
             .await?;
@@ -8659,7 +8815,7 @@ impl ClientHandle {
 
     /// Loads filtered unified search counts across news, events, services, and personal items as JSON.
     pub async fn info_unified_search_counts_filtered_json(
-        &mut self,
+        &self,
         keyword: String,
         fbdw: Option<String>,
         search_type: Option<String>,
@@ -8667,8 +8823,8 @@ impl ClientHandle {
         dwnm: Option<String>,
         date_type: Option<String>,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .unified_search_counts_filtered(
                 &keyword,
@@ -8683,18 +8839,19 @@ impl ClientHandle {
     }
 
     /// Loads all university administration (`xjgfwxx`) departments as JSON.
-    pub async fn info_xjg_departments_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.info_portal().xjg_departments().await?;
+    pub async fn info_xjg_departments_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner.info_portal().xjg_departments().await?;
         serialize_portal_json(&value)
     }
 
     /// Loads detailed university administration department guide (`xjgfwxx`) as JSON.
     pub async fn info_xjg_department_detail_json(
-        &mut self,
+        &self,
         dwbh: String,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .xjg_department_detail(&dwbh)
             .await?;
@@ -8703,11 +8860,11 @@ impl ClientHandle {
 
     /// Loads university administration department staff directory (`xjgfwxx`) as JSON.
     pub async fn info_xjg_department_directory_json(
-        &mut self,
+        &self,
         dwbh: String,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .xjg_department_directory(&dwbh)
             .await?;
@@ -8716,11 +8873,11 @@ impl ClientHandle {
 
     /// Searches university administration service guide (`xjgfwxx`) as JSON.
     pub async fn info_search_xjg_services_json(
-        &mut self,
+        &self,
         condition: String,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .search_xjg_services(&condition)
             .await?;
@@ -8728,9 +8885,9 @@ impl ClientHandle {
     }
 
     /// Loads the official INFO school calendar article & notices as JSON.
-    pub async fn info_official_school_calendar_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+    pub async fn info_official_school_calendar_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .official_info_school_calendar()
             .await?;
@@ -8739,7 +8896,7 @@ impl ClientHandle {
 
     /// Returns total matching portal application count for a filter query.
     pub async fn info_portal_app_size(
-        &mut self,
+        &self,
         category_codes: Vec<String>,
         department_codes: Vec<String>,
         subcategory_codes: Vec<String>,
@@ -8749,6 +8906,7 @@ impl ClientHandle {
         page_size: Option<u32>,
         order: Option<String>,
     ) -> Result<u64, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let query = crate::sdk::info_portal_apps::PortalAppListQuery {
             category_codes,
             department_codes,
@@ -8759,17 +8917,17 @@ impl ClientHandle {
             page_size,
             order,
         };
-        let count = self.inner.info_portal().portal_app_size(&query).await?;
+        let count = inner.info_portal().portal_app_size(&query).await?;
         Ok(count as u64)
     }
 
     /// Loads detailed portal app info (`getYyfwInfo`) as JSON.
     pub async fn info_portal_app_detail_info_json(
-        &mut self,
+        &self,
         yyfw_id: String,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .portal_app_detail_info(&yyfw_id)
             .await?;
@@ -8777,8 +8935,9 @@ impl ClientHandle {
     }
 
     /// Checks whether the current INFO portal session is logged in.
-    pub async fn info_check_portal_login(&mut self) -> Result<bool, SdkErrorDto> {
-        self.inner
+    pub async fn info_check_portal_login(&self) -> Result<bool, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        inner
             .info_portal()
             .check_portal_login()
             .await
@@ -8787,11 +8946,11 @@ impl ClientHandle {
 
     /// Loads common portal apps grouped by category (`ywlbm`) as JSON.
     pub async fn info_common_apps_by_category_json(
-        &mut self,
+        &self,
         ywlbm: String,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .common_apps_by_category(&ywlbm)
             .await?;
@@ -8800,11 +8959,11 @@ impl ClientHandle {
 
     /// Resolves online launch / roaming details for a service hall app (`yyfw_id`) as JSON.
     pub async fn info_service_hall_resolve_online_launch_json(
-        &mut self,
+        &self,
         yyfw_id: String,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .resolve_service_hall_online_launch(&yyfw_id)
             .await?;
@@ -8813,19 +8972,19 @@ impl ClientHandle {
 
     /// Loads a flat list of campus events for a month (`YYYY-MM`) with optional filters as JSON.
     pub async fn info_events_month_flat_json(
-        &mut self,
+        &self,
         month: String,
         cjf: Option<String>,
         category_code: Option<String>,
         department_code: Option<String>,
     ) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let filter = crate::sdk::info_events::InfoEventFilter {
             cjf,
             category_code,
             department_code,
         };
-        let value = self
-            .inner
+        let value = inner
             .info_portal()
             .events_month_flat(&month, &filter)
             .await?;
@@ -8834,11 +8993,11 @@ impl ClientHandle {
 
     /// Loads subscribable campus event categories, optionally filtered by department code, as JSON.
     pub async fn info_subscribe_event_types_json(
-        &mut self,
+        &self,
         department_code: Option<String>,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .subscribe_event_types(department_code.as_deref())
             .await?;
@@ -8847,11 +9006,11 @@ impl ClientHandle {
 
     /// Loads subscribable campus event publishing units, optionally filtered by category code, as JSON.
     pub async fn info_subscribe_event_units_json(
-        &mut self,
+        &self,
         category_code: Option<String>,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .subscribe_event_units(category_code.as_deref())
             .await?;
@@ -8860,10 +9019,11 @@ impl ClientHandle {
 
     /// Loads hot tags for campus event subscriptions.
     pub async fn info_event_hot_tags(
-        &mut self,
+        &self,
         category_code: Option<String>,
     ) -> Result<Vec<String>, SdkErrorDto> {
-        self.inner
+        let mut inner = self.inner.lock().await;
+        inner
             .info_portal()
             .event_hot_tags(category_code.as_deref())
             .await
@@ -8872,14 +9032,14 @@ impl ClientHandle {
 
     /// Edits an existing campus event subscription rule (`dyid`) and returns the result as JSON.
     pub async fn info_edit_event_subscription_json(
-        &mut self,
+        &self,
         dyid: String,
         category_code: Option<String>,
         department_code: Option<String>,
         keyword: Option<String>,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .edit_event_subscription(
                 &dyid,
@@ -8893,11 +9053,11 @@ impl ClientHandle {
 
     /// Loads student news right-rail sections for a column (`lmid`) as JSON.
     pub async fn info_student_right_sections_json(
-        &mut self,
+        &self,
         lmid: String,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .student_right_sections(&lmid)
             .await?;
@@ -8906,11 +9066,11 @@ impl ClientHandle {
 
     /// Loads subscribable news departments for a given column (`lmid`) as JSON.
     pub async fn info_subscribe_departments_by_column_json(
-        &mut self,
+        &self,
         lmid: String,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .subscribe_departments_by_column(&lmid)
             .await?;
@@ -8919,13 +9079,13 @@ impl ClientHandle {
 
     /// Submits feedback on an INFO AI translation and returns the write outcome (`accepted`/`refused`/`login_required`/`unrecognized`).
     pub async fn info_submit_ai_translate_feedback(
-        &mut self,
+        &self,
         ywid: String,
         results: String,
         suggestion: Option<String>,
     ) -> Result<String, SdkErrorDto> {
-        let outcome = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let outcome = inner
             .info_portal()
             .submit_ai_translate_feedback(&ywid, &results, suggestion.as_deref())
             .await?;
@@ -8940,10 +9100,10 @@ impl ClientHandle {
 
     /// Loads the workbench favorite news preview list as JSON.
     pub async fn info_workbench_favorite_news_preview_json(
-        &mut self,
+        &self,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .workbench_favorite_news_preview()
             .await?;
@@ -8952,10 +9112,10 @@ impl ClientHandle {
 
     /// Loads the workbench subscribed news preview list as JSON.
     pub async fn info_workbench_subscribed_news_preview_json(
-        &mut self,
+        &self,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .workbench_subscribed_news_preview()
             .await?;
@@ -8964,9 +9124,10 @@ impl ClientHandle {
 
     /// Loads the workbench favorite event count for `future` or `past`.
     pub async fn info_workbench_favorite_event_count(
-        &mut self,
+        &self,
         window: String,
     ) -> Result<u64, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let parsed = match window.trim().to_ascii_lowercase().as_str() {
             "future" => crate::sdk::info_workbench::InfoFavoriteEventWindow::Future,
             "past" => crate::sdk::info_workbench::InfoFavoriteEventWindow::Past,
@@ -8979,8 +9140,7 @@ impl ClientHandle {
                 });
             }
         };
-        let count = self
-            .inner
+        let count = inner
             .info_portal()
             .workbench_favorite_event_count(parsed)
             .await?;
@@ -8989,10 +9149,10 @@ impl ClientHandle {
 
     /// Loads the workbench subscribed events preview list as JSON.
     pub async fn info_workbench_subscribed_events_preview_json(
-        &mut self,
+        &self,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .workbench_subscribed_events_preview()
             .await?;
@@ -9001,9 +9161,10 @@ impl ClientHandle {
 
     /// Sets the INFO portal homepage preference (`my_workbench`/`wdgzt`, `student_services`/`xsyyfw`, `default`/`1`, or custom).
     pub async fn info_set_homepage_preference(
-        &mut self,
+        &self,
         homepage: String,
     ) -> Result<(), SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let trimmed = homepage.trim();
         let pref = match trimmed.to_ascii_lowercase().as_str() {
             "my_workbench" | "wdgzt" => {
@@ -9015,7 +9176,7 @@ impl ClientHandle {
             "default" | "1" => crate::sdk::info_workbench::InfoHomepagePreference::Default,
             _ => crate::sdk::info_workbench::InfoHomepagePreference::Custom(trimmed.to_owned()),
         };
-        self.inner
+        inner
             .info_portal()
             .set_homepage_preference(&pref)
             .await
@@ -9024,11 +9185,11 @@ impl ClientHandle {
 
     /// Resolves a department sub-site route ID or URL as JSON.
     pub async fn info_resolve_department_route_json(
-        &mut self,
+        &self,
         route_id_or_url: String,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .resolve_department_route(&route_id_or_url)
             .await?;
@@ -9037,11 +9198,11 @@ impl ClientHandle {
 
     /// Loads department sub-site sidebar links for article IDs (`xxids`) as JSON.
     pub async fn info_department_sidebar_links_json(
-        &mut self,
+        &self,
         xxids: Vec<String>,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .department_sidebar_links(&xxids)
             .await?;
@@ -9050,14 +9211,14 @@ impl ClientHandle {
 
     /// Loads articles for a department sub-site column as JSON.
     pub async fn info_department_column_articles_json(
-        &mut self,
+        &self,
         code: String,
         lmid: String,
         lmmc: String,
         dwh: String,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .department_column_articles(&code, &lmid, &lmmc, &dwh)
             .await?;
@@ -9066,12 +9227,12 @@ impl ClientHandle {
 
     /// Loads a paginated department sub-site apps list as JSON.
     pub async fn info_department_apps_page_json(
-        &mut self,
+        &self,
         code: String,
         current_page: u32,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .info_portal()
             .department_apps_page(&code, current_page)
             .await?;
@@ -9083,32 +9244,37 @@ impl ClientHandle {
     // -----------------------------------------------------------------------
 
     /// Loads the authenticated user's classroom booking applications as JSON.
-    pub async fn classroom_my_applications_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.classrooms().my_applications().await?;
+    pub async fn classroom_my_applications_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner.classrooms().my_applications().await?;
         serialize_sdk_json("classrooms", &value)
     }
 
     /// Loads historical completed teaching evaluations as JSON.
-    pub async fn assessment_history_evaluations_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.assessment().history_evaluations().await?;
+    pub async fn assessment_history_evaluations_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner.assessment().history_evaluations().await?;
         serialize_sdk_json("assessment", &value)
     }
 
     /// Loads tuition payment info (`交费信息查询`) as JSON.
-    pub async fn bank_tuition_payment_info_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.bank().tuition_payment_info().await?;
+    pub async fn bank_tuition_payment_info_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner.bank().tuition_payment_info().await?;
         serialize_sdk_json("bank", &value)
     }
 
     /// Loads bound bank account info (`银行账号查询`) as JSON.
-    pub async fn bank_account_info_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.bank().bank_account_info().await?;
+    pub async fn bank_account_info_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner.bank().bank_account_info().await?;
         serialize_sdk_json("bank", &value)
     }
 
     /// Loads dormitory fee records (`住宿费查询`) as JSON.
-    pub async fn bank_dorm_fee_info_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.bank().dorm_fee_info().await?;
+    pub async fn bank_dorm_fee_info_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner.bank().dorm_fee_info().await?;
         serialize_sdk_json("bank", &value)
     }
 
@@ -9116,39 +9282,45 @@ impl ClientHandle {
     /// Returns the current student's identity classification snapshot as JSON
     /// without issuing any network requests.
     pub fn student_identity_snapshot_json(&self) -> String {
-        let snapshot = self.inner.student_identity_snapshot();
+        let mut inner = self.lock_inner_sync();
+        let snapshot = inner.student_identity_snapshot();
         serde_json::to_string(&snapshot).unwrap_or_else(|_| "{}".to_owned())
     }
 
     /// Resolves the student's identity classification (fetching INFO profile
     /// once if currently `Unknown`) and returns the snapshot as JSON.
-    pub async fn resolve_student_identity_json(&mut self) -> Result<String, SdkErrorDto> {
-        let snapshot = self.inner.resolve_student_identity().await?;
+    pub async fn resolve_student_identity_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let snapshot = inner.resolve_student_identity().await?;
         serialize_sdk_json("info", &snapshot)
     }
 
     /// Lists API and WebView flow capabilities evaluated against the current
     /// student identity as JSON, optionally filtered by `domain`.
     pub fn api_capabilities_json(&self, domain: Option<String>) -> String {
-        let items = self.inner.api_capabilities(domain.as_deref());
+        let mut inner = self.lock_inner_sync();
+        let items = inner.api_capabilities(domain.as_deref());
         serde_json::to_string(&items).unwrap_or_else(|_| "[]".to_owned())
     }
 
     /// Checks availability of a single capability ID for the current student
     /// identity and returns the status as JSON.
     pub fn check_api_availability_json(&self, api_id: String) -> String {
-        let status = self.inner.check_api_availability(&api_id);
+        let mut inner = self.lock_inner_sync();
+        let status = inner.check_api_availability(&api_id);
         serde_json::to_string(&status).unwrap_or_else(|_| "{}".to_owned())
     }
 
-    pub async fn bank_graduate_income_summary_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.bank().graduate_income_summary().await?;
+    pub async fn bank_graduate_income_summary_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner.bank().graduate_income_summary().await?;
         serialize_sdk_json("bank", &value)
     }
 
     /// Loads comprehensive finance portal summary (`财务信息综合查询`) as JSON.
-    pub async fn bank_finance_comprehensive_summary_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.bank().finance_comprehensive_summary().await?;
+    pub async fn bank_finance_comprehensive_summary_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner.bank().finance_comprehensive_summary().await?;
         serialize_sdk_json("bank", &value)
     }
 
@@ -9158,7 +9330,8 @@ impl ClientHandle {
 
     /// Lists top-level 93001 campus phonebook units as JSON.
     pub async fn phonebook_top_units_json(&self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.public_campus().phonebook_top_units().await?;
+        let mut inner = self.inner.lock().await;
+        let value = inner.public_campus().phonebook_top_units().await?;
         serialize_sdk_json("public_campus", &value)
     }
 
@@ -9167,8 +9340,8 @@ impl ClientHandle {
         &self,
         one_company_name: String,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .public_campus()
             .phonebook_sub_units(&one_company_name)
             .await?;
@@ -9181,8 +9354,8 @@ impl ClientHandle {
         query: String,
         campus_card: Option<String>,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .public_campus()
             .phonebook_search(&query, campus_card.as_deref())
             .await?;
@@ -9196,8 +9369,8 @@ impl ClientHandle {
         two_company_name: Option<String>,
         campus_card: Option<String>,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .public_campus()
             .phonebook_entries_by_unit(
                 &one_company_name,
@@ -9215,6 +9388,7 @@ impl ClientHandle {
         category: String,
         page: u32,
     ) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let cat = match category.trim().to_ascii_lowercase().as_str() {
             "western_medicine" | "western" | "5" => {
                 crate::sdk::hospital_medicine::HospitalMedicineCategory::WesternMedicine
@@ -9227,8 +9401,7 @@ impl ClientHandle {
             }
             _ => return Err(invalid_input("public_campus")),
         };
-        let value = self
-            .inner
+        let value = inner
             .public_campus()
             .hospital_search_medicines(&query, cat, page)
             .await?;
@@ -9244,6 +9417,7 @@ impl ClientHandle {
         page_num: u32,
         page_size: u32,
     ) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let query = crate::sdk::ecollection::EcollectionJournalQuery {
             keyword,
             subject_id,
@@ -9251,8 +9425,7 @@ impl ClientHandle {
             page_num,
             page_size,
         };
-        let value = self
-            .inner
+        let value = inner
             .public_campus()
             .ecollection_list_journals(&query)
             .await?;
@@ -9261,8 +9434,8 @@ impl ClientHandle {
 
     /// Lists Tsinghua Library ecollection journal subjects as JSON.
     pub async fn ecollection_journal_subjects_json(&self) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .public_campus()
             .ecollection_journal_subjects()
             .await?;
@@ -9271,8 +9444,8 @@ impl ClientHandle {
 
     /// Lists Tsinghua Library ecollection journal topbar items as JSON.
     pub async fn ecollection_journal_topbar_json(&self) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .public_campus()
             .ecollection_journal_topbar()
             .await?;
@@ -9289,6 +9462,7 @@ impl ClientHandle {
         page_num: u32,
         page_size: u32,
     ) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let query = crate::sdk::ecollection::EcollectionDatabaseQuery {
             letter,
             keyword,
@@ -9297,8 +9471,7 @@ impl ClientHandle {
             page_num,
             page_size,
         };
-        let value = self
-            .inner
+        let value = inner
             .public_campus()
             .ecollection_select_databases(&query)
             .await?;
@@ -9310,8 +9483,8 @@ impl ClientHandle {
         &self,
         mmsid: String,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .public_campus()
             .ecollection_database_detail(&mmsid)
             .await?;
@@ -9320,8 +9493,8 @@ impl ClientHandle {
 
     /// Lists Tsinghua Library ecollection database types as JSON.
     pub async fn ecollection_database_types_json(&self) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .public_campus()
             .ecollection_database_types()
             .await?;
@@ -9330,8 +9503,8 @@ impl ClientHandle {
 
     /// Lists Tsinghua Library ecollection database subjects as JSON.
     pub async fn ecollection_database_subjects_json(&self) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .public_campus()
             .ecollection_database_subjects()
             .await?;
@@ -9340,8 +9513,8 @@ impl ClientHandle {
 
     /// Lists Tsinghua Library ecollection database tools as JSON.
     pub async fn ecollection_database_tools_json(&self) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .public_campus()
             .ecollection_database_tools()
             .await?;
@@ -9353,8 +9526,8 @@ impl ClientHandle {
         &self,
         mmsid: String,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .public_campus()
             .ecollection_database_count(&mmsid)
             .await?;
@@ -9369,7 +9542,7 @@ impl ClientHandle {
     /// Books a CAB study room.
     #[allow(clippy::too_many_arguments)]
     pub async fn library_room_book(
-        &mut self,
+        &self,
         device_id: u64,
         applicant_acc_no: u64,
         member_acc_nos: Vec<u64>,
@@ -9382,6 +9555,7 @@ impl ClientHandle {
         member_kind: u32,
         resv_property: u32,
     ) -> Result<LibraryRoomBookReceiptDto, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let request = crate::library_room_write::LibraryRoomBookRequest {
             device_id,
             applicant_acc_no,
@@ -9395,7 +9569,7 @@ impl ClientHandle {
             member_kind,
             resv_property,
         };
-        let receipt = self.inner.library_room().book_room(&request).await?;
+        let receipt = inner.library_room().book_room(&request).await?;
         Ok(LibraryRoomBookReceiptDto {
             uuid: receipt.uuid,
             resv_id: receipt.resv_id,
@@ -9404,13 +9578,13 @@ impl ClientHandle {
 
     /// Cancels a CAB study-room reservation.
     pub async fn library_room_cancel_reservation(
-        &mut self,
+        &self,
         uuid: String,
         resv_id: Option<u64>,
     ) -> Result<LibraryRoomCancelReceiptDto, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let request = crate::library_room_write::LibraryRoomCancelRequest { uuid, resv_id };
-        let receipt = self
-            .inner
+        let receipt = inner
             .library_room()
             .cancel_room_reservation(&request)
             .await?;
@@ -9423,12 +9597,12 @@ impl ClientHandle {
 
     /// Marks a Learn course announcement as read.
     pub async fn learn_mark_announcement_read(
-        &mut self,
+        &self,
         course_id: String,
         announcement_id: String,
     ) -> Result<LearnAnnouncementReadReceiptDto, SdkErrorDto> {
-        let receipt = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let receipt = inner
             .learn()
             .mark_announcement_read(&course_id, &announcement_id)
             .await?;
@@ -9440,11 +9614,12 @@ impl ClientHandle {
 
     /// Favorites or unfavorites a Learn course announcement.
     pub async fn learn_set_announcement_favorite(
-        &mut self,
+        &self,
         announcement_id: String,
         favorited: bool,
     ) -> Result<bool, SdkErrorDto> {
-        self.inner
+        let mut inner = self.inner.lock().await;
+        inner
             .learn()
             .set_announcement_favorite(&announcement_id, favorited)
             .await
@@ -9453,13 +9628,14 @@ impl ClientHandle {
 
     /// Builds an RFC 5545 `.ics` calendar from a JSON array of Learn event inputs.
     pub fn learn_build_ics_calendar(
-        &mut self,
+        &self,
         calendar_name: String,
         events_json: String,
     ) -> Result<String, SdkErrorDto> {
+        let mut inner = self.lock_inner_sync();
         let events: Vec<crate::api::extra_services::LearnIcsEventInputDto> =
             serde_json::from_str(&events_json).map_err(|_| invalid_input("learn"))?;
-        self.inner
+        inner
             .learn()
             .build_learn_ics_calendar(calendar_name, events)
             .map_err(Into::into)
@@ -9472,7 +9648,7 @@ impl ClientHandle {
     /// Reads sports venue period availability slots as JSON.
     #[allow(clippy::too_many_arguments)]
     pub async fn sports_venue_period_availability_json(
-        &mut self,
+        &self,
         scene_uuid: String,
         site_uuid: String,
         site_type: String,
@@ -9481,8 +9657,8 @@ impl ClientHandle {
         start_time: String,
         end_time: String,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .sports()
             .read_venue_period_availability(
                 &scene_uuid,
@@ -9499,12 +9675,12 @@ impl ClientHandle {
 
     /// Reads sports venue user credit records as JSON.
     pub async fn sports_venue_user_credit_json(
-        &mut self,
+        &self,
         page_num: u32,
         page_size: u32,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .sports()
             .read_venue_user_credit(page_num, page_size)
             .await?;
@@ -9513,15 +9689,15 @@ impl ClientHandle {
 
     /// Reads sports venue reservation history records as JSON.
     pub async fn sports_venue_history_records_json(
-        &mut self,
+        &self,
         year: String,
         start_date: String,
         end_date: String,
         page_num: u32,
         page_size: u32,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .sports()
             .read_venue_history_records(&year, &start_date, &end_date, page_num, page_size)
             .await?;
@@ -9530,11 +9706,11 @@ impl ClientHandle {
 
     /// Reads live sports venue `(scene_uuid, site_uuid, site_type)` samples as JSON.
     pub async fn sports_venue_scene_samples_json(
-        &mut self,
+        &self,
         date: String,
     ) -> Result<String, SdkErrorDto> {
-        let triples = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let triples = inner
             .sports()
             .read_venue_scene_samples(&date)
             .await?;
@@ -9554,7 +9730,7 @@ impl ClientHandle {
     /// Submits a sports venue reservation via the new venue API.
     #[allow(clippy::too_many_arguments)]
     pub async fn sports_venue_add_reserve(
-        &mut self,
+        &self,
         scene_uuid: String,
         scene_use_type: Option<String>,
         site_uuid: String,
@@ -9568,6 +9744,7 @@ impl ClientHandle {
         ignore_error: Option<u32>,
         captcha: Option<String>,
     ) -> Result<VenueAddReserveReceiptDto, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let req = crate::sports_write::VenueAddReserveRequest {
             scene_uuid,
             scene_use_type,
@@ -9588,7 +9765,7 @@ impl ClientHandle {
             ignore_error,
             captcha,
         };
-        let receipt = self.inner.sports().venue_add_reserve(&req).await?;
+        let receipt = inner.sports().venue_add_reserve(&req).await?;
         Ok(VenueAddReserveReceiptDto {
             outcome: map_sports_write_outcome(receipt.outcome).to_owned(),
             resv_ids: receipt.resv_ids,
@@ -9599,10 +9776,11 @@ impl ClientHandle {
 
     /// Cancels a sports venue reservation via the new venue API.
     pub async fn sports_venue_cancel_reserve(
-        &mut self,
+        &self,
         resv_uuid: String,
     ) -> Result<VenueCancelReserveReceiptDto, SdkErrorDto> {
-        let receipt = self.inner.sports().venue_cancel_reserve(&resv_uuid).await?;
+        let mut inner = self.inner.lock().await;
+        let receipt = inner.sports().venue_cancel_reserve(&resv_uuid).await?;
         Ok(VenueCancelReserveReceiptDto {
             outcome: map_sports_write_outcome(receipt.outcome).to_owned(),
             code: receipt.code,
@@ -9615,13 +9793,13 @@ impl ClientHandle {
 
     /// Reads examination details for one specific course code/sequence/term.
     pub async fn registrar_exam_course(
-        &mut self,
+        &self,
         course_code: String,
         course_sequence: String,
         term: String,
     ) -> Result<ExamReportResultDto, SdkErrorDto> {
-        let result = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let result = inner
             .registrar()
             .fetch_exam_course(&course_code, &course_sequence, &term)
             .await?;
@@ -9631,7 +9809,7 @@ impl ClientHandle {
     /// Searches and filters the THOS online service hall catalogue.
     #[allow(clippy::too_many_arguments)]
     pub async fn search_thos_services(
-        &mut self,
+        &self,
         keyword: Option<String>,
         category_ids: Option<String>,
         unit_id: Option<String>,
@@ -9641,6 +9819,7 @@ impl ClientHandle {
         open_only: bool,
         force_refresh: bool,
     ) -> Result<ServiceHallDirectoryResultDto, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let filter = crate::sdk::service_hall::ThosServiceFilter {
             keyword,
             category_ids,
@@ -9650,8 +9829,7 @@ impl ClientHandle {
             kind,
             open_only,
         };
-        let result = self
-            .inner
+        let result = inner
             .service_hall()
             .search_services(filter, force_refresh)
             .await?;
@@ -9664,29 +9842,30 @@ impl ClientHandle {
     // -----------------------------------------------------------------------
 
     /// Loads live campus shuttle timetable info as JSON.
-    pub async fn campus_bus_live_info_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.campus_bus().live_info().await?;
+    pub async fn campus_bus_live_info_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner.campus_bus().live_info().await?;
         serialize_sdk_json("campus_bus", &value)
     }
 
     /// Loads live campus shuttle info or falls back to the built-in snapshot as JSON.
-    pub async fn campus_bus_live_or_fallback_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.campus_bus().live_or_fallback().await;
+    pub async fn campus_bus_live_or_fallback_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner.campus_bus().live_or_fallback().await;
         serialize_sdk_json("campus_bus", &value)
     }
 
     /// Returns the built-in offline campus shuttle timetable snapshot as JSON.
-    pub fn campus_bus_builtin_snapshot_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.campus_bus().builtin_snapshot();
+    pub fn campus_bus_builtin_snapshot_json(&self) -> Result<String, SdkErrorDto> {
+        let value = crate::campus_bus_read::builtin_campus_bus_snapshot();
         serialize_sdk_json("campus_bus", &value)
     }
-
-    /// Loads recent Tsinghua Hall events for a channel as JSON.
     pub async fn hall_recent_events_json(
-        &mut self,
+        &self,
         channel: String,
         top: u32,
     ) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let ch = match channel.trim().to_ascii_lowercase().as_str() {
             "performance" | "190" => crate::sdk::hall::HallChannel::Performance,
             "movie" | "191" => crate::sdk::hall::HallChannel::Movie,
@@ -9697,43 +9876,48 @@ impl ClientHandle {
                 Err(_) => return Err(invalid_input("hall")),
             },
         };
-        let value = self.inner.hall().recent_events(ch, top as usize).await?;
+        let value = inner.hall().recent_events(ch, top as usize).await?;
         serialize_sdk_json("hall", &value)
     }
 
     /// Loads Tsinghua Hall monthly calendar events (`YYYY-MM`) as JSON.
-    pub async fn hall_calendar_json(&mut self, year_month: String) -> Result<String, SdkErrorDto> {
-        let value = self.inner.hall().calendar(&year_month).await?;
+    pub async fn hall_calendar_json(&self, year_month: String) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner.hall().calendar(&year_month).await?;
         serialize_sdk_json("hall", &value)
     }
 
     /// Loads paginated Tsinghua Hall schedule as JSON.
-    pub async fn hall_schedule_json(&mut self, page: u32) -> Result<String, SdkErrorDto> {
-        let value = self.inner.hall().schedule(page).await?;
+    pub async fn hall_schedule_json(&self, page: u32) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner.hall().schedule(page).await?;
         serialize_sdk_json("hall", &value)
     }
 
     /// Loads one Tsinghua Hall event detail as JSON.
-    pub async fn hall_event_detail_json(&mut self, event_id: u64) -> Result<String, SdkErrorDto> {
-        let value = self.inner.hall().event_detail(event_id).await?;
+    pub async fn hall_event_detail_json(&self, event_id: u64) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner.hall().event_detail(event_id).await?;
         serialize_sdk_json("hall", &value)
     }
 
     /// Loads today's Tsinghua Career Center fairs/talks as JSON.
-    pub async fn career_today_fairs_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.career().today_fairs().await?;
+    pub async fn career_today_fairs_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner.career().today_fairs().await?;
         serialize_sdk_json("career", &value)
     }
 
     /// Loads Tsinghua Career Center events for one date (`YYYY-MM-DD`) as JSON.
-    pub async fn career_day_events_json(&mut self, date: String) -> Result<String, SdkErrorDto> {
-        let value = self.inner.career().day_events(&date).await?;
+    pub async fn career_day_events_json(&self, date: String) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner.career().day_events(&date).await?;
         serialize_sdk_json("career", &value)
     }
 
     /// Searches Tsinghua Career Center job posts as JSON.
     pub async fn career_job_posts_json(
-        &mut self,
+        &self,
         keyword: Option<String>,
         employer: Option<String>,
         location: Option<String>,
@@ -9741,6 +9925,7 @@ impl ClientHandle {
         degree: Option<String>,
         page: u32,
     ) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let query = crate::sdk::career::CareerJobQuery {
             keyword,
             employer,
@@ -9749,22 +9934,24 @@ impl ClientHandle {
             degree,
             page,
         };
-        let value = self.inner.career().job_posts(&query).await?;
+        let value = inner.career().job_posts(&query).await?;
         serialize_sdk_json("career", &value)
     }
 
     /// Loads career job post category tabs as JSON.
-    pub async fn career_job_post_tabs_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.career().job_post_tabs().await?;
+    pub async fn career_job_post_tabs_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner.career().job_post_tabs().await?;
         serialize_sdk_json("career", &value)
     }
 
     /// Loads a single career job post detail (`zpxxid`) as JSON.
     pub async fn career_job_post_detail_json(
-        &mut self,
+        &self,
         zpxxid: String,
     ) -> Result<String, SdkErrorDto> {
-        let value = self.inner.career().job_post_detail(&zpxxid).await?;
+        let mut inner = self.inner.lock().await;
+        let value = inner.career().job_post_detail(&zpxxid).await?;
         serialize_sdk_json("career", &value)
     }
 
@@ -9773,9 +9960,9 @@ impl ClientHandle {
     // -----------------------------------------------------------------------
 
     /// Loads the off-campus library e-resources navigation overview as JSON.
-    pub async fn campus_extras_off_campus_eresources_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+    pub async fn campus_extras_off_campus_eresources_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .campus_extras()
             .off_campus_eresources()
             .await?;
@@ -9783,17 +9970,18 @@ impl ClientHandle {
     }
 
     /// Loads the campus regulations search index overview as JSON.
-    pub async fn campus_extras_regulations_index_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.campus_extras().regulations_index().await?;
+    pub async fn campus_extras_regulations_index_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner.campus_extras().regulations_index().await?;
         serialize_sdk_json("campus_extras", &value)
     }
 
     /// Loads the teaching building study rooms overview as JSON.
     pub async fn campus_extras_teaching_building_rooms_overview_json(
-        &mut self,
+        &self,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .campus_extras()
             .teaching_building_rooms_overview()
             .await?;
@@ -9802,10 +9990,10 @@ impl ClientHandle {
 
     /// Loads the graduate archive destination query overview as JSON.
     pub async fn campus_extras_archive_destination_overview_json(
-        &mut self,
+        &self,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .campus_extras()
             .archive_destination_overview()
             .await?;
@@ -9813,20 +10001,23 @@ impl ClientHandle {
     }
 
     /// Loads Tsinghua Library real-time occupancy snapshot as JSON.
-    pub async fn library_traffic_snapshot_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.library_traffic().snapshot().await?;
+    pub async fn library_traffic_snapshot_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner.library_traffic().snapshot().await?;
         serialize_sdk_json("library_traffic", &value)
     }
 
     /// Loads Tsinghua Library seat overview across buildings as JSON.
-    pub async fn library_traffic_seat_overview_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.library_traffic().seat_overview().await?;
+    pub async fn library_traffic_seat_overview_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner.library_traffic().seat_overview().await?;
         serialize_sdk_json("library_traffic", &value)
     }
 
     /// Loads current Tsinghua Library inside headcount.
-    pub async fn library_traffic_inside_count(&mut self) -> Result<u32, SdkErrorDto> {
-        self.inner
+    pub async fn library_traffic_inside_count(&self) -> Result<u32, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        inner
             .library_traffic()
             .inside_count()
             .await
@@ -9834,14 +10025,15 @@ impl ClientHandle {
     }
 
     /// Lists Discover Library search scopes as JSON.
-    pub async fn discover_lib_scopes_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.discover_lib().scopes().await?;
+    pub async fn discover_lib_scopes_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner.discover_lib().scopes().await?;
         serialize_sdk_json("discover_lib", &value)
     }
 
     /// Searches Discover Library catalog as JSON.
     pub async fn discover_lib_search_json(
-        &mut self,
+        &self,
         keyword: String,
         scope: String,
         sort: String,
@@ -9849,6 +10041,7 @@ impl ClientHandle {
         offset: u32,
         page_size: u32,
     ) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let options = crate::sdk::discover_lib::DiscoverSearchOptions {
             scope,
             sort,
@@ -9856,17 +10049,17 @@ impl ClientHandle {
             offset,
             page_size,
         };
-        let value = self.inner.discover_lib().search(&keyword, &options).await?;
+        let value = inner.discover_lib().search(&keyword, &options).await?;
         serialize_sdk_json("discover_lib", &value)
     }
 
     /// Fetches Alma real-time physical holdings and copy counts as JSON.
     pub async fn discover_lib_alma_holdings_json(
-        &mut self,
+        &self,
         mms_id_or_url: String,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .discover_lib()
             .alma_holdings(&mms_id_or_url)
             .await?;
@@ -9874,52 +10067,57 @@ impl ClientHandle {
     }
 
     /// Loads Discover Library account counters as JSON.
-    pub async fn discover_lib_counters_json(&mut self, lang: String) -> Result<String, SdkErrorDto> {
-        let value = self.inner.discover_lib().counters(&lang).await?;
+    pub async fn discover_lib_counters_json(&self, lang: String) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner.discover_lib().counters(&lang).await?;
         serialize_sdk_json("discover_lib", &value)
     }
 
     /// Loads Discover Library current loans as JSON.
     pub async fn discover_lib_loans_json(
-        &mut self,
+        &self,
         offset: u32,
         bulk: u32,
     ) -> Result<String, SdkErrorDto> {
-        let value = self.inner.discover_lib().loans(offset, bulk).await?;
+        let mut inner = self.inner.lock().await;
+        let value = inner.discover_lib().loans(offset, bulk).await?;
         serialize_sdk_json("discover_lib", &value)
     }
 
     /// Loads Discover Library loan history as JSON.
     pub async fn discover_lib_loan_history_json(
-        &mut self,
+        &self,
         offset: u32,
         bulk: u32,
     ) -> Result<String, SdkErrorDto> {
-        let value = self.inner.discover_lib().loan_history(offset, bulk).await?;
+        let mut inner = self.inner.lock().await;
+        let value = inner.discover_lib().loan_history(offset, bulk).await?;
         serialize_sdk_json("discover_lib", &value)
     }
 
     /// Loads Discover Library active hold requests as JSON.
-    pub async fn discover_lib_requests_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.discover_lib().requests().await?;
+    pub async fn discover_lib_requests_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner.discover_lib().requests().await?;
         serialize_sdk_json("discover_lib", &value)
     }
 
     /// Loads Discover Library fines as JSON.
-    pub async fn discover_lib_fines_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.discover_lib().fines().await?;
+    pub async fn discover_lib_fines_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner.discover_lib().fines().await?;
         serialize_sdk_json("discover_lib", &value)
     }
 
     /// Loads selected courses from course selection (`zhjwxk`/`yjsy`) as JSON.
     pub async fn course_selection_selected_courses_json(
-        &mut self,
+        &self,
         stage: String,
         term: String,
     ) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let parsed_stage = parse_course_selection_stage(&stage)?;
-        let value = self
-            .inner
+        let value = inner
             .course_selection()
             .with_stage(parsed_stage)
             .selected_courses(&term)
@@ -9929,13 +10127,13 @@ impl ClientHandle {
 
     /// Loads wish-list courses from course selection (`zhjwxk`/`yjsy`) as JSON.
     pub async fn course_selection_wish_list_json(
-        &mut self,
+        &self,
         stage: String,
         term: String,
     ) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let parsed_stage = parse_course_selection_stage(&stage)?;
-        let value = self
-            .inner
+        let value = inner
             .course_selection()
             .with_stage(parsed_stage)
             .wish_list(&term)
@@ -9946,7 +10144,7 @@ impl ClientHandle {
     /// Searches the Tsinghua course selection catalog as JSON.
     #[allow(clippy::too_many_arguments)]
     pub async fn course_selection_search_catalog_json(
-        &mut self,
+        &self,
         stage: String,
         term: String,
         course_code: Option<String>,
@@ -9956,6 +10154,7 @@ impl ClientHandle {
         instructor: Option<String>,
         page: Option<u32>,
     ) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let parsed_stage = parse_course_selection_stage(&stage)?;
         let query = crate::sdk::course_selection::CourseCatalogQuery {
             term,
@@ -9966,8 +10165,7 @@ impl ClientHandle {
             instructor,
             page,
         };
-        let value = self
-            .inner
+        let value = inner
             .course_selection()
             .with_stage(parsed_stage)
             .search_catalog(&query)
@@ -9976,26 +10174,28 @@ impl ClientHandle {
     }
 
     /// Loads Yuketang user info as JSON.
-    pub async fn yuketang_user_info_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.yuketang().user_info().await?;
+    pub async fn yuketang_user_info_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner.yuketang().user_info().await?;
         serialize_sdk_json("yuketang", &value)
     }
 
     /// Loads Yuketang enrolled courses as JSON.
-    pub async fn yuketang_courses_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.yuketang().courses().await?;
+    pub async fn yuketang_courses_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner.yuketang().courses().await?;
         serialize_sdk_json("yuketang", &value)
     }
 
     /// Loads Yuketang classroom activity logs as JSON.
     pub async fn yuketang_learn_logs_json(
-        &mut self,
+        &self,
         classroom_id: u64,
         page: u32,
         offset: u32,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .yuketang()
             .learn_logs(classroom_id, page, offset)
             .await?;
@@ -10004,12 +10204,12 @@ impl ClientHandle {
 
     /// Loads Yuketang card detail as JSON.
     pub async fn yuketang_card_detail_json(
-        &mut self,
+        &self,
         classroom_id: u64,
         card_id: u64,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .yuketang()
             .card_detail(classroom_id, card_id)
             .await?;
@@ -10018,25 +10218,28 @@ impl ClientHandle {
 
     /// Loads Yuketang presentation detail as JSON.
     pub async fn yuketang_presentation_json(
-        &mut self,
+        &self,
         presentation_id: u64,
     ) -> Result<String, SdkErrorDto> {
-        let value = self.inner.yuketang().presentation(presentation_id).await?;
+        let mut inner = self.inner.lock().await;
+        let value = inner.yuketang().presentation(presentation_id).await?;
         serialize_sdk_json("yuketang", &value)
     }
 
     /// Loads Yuketang lesson replay info as JSON.
     pub async fn yuketang_replay_info_json(
-        &mut self,
+        &self,
         lesson_id: u64,
     ) -> Result<String, SdkErrorDto> {
-        let value = self.inner.yuketang().replay_info(lesson_id).await?;
+        let mut inner = self.inner.lock().await;
+        let value = inner.yuketang().replay_info(lesson_id).await?;
         serialize_sdk_json("yuketang", &value)
     }
 
     /// Starts a WeChat / Yuketang app QR code login session on `pro.yuketang.cn`.
-    pub async fn yuketang_start_qr_login(&mut self) -> Result<YuketangQrLoginSessionDto, SdkErrorDto> {
-        let session = self.inner.yuketang().start_qr_login().await?;
+    pub async fn yuketang_start_qr_login(&self) -> Result<YuketangQrLoginSessionDto, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let session = inner.yuketang().start_qr_login().await?;
         Ok(YuketangQrLoginSessionDto {
             qr_content: session.qr_content,
             qr_image: session.qr_image,
@@ -10047,12 +10250,13 @@ impl ClientHandle {
 
     /// Long-polls QR login confirmation for `token` up to `timeout_secs` seconds.
     pub async fn yuketang_poll_qr_login(
-        &mut self,
+        &self,
         token: String,
         timeout_secs: u32,
     ) -> Result<YuketangQrLoginPollDto, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let timeout = std::time::Duration::from_secs(u64::from(timeout_secs.clamp(1, 180)));
-        let poll = self.inner.yuketang().poll_qr_login(&token, timeout).await?;
+        let poll = inner.yuketang().poll_qr_login(&token, timeout).await?;
         Ok(match poll {
             crate::yuketang_read::YuketangQrLoginPollResult::Pending => YuketangQrLoginPollDto {
                 status: String::from("pending"),
@@ -10098,8 +10302,9 @@ impl ClientHandle {
     }
 
     /// Checks whether the shared client holds an active Yuketang session.
-    pub async fn yuketang_check_login_status(&mut self) -> Result<YuketangLoginStatusDto, SdkErrorDto> {
-        let status = self.inner.yuketang().check_login_status().await?;
+    pub async fn yuketang_check_login_status(&self) -> Result<YuketangLoginStatusDto, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let status = inner.yuketang().check_login_status().await?;
         Ok(YuketangLoginStatusDto {
             authenticated: status.authenticated,
             has_session_cookie: status.has_session_cookie,
@@ -10120,37 +10325,39 @@ impl ClientHandle {
 
     /// Loads public Tsinghua Cloud Seafile server metadata as JSON.
     pub async fn cloud_server_info_json(
-        &mut self,
+        &self,
         auth_mode: Option<String>,
         auth_token: Option<String>,
     ) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let auth = parse_cloud_auth(auth_mode.as_deref(), auth_token.as_deref())?;
-        let value = self.inner.cloud().with_auth(auth).server_info().await?;
+        let value = inner.cloud().with_auth(auth).server_info().await?;
         serialize_sdk_json("cloud", &value)
     }
 
     /// Lists accessible Tsinghua Cloud libraries as JSON.
     pub async fn cloud_repos_json(
-        &mut self,
+        &self,
         auth_mode: Option<String>,
         auth_token: Option<String>,
     ) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let auth = parse_cloud_auth(auth_mode.as_deref(), auth_token.as_deref())?;
-        let value = self.inner.cloud().with_auth(auth).repos().await?;
+        let value = inner.cloud().with_auth(auth).repos().await?;
         serialize_sdk_json("cloud", &value)
     }
 
     /// Lists directory entries inside `path` of Tsinghua Cloud library `repo_id` as JSON.
     pub async fn cloud_list_dir_json(
-        &mut self,
+        &self,
         repo_id: String,
         path: String,
         auth_mode: Option<String>,
         auth_token: Option<String>,
     ) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let auth = parse_cloud_auth(auth_mode.as_deref(), auth_token.as_deref())?;
-        let value = self
-            .inner
+        let value = inner
             .cloud()
             .with_auth(auth)
             .list_dir(&repo_id, &path)
@@ -10161,7 +10368,7 @@ impl ClientHandle {
     /// Searches files in Tsinghua Cloud as JSON.
     #[allow(clippy::too_many_arguments)]
     pub async fn cloud_search_files_json(
-        &mut self,
+        &self,
         query: String,
         repo_id: Option<String>,
         page: Option<u32>,
@@ -10169,9 +10376,9 @@ impl ClientHandle {
         auth_mode: Option<String>,
         auth_token: Option<String>,
     ) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let auth = parse_cloud_auth(auth_mode.as_deref(), auth_token.as_deref())?;
-        let value = self
-            .inner
+        let value = inner
             .cloud()
             .with_auth(auth)
             .search_files(&query, repo_id.as_deref(), page, per_page)
@@ -10181,15 +10388,16 @@ impl ClientHandle {
 
     /// Resolves a temporary direct download URL for a Tsinghua Cloud file.
     pub async fn cloud_download_link(
-        &mut self,
+        &self,
         repo_id: String,
         path: String,
         reuse: bool,
         auth_mode: Option<String>,
         auth_token: Option<String>,
     ) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let auth = parse_cloud_auth(auth_mode.as_deref(), auth_token.as_deref())?;
-        self.inner
+        inner
             .cloud()
             .with_auth(auth)
             .download_link(&repo_id, &path, reuse)
@@ -10199,16 +10407,16 @@ impl ClientHandle {
 
     /// Downloads a Tsinghua Cloud file directly to `save_path` on local disk.
     pub async fn cloud_download_file(
-        &mut self,
+        &self,
         repo_id: String,
         path: String,
         save_path: String,
     ) -> Result<CloudFileDownloadDto, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         if repo_id.trim().is_empty() || path.trim().is_empty() || save_path.trim().is_empty() {
             return Err(invalid_input("cloud"));
         }
-        let saved = self
-            .inner
+        let saved = inner
             .cloud()
             .download_file(&repo_id, &path, &save_path)
             .await
@@ -10231,15 +10439,15 @@ impl ClientHandle {
 
     /// Lists Tsinghua Cloud share links as JSON.
     pub async fn cloud_share_links_json(
-        &mut self,
+        &self,
         repo_id: Option<String>,
         path: Option<String>,
         auth_mode: Option<String>,
         auth_token: Option<String>,
     ) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let auth = parse_cloud_auth(auth_mode.as_deref(), auth_token.as_deref())?;
-        let value = self
-            .inner
+        let value = inner
             .cloud()
             .with_auth(auth)
             .share_links(repo_id.as_deref(), path.as_deref())
@@ -10249,15 +10457,16 @@ impl ClientHandle {
 
     /// Creates a new directory in Tsinghua Cloud and returns the write receipt as JSON.
     pub async fn cloud_create_dir_json(
-        &mut self,
+        &self,
         repo_id: String,
         path: String,
         auth_mode: Option<String>,
         auth_token: Option<String>,
         csrf_token: Option<String>,
     ) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let auth = parse_cloud_auth(auth_mode.as_deref(), auth_token.as_deref())?;
-        let mut cloud = self.inner.cloud().with_auth(auth);
+        let mut cloud = inner.cloud().with_auth(auth);
         if let Some(csrf) = csrf_token {
             cloud = cloud.with_csrf_token(csrf);
         }
@@ -10267,15 +10476,16 @@ impl ClientHandle {
 
     /// Deletes a directory in Tsinghua Cloud and returns the write receipt as JSON.
     pub async fn cloud_delete_dir_json(
-        &mut self,
+        &self,
         repo_id: String,
         path: String,
         auth_mode: Option<String>,
         auth_token: Option<String>,
         csrf_token: Option<String>,
     ) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let auth = parse_cloud_auth(auth_mode.as_deref(), auth_token.as_deref())?;
-        let mut cloud = self.inner.cloud().with_auth(auth);
+        let mut cloud = inner.cloud().with_auth(auth);
         if let Some(csrf) = csrf_token {
             cloud = cloud.with_csrf_token(csrf);
         }
@@ -10285,15 +10495,16 @@ impl ClientHandle {
 
     /// Deletes a file in Tsinghua Cloud and returns the write receipt as JSON.
     pub async fn cloud_delete_file_json(
-        &mut self,
+        &self,
         repo_id: String,
         path: String,
         auth_mode: Option<String>,
         auth_token: Option<String>,
         csrf_token: Option<String>,
     ) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let auth = parse_cloud_auth(auth_mode.as_deref(), auth_token.as_deref())?;
-        let mut cloud = self.inner.cloud().with_auth(auth);
+        let mut cloud = inner.cloud().with_auth(auth);
         if let Some(csrf) = csrf_token {
             cloud = cloud.with_csrf_token(csrf);
         }
@@ -10304,7 +10515,7 @@ impl ClientHandle {
     /// Renames a file or directory in Tsinghua Cloud and returns the write receipt as JSON.
     #[allow(clippy::too_many_arguments)]
     pub async fn cloud_rename_entry_json(
-        &mut self,
+        &self,
         repo_id: String,
         path: String,
         new_name: String,
@@ -10313,8 +10524,9 @@ impl ClientHandle {
         auth_token: Option<String>,
         csrf_token: Option<String>,
     ) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let auth = parse_cloud_auth(auth_mode.as_deref(), auth_token.as_deref())?;
-        let mut cloud = self.inner.cloud().with_auth(auth);
+        let mut cloud = inner.cloud().with_auth(auth);
         if let Some(csrf) = csrf_token {
             cloud = cloud.with_csrf_token(csrf);
         }
@@ -10324,15 +10536,16 @@ impl ClientHandle {
 
     /// Obtains a temporary Seafile upload link for `parent_dir` in `repo_id`.
     pub async fn cloud_get_upload_link(
-        &mut self,
+        &self,
         repo_id: String,
         parent_dir: String,
         auth_mode: Option<String>,
         auth_token: Option<String>,
         csrf_token: Option<String>,
     ) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let auth = parse_cloud_auth(auth_mode.as_deref(), auth_token.as_deref())?;
-        let mut cloud = self.inner.cloud().with_auth(auth);
+        let mut cloud = inner.cloud().with_auth(auth);
         if let Some(csrf) = csrf_token {
             cloud = cloud.with_csrf_token(csrf);
         }
@@ -10345,7 +10558,7 @@ impl ClientHandle {
     /// Uploads raw file bytes to an upload link and returns the upload result as JSON.
     #[allow(clippy::too_many_arguments)]
     pub async fn cloud_upload_file_bytes_json(
-        &mut self,
+        &self,
         upload_link: String,
         parent_dir: String,
         filename: String,
@@ -10355,8 +10568,9 @@ impl ClientHandle {
         auth_token: Option<String>,
         csrf_token: Option<String>,
     ) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let auth = parse_cloud_auth(auth_mode.as_deref(), auth_token.as_deref())?;
-        let mut cloud = self.inner.cloud().with_auth(auth);
+        let mut cloud = inner.cloud().with_auth(auth);
         if let Some(csrf) = csrf_token {
             cloud = cloud.with_csrf_token(csrf);
         }
@@ -10369,7 +10583,7 @@ impl ClientHandle {
     /// Creates a share link for a Tsinghua Cloud file or directory and returns it as JSON.
     #[allow(clippy::too_many_arguments)]
     pub async fn cloud_create_share_link_json(
-        &mut self,
+        &self,
         repo_id: String,
         path: String,
         password: Option<String>,
@@ -10381,8 +10595,9 @@ impl ClientHandle {
         auth_token: Option<String>,
         csrf_token: Option<String>,
     ) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let auth = parse_cloud_auth(auth_mode.as_deref(), auth_token.as_deref())?;
-        let mut cloud = self.inner.cloud().with_auth(auth);
+        let mut cloud = inner.cloud().with_auth(auth);
         if let Some(csrf) = csrf_token {
             cloud = cloud.with_csrf_token(csrf);
         }
@@ -10409,14 +10624,15 @@ impl ClientHandle {
 
     /// Deletes a Tsinghua Cloud share link by token and returns the write receipt as JSON.
     pub async fn cloud_delete_share_link_json(
-        &mut self,
+        &self,
         token: String,
         auth_mode: Option<String>,
         auth_token: Option<String>,
         csrf_token: Option<String>,
     ) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let auth = parse_cloud_auth(auth_mode.as_deref(), auth_token.as_deref())?;
-        let mut cloud = self.inner.cloud().with_auth(auth);
+        let mut cloud = inner.cloud().with_auth(auth);
         if let Some(csrf) = csrf_token {
             cloud = cloud.with_csrf_token(csrf);
         }
@@ -10426,15 +10642,15 @@ impl ClientHandle {
 
     /// Compares local files in `local_sync_dir` against the remote Cloud sync repository as JSON.
     pub async fn cloud_inspect_sync_diff_json(
-        &mut self,
+        &self,
         local_sync_dir: String,
         repo_id_override: Option<String>,
         auth_mode: Option<String>,
         auth_token: Option<String>,
     ) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let auth = parse_cloud_auth(auth_mode.as_deref(), auth_token.as_deref())?;
-        let value = self
-            .inner
+        let value = inner
             .cloud()
             .with_auth(auth)
             .inspect_sync_diff(&local_sync_dir, repo_id_override.as_deref())
@@ -10445,7 +10661,7 @@ impl ClientHandle {
     /// Pushes selected (or all modified) local files from `local_sync_dir` to Cloud sync as JSON.
     #[allow(clippy::too_many_arguments)]
     pub async fn cloud_push_sync_json(
-        &mut self,
+        &self,
         local_sync_dir: String,
         repo_id_override: Option<String>,
         relative_paths: Vec<String>,
@@ -10453,8 +10669,9 @@ impl ClientHandle {
         auth_token: Option<String>,
         csrf_token: Option<String>,
     ) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let auth = parse_cloud_auth(auth_mode.as_deref(), auth_token.as_deref())?;
-        let mut cloud = self.inner.cloud().with_auth(auth);
+        let mut cloud = inner.cloud().with_auth(auth);
         if let Some(csrf) = csrf_token {
             cloud = cloud.with_csrf_token(csrf);
         }
@@ -10466,16 +10683,16 @@ impl ClientHandle {
 
     /// Pulls selected (or all remote-newer) files from Cloud sync into `local_sync_dir` as JSON.
     pub async fn cloud_pull_sync_json(
-        &mut self,
+        &self,
         local_sync_dir: String,
         repo_id_override: Option<String>,
         relative_paths: Vec<String>,
         auth_mode: Option<String>,
         auth_token: Option<String>,
     ) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let auth = parse_cloud_auth(auth_mode.as_deref(), auth_token.as_deref())?;
-        let value = self
-            .inner
+        let value = inner
             .cloud()
             .with_auth(auth)
             .pull_sync(&local_sync_dir, repo_id_override.as_deref(), &relative_paths)
@@ -10488,21 +10705,22 @@ impl ClientHandle {
     // -----------------------------------------------------------------------
 
     /// Lists all Coremail mailbox folders as JSON.
-    pub async fn mail_folders_json(&mut self, sid: String) -> Result<String, SdkErrorDto> {
-        let value = self.inner.mail().with_sid(sid).folders().await?;
+    pub async fn mail_folders_json(&self, sid: String) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner.mail().with_sid(sid).folders().await?;
         serialize_sdk_json("mail", &value)
     }
 
     /// Lists messages in `folder_id` starting at `start` with page size `limit` as JSON.
     pub async fn mail_messages_json(
-        &mut self,
+        &self,
         sid: String,
         folder_id: i64,
         start: u32,
         limit: u32,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .mail()
             .with_sid(sid)
             .messages(folder_id, start, limit)
@@ -10512,13 +10730,13 @@ impl ClientHandle {
 
     /// Reads a single Coremail message by ID as JSON, optionally marking it read.
     pub async fn mail_read_message_json(
-        &mut self,
+        &self,
         sid: String,
         message_id: String,
         mark_read: bool,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .mail()
             .with_sid(sid)
             .read_message(&message_id, mark_read)
@@ -10527,15 +10745,16 @@ impl ClientHandle {
     }
 
     /// Fetches Coremail user mailbox attributes as JSON.
-    pub async fn mail_user_attrs_json(&mut self, sid: String) -> Result<String, SdkErrorDto> {
-        let value = self.inner.mail().with_sid(sid).user_attrs().await?;
+    pub async fn mail_user_attrs_json(&self, sid: String) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner.mail().with_sid(sid).user_attrs().await?;
         serialize_sdk_json("mail", &value)
     }
 
     /// Saves a composed email as a draft via Coremail and returns the compose result as JSON.
     #[allow(clippy::too_many_arguments)]
     pub async fn mail_save_draft_json(
-        &mut self,
+        &self,
         sid: String,
         account: Option<String>,
         to: Vec<String>,
@@ -10546,6 +10765,7 @@ impl ClientHandle {
         is_html: bool,
         draft_id: Option<String>,
     ) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let req = crate::sdk::mail::MailComposeRequest {
             account,
             to,
@@ -10556,19 +10776,19 @@ impl ClientHandle {
             is_html,
             draft_id,
         };
-        let value = self.inner.mail().with_sid(sid).save_draft(&req).await?;
+        let value = inner.mail().with_sid(sid).save_draft(&req).await?;
         serialize_sdk_json("mail", &value)
     }
 
     /// Marks one or more Coremail messages as read or unread and returns the mutation result as JSON.
     pub async fn mail_mark_read_json(
-        &mut self,
+        &self,
         sid: String,
         mids: Vec<String>,
         read: bool,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .mail()
             .with_sid(sid)
             .mark_read(&mids, read)
@@ -10578,13 +10798,13 @@ impl ClientHandle {
 
     /// Marks one or more Coremail messages as flagged or unflagged and returns the mutation result as JSON.
     pub async fn mail_mark_flagged_json(
-        &mut self,
+        &self,
         sid: String,
         mids: Vec<String>,
         flagged: bool,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .mail()
             .with_sid(sid)
             .mark_flagged(&mids, flagged)
@@ -10594,13 +10814,13 @@ impl ClientHandle {
 
     /// Moves one or more Coremail messages to `target_fid` and returns the mutation result as JSON.
     pub async fn mail_move_messages_json(
-        &mut self,
+        &self,
         sid: String,
         mids: Vec<String>,
         target_fid: i64,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .mail()
             .with_sid(sid)
             .move_messages(&mids, target_fid)
@@ -10610,13 +10830,13 @@ impl ClientHandle {
 
     /// Deletes one or more Coremail messages and returns the mutation result as JSON.
     pub async fn mail_delete_messages_json(
-        &mut self,
+        &self,
         sid: String,
         mids: Vec<String>,
         permanent: bool,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .mail()
             .with_sid(sid)
             .delete_messages(&mids, permanent)
@@ -10629,17 +10849,18 @@ impl ClientHandle {
     /// as JSON while registering opaque `reference_id` handles for
     /// [`ClientHandle::invoice_document_result`].
     pub async fn invoice_list_detailed_json(
-        &mut self,
+        &self,
         page: u32,
     ) -> Result<String, SdkErrorDto> {
-        let result = self.inner.invoice().list_detailed(page).await?;
+        let mut inner = self.inner.lock().await;
+        let result = inner.invoice().list_detailed(page).await?;
         let metadata = result.metadata().clone();
         let (page_data, details) = result.into_data();
-        self.invoice_references.clear();
+        self.refs.write().expect("refs").invoice_references.clear();
         let mut items = Vec::with_capacity(page_data.records.len());
         for (idx, record) in page_data.records.into_iter().enumerate() {
             let reference_id = format!("inv-{}", uuid::Uuid::new_v4().simple());
-            self.invoice_references
+            self.refs.write().expect("refs").invoice_references
                 .insert(reference_id.clone(), record.reference.clone());
             let ext = details.get(idx).cloned().unwrap_or_default();
             items.push(serde_json::json!({
@@ -10679,18 +10900,19 @@ impl ClientHandle {
     }
 
     /// Reads teaching building study room scenes / buildings (`GET /site/api/site/scene/list`) as JSON.
-    pub async fn teaching_study_room_scenes_json(&mut self) -> Result<String, SdkErrorDto> {
-        let value = self.inner.teaching_study_room().scenes().await?;
+    pub async fn teaching_study_room_scenes_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let value = inner.teaching_study_room().scenes().await?;
         serialize_sdk_json("teaching_study_room", &value)
     }
 
     /// Reads selectable teaching building study rooms (`GET /site/api/site/choose`) as JSON.
     pub async fn teaching_study_room_choose_sites_json(
-        &mut self,
+        &self,
         scene_uuid: String,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .teaching_study_room()
             .choose_sites(&scene_uuid)
             .await?;
@@ -10699,14 +10921,14 @@ impl ClientHandle {
 
     /// Reads daily teaching building study room availability slots (`GET /site/api/reserve/current/page`) as JSON.
     pub async fn teaching_study_room_availability_json(
-        &mut self,
+        &self,
         scene_uuid: String,
         date: String,
         page_num: u32,
         page_size: u32,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .teaching_study_room()
             .availability(&scene_uuid, &date, page_num, page_size)
             .await?;
@@ -10715,12 +10937,12 @@ impl ClientHandle {
 
     /// Reads active personal teaching building study room reservations (`GET /site/api/reserve/reserveRecord`) as JSON.
     pub async fn teaching_study_room_my_reservations_json(
-        &mut self,
+        &self,
         page_num: u32,
         page_size: u32,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .teaching_study_room()
             .my_reservations(page_num, page_size)
             .await?;
@@ -10729,15 +10951,15 @@ impl ClientHandle {
 
     /// Reads historical personal teaching building study room reservations (`GET /site/api/reserve/historyRecord`) as JSON.
     pub async fn teaching_study_room_history_reservations_json(
-        &mut self,
+        &self,
         year: String,
         start_date: String,
         end_date: String,
         page_num: u32,
         page_size: u32,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .teaching_study_room()
             .history_reservations(&year, &start_date, &end_date, page_num, page_size)
             .await?;
@@ -10747,7 +10969,7 @@ impl ClientHandle {
     /// Submits a teaching building study room reservation (`POST /site/api/reserve/addReserve`) and returns the receipt as JSON.
     #[allow(clippy::too_many_arguments)]
     pub async fn teaching_study_room_add_reserve_json(
-        &mut self,
+        &self,
         scene_uuid: String,
         site_uuid: String,
         reserve_date: String,
@@ -10757,6 +10979,7 @@ impl ClientHandle {
         member_ids: Vec<String>,
         remark: Option<String>,
     ) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let req = crate::TeachingStudyRoomAddReserveRequest {
             scene_uuid,
             site_uuid,
@@ -10767,18 +10990,18 @@ impl ClientHandle {
             member_ids,
             remark,
         };
-        let value = self.inner.teaching_study_room().add_reserve(&req).await?;
+        let value = inner.teaching_study_room().add_reserve(&req).await?;
         serialize_sdk_json("teaching_study_room", &value)
     }
 
     /// Cancels a teaching building study room reservation (`POST /site/api/reserve/cancelReserve`) and returns the receipt as JSON.
     pub async fn teaching_study_room_cancel_reserve_json(
-        &mut self,
+        &self,
         reserve_uuid: String,
         reason: Option<String>,
     ) -> Result<String, SdkErrorDto> {
-        let value = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let value = inner
             .teaching_study_room()
             .cancel_reserve(&reserve_uuid, reason.as_deref())
             .await?;
@@ -10788,20 +11011,21 @@ impl ClientHandle {
     /// Prepares a domain-allowlisted WebView session handoff (normalized
     /// `targetUrl`, `authenticated`, `cookies`, `note`) as camelCase JSON.
     fn resolve_learn_webview_handles(&self, target_url: &str) -> String {
+        let refs = self.refs.read().expect("refs");
         resolve_learn_webview_handles_with_maps(
             target_url,
-            &self.learn_course_references,
-            &self.learn_homework_references,
+            &refs.learn_course_references,
+            &refs.learn_homework_references,
         )
     }
 
     pub async fn prepare_webview_session_json(
-        &mut self,
+        &self,
         target_url: String,
     ) -> Result<String, SdkErrorDto> {
         let resolved_target = self.resolve_learn_webview_handles(&target_url);
-        let handoff = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let handoff = inner
             .runtime_mut()
             .prepare_webview_session(resolved_target)
             .await
@@ -10811,9 +11035,9 @@ impl ClientHandle {
 
     /// Loads the editable semester schedule workspace (schedule, courses,
     /// course links, removed events, and conflict IDs) as JSON.
-    pub async fn schedule_workspace_json(&mut self) -> Result<String, SdkErrorDto> {
-        let workspace = self
-            .inner
+    pub async fn schedule_workspace_json(&self) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let workspace = inner
             .runtime_mut()
             .load_schedule_workspace()
             .await
@@ -10824,9 +11048,10 @@ impl ClientHandle {
     /// Loads the editable semester schedule workspace under an explicit read policy
     /// (`CacheOnly`, `PreferFreshCache`, or `Refresh`) as JSON.
     pub async fn schedule_workspace_with_policy_json(
-        &mut self,
+        &self,
         policy: ReadPolicyDto,
     ) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let rt_policy = match policy {
             ReadPolicyDto::CacheOnly => crate::api::runtime::RuntimeReadPolicy::CacheOnly,
             ReadPolicyDto::PreferFreshCache => {
@@ -10836,8 +11061,7 @@ impl ClientHandle {
                 crate::api::runtime::RuntimeReadPolicy::Refresh
             }
         };
-        let workspace = self
-            .inner
+        let workspace = inner
             .runtime_mut()
             .load_schedule_workspace_with_policy(rt_policy)
             .await
@@ -10857,11 +11081,11 @@ impl ClientHandle {
     }
 
     pub async fn registrar_semester_schedule_with_policy(
-        &mut self,
+        &self,
         policy: ReadPolicyDto,
     ) -> Result<SemesterScheduleResultDto, SdkErrorDto> {
-        let result = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let result = inner
             .registrar()
             .semester_schedule_with_policy(policy.into())
             .await?;
@@ -10869,11 +11093,11 @@ impl ClientHandle {
     }
 
     pub async fn registrar_grades_with_policy(
-        &mut self,
+        &self,
         policy: ReadPolicyDto,
     ) -> Result<GradeReportResultDto, SdkErrorDto> {
-        let result = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let result = inner
             .registrar()
             .grades_with_policy(policy.into())
             .await?;
@@ -10881,12 +11105,12 @@ impl ClientHandle {
     }
 
     pub async fn registrar_grades_by_source_with_policy(
-        &mut self,
+        &self,
         source: GradeSourceDto,
         policy: ReadPolicyDto,
     ) -> Result<GradeReportResultDto, SdkErrorDto> {
-        let result = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let result = inner
             .registrar()
             .grades_by_source_with_policy(source.into(), policy.into())
             .await?;
@@ -10894,11 +11118,11 @@ impl ClientHandle {
     }
 
     pub async fn registrar_exams_with_policy(
-        &mut self,
+        &self,
         policy: ReadPolicyDto,
     ) -> Result<ExamReportResultDto, SdkErrorDto> {
-        let result = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let result = inner
             .registrar()
             .exams_with_policy(policy.into())
             .await?;
@@ -10906,25 +11130,28 @@ impl ClientHandle {
     }
 
     pub async fn learn_courses_with_policy(
-        &mut self,
+        &self,
         policy: ReadPolicyDto,
     ) -> Result<LearnCourseCatalogResultDto, SdkErrorDto> {
-        let result = self.inner.learn().courses_with_policy(policy.into()).await?;
-        let dto = learn_course_catalog_result(result, &mut self.learn_course_references);
+        let mut inner = self.inner.lock().await;
+        let result = inner.learn().courses_with_policy(policy.into()).await?;
+        let mut refs = self.refs.write().expect("refs");
+        let refs = &mut *refs;
+        let dto = learn_course_catalog_result(result, &mut refs.learn_course_references);
         retain_valid_learn_sub_references(
-            &self.learn_course_references,
-            &mut self.learn_homework_references,
-            &mut self.learn_course_file_references,
+            &refs.learn_course_references,
+            &mut refs.learn_homework_references,
+            &mut refs.learn_course_file_references,
         );
         Ok(dto)
     }
 
     pub async fn campus_card_account_with_policy(
-        &mut self,
+        &self,
         policy: ReadPolicyDto,
     ) -> Result<CampusCardAccountResultDto, SdkErrorDto> {
-        let result = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let result = inner
             .campus_card()
             .account_with_policy(policy.into())
             .await?;
@@ -10932,11 +11159,11 @@ impl ClientHandle {
     }
 
     pub async fn electricity_remainder_with_policy(
-        &mut self,
+        &self,
         policy: ReadPolicyDto,
     ) -> Result<ElectricityRemainderResultDto, SdkErrorDto> {
-        let result = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let result = inner
             .electricity()
             .remainder_with_policy(policy.into())
             .await?;
@@ -10944,44 +11171,44 @@ impl ClientHandle {
     }
 
     pub async fn classroom_buildings_with_policy(
-        &mut self,
+        &self,
         policy: ReadPolicyDto,
     ) -> Result<ClassroomBuildingsResultDto, SdkErrorDto> {
-        let result = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let result = inner
             .classrooms()
             .buildings_with_policy(policy.into())
             .await?;
         Ok(classroom_buildings_result(
             result,
-            &mut self.classroom_building_references,
+            &mut self.refs.write().expect("refs").classroom_building_references,
         ))
     }
 
     pub async fn library_directory_with_policy(
-        &mut self,
+        &self,
         policy: ReadPolicyDto,
     ) -> Result<LibraryDirectoryResultDto, SdkErrorDto> {
-        let result = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let result = inner
             .library()
             .directory_with_policy(policy.into())
             .await?;
-        self.library_references.clear();
+        self.refs.write().expect("refs").library_references.clear();
         self.clear_library_descendants();
         Ok(library_directory_result(
             result,
-            &mut self.library_references,
+            &mut self.refs.write().expect("refs").library_references,
         ))
     }
 
     pub async fn hall_schedule_with_policy_json(
-        &mut self,
+        &self,
         page: u32,
         policy: ReadPolicyDto,
     ) -> Result<String, SdkErrorDto> {
-        let result = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let result = inner
             .hall()
             .schedule_with_policy(page, policy.into())
             .await?;
@@ -10989,12 +11216,12 @@ impl ClientHandle {
     }
 
     pub async fn career_day_events_with_policy_json(
-        &mut self,
+        &self,
         date: String,
         policy: ReadPolicyDto,
     ) -> Result<String, SdkErrorDto> {
-        let result = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let result = inner
             .career()
             .day_events_with_policy(&date, policy.into())
             .await?;
@@ -11002,11 +11229,11 @@ impl ClientHandle {
     }
 
     pub async fn library_traffic_snapshot_with_policy_json(
-        &mut self,
+        &self,
         policy: ReadPolicyDto,
     ) -> Result<String, SdkErrorDto> {
-        let result = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let result = inner
             .library_traffic()
             .snapshot_with_policy(policy.into())
             .await?;
@@ -11014,7 +11241,7 @@ impl ClientHandle {
     }
 
     pub async fn discover_lib_search_with_policy_json(
-        &mut self,
+        &self,
         keyword: String,
         scope: String,
         sort: String,
@@ -11023,6 +11250,7 @@ impl ClientHandle {
         page_size: u32,
         policy: ReadPolicyDto,
     ) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let options = crate::sdk::discover_lib::DiscoverSearchOptions {
             scope,
             sort,
@@ -11030,8 +11258,7 @@ impl ClientHandle {
             offset,
             page_size,
         };
-        let result = self
-            .inner
+        let result = inner
             .discover_lib()
             .search_with_policy(&keyword, &options, policy.into())
             .await?;
@@ -11039,12 +11266,12 @@ impl ClientHandle {
     }
 
     pub async fn discover_lib_alma_holdings_with_policy_json(
-        &mut self,
+        &self,
         mms_id_or_url: String,
         policy: ReadPolicyDto,
     ) -> Result<String, SdkErrorDto> {
-        let result = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let result = inner
             .discover_lib()
             .alma_holdings_with_policy(&mms_id_or_url, policy.into())
             .await?;
@@ -11052,13 +11279,13 @@ impl ClientHandle {
     }
 
     pub async fn discover_lib_loans_with_policy_json(
-        &mut self,
+        &self,
         offset: u32,
         bulk: u32,
         policy: ReadPolicyDto,
     ) -> Result<String, SdkErrorDto> {
-        let result = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let result = inner
             .discover_lib()
             .loans_with_policy(offset, bulk, policy.into())
             .await?;
@@ -11066,14 +11293,14 @@ impl ClientHandle {
     }
 
     pub async fn cloud_server_info_with_policy_json(
-        &mut self,
+        &self,
         auth_mode: Option<String>,
         auth_token: Option<String>,
         policy: ReadPolicyDto,
     ) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let auth = parse_cloud_auth(auth_mode.as_deref(), auth_token.as_deref())?;
-        let result = self
-            .inner
+        let result = inner
             .cloud()
             .with_auth(auth)
             .server_info_with_policy(policy.into())
@@ -11082,11 +11309,11 @@ impl ClientHandle {
     }
 
     pub async fn campus_bus_live_or_fallback_with_policy_json(
-        &mut self,
+        &self,
         policy: ReadPolicyDto,
     ) -> Result<String, SdkErrorDto> {
-        let result = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let result = inner
             .campus_bus()
             .live_or_fallback_with_policy(policy.into())
             .await?;
@@ -11095,7 +11322,8 @@ impl ClientHandle {
 
     /// Creates or edits a local schedule event from a `ScheduleEditDto` JSON
     /// payload and returns the updated `ScheduleWorkspaceDto` as JSON.
-    pub fn schedule_save_event_json(&mut self, edit_json: String) -> Result<String, SdkErrorDto> {
+    pub fn schedule_save_event_json(&self, edit_json: String) -> Result<String, SdkErrorDto> {
+        let mut inner = self.lock_inner_sync();
         let edit: crate::api::schedule::ScheduleEditDto =
             serde_json::from_str(&edit_json).map_err(|_| SdkErrorDto {
                 service: "registrar".to_owned(),
@@ -11103,8 +11331,7 @@ impl ClientHandle {
                 retry_after_ms: None,
                 diagnostic_id: uuid::Uuid::new_v4().to_string(),
             })?;
-        let workspace = self
-            .inner
+        let workspace = inner
             .runtime_mut()
             .save_schedule_event(edit)
             .map_err(|msg| runtime_string_error("registrar", &msg))?;
@@ -11114,13 +11341,13 @@ impl ClientHandle {
     /// Applies a schedule event lifecycle action (`remove` / `restore`) and
     /// returns the updated `ScheduleWorkspaceDto` as JSON.
     pub fn schedule_change_event_json(
-        &mut self,
+        &self,
         event_id: String,
         scope: String,
         action: String,
     ) -> Result<String, SdkErrorDto> {
-        let workspace = self
-            .inner
+        let mut inner = self.lock_inner_sync();
+        let workspace = inner
             .runtime_mut()
             .change_schedule_event(event_id, scope, action)
             .map_err(|msg| runtime_string_error("registrar", &msg))?;
@@ -11130,13 +11357,13 @@ impl ClientHandle {
     /// Links or unlinks a schedule event to a verified Learn course and
     /// returns the updated `ScheduleWorkspaceDto` as JSON.
     pub fn schedule_link_course_json(
-        &mut self,
+        &self,
         event_id: String,
         course_id: Option<String>,
         automatic: bool,
     ) -> Result<String, SdkErrorDto> {
-        let workspace = self
-            .inner
+        let mut inner = self.lock_inner_sync();
+        let workspace = inner
             .runtime_mut()
             .link_schedule_course(event_id, course_id, automatic)
             .map_err(|msg| runtime_string_error("registrar", &msg))?;
@@ -11145,20 +11372,23 @@ impl ClientHandle {
 
     /// Returns the active cache TTL configuration on the underlying runtime.
     pub fn get_cache_ttl_config(&self) -> CacheTtlConfigDto {
-        self.inner.cache_ttl_config().into()
+        let mut inner = self.lock_inner_sync();
+        inner.cache_ttl_config().into()
     }
 
     /// Updates the cache TTL configuration on the underlying runtime without
     /// recreating the client, clamping configured values to `[60, 365 * 24 * 3600]`
     /// seconds, and returns the normalized configuration.
-    pub fn set_cache_ttl_config(&mut self, config: CacheTtlConfigDto) -> CacheTtlConfigDto {
-        self.inner.set_cache_ttl_config(config.into()).into()
+    pub fn set_cache_ttl_config(&self, config: CacheTtlConfigDto) -> CacheTtlConfigDto {
+        let mut inner = self.lock_inner_sync();
+        inner.set_cache_ttl_config(config.into()).into()
     }
 
     /// Returns local cache disk & memory statistics as JSON
     /// (`{"file_count": N, "total_bytes": B, "memory_entries": M}`).
     pub fn cache_stats_json(&self) -> Result<String, SdkErrorDto> {
-        let (file_count, total_bytes, memory_entries) = self.inner.local_cache_stats();
+        let mut inner = self.lock_inner_sync();
+        let (file_count, total_bytes, memory_entries) = inner.local_cache_stats();
         let payload = serde_json::json!({
             "file_count": file_count,
             "total_bytes": total_bytes,
@@ -11169,31 +11399,33 @@ impl ClientHandle {
 
     /// Clears all local data caches while preserving auth/session state and preferences.
     /// Returns the number of removed cache files.
-    pub fn clear_local_cache(&mut self) -> u64 {
-        self.inner.clear_all_local_caches()
+    pub fn clear_local_cache(&self) -> u64 {
+        let mut inner = self.lock_inner_sync();
+        inner.clear_all_local_caches()
     }
 
     /// Sets the active academic semester (e.g. `"auto"` or `"2025-2026-2"`)
     /// on the underlying runtime and returns the normalized semester value.
-    pub async fn set_semester(&mut self, semester: String) -> Result<String, SdkErrorDto> {
-        let normalized = self
-            .inner
+    pub async fn set_semester(&self, semester: String) -> Result<String, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
+        let normalized = inner
             .runtime_mut()
             .set_semester(semester)
             .await
             .map_err(|msg| runtime_string_error("registrar", &msg))?;
-        self.learn_course_references.clear();
-        self.learn_homework_references.clear();
-        self.learn_course_file_references.clear();
+        self.refs.write().expect("refs").learn_course_references.clear();
+        self.refs.write().expect("refs").learn_homework_references.clear();
+        self.refs.write().expect("refs").learn_course_file_references.clear();
         Ok(normalized)
     }
 
     /// Explicitly sets the active academic stage (`Undergraduate` or
     /// `Graduate`) on the underlying runtime.
     pub async fn set_academic_stage(
-        &mut self,
+        &self,
         stage: AcademicStageDto,
     ) -> Result<AcademicStageDto, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let engine_stage = match stage {
             AcademicStageDto::Undergraduate => crate::protocol::AcademicStage::Undergraduate,
             AcademicStageDto::Graduate => crate::protocol::AcademicStage::Graduate,
@@ -11206,15 +11438,14 @@ impl ClientHandle {
                 });
             }
         };
-        let updated = self
-            .inner
+        let updated = inner
             .runtime_mut()
             .set_academic_stage(engine_stage)
             .await
             .map_err(|msg| runtime_string_error("registrar", &msg))?;
-        self.learn_course_references.clear();
-        self.learn_homework_references.clear();
-        self.learn_course_file_references.clear();
+        self.refs.write().expect("refs").learn_course_references.clear();
+        self.refs.write().expect("refs").learn_homework_references.clear();
+        self.refs.write().expect("refs").learn_course_file_references.clear();
         Ok(match updated {
             crate::protocol::AcademicStage::Undergraduate => {
                 AcademicStageDto::Undergraduate
@@ -11226,11 +11457,12 @@ impl ClientHandle {
     /// Sends a service-level second-factor verification code for the pending
     /// target-service challenge.
     pub async fn send_service_second_factor_code(
-        &mut self,
+        &self,
         method: SecondFactorMethodDto,
     ) -> Result<AuthStatusDto, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let wire = second_factor_method_wire(method);
-        self.inner
+        inner
             .runtime_mut()
             .send_service_second_factor_code(wire.to_owned())
             .await
@@ -11241,13 +11473,14 @@ impl ClientHandle {
     /// Completes a pending service-level second-factor challenge with the
     /// user-entered verification code.
     pub async fn complete_service_second_factor(
-        &mut self,
+        &self,
         method: SecondFactorMethodDto,
         verification_code: String,
     ) -> Result<AuthStatusDto, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let wire = second_factor_method_wire(method);
         let engine_method = crate::identity::SecondAuthMethod::from_wire(wire);
-        self.inner
+        inner
             .runtime_mut()
             .complete_service_second_factor_with_method(engine_method, verification_code)
             .await
@@ -11259,56 +11492,57 @@ impl ClientHandle {
     /// Client's shared Rust runtime, reopening its bounded retry gate on user
     /// action.
     pub async fn establish_service_session(
-        &mut self,
+        &self,
         service: String,
     ) -> Result<AuthStatusDto, SdkErrorDto> {
+        let mut inner = self.inner.lock().await;
         let normalized = service.trim();
         match normalized {
             "learn" => {
-                self.learn_course_references.clear();
-                self.learn_homework_references.clear();
-                self.learn_course_file_references.clear();
+                self.refs.write().expect("refs").learn_course_references.clear();
+                self.refs.write().expect("refs").learn_homework_references.clear();
+                self.refs.write().expect("refs").learn_course_file_references.clear();
             }
             "library" => {
-                self.library_references.clear();
-                self.library_floor_references.clear();
-                self.library_section_references.clear();
-                self.library_window_references.clear();
-                self.library_availability_references.clear();
-                self.library_seat_reference_ids.clear();
-                self.library_reservation_references.clear();
+                self.refs.write().expect("refs").library_references.clear();
+                self.refs.write().expect("refs").library_floor_references.clear();
+                self.refs.write().expect("refs").library_section_references.clear();
+                self.refs.write().expect("refs").library_window_references.clear();
+                self.refs.write().expect("refs").library_availability_references.clear();
+                self.refs.write().expect("refs").library_seat_reference_ids.clear();
+                self.refs.write().expect("refs").library_reservation_references.clear();
             }
             "classroom" => {
-                self.classroom_building_references.clear();
+                self.refs.write().expect("refs").classroom_building_references.clear();
             }
             _ => {}
         }
-        let status = self
-            .inner
+        let status = inner
             .auth()
             .identity()
             .establish_service_session(normalized)
             .await?;
         Ok(map_auth_status(
             status,
-            self.inner.runtime().status().trusted_device_status,
+            inner.runtime().status().trusted_device_status,
         ))
     }
 
     /// Cancels a pending service-level second-factor challenge without
     /// altering the authenticated primary Identity session.
-    pub fn cancel_service_second_factor(&mut self) -> bool {
-        self.inner.auth().identity().cancel_service_second_factor()
+    pub fn cancel_service_second_factor(&self) -> bool {
+        let mut inner = self.lock_inner_sync();
+        inner.auth().identity().cancel_service_second_factor()
     }
 
     /// Renews selected Discover Library (`discover.lib.tsinghua.edu.cn`) loans
     /// and returns `DiscoverLibRenewResultDto` as JSON.
     pub async fn discover_lib_renew_loans_json(
-        &mut self,
+        &self,
         loan_ids: Vec<String>,
     ) -> Result<String, SdkErrorDto> {
-        let result = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let result = inner
             .runtime_mut()
             .renew_discover_lib_loans(loan_ids)
             .await
@@ -11319,11 +11553,11 @@ impl ClientHandle {
     /// Cancels an active Discover Library hold / reservation request and
     /// returns `DiscoverCancelHoldResultDto` as JSON.
     pub async fn discover_lib_cancel_hold_json(
-        &mut self,
+        &self,
         request_id: String,
     ) -> Result<String, SdkErrorDto> {
-        let result = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let result = inner
             .runtime_mut()
             .cancel_discover_hold(request_id)
             .await
@@ -11334,14 +11568,14 @@ impl ClientHandle {
     /// Loads structured Learn announcement detail (parsed blocks, inline image
     /// selectors, attachment metadata, read state) as JSON.
     pub async fn learn_announcement_detail_json(
-        &mut self,
+        &self,
         course_id: String,
         announcement_id: String,
         fallback_body_html: Option<String>,
         fallback_attachment_name: Option<String>,
     ) -> Result<String, SdkErrorDto> {
-        let detail = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let detail = inner
             .runtime_mut()
             .load_learn_announcement_detail(
                 course_id,
@@ -11357,13 +11591,13 @@ impl ClientHandle {
     /// Resolves and downloads a Learn announcement's attachment by
     /// `(course_id, announcement_id)` to `save_path`.
     pub async fn learn_download_announcement_attachment(
-        &mut self,
+        &self,
         course_id: String,
         announcement_id: String,
         save_path: String,
     ) -> Result<LearnAttachmentDownloadDto, SdkErrorDto> {
-        let saved = self
-            .inner
+        let mut inner = self.inner.lock().await;
+        let saved = inner
             .runtime_mut()
             .download_learn_announcement_attachment_by_id(course_id, announcement_id, save_path)
             .await
@@ -11383,15 +11617,15 @@ impl ClientHandle {
     /// Downloads one verified e-invoice PDF document addressed by a
     /// `reference_id` from the latest invoice list call to `save_path`.
     pub async fn invoice_download_document(
-        &mut self,
+        &self,
         reference_id: String,
         save_path: String,
     ) -> Result<InvoiceDocumentDownloadDto, SdkErrorDto> {
-        let Some(reference) = self.invoice_references.get(&reference_id).cloned() else {
+        let mut inner = self.inner.lock().await;
+        let Some(reference) = self.refs.read().expect("refs").invoice_references.get(&reference_id).cloned() else {
             return Err(context_mismatch("invoice"));
         };
-        let saved = self
-            .inner
+        let saved = inner
             .runtime_mut()
             .download_invoice_document(&reference, save_path)
             .await
@@ -11946,6 +12180,7 @@ fn laundry_error(error: &LaundryError) -> SdkErrorDto {
 fn laundry_vendor_code(error: &LaundryError) -> &'static str {
     match error {
         LaundryError::UnknownProvider => "invalid_input",
+        LaundryError::CacheMiss => "cache_miss",
         LaundryError::Vendor(vendor) => match vendor {
             crate::washer_read::WasherError::InvalidBaseUrl
             | crate::washer_read::WasherError::InvalidBuildingId => "invalid_input",

@@ -427,6 +427,7 @@ pub struct CampusHttpTransport {
     replay_counter: Arc<AtomicU64>,
     timeout: Duration,
     user_agent: String,
+    use_campus_gate: bool,
 }
 
 impl Clone for CampusHttpTransport {
@@ -438,6 +439,7 @@ impl Clone for CampusHttpTransport {
             replay_counter: Arc::clone(&self.replay_counter),
             timeout: self.timeout,
             user_agent: self.user_agent.clone(),
+            use_campus_gate: self.use_campus_gate,
         }
     }
 }
@@ -448,6 +450,26 @@ impl CampusHttpTransport {
     }
 
     pub fn with_timeout(user_agent: &str, timeout: Duration) -> Result<Self, TransportError> {
+        Self::build_transport(user_agent, timeout, true)
+    }
+
+    /// Creates a Cookie-free transport for independent third-party vendors
+    /// (such as dorm laundry or bottled water APIs) that do not share Tsinghua
+    /// campus authentication or campus server rate limits. Requests dispatched
+    /// on this transport bypass the Tsinghua campus `RequestGate` so third-party
+    /// POSTs never stall campus traffic and campus auth never stalls them.
+    pub fn third_party_with_timeout(
+        user_agent: &str,
+        timeout: Duration,
+    ) -> Result<Self, TransportError> {
+        Self::build_transport(user_agent, timeout, false)
+    }
+
+    fn build_transport(
+        user_agent: &str,
+        timeout: Duration,
+        use_campus_gate: bool,
+    ) -> Result<Self, TransportError> {
         let cookie_jar = Arc::new(CampusCookieStore::default());
         let builder = Client::builder()
             .tls_backend_preconfigured(build_ring_webpki_tls_config())
@@ -484,6 +506,7 @@ impl CampusHttpTransport {
             replay_counter: Arc::new(AtomicU64::new(0)),
             timeout,
             user_agent: user_agent.to_owned(),
+            use_campus_gate,
         })
     }
 
@@ -783,7 +806,7 @@ impl CampusHttpTransport {
         exclusive: Option<bool>,
     ) -> Result<reqwest::Response, reqwest::Error> {
         let mut trace = crate::telemetry::HttpTrace::begin(&request);
-        if crate::request_gate::is_loopback(request.url()) {
+        if !self.use_campus_gate || crate::request_gate::is_loopback(request.url()) {
             trace.dispatched();
             self.record_potentially_consuming_dispatch(&request);
             let mut result = client.execute(request).await;

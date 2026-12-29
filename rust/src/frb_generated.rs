@@ -40,7 +40,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 838682394;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 429908120;
 
 // Section: executor
 
@@ -84,22 +84,22 @@ fn wire__crate__sdk_api__ClientHandle_add_info_event_subscription_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::add_info_event_subscription_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_category_code,
                                 api_department_code,
                                 api_keyword,
@@ -201,21 +201,21 @@ fn wire__crate__sdk_api__ClientHandle_assessment_form_result_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::assessment_form_result(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_reference_id,
                         )
                         .await?;
@@ -260,22 +260,22 @@ fn wire__crate__sdk_api__ClientHandle_assessment_history_evaluations_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::assessment_history_evaluations_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                             )
                             .await?;
                         std::result::Result::Ok(output_ok)
@@ -319,23 +319,22 @@ fn wire__crate__sdk_api__ClientHandle_assessment_list_result_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
-                        let output_ok = crate::sdk_api::ClientHandle::assessment_list_result(
-                            &mut *api_that_guard,
-                        )
-                        .await?;
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok =
+                            crate::sdk_api::ClientHandle::assessment_list_result(&*api_that_guard)
+                                .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -376,19 +375,18 @@ fn wire__crate__sdk_api__ClientHandle_auth_status_impl(
                     let decode_indices_ =
                         flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
                             flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                &api_that, 0, true,
+                                &api_that, 0, false,
                             ),
                         ]);
                     for i in decode_indices_ {
                         match i {
-                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref_mut()),
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
                             _ => unreachable!(),
                         }
                     }
-                    let mut api_that_guard = api_that_guard.unwrap();
-                    let output_ok = Ok::<_, ()>(crate::sdk_api::ClientHandle::auth_status(
-                        &mut *api_that_guard,
-                    ))?;
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok =
+                        Ok::<_, ()>(crate::sdk_api::ClientHandle::auth_status(&*api_that_guard))?;
                     std::result::Result::Ok(output_ok)
                 })())
             }
@@ -428,23 +426,22 @@ fn wire__crate__sdk_api__ClientHandle_bank_account_info_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
-                        let output_ok = crate::sdk_api::ClientHandle::bank_account_info_json(
-                            &mut *api_that_guard,
-                        )
-                        .await?;
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok =
+                            crate::sdk_api::ClientHandle::bank_account_info_json(&*api_that_guard)
+                                .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -486,23 +483,22 @@ fn wire__crate__sdk_api__ClientHandle_bank_dorm_fee_info_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
-                        let output_ok = crate::sdk_api::ClientHandle::bank_dorm_fee_info_json(
-                            &mut *api_that_guard,
-                        )
-                        .await?;
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok =
+                            crate::sdk_api::ClientHandle::bank_dorm_fee_info_json(&*api_that_guard)
+                                .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -544,22 +540,22 @@ fn wire__crate__sdk_api__ClientHandle_bank_finance_comprehensive_summary_json_im
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::bank_finance_comprehensive_summary_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                             )
                             .await?;
                         std::result::Result::Ok(output_ok)
@@ -603,22 +599,22 @@ fn wire__crate__sdk_api__ClientHandle_bank_graduate_income_summary_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::bank_graduate_income_summary_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                             )
                             .await?;
                         std::result::Result::Ok(output_ok)
@@ -663,21 +659,21 @@ fn wire__crate__sdk_api__ClientHandle_bank_payment_ledger_result_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::bank_payment_ledger_result(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_ledger,
                         )
                         .await?;
@@ -722,22 +718,22 @@ fn wire__crate__sdk_api__ClientHandle_bank_tuition_payment_info_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::bank_tuition_payment_info_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                             )
                             .await?;
                         std::result::Result::Ok(output_ok)
@@ -831,23 +827,22 @@ fn wire__crate__sdk_api__ClientHandle_calendar_learn_terms_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
-                        let output_ok = crate::sdk_api::ClientHandle::calendar_learn_terms(
-                            &mut *api_that_guard,
-                        )
-                        .await?;
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok =
+                            crate::sdk_api::ClientHandle::calendar_learn_terms(&*api_that_guard)
+                                .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -894,21 +889,21 @@ fn wire__crate__sdk_api__ClientHandle_calendar_school_image_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::calendar_school_image(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_year,
                             api_semester,
                             api_language,
@@ -954,18 +949,18 @@ fn wire__crate__sdk_api__ClientHandle_campus_bus_builtin_snapshot_json_impl(
                     let decode_indices_ =
                         flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
                             flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                &api_that, 0, true,
+                                &api_that, 0, false,
                             ),
                         ]);
                     for i in decode_indices_ {
                         match i {
-                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref_mut()),
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
                             _ => unreachable!(),
                         }
                     }
-                    let mut api_that_guard = api_that_guard.unwrap();
+                    let api_that_guard = api_that_guard.unwrap();
                     let output_ok = crate::sdk_api::ClientHandle::campus_bus_builtin_snapshot_json(
-                        &mut *api_that_guard,
+                        &*api_that_guard,
                     )?;
                     std::result::Result::Ok(output_ok)
                 })())
@@ -1006,21 +1001,21 @@ fn wire__crate__sdk_api__ClientHandle_campus_bus_live_info_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::campus_bus_live_info_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                         )
                         .await?;
                         std::result::Result::Ok(output_ok)
@@ -1064,22 +1059,22 @@ fn wire__crate__sdk_api__ClientHandle_campus_bus_live_or_fallback_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::campus_bus_live_or_fallback_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                             )
                             .await?;
                         std::result::Result::Ok(output_ok)
@@ -1103,15 +1098,15 @@ fn wire__crate__sdk_api__ClientHandle_campus_bus_live_or_fallback_with_policy_js
 let api_policy = <crate::sdk_api::ReadPolicyDto>::sse_decode(&mut deserializer);deserializer.end(); move |context| async move {
                     transform_result_sse::<_, crate::sdk_api::SdkErrorDto>((move || async move {
                         let mut api_that_guard = None;
-let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(&api_that, 0, true)]);
+let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(&api_that, 0, false)]);
         for i in decode_indices_ {
             match i {
-                0 => api_that_guard = Some(api_that.lockable_decode_async_ref_mut().await),
+                0 => api_that_guard = Some(api_that.lockable_decode_async_ref().await),
                 _ => unreachable!(),
             }
         }
-        let mut api_that_guard = api_that_guard.unwrap();
- let output_ok = crate::sdk_api::ClientHandle::campus_bus_live_or_fallback_with_policy_json(&mut *api_that_guard, api_policy).await?;   std::result::Result::Ok(output_ok)
+        let api_that_guard = api_that_guard.unwrap();
+ let output_ok = crate::sdk_api::ClientHandle::campus_bus_live_or_fallback_with_policy_json(&*api_that_guard, api_policy).await?;   std::result::Result::Ok(output_ok)
                     })().await)
                 } })
 }
@@ -1148,21 +1143,21 @@ fn wire__crate__sdk_api__ClientHandle_campus_card_account_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
-                            crate::sdk_api::ClientHandle::campus_card_account(&mut *api_that_guard)
+                            crate::sdk_api::ClientHandle::campus_card_account(&*api_that_guard)
                                 .await?;
                         std::result::Result::Ok(output_ok)
                     })()
@@ -1206,22 +1201,22 @@ fn wire__crate__sdk_api__ClientHandle_campus_card_account_with_policy_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::campus_card_account_with_policy(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_policy,
                             )
                             .await?;
@@ -1265,19 +1260,19 @@ fn wire__crate__sdk_api__ClientHandle_campus_card_cancel_password_challenge_impl
                     let decode_indices_ =
                         flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
                             flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                &api_that, 0, true,
+                                &api_that, 0, false,
                             ),
                         ]);
                     for i in decode_indices_ {
                         match i {
-                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref_mut()),
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
                             _ => unreachable!(),
                         }
                     }
-                    let mut api_that_guard = api_that_guard.unwrap();
+                    let api_that_guard = api_that_guard.unwrap();
                     let output_ok = Ok::<_, ()>(
                         crate::sdk_api::ClientHandle::campus_card_cancel_password_challenge(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                         ),
                     )?;
                     std::result::Result::Ok(output_ok)
@@ -1318,19 +1313,19 @@ fn wire__crate__sdk_api__ClientHandle_campus_card_pending_interaction_impl(
                     let decode_indices_ =
                         flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
                             flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                &api_that, 0, true,
+                                &api_that, 0, false,
                             ),
                         ]);
                     for i in decode_indices_ {
                         match i {
-                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref_mut()),
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
                             _ => unreachable!(),
                         }
                     }
-                    let mut api_that_guard = api_that_guard.unwrap();
+                    let api_that_guard = api_that_guard.unwrap();
                     let output_ok = Ok::<_, ()>(
                         crate::sdk_api::ClientHandle::campus_card_pending_interaction(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                         ),
                     )?;
                     std::result::Result::Ok(output_ok)
@@ -1373,21 +1368,21 @@ fn wire__crate__sdk_api__ClientHandle_campus_card_submit_password_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::campus_card_submit_password(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_password,
                         )
                         .await?;
@@ -1436,21 +1431,21 @@ fn wire__crate__sdk_api__ClientHandle_campus_card_transactions_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::campus_card_transactions(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_start_date,
                             api_end_date,
                             api_transaction_type,
@@ -1476,15 +1471,15 @@ fn wire__crate__sdk_api__ClientHandle_campus_extras_archive_destination_overview
             let api_that = <RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ClientHandle>>>::sse_decode(&mut deserializer);deserializer.end(); move |context| async move {
                     transform_result_sse::<_, crate::sdk_api::SdkErrorDto>((move || async move {
                         let mut api_that_guard = None;
-let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(&api_that, 0, true)]);
+let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(&api_that, 0, false)]);
         for i in decode_indices_ {
             match i {
-                0 => api_that_guard = Some(api_that.lockable_decode_async_ref_mut().await),
+                0 => api_that_guard = Some(api_that.lockable_decode_async_ref().await),
                 _ => unreachable!(),
             }
         }
-        let mut api_that_guard = api_that_guard.unwrap();
- let output_ok = crate::sdk_api::ClientHandle::campus_extras_archive_destination_overview_json(&mut *api_that_guard).await?;   std::result::Result::Ok(output_ok)
+        let api_that_guard = api_that_guard.unwrap();
+ let output_ok = crate::sdk_api::ClientHandle::campus_extras_archive_destination_overview_json(&*api_that_guard).await?;   std::result::Result::Ok(output_ok)
                     })().await)
                 } })
 }
@@ -1521,22 +1516,22 @@ fn wire__crate__sdk_api__ClientHandle_campus_extras_off_campus_eresources_json_i
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::campus_extras_off_campus_eresources_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                             )
                             .await?;
                         std::result::Result::Ok(output_ok)
@@ -1580,22 +1575,22 @@ fn wire__crate__sdk_api__ClientHandle_campus_extras_regulations_index_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::campus_extras_regulations_index_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                             )
                             .await?;
                         std::result::Result::Ok(output_ok)
@@ -1618,15 +1613,15 @@ fn wire__crate__sdk_api__ClientHandle_campus_extras_teaching_building_rooms_over
             let api_that = <RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ClientHandle>>>::sse_decode(&mut deserializer);deserializer.end(); move |context| async move {
                     transform_result_sse::<_, crate::sdk_api::SdkErrorDto>((move || async move {
                         let mut api_that_guard = None;
-let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(&api_that, 0, true)]);
+let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(&api_that, 0, false)]);
         for i in decode_indices_ {
             match i {
-                0 => api_that_guard = Some(api_that.lockable_decode_async_ref_mut().await),
+                0 => api_that_guard = Some(api_that.lockable_decode_async_ref().await),
                 _ => unreachable!(),
             }
         }
-        let mut api_that_guard = api_that_guard.unwrap();
- let output_ok = crate::sdk_api::ClientHandle::campus_extras_teaching_building_rooms_overview_json(&mut *api_that_guard).await?;   std::result::Result::Ok(output_ok)
+        let api_that_guard = api_that_guard.unwrap();
+ let output_ok = crate::sdk_api::ClientHandle::campus_extras_teaching_building_rooms_overview_json(&*api_that_guard).await?;   std::result::Result::Ok(output_ok)
                     })().await)
                 } })
 }
@@ -1663,23 +1658,22 @@ fn wire__crate__sdk_api__ClientHandle_campus_headlines_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
-                        let output_ok = crate::sdk_api::ClientHandle::campus_headlines_json(
-                            &mut *api_that_guard,
-                        )
-                        .await?;
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok =
+                            crate::sdk_api::ClientHandle::campus_headlines_json(&*api_that_guard)
+                                .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -1720,20 +1714,18 @@ fn wire__crate__sdk_api__ClientHandle_cancel_self_service_login_impl(
                     let decode_indices_ =
                         flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
                             flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                &api_that, 0, true,
+                                &api_that, 0, false,
                             ),
                         ]);
                     for i in decode_indices_ {
                         match i {
-                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref_mut()),
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
                             _ => unreachable!(),
                         }
                     }
-                    let mut api_that_guard = api_that_guard.unwrap();
+                    let api_that_guard = api_that_guard.unwrap();
                     let output_ok = Ok::<_, ()>({
-                        crate::sdk_api::ClientHandle::cancel_self_service_login(
-                            &mut *api_that_guard,
-                        );
+                        crate::sdk_api::ClientHandle::cancel_self_service_login(&*api_that_guard);
                     })?;
                     std::result::Result::Ok(output_ok)
                 })())
@@ -1773,19 +1765,19 @@ fn wire__crate__sdk_api__ClientHandle_cancel_service_second_factor_impl(
                     let decode_indices_ =
                         flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
                             flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                &api_that, 0, true,
+                                &api_that, 0, false,
                             ),
                         ]);
                     for i in decode_indices_ {
                         match i {
-                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref_mut()),
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
                             _ => unreachable!(),
                         }
                     }
-                    let mut api_that_guard = api_that_guard.unwrap();
+                    let api_that_guard = api_that_guard.unwrap();
                     let output_ok =
                         Ok::<_, ()>(crate::sdk_api::ClientHandle::cancel_service_second_factor(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                         ))?;
                     std::result::Result::Ok(output_ok)
                 })())
@@ -1827,21 +1819,21 @@ fn wire__crate__sdk_api__ClientHandle_career_day_events_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::career_day_events_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_date,
                         )
                         .await?;
@@ -1888,22 +1880,22 @@ fn wire__crate__sdk_api__ClientHandle_career_day_events_with_policy_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::career_day_events_with_policy_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_date,
                                 api_policy,
                             )
@@ -1950,21 +1942,21 @@ fn wire__crate__sdk_api__ClientHandle_career_job_post_detail_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::career_job_post_detail_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_zpxxid,
                         )
                         .await?;
@@ -2009,21 +2001,21 @@ fn wire__crate__sdk_api__ClientHandle_career_job_post_tabs_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::career_job_post_tabs_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                         )
                         .await?;
                         std::result::Result::Ok(output_ok)
@@ -2073,21 +2065,21 @@ fn wire__crate__sdk_api__ClientHandle_career_job_posts_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::career_job_posts_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_keyword,
                             api_employer,
                             api_location,
@@ -2137,23 +2129,22 @@ fn wire__crate__sdk_api__ClientHandle_career_today_fairs_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
-                        let output_ok = crate::sdk_api::ClientHandle::career_today_fairs_json(
-                            &mut *api_that_guard,
-                        )
-                        .await?;
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok =
+                            crate::sdk_api::ClientHandle::career_today_fairs_json(&*api_that_guard)
+                                .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -2251,21 +2242,21 @@ fn wire__crate__sdk_api__ClientHandle_classroom_availability_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::classroom_availability(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_building_reference_id,
                             api_week,
                         )
@@ -2311,21 +2302,21 @@ fn wire__crate__sdk_api__ClientHandle_classroom_buildings_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
-                            crate::sdk_api::ClientHandle::classroom_buildings(&mut *api_that_guard)
+                            crate::sdk_api::ClientHandle::classroom_buildings(&*api_that_guard)
                                 .await?;
                         std::result::Result::Ok(output_ok)
                     })()
@@ -2369,22 +2360,22 @@ fn wire__crate__sdk_api__ClientHandle_classroom_buildings_with_policy_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::classroom_buildings_with_policy(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_policy,
                             )
                             .await?;
@@ -2429,22 +2420,22 @@ fn wire__crate__sdk_api__ClientHandle_classroom_my_applications_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::classroom_my_applications_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                             )
                             .await?;
                         std::result::Result::Ok(output_ok)
@@ -2488,22 +2479,22 @@ fn wire__crate__sdk_api__ClientHandle_clear_info_workbench_todo_cache_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::clear_info_workbench_todo_cache(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                             )
                             .await?;
                         std::result::Result::Ok(output_ok)
@@ -2546,18 +2537,18 @@ fn wire__crate__sdk_api__ClientHandle_clear_local_cache_impl(
                     let decode_indices_ =
                         flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
                             flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                &api_that, 0, true,
+                                &api_that, 0, false,
                             ),
                         ]);
                     for i in decode_indices_ {
                         match i {
-                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref_mut()),
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
                             _ => unreachable!(),
                         }
                     }
-                    let mut api_that_guard = api_that_guard.unwrap();
+                    let api_that_guard = api_that_guard.unwrap();
                     let output_ok = Ok::<_, ()>(crate::sdk_api::ClientHandle::clear_local_cache(
-                        &mut *api_that_guard,
+                        &*api_that_guard,
                     ))?;
                     std::result::Result::Ok(output_ok)
                 })())
@@ -2603,21 +2594,21 @@ fn wire__crate__sdk_api__ClientHandle_cloud_create_dir_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::cloud_create_dir_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_repo_id,
                             api_path,
                             api_auth_mode,
@@ -2676,21 +2667,21 @@ fn wire__crate__sdk_api__ClientHandle_cloud_create_share_link_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::cloud_create_share_link_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_repo_id,
                             api_path,
                             api_password,
@@ -2749,21 +2740,21 @@ fn wire__crate__sdk_api__ClientHandle_cloud_delete_dir_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::cloud_delete_dir_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_repo_id,
                             api_path,
                             api_auth_mode,
@@ -2817,21 +2808,21 @@ fn wire__crate__sdk_api__ClientHandle_cloud_delete_file_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::cloud_delete_file_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_repo_id,
                             api_path,
                             api_auth_mode,
@@ -2884,21 +2875,21 @@ fn wire__crate__sdk_api__ClientHandle_cloud_delete_share_link_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::cloud_delete_share_link_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_token,
                             api_auth_mode,
                             api_auth_token,
@@ -2949,21 +2940,21 @@ fn wire__crate__sdk_api__ClientHandle_cloud_download_file_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::cloud_download_file(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_repo_id,
                             api_path,
                             api_save_path,
@@ -3015,21 +3006,21 @@ fn wire__crate__sdk_api__ClientHandle_cloud_download_link_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::cloud_download_link(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_repo_id,
                             api_path,
                             api_reuse,
@@ -3083,21 +3074,21 @@ fn wire__crate__sdk_api__ClientHandle_cloud_get_upload_link_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::cloud_get_upload_link(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_repo_id,
                             api_parent_dir,
                             api_auth_mode,
@@ -3150,21 +3141,21 @@ fn wire__crate__sdk_api__ClientHandle_cloud_inspect_sync_diff_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::cloud_inspect_sync_diff_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_local_sync_dir,
                             api_repo_id_override,
                             api_auth_mode,
@@ -3216,21 +3207,21 @@ fn wire__crate__sdk_api__ClientHandle_cloud_list_dir_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::cloud_list_dir_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_repo_id,
                             api_path,
                             api_auth_mode,
@@ -3283,21 +3274,21 @@ fn wire__crate__sdk_api__ClientHandle_cloud_pull_sync_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::cloud_pull_sync_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_local_sync_dir,
                             api_repo_id_override,
                             api_relative_paths,
@@ -3352,21 +3343,21 @@ fn wire__crate__sdk_api__ClientHandle_cloud_push_sync_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::cloud_push_sync_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_local_sync_dir,
                             api_repo_id_override,
                             api_relative_paths,
@@ -3423,21 +3414,21 @@ fn wire__crate__sdk_api__ClientHandle_cloud_rename_entry_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::cloud_rename_entry_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_repo_id,
                             api_path,
                             api_new_name,
@@ -3490,21 +3481,21 @@ fn wire__crate__sdk_api__ClientHandle_cloud_repos_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::cloud_repos_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_auth_mode,
                             api_auth_token,
                         )
@@ -3556,21 +3547,21 @@ fn wire__crate__sdk_api__ClientHandle_cloud_search_files_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::cloud_search_files_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_query,
                             api_repo_id,
                             api_page,
@@ -3622,21 +3613,21 @@ fn wire__crate__sdk_api__ClientHandle_cloud_server_info_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::cloud_server_info_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_auth_mode,
                             api_auth_token,
                         )
@@ -3685,22 +3676,22 @@ fn wire__crate__sdk_api__ClientHandle_cloud_server_info_with_policy_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::cloud_server_info_with_policy_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_auth_mode,
                                 api_auth_token,
                                 api_policy,
@@ -3751,21 +3742,21 @@ fn wire__crate__sdk_api__ClientHandle_cloud_share_links_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::cloud_share_links_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_repo_id,
                             api_path,
                             api_auth_mode,
@@ -3821,21 +3812,21 @@ fn wire__crate__sdk_api__ClientHandle_cloud_upload_file_bytes_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::cloud_upload_file_bytes_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_upload_link,
                             api_parent_dir,
                             api_filename,
@@ -3889,22 +3880,22 @@ fn wire__crate__sdk_api__ClientHandle_complete_service_second_factor_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::complete_service_second_factor(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_method,
                                 api_verification_code,
                             )
@@ -3951,21 +3942,21 @@ fn wire__crate__sdk_api__ClientHandle_course_score_result_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::course_score_result(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_course_id,
                         )
                         .await?;
@@ -4018,22 +4009,22 @@ fn wire__crate__sdk_api__ClientHandle_course_selection_search_catalog_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::course_selection_search_catalog_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_stage,
                                 api_term,
                                 api_course_code,
@@ -4087,22 +4078,22 @@ fn wire__crate__sdk_api__ClientHandle_course_selection_selected_courses_json_imp
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::course_selection_selected_courses_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_stage,
                                 api_term,
                             )
@@ -4150,22 +4141,22 @@ fn wire__crate__sdk_api__ClientHandle_course_selection_wish_list_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::course_selection_wish_list_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_stage,
                                 api_term,
                             )
@@ -4212,22 +4203,22 @@ fn wire__crate__sdk_api__ClientHandle_delete_info_event_subscription_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::delete_info_event_subscription(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_rule_id,
                             )
                             .await?;
@@ -4272,18 +4263,18 @@ fn wire__crate__sdk_api__ClientHandle_delete_network_profile_impl(
                     let decode_indices_ =
                         flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
                             flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                &api_that, 0, true,
+                                &api_that, 0, false,
                             ),
                         ]);
                     for i in decode_indices_ {
                         match i {
-                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref_mut()),
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
                             _ => unreachable!(),
                         }
                     }
-                    let mut api_that_guard = api_that_guard.unwrap();
+                    let api_that_guard = api_that_guard.unwrap();
                     let output_ok = crate::sdk_api::ClientHandle::delete_network_profile(
-                        &mut *api_that_guard,
+                        &*api_that_guard,
                         api_id,
                     )?;
                     std::result::Result::Ok(output_ok)
@@ -4325,21 +4316,21 @@ fn wire__crate__sdk_api__ClientHandle_department_guide_units_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::department_guide_units_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                         )
                         .await?;
                         std::result::Result::Ok(output_ok)
@@ -4384,21 +4375,21 @@ fn wire__crate__sdk_api__ClientHandle_department_phonebook_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::department_phonebook_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_unit_code,
                         )
                         .await?;
@@ -4444,22 +4435,22 @@ fn wire__crate__sdk_api__ClientHandle_discover_lib_alma_holdings_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::discover_lib_alma_holdings_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_mms_id_or_url,
                             )
                             .await?;
@@ -4485,15 +4476,15 @@ let api_mms_id_or_url = <String>::sse_decode(&mut deserializer);
 let api_policy = <crate::sdk_api::ReadPolicyDto>::sse_decode(&mut deserializer);deserializer.end(); move |context| async move {
                     transform_result_sse::<_, crate::sdk_api::SdkErrorDto>((move || async move {
                         let mut api_that_guard = None;
-let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(&api_that, 0, true)]);
+let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(&api_that, 0, false)]);
         for i in decode_indices_ {
             match i {
-                0 => api_that_guard = Some(api_that.lockable_decode_async_ref_mut().await),
+                0 => api_that_guard = Some(api_that.lockable_decode_async_ref().await),
                 _ => unreachable!(),
             }
         }
-        let mut api_that_guard = api_that_guard.unwrap();
- let output_ok = crate::sdk_api::ClientHandle::discover_lib_alma_holdings_with_policy_json(&mut *api_that_guard, api_mms_id_or_url, api_policy).await?;   std::result::Result::Ok(output_ok)
+        let api_that_guard = api_that_guard.unwrap();
+ let output_ok = crate::sdk_api::ClientHandle::discover_lib_alma_holdings_with_policy_json(&*api_that_guard, api_mms_id_or_url, api_policy).await?;   std::result::Result::Ok(output_ok)
                     })().await)
                 } })
 }
@@ -4531,22 +4522,22 @@ fn wire__crate__sdk_api__ClientHandle_discover_lib_cancel_hold_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::discover_lib_cancel_hold_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_request_id,
                             )
                             .await?;
@@ -4592,21 +4583,21 @@ fn wire__crate__sdk_api__ClientHandle_discover_lib_counters_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::discover_lib_counters_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_lang,
                         )
                         .await?;
@@ -4651,23 +4642,22 @@ fn wire__crate__sdk_api__ClientHandle_discover_lib_fines_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
-                        let output_ok = crate::sdk_api::ClientHandle::discover_lib_fines_json(
-                            &mut *api_that_guard,
-                        )
-                        .await?;
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok =
+                            crate::sdk_api::ClientHandle::discover_lib_fines_json(&*api_that_guard)
+                                .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -4711,22 +4701,22 @@ fn wire__crate__sdk_api__ClientHandle_discover_lib_loan_history_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::discover_lib_loan_history_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_offset,
                                 api_bulk,
                             )
@@ -4774,21 +4764,21 @@ fn wire__crate__sdk_api__ClientHandle_discover_lib_loans_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::discover_lib_loans_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_offset,
                             api_bulk,
                         )
@@ -4837,22 +4827,22 @@ fn wire__crate__sdk_api__ClientHandle_discover_lib_loans_with_policy_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::discover_lib_loans_with_policy_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_offset,
                                 api_bulk,
                                 api_policy,
@@ -4900,22 +4890,22 @@ fn wire__crate__sdk_api__ClientHandle_discover_lib_renew_loans_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::discover_lib_renew_loans_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_loan_ids,
                             )
                             .await?;
@@ -4960,21 +4950,21 @@ fn wire__crate__sdk_api__ClientHandle_discover_lib_requests_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::discover_lib_requests_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                         )
                         .await?;
                         std::result::Result::Ok(output_ok)
@@ -5018,21 +5008,21 @@ fn wire__crate__sdk_api__ClientHandle_discover_lib_scopes_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::discover_lib_scopes_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                         )
                         .await?;
                         std::result::Result::Ok(output_ok)
@@ -5082,21 +5072,21 @@ fn wire__crate__sdk_api__ClientHandle_discover_lib_search_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::discover_lib_search_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_keyword,
                             api_scope,
                             api_sort,
@@ -5153,22 +5143,22 @@ fn wire__crate__sdk_api__ClientHandle_discover_lib_search_with_policy_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::discover_lib_search_with_policy_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_keyword,
                                 api_scope,
                                 api_sort,
@@ -5220,22 +5210,22 @@ fn wire__crate__sdk_api__ClientHandle_download_info_news_attachment_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::download_info_news_attachment(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_file_id,
                             )
                             .await?;
@@ -5796,21 +5786,21 @@ fn wire__crate__sdk_api__ClientHandle_electricity_payment_history_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::electricity_payment_history(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                         )
                         .await?;
                         std::result::Result::Ok(output_ok)
@@ -5854,23 +5844,22 @@ fn wire__crate__sdk_api__ClientHandle_electricity_remainder_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
-                        let output_ok = crate::sdk_api::ClientHandle::electricity_remainder(
-                            &mut *api_that_guard,
-                        )
-                        .await?;
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok =
+                            crate::sdk_api::ClientHandle::electricity_remainder(&*api_that_guard)
+                                .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -5913,22 +5902,22 @@ fn wire__crate__sdk_api__ClientHandle_electricity_remainder_with_policy_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::electricity_remainder_with_policy(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_policy,
                             )
                             .await?;
@@ -5974,21 +5963,21 @@ fn wire__crate__sdk_api__ClientHandle_establish_service_session_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::establish_service_session(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_service,
                         )
                         .await?;
@@ -6033,18 +6022,18 @@ fn wire__crate__sdk_api__ClientHandle_export_info_event_ics_impl(
                     let decode_indices_ =
                         flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
                             flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                &api_that, 0, true,
+                                &api_that, 0, false,
                             ),
                         ]);
                     for i in decode_indices_ {
                         match i {
-                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref_mut()),
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
                             _ => unreachable!(),
                         }
                     }
-                    let mut api_that_guard = api_that_guard.unwrap();
+                    let api_that_guard = api_that_guard.unwrap();
                     let output_ok = crate::sdk_api::ClientHandle::export_info_event_ics(
-                        &mut *api_that_guard,
+                        &*api_that_guard,
                         api_event_json,
                     )?;
                     std::result::Result::Ok(output_ok)
@@ -6086,19 +6075,19 @@ fn wire__crate__sdk_api__ClientHandle_forget_saved_self_service_credentials_impl
                     let decode_indices_ =
                         flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
                             flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                &api_that, 0, true,
+                                &api_that, 0, false,
                             ),
                         ]);
                     for i in decode_indices_ {
                         match i {
-                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref_mut()),
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
                             _ => unreachable!(),
                         }
                     }
-                    let mut api_that_guard = api_that_guard.unwrap();
+                    let api_that_guard = api_that_guard.unwrap();
                     let output_ok =
                         crate::sdk_api::ClientHandle::forget_saved_self_service_credentials(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_username,
                         )?;
                     std::result::Result::Ok(output_ok)
@@ -6191,22 +6180,22 @@ fn wire__crate__sdk_api__ClientHandle_graduate_english_transcript_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::graduate_english_transcript_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                             )
                             .await?;
                         std::result::Result::Ok(output_ok)
@@ -6252,21 +6241,21 @@ fn wire__crate__sdk_api__ClientHandle_graduate_income_result_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::graduate_income_result(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_begin,
                             api_end,
                         )
@@ -6312,22 +6301,22 @@ fn wire__crate__sdk_api__ClientHandle_graduate_progress_overview_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::graduate_progress_overview_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                             )
                             .await?;
                         std::result::Result::Ok(output_ok)
@@ -6372,21 +6361,21 @@ fn wire__crate__sdk_api__ClientHandle_hall_calendar_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::hall_calendar_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_year_month,
                         )
                         .await?;
@@ -6432,21 +6421,21 @@ fn wire__crate__sdk_api__ClientHandle_hall_event_detail_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::hall_event_detail_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_event_id,
                         )
                         .await?;
@@ -6493,21 +6482,21 @@ fn wire__crate__sdk_api__ClientHandle_hall_recent_events_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::hall_recent_events_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_channel,
                             api_top,
                         )
@@ -6554,21 +6543,21 @@ fn wire__crate__sdk_api__ClientHandle_hall_schedule_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::hall_schedule_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_page,
                         )
                         .await?;
@@ -6615,22 +6604,22 @@ fn wire__crate__sdk_api__ClientHandle_hall_schedule_with_policy_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::hall_schedule_with_policy_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_page,
                                 api_policy,
                             )
@@ -6740,18 +6729,18 @@ fn wire__crate__sdk_api__ClientHandle_identity_interaction_impl(
                     let decode_indices_ =
                         flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
                             flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                &api_that, 0, true,
+                                &api_that, 0, false,
                             ),
                         ]);
                     for i in decode_indices_ {
                         match i {
-                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref_mut()),
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
                             _ => unreachable!(),
                         }
                     }
-                    let mut api_that_guard = api_that_guard.unwrap();
+                    let api_that_guard = api_that_guard.unwrap();
                     let output_ok =
-                        crate::sdk_api::ClientHandle::identity_interaction(&mut *api_that_guard)?;
+                        crate::sdk_api::ClientHandle::identity_interaction(&*api_that_guard)?;
                     std::result::Result::Ok(output_ok)
                 })())
             }
@@ -6791,22 +6780,22 @@ fn wire__crate__sdk_api__ClientHandle_identity_revalidate_restored_session_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::identity_revalidate_restored_session(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                             )
                             .await?;
                         std::result::Result::Ok(output_ok)
@@ -6851,22 +6840,22 @@ fn wire__crate__sdk_api__ClientHandle_info_add_department_favorite_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::info_add_department_favorite_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_code,
                             )
                             .await?;
@@ -6911,22 +6900,22 @@ fn wire__crate__sdk_api__ClientHandle_info_all_completed_grades_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::info_all_completed_grades_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                             )
                             .await?;
                         std::result::Result::Ok(output_ok)
@@ -6970,21 +6959,21 @@ fn wire__crate__sdk_api__ClientHandle_info_cet_ticket_info_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::info_cet_ticket_info_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                         )
                         .await?;
                         std::result::Result::Ok(output_ok)
@@ -7028,23 +7017,22 @@ fn wire__crate__sdk_api__ClientHandle_info_check_portal_login_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
-                        let output_ok = crate::sdk_api::ClientHandle::info_check_portal_login(
-                            &mut *api_that_guard,
-                        )
-                        .await?;
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok =
+                            crate::sdk_api::ClientHandle::info_check_portal_login(&*api_that_guard)
+                                .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -7087,22 +7075,22 @@ fn wire__crate__sdk_api__ClientHandle_info_common_apps_by_category_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::info_common_apps_by_category_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_ywlbm,
                             )
                             .await?;
@@ -7147,22 +7135,22 @@ fn wire__crate__sdk_api__ClientHandle_info_common_services_list_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::info_common_services_list_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                             )
                             .await?;
                         std::result::Result::Ok(output_ok)
@@ -7208,22 +7196,22 @@ fn wire__crate__sdk_api__ClientHandle_info_department_apps_page_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::info_department_apps_page_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_code,
                                 api_current_page,
                             )
@@ -7273,22 +7261,22 @@ fn wire__crate__sdk_api__ClientHandle_info_department_column_articles_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::info_department_column_articles_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_code,
                                 api_lmid,
                                 api_lmmc,
@@ -7336,22 +7324,22 @@ fn wire__crate__sdk_api__ClientHandle_info_department_directory_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::info_department_directory_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                             )
                             .await?;
                         std::result::Result::Ok(output_ok)
@@ -7396,21 +7384,21 @@ fn wire__crate__sdk_api__ClientHandle_info_department_is_favorite_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::info_department_is_favorite(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_code,
                         )
                         .await?;
@@ -7456,22 +7444,22 @@ fn wire__crate__sdk_api__ClientHandle_info_department_sidebar_links_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::info_department_sidebar_links_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_xxids,
                             )
                             .await?;
@@ -7517,21 +7505,21 @@ fn wire__crate__sdk_api__ClientHandle_info_dept_hot_apps_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::info_dept_hot_apps_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_dwnm,
                         )
                         .await?;
@@ -7580,22 +7568,22 @@ fn wire__crate__sdk_api__ClientHandle_info_edit_event_subscription_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::info_edit_event_subscription_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_dyid,
                                 api_category_code,
                                 api_department_code,
@@ -7646,22 +7634,22 @@ fn wire__crate__sdk_api__ClientHandle_info_edit_subscribe_condition_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::info_edit_subscribe_condition(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_rule_id,
                                 api_module_id,
                                 api_dygz,
@@ -7709,21 +7697,21 @@ fn wire__crate__sdk_api__ClientHandle_info_event_ai_translate_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::info_event_ai_translate(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_event_id,
                         )
                         .await?;
@@ -7770,22 +7758,22 @@ fn wire__crate__sdk_api__ClientHandle_info_event_attachment_url_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::info_event_attachment_url_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_wjid,
                                 api_event_id,
                             )
@@ -7832,21 +7820,21 @@ fn wire__crate__sdk_api__ClientHandle_info_event_detail_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::info_event_detail_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_event_id,
                         )
                         .await?;
@@ -7891,23 +7879,22 @@ fn wire__crate__sdk_api__ClientHandle_info_event_filters_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
-                        let output_ok = crate::sdk_api::ClientHandle::info_event_filters_json(
-                            &mut *api_that_guard,
-                        )
-                        .await?;
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok =
+                            crate::sdk_api::ClientHandle::info_event_filters_json(&*api_that_guard)
+                                .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -7950,21 +7937,21 @@ fn wire__crate__sdk_api__ClientHandle_info_event_hot_tags_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::info_event_hot_tags(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_category_code,
                         )
                         .await?;
@@ -8010,21 +7997,21 @@ fn wire__crate__sdk_api__ClientHandle_info_event_is_like_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::info_event_is_like(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_event_id,
                         )
                         .await?;
@@ -8070,21 +8057,21 @@ fn wire__crate__sdk_api__ClientHandle_info_event_media_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::info_event_media_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_hdrc_ids,
                         )
                         .await?;
@@ -8129,22 +8116,22 @@ fn wire__crate__sdk_api__ClientHandle_info_event_subscription_rules_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::info_event_subscription_rules_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                             )
                             .await?;
                         std::result::Result::Ok(output_ok)
@@ -8189,21 +8176,21 @@ fn wire__crate__sdk_api__ClientHandle_info_event_summaries_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::info_event_summaries_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_event_ids,
                         )
                         .await?;
@@ -8249,22 +8236,22 @@ fn wire__crate__sdk_api__ClientHandle_info_event_week_calendar_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::info_event_week_calendar_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_date_str,
                             )
                             .await?;
@@ -8310,21 +8297,21 @@ fn wire__crate__sdk_api__ClientHandle_info_events_day_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::info_events_day_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_date,
                         )
                         .await?;
@@ -8372,21 +8359,21 @@ fn wire__crate__sdk_api__ClientHandle_info_events_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::info_events_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_category,
                             api_department,
                             api_page,
@@ -8435,22 +8422,22 @@ fn wire__crate__sdk_api__ClientHandle_info_events_month_calendar_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::info_events_month_calendar_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_year,
                                 api_month,
                             )
@@ -8500,21 +8487,21 @@ fn wire__crate__sdk_api__ClientHandle_info_events_month_flat_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::info_events_month_flat_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_month,
                             api_cjf,
                             api_category_code,
@@ -8562,22 +8549,22 @@ fn wire__crate__sdk_api__ClientHandle_info_favorite_apps_grouped_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::info_favorite_apps_grouped_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                             )
                             .await?;
                         std::result::Result::Ok(output_ok)
@@ -8622,22 +8609,22 @@ fn wire__crate__sdk_api__ClientHandle_info_favorite_events_by_day_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::info_favorite_events_by_day_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_day,
                             )
                             .await?;
@@ -8683,22 +8670,22 @@ fn wire__crate__sdk_api__ClientHandle_info_favorite_events_by_month_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::info_favorite_events_by_month_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_month,
                             )
                             .await?;
@@ -8745,21 +8732,21 @@ fn wire__crate__sdk_api__ClientHandle_info_favorite_events_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::info_favorite_events_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_past,
                             api_page,
                         )
@@ -8805,22 +8792,22 @@ fn wire__crate__sdk_api__ClientHandle_info_graduation_clearance_status_json_impl
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::info_graduation_clearance_status_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                             )
                             .await?;
                         std::result::Result::Ok(output_ok)
@@ -8865,21 +8852,21 @@ fn wire__crate__sdk_api__ClientHandle_info_home_news_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::info_home_news_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_channel_id,
                         )
                         .await?;
@@ -8924,21 +8911,21 @@ fn wire__crate__sdk_api__ClientHandle_info_hot_apps_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
-                            crate::sdk_api::ClientHandle::info_hot_apps_json(&mut *api_that_guard)
+                            crate::sdk_api::ClientHandle::info_hot_apps_json(&*api_that_guard)
                                 .await?;
                         std::result::Result::Ok(output_ok)
                     })()
@@ -8981,21 +8968,21 @@ fn wire__crate__sdk_api__ClientHandle_info_ic_card_picture_bytes_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::info_ic_card_picture_bytes(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                         )
                         .await?;
                         std::result::Result::Ok(output_ok)
@@ -9039,23 +9026,22 @@ fn wire__crate__sdk_api__ClientHandle_info_login_logs_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
-                        let output_ok = crate::sdk_api::ClientHandle::info_login_logs_json(
-                            &mut *api_that_guard,
-                        )
-                        .await?;
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok =
+                            crate::sdk_api::ClientHandle::info_login_logs_json(&*api_that_guard)
+                                .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -9098,21 +9084,21 @@ fn wire__crate__sdk_api__ClientHandle_info_news_ai_translate_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::info_news_ai_translate_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_xxid,
                         )
                         .await?;
@@ -9158,21 +9144,21 @@ fn wire__crate__sdk_api__ClientHandle_info_news_banner_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::info_news_banner_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_lmid,
                         )
                         .await?;
@@ -9218,21 +9204,21 @@ fn wire__crate__sdk_api__ClientHandle_info_news_departments_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::info_news_departments_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_lmid,
                         )
                         .await?;
@@ -9278,21 +9264,21 @@ fn wire__crate__sdk_api__ClientHandle_info_news_focus_status_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::info_news_focus_status_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_xxids,
                         )
                         .await?;
@@ -9338,21 +9324,21 @@ fn wire__crate__sdk_api__ClientHandle_info_news_is_like_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::info_news_is_like(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_xxid,
                         )
                         .await?;
@@ -9398,21 +9384,21 @@ fn wire__crate__sdk_api__ClientHandle_info_news_media_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::info_news_media_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_xxids,
                         )
                         .await?;
@@ -9458,21 +9444,21 @@ fn wire__crate__sdk_api__ClientHandle_info_news_subcategories_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::info_news_subcategories_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_lmid,
                         )
                         .await?;
@@ -9518,22 +9504,22 @@ fn wire__crate__sdk_api__ClientHandle_info_news_subcategory_children_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::info_news_subcategory_children_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_parent_id,
                             )
                             .await?;
@@ -9579,21 +9565,21 @@ fn wire__crate__sdk_api__ClientHandle_info_news_summaries_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::info_news_summaries_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_xxids,
                         )
                         .await?;
@@ -9639,21 +9625,21 @@ fn wire__crate__sdk_api__ClientHandle_info_news_top_status_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::info_news_top_status_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_xxids,
                         )
                         .await?;
@@ -9698,22 +9684,22 @@ fn wire__crate__sdk_api__ClientHandle_info_official_school_calendar_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::info_official_school_calendar_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                             )
                             .await?;
                         std::result::Result::Ok(output_ok)
@@ -9757,21 +9743,21 @@ fn wire__crate__sdk_api__ClientHandle_info_open_office_hours_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::info_open_office_hours_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                         )
                         .await?;
                         std::result::Result::Ok(output_ok)
@@ -9795,15 +9781,15 @@ fn wire__crate__sdk_api__ClientHandle_info_portal_app_departments_by_category_js
 let api_category_code = <String>::sse_decode(&mut deserializer);deserializer.end(); move |context| async move {
                     transform_result_sse::<_, crate::sdk_api::SdkErrorDto>((move || async move {
                         let mut api_that_guard = None;
-let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(&api_that, 0, true)]);
+let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(&api_that, 0, false)]);
         for i in decode_indices_ {
             match i {
-                0 => api_that_guard = Some(api_that.lockable_decode_async_ref_mut().await),
+                0 => api_that_guard = Some(api_that.lockable_decode_async_ref().await),
                 _ => unreachable!(),
             }
         }
-        let mut api_that_guard = api_that_guard.unwrap();
- let output_ok = crate::sdk_api::ClientHandle::info_portal_app_departments_by_category_json(&mut *api_that_guard, api_category_code).await?;   std::result::Result::Ok(output_ok)
+        let api_that_guard = api_that_guard.unwrap();
+ let output_ok = crate::sdk_api::ClientHandle::info_portal_app_departments_by_category_json(&*api_that_guard, api_category_code).await?;   std::result::Result::Ok(output_ok)
                     })().await)
                 } })
 }
@@ -9841,22 +9827,22 @@ fn wire__crate__sdk_api__ClientHandle_info_portal_app_detail_info_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::info_portal_app_detail_info_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_yyfw_id,
                             )
                             .await?;
@@ -9901,21 +9887,21 @@ fn wire__crate__sdk_api__ClientHandle_info_portal_app_filters_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::info_portal_app_filters_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                         )
                         .await?;
                         std::result::Result::Ok(output_ok)
@@ -9959,22 +9945,22 @@ fn wire__crate__sdk_api__ClientHandle_info_portal_app_menu_list_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::info_portal_app_menu_list_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                             )
                             .await?;
                         std::result::Result::Ok(output_ok)
@@ -10026,21 +10012,21 @@ fn wire__crate__sdk_api__ClientHandle_info_portal_app_size_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::info_portal_app_size(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_category_codes,
                             api_department_codes,
                             api_subcategory_codes,
@@ -10093,22 +10079,22 @@ fn wire__crate__sdk_api__ClientHandle_info_portal_app_subcategories_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::info_portal_app_subcategories_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_category_code,
                             )
                             .await?;
@@ -10153,21 +10139,21 @@ fn wire__crate__sdk_api__ClientHandle_info_portal_apps_all_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::info_portal_apps_all_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                         )
                         .await?;
                         std::result::Result::Ok(output_ok)
@@ -10216,21 +10202,21 @@ fn wire__crate__sdk_api__ClientHandle_info_portal_apps_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::info_portal_apps_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_category_code,
                             api_department_code,
                             api_keyword,
@@ -10279,21 +10265,21 @@ fn wire__crate__sdk_api__ClientHandle_info_portal_filter_tree_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::info_portal_filter_tree_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                         )
                         .await?;
                         std::result::Result::Ok(output_ok)
@@ -10338,22 +10324,22 @@ fn wire__crate__sdk_api__ClientHandle_info_portal_message_detail_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::info_portal_message_detail_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_msg_id,
                             )
                             .await?;
@@ -10400,21 +10386,21 @@ fn wire__crate__sdk_api__ClientHandle_info_portal_messages_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::info_portal_messages_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_read_only_flag,
                             api_page,
                         )
@@ -10460,22 +10446,22 @@ fn wire__crate__sdk_api__ClientHandle_info_portal_self_favorite_app_ids_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::info_portal_self_favorite_app_ids(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                             )
                             .await?;
                         std::result::Result::Ok(output_ok)
@@ -10519,22 +10505,22 @@ fn wire__crate__sdk_api__ClientHandle_info_portal_suggested_apps_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::info_portal_suggested_apps_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                             )
                             .await?;
                         std::result::Result::Ok(output_ok)
@@ -10579,22 +10565,22 @@ fn wire__crate__sdk_api__ClientHandle_info_record_search_history_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::info_record_search_history_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_keyword,
                             )
                             .await?;
@@ -10640,22 +10626,22 @@ fn wire__crate__sdk_api__ClientHandle_info_remove_department_favorite_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::info_remove_department_favorite_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_code,
                             )
                             .await?;
@@ -10701,22 +10687,22 @@ fn wire__crate__sdk_api__ClientHandle_info_resolve_department_route_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::info_resolve_department_route_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_route_id_or_url,
                             )
                             .await?;
@@ -10762,22 +10748,22 @@ fn wire__crate__sdk_api__ClientHandle_info_search_personal_apps_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::info_search_personal_apps_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_keyword,
                             )
                             .await?;
@@ -10802,15 +10788,15 @@ fn wire__crate__sdk_api__ClientHandle_info_search_personal_favorite_departments_
 let api_keyword = <String>::sse_decode(&mut deserializer);deserializer.end(); move |context| async move {
                     transform_result_sse::<_, crate::sdk_api::SdkErrorDto>((move || async move {
                         let mut api_that_guard = None;
-let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(&api_that, 0, true)]);
+let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(&api_that, 0, false)]);
         for i in decode_indices_ {
             match i {
-                0 => api_that_guard = Some(api_that.lockable_decode_async_ref_mut().await),
+                0 => api_that_guard = Some(api_that.lockable_decode_async_ref().await),
                 _ => unreachable!(),
             }
         }
-        let mut api_that_guard = api_that_guard.unwrap();
- let output_ok = crate::sdk_api::ClientHandle::info_search_personal_favorite_departments_json(&mut *api_that_guard, api_keyword).await?;   std::result::Result::Ok(output_ok)
+        let api_that_guard = api_that_guard.unwrap();
+ let output_ok = crate::sdk_api::ClientHandle::info_search_personal_favorite_departments_json(&*api_that_guard, api_keyword).await?;   std::result::Result::Ok(output_ok)
                     })().await)
                 } })
 }
@@ -10848,22 +10834,22 @@ fn wire__crate__sdk_api__ClientHandle_info_search_xjg_services_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::info_search_xjg_services_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_condition,
                             )
                             .await?;
@@ -10908,22 +10894,22 @@ fn wire__crate__sdk_api__ClientHandle_info_service_departments_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::info_service_departments_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                             )
                             .await?;
                         std::result::Result::Ok(output_ok)
@@ -10967,22 +10953,22 @@ fn wire__crate__sdk_api__ClientHandle_info_service_hall_common_list_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::info_service_hall_common_list_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                             )
                             .await?;
                         std::result::Result::Ok(output_ok)
@@ -11026,21 +11012,21 @@ fn wire__crate__sdk_api__ClientHandle_info_service_hall_count_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::info_service_hall_count_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                         )
                         .await?;
                         std::result::Result::Ok(output_ok)
@@ -11085,22 +11071,22 @@ fn wire__crate__sdk_api__ClientHandle_info_service_hall_detail_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::info_service_hall_detail_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_sxid,
                             )
                             .await?;
@@ -11146,22 +11132,22 @@ fn wire__crate__sdk_api__ClientHandle_info_service_hall_download_file_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::info_service_hall_download_file(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_wjid,
                             )
                             .await?;
@@ -11206,22 +11192,22 @@ fn wire__crate__sdk_api__ClientHandle_info_service_hall_favorites_list_json_impl
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::info_service_hall_favorites_list_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                             )
                             .await?;
                         std::result::Result::Ok(output_ok)
@@ -11265,22 +11251,22 @@ fn wire__crate__sdk_api__ClientHandle_info_service_hall_init_codes_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::info_service_hall_init_codes_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                             )
                             .await?;
                         std::result::Result::Ok(output_ok)
@@ -11332,21 +11318,21 @@ fn wire__crate__sdk_api__ClientHandle_info_service_hall_list_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::info_service_hall_list_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_current_page,
                             api_per_page_num,
                             api_keyword,
@@ -11398,22 +11384,22 @@ fn wire__crate__sdk_api__ClientHandle_info_service_hall_notices_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::info_service_hall_notices_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                             )
                             .await?;
                         std::result::Result::Ok(output_ok)
@@ -11437,15 +11423,15 @@ fn wire__crate__sdk_api__ClientHandle_info_service_hall_resolve_online_launch_js
 let api_yyfw_id = <String>::sse_decode(&mut deserializer);deserializer.end(); move |context| async move {
                     transform_result_sse::<_, crate::sdk_api::SdkErrorDto>((move || async move {
                         let mut api_that_guard = None;
-let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(&api_that, 0, true)]);
+let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(&api_that, 0, false)]);
         for i in decode_indices_ {
             match i {
-                0 => api_that_guard = Some(api_that.lockable_decode_async_ref_mut().await),
+                0 => api_that_guard = Some(api_that.lockable_decode_async_ref().await),
                 _ => unreachable!(),
             }
         }
-        let mut api_that_guard = api_that_guard.unwrap();
- let output_ok = crate::sdk_api::ClientHandle::info_service_hall_resolve_online_launch_json(&mut *api_that_guard, api_yyfw_id).await?;   std::result::Result::Ok(output_ok)
+        let api_that_guard = api_that_guard.unwrap();
+ let output_ok = crate::sdk_api::ClientHandle::info_service_hall_resolve_online_launch_json(&*api_that_guard, api_yyfw_id).await?;   std::result::Result::Ok(output_ok)
                     })().await)
                 } })
 }
@@ -11485,22 +11471,22 @@ fn wire__crate__sdk_api__ClientHandle_info_service_hall_search_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::info_service_hall_search_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_keyword,
                                 api_page,
                                 api_rows,
@@ -11549,22 +11535,22 @@ fn wire__crate__sdk_api__ClientHandle_info_service_hall_set_favorite_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::info_service_hall_set_favorite(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_sxid,
                                 api_favorite,
                             )
@@ -11611,22 +11597,22 @@ fn wire__crate__sdk_api__ClientHandle_info_service_search_tips_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::info_service_search_tips_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_query,
                             )
                             .await?;
@@ -11672,21 +11658,21 @@ fn wire__crate__sdk_api__ClientHandle_info_set_homepage_preference_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::info_set_homepage_preference(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_homepage,
                         )
                         .await?;
@@ -11732,21 +11718,21 @@ fn wire__crate__sdk_api__ClientHandle_info_set_portal_language_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::info_set_portal_language(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_lang,
                         )
                         .await?;
@@ -11793,21 +11779,21 @@ fn wire__crate__sdk_api__ClientHandle_info_set_profile_preference_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::info_set_profile_preference(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_key,
                             api_value,
                         )
@@ -11854,22 +11840,22 @@ fn wire__crate__sdk_api__ClientHandle_info_student_right_sections_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::info_student_right_sections_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_lmid,
                             )
                             .await?;
@@ -11914,22 +11900,22 @@ fn wire__crate__sdk_api__ClientHandle_info_student_status_info_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::info_student_status_info_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                             )
                             .await?;
                         std::result::Result::Ok(output_ok)
@@ -11976,22 +11962,22 @@ fn wire__crate__sdk_api__ClientHandle_info_submit_ai_translate_feedback_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::info_submit_ai_translate_feedback(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_ywid,
                                 api_results,
                                 api_suggestion,
@@ -12018,15 +12004,15 @@ fn wire__crate__sdk_api__ClientHandle_info_subscribe_departments_by_column_json_
 let api_lmid = <String>::sse_decode(&mut deserializer);deserializer.end(); move |context| async move {
                     transform_result_sse::<_, crate::sdk_api::SdkErrorDto>((move || async move {
                         let mut api_that_guard = None;
-let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(&api_that, 0, true)]);
+let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(&api_that, 0, false)]);
         for i in decode_indices_ {
             match i {
-                0 => api_that_guard = Some(api_that.lockable_decode_async_ref_mut().await),
+                0 => api_that_guard = Some(api_that.lockable_decode_async_ref().await),
                 _ => unreachable!(),
             }
         }
-        let mut api_that_guard = api_that_guard.unwrap();
- let output_ok = crate::sdk_api::ClientHandle::info_subscribe_departments_by_column_json(&mut *api_that_guard, api_lmid).await?;   std::result::Result::Ok(output_ok)
+        let api_that_guard = api_that_guard.unwrap();
+ let output_ok = crate::sdk_api::ClientHandle::info_subscribe_departments_by_column_json(&*api_that_guard, api_lmid).await?;   std::result::Result::Ok(output_ok)
                     })().await)
                 } })
 }
@@ -12064,22 +12050,22 @@ fn wire__crate__sdk_api__ClientHandle_info_subscribe_event_types_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::info_subscribe_event_types_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_department_code,
                             )
                             .await?;
@@ -12125,22 +12111,22 @@ fn wire__crate__sdk_api__ClientHandle_info_subscribe_event_units_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::info_subscribe_event_units_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_category_code,
                             )
                             .await?;
@@ -12187,21 +12173,21 @@ fn wire__crate__sdk_api__ClientHandle_info_subscribed_events_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::info_subscribed_events_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_past,
                             api_page,
                         )
@@ -12253,22 +12239,22 @@ fn wire__crate__sdk_api__ClientHandle_info_unified_search_counts_filtered_json_i
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::info_unified_search_counts_filtered_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_keyword,
                                 api_fbdw,
                                 api_search_type,
@@ -12319,22 +12305,22 @@ fn wire__crate__sdk_api__ClientHandle_info_unified_search_counts_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::info_unified_search_counts_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_keyword,
                             )
                             .await?;
@@ -12382,21 +12368,21 @@ fn wire__crate__sdk_api__ClientHandle_info_unified_search_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::info_unified_search_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_keyword,
                             api_page,
                             api_page_size,
@@ -12443,23 +12429,22 @@ fn wire__crate__sdk_api__ClientHandle_info_user_profile_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
-                        let output_ok = crate::sdk_api::ClientHandle::info_user_profile_json(
-                            &mut *api_that_guard,
-                        )
-                        .await?;
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok =
+                            crate::sdk_api::ClientHandle::info_user_profile_json(&*api_that_guard)
+                                .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -12501,21 +12486,21 @@ fn wire__crate__sdk_api__ClientHandle_info_workbench_apps_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::info_workbench_apps_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                         )
                         .await?;
                         std::result::Result::Ok(output_ok)
@@ -12559,22 +12544,22 @@ fn wire__crate__sdk_api__ClientHandle_info_workbench_favorite_departments_json_i
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::info_workbench_favorite_departments_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                             )
                             .await?;
                         std::result::Result::Ok(output_ok)
@@ -12619,22 +12604,22 @@ fn wire__crate__sdk_api__ClientHandle_info_workbench_favorite_event_count_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::info_workbench_favorite_event_count(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_window,
                             )
                             .await?;
@@ -12658,15 +12643,15 @@ fn wire__crate__sdk_api__ClientHandle_info_workbench_favorite_news_preview_json_
             let api_that = <RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ClientHandle>>>::sse_decode(&mut deserializer);deserializer.end(); move |context| async move {
                     transform_result_sse::<_, crate::sdk_api::SdkErrorDto>((move || async move {
                         let mut api_that_guard = None;
-let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(&api_that, 0, true)]);
+let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(&api_that, 0, false)]);
         for i in decode_indices_ {
             match i {
-                0 => api_that_guard = Some(api_that.lockable_decode_async_ref_mut().await),
+                0 => api_that_guard = Some(api_that.lockable_decode_async_ref().await),
                 _ => unreachable!(),
             }
         }
-        let mut api_that_guard = api_that_guard.unwrap();
- let output_ok = crate::sdk_api::ClientHandle::info_workbench_favorite_news_preview_json(&mut *api_that_guard).await?;   std::result::Result::Ok(output_ok)
+        let api_that_guard = api_that_guard.unwrap();
+ let output_ok = crate::sdk_api::ClientHandle::info_workbench_favorite_news_preview_json(&*api_that_guard).await?;   std::result::Result::Ok(output_ok)
                     })().await)
                 } })
 }
@@ -12682,15 +12667,15 @@ fn wire__crate__sdk_api__ClientHandle_info_workbench_subscribed_events_preview_j
             let api_that = <RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ClientHandle>>>::sse_decode(&mut deserializer);deserializer.end(); move |context| async move {
                     transform_result_sse::<_, crate::sdk_api::SdkErrorDto>((move || async move {
                         let mut api_that_guard = None;
-let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(&api_that, 0, true)]);
+let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(&api_that, 0, false)]);
         for i in decode_indices_ {
             match i {
-                0 => api_that_guard = Some(api_that.lockable_decode_async_ref_mut().await),
+                0 => api_that_guard = Some(api_that.lockable_decode_async_ref().await),
                 _ => unreachable!(),
             }
         }
-        let mut api_that_guard = api_that_guard.unwrap();
- let output_ok = crate::sdk_api::ClientHandle::info_workbench_subscribed_events_preview_json(&mut *api_that_guard).await?;   std::result::Result::Ok(output_ok)
+        let api_that_guard = api_that_guard.unwrap();
+ let output_ok = crate::sdk_api::ClientHandle::info_workbench_subscribed_events_preview_json(&*api_that_guard).await?;   std::result::Result::Ok(output_ok)
                     })().await)
                 } })
 }
@@ -12706,15 +12691,15 @@ fn wire__crate__sdk_api__ClientHandle_info_workbench_subscribed_news_preview_jso
             let api_that = <RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ClientHandle>>>::sse_decode(&mut deserializer);deserializer.end(); move |context| async move {
                     transform_result_sse::<_, crate::sdk_api::SdkErrorDto>((move || async move {
                         let mut api_that_guard = None;
-let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(&api_that, 0, true)]);
+let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(&api_that, 0, false)]);
         for i in decode_indices_ {
             match i {
-                0 => api_that_guard = Some(api_that.lockable_decode_async_ref_mut().await),
+                0 => api_that_guard = Some(api_that.lockable_decode_async_ref().await),
                 _ => unreachable!(),
             }
         }
-        let mut api_that_guard = api_that_guard.unwrap();
- let output_ok = crate::sdk_api::ClientHandle::info_workbench_subscribed_news_preview_json(&mut *api_that_guard).await?;   std::result::Result::Ok(output_ok)
+        let api_that_guard = api_that_guard.unwrap();
+ let output_ok = crate::sdk_api::ClientHandle::info_workbench_subscribed_news_preview_json(&*api_that_guard).await?;   std::result::Result::Ok(output_ok)
                     })().await)
                 } })
 }
@@ -12751,21 +12736,21 @@ fn wire__crate__sdk_api__ClientHandle_info_workbench_summary_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::info_workbench_summary_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                         )
                         .await?;
                         std::result::Result::Ok(output_ok)
@@ -12810,22 +12795,22 @@ fn wire__crate__sdk_api__ClientHandle_info_workbench_todos_done_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::info_workbench_todos_done_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_page,
                             )
                             .await?;
@@ -12870,22 +12855,22 @@ fn wire__crate__sdk_api__ClientHandle_info_workbench_todos_more_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::info_workbench_todos_more_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                             )
                             .await?;
                         std::result::Result::Ok(output_ok)
@@ -12930,22 +12915,22 @@ fn wire__crate__sdk_api__ClientHandle_info_xjg_department_detail_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::info_xjg_department_detail_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_dwbh,
                             )
                             .await?;
@@ -12991,22 +12976,22 @@ fn wire__crate__sdk_api__ClientHandle_info_xjg_department_directory_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::info_xjg_department_directory_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_dwbh,
                             )
                             .await?;
@@ -13051,21 +13036,21 @@ fn wire__crate__sdk_api__ClientHandle_info_xjg_departments_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::info_xjg_departments_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                         )
                         .await?;
                         std::result::Result::Ok(output_ok)
@@ -13110,21 +13095,21 @@ fn wire__crate__sdk_api__ClientHandle_invoice_document_result_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::invoice_document_result(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_reference_id,
                         )
                         .await?;
@@ -13171,21 +13156,21 @@ fn wire__crate__sdk_api__ClientHandle_invoice_download_document_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::invoice_download_document(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_reference_id,
                             api_save_path,
                         )
@@ -13232,21 +13217,21 @@ fn wire__crate__sdk_api__ClientHandle_invoice_list_detailed_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::invoice_list_detailed_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_page,
                         )
                         .await?;
@@ -13292,21 +13277,21 @@ fn wire__crate__sdk_api__ClientHandle_invoice_list_result_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::invoice_list_result(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_page,
                         )
                         .await?;
@@ -13354,7 +13339,7 @@ fn wire__crate__sdk_api__ClientHandle_is_current_network_profile_fill_impl(
                     let decode_indices_ =
                         flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
                             flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                &api_that, 0, true,
+                                &api_that, 0, false,
                             ),
                             flutter_rust_bridge::for_generated::LockableOrderInfo::new(
                                 &api_prepared,
@@ -13364,16 +13349,16 @@ fn wire__crate__sdk_api__ClientHandle_is_current_network_profile_fill_impl(
                         ]);
                     for i in decode_indices_ {
                         match i {
-                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref_mut()),
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
                             1 => api_prepared_guard = Some(api_prepared.lockable_decode_sync_ref()),
                             _ => unreachable!(),
                         }
                     }
-                    let mut api_that_guard = api_that_guard.unwrap();
+                    let api_that_guard = api_that_guard.unwrap();
                     let api_prepared_guard = api_prepared_guard.unwrap();
                     let output_ok = Ok::<_, ()>(
                         crate::sdk_api::ClientHandle::is_current_network_profile_fill(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             &*api_prepared_guard,
                         ),
                     )?;
@@ -13417,24 +13402,87 @@ fn wire__crate__sdk_api__ClientHandle_laundry_buildings_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::laundry_buildings(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_provider,
                         )
                         .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__sdk_api__ClientHandle_laundry_buildings_with_policy_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "ClientHandle_laundry_buildings_with_policy",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ClientHandle>,
+            >>::sse_decode(&mut deserializer);
+            let api_provider = <String>::sse_decode(&mut deserializer);
+            let api_policy = <crate::sdk_api::ReadPolicyDto>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::sdk_api::SdkErrorDto>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok =
+                            crate::sdk_api::ClientHandle::laundry_buildings_with_policy(
+                                &*api_that_guard,
+                                api_provider,
+                                api_policy,
+                            )
+                            .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -13478,23 +13526,87 @@ fn wire__crate__sdk_api__ClientHandle_laundry_rooms_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::laundry_rooms(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_provider,
                             api_building_id,
+                        )
+                        .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__sdk_api__ClientHandle_laundry_rooms_with_policy_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "ClientHandle_laundry_rooms_with_policy",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ClientHandle>,
+            >>::sse_decode(&mut deserializer);
+            let api_provider = <String>::sse_decode(&mut deserializer);
+            let api_building_id = <String>::sse_decode(&mut deserializer);
+            let api_policy = <crate::sdk_api::ReadPolicyDto>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::sdk_api::SdkErrorDto>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok = crate::sdk_api::ClientHandle::laundry_rooms_with_policy(
+                            &*api_that_guard,
+                            api_provider,
+                            api_building_id,
+                            api_policy,
                         )
                         .await?;
                         std::result::Result::Ok(output_ok)
@@ -13542,22 +13654,22 @@ fn wire__crate__sdk_api__ClientHandle_learn_announcement_detail_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::learn_announcement_detail_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_course_id,
                                 api_announcement_id,
                                 api_fallback_body_html,
@@ -13606,21 +13718,21 @@ fn wire__crate__sdk_api__ClientHandle_learn_announcements_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::learn_announcements(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_course_reference_id,
                         )
                         .await?;
@@ -13666,18 +13778,18 @@ fn wire__crate__sdk_api__ClientHandle_learn_build_ics_calendar_impl(
                     let decode_indices_ =
                         flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
                             flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                &api_that, 0, true,
+                                &api_that, 0, false,
                             ),
                         ]);
                     for i in decode_indices_ {
                         match i {
-                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref_mut()),
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
                             _ => unreachable!(),
                         }
                     }
-                    let mut api_that_guard = api_that_guard.unwrap();
+                    let api_that_guard = api_that_guard.unwrap();
                     let output_ok = crate::sdk_api::ClientHandle::learn_build_ics_calendar(
-                        &mut *api_that_guard,
+                        &*api_that_guard,
                         api_calendar_name,
                         api_events_json,
                     )?;
@@ -13720,22 +13832,21 @@ fn wire__crate__sdk_api__ClientHandle_learn_courses_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
-                            crate::sdk_api::ClientHandle::learn_courses(&mut *api_that_guard)
-                                .await?;
+                            crate::sdk_api::ClientHandle::learn_courses(&*api_that_guard).await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -13778,21 +13889,21 @@ fn wire__crate__sdk_api__ClientHandle_learn_courses_with_policy_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::learn_courses_with_policy(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_policy,
                         )
                         .await?;
@@ -13839,21 +13950,21 @@ fn wire__crate__sdk_api__ClientHandle_learn_discussion_detail_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::learn_discussion_detail(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_course_id,
                             api_discussion_selector,
                         )
@@ -13900,21 +14011,21 @@ fn wire__crate__sdk_api__ClientHandle_learn_discussions_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::learn_discussions(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_course_reference_id,
                         )
                         .await?;
@@ -13962,22 +14073,22 @@ fn wire__crate__sdk_api__ClientHandle_learn_download_announcement_attachment_imp
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::learn_download_announcement_attachment(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_course_id,
                                 api_announcement_id,
                                 api_save_path,
@@ -14025,21 +14136,21 @@ fn wire__crate__sdk_api__ClientHandle_learn_file_categories_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::learn_file_categories(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_course_reference_id,
                         )
                         .await?;
@@ -14085,21 +14196,21 @@ fn wire__crate__sdk_api__ClientHandle_learn_files_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::learn_files(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_course_reference_id,
                         )
                         .await?;
@@ -14145,21 +14256,21 @@ fn wire__crate__sdk_api__ClientHandle_learn_homework_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::learn_homework(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_course_reference_id,
                         )
                         .await?;
@@ -14205,21 +14316,21 @@ fn wire__crate__sdk_api__ClientHandle_learn_homework_detail_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::learn_homework_detail(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_homework_reference_id,
                         )
                         .await?;
@@ -14265,21 +14376,21 @@ fn wire__crate__sdk_api__ClientHandle_learn_homework_grades_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::learn_homework_grades(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_course_reference_id,
                         )
                         .await?;
@@ -14326,21 +14437,21 @@ fn wire__crate__sdk_api__ClientHandle_learn_mark_announcement_read_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::learn_mark_announcement_read(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_course_id,
                             api_announcement_id,
                         )
@@ -14388,21 +14499,21 @@ fn wire__crate__sdk_api__ClientHandle_learn_save_file_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::learn_save_file(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_file_reference_id,
                             api_destination_path,
                         )
@@ -14450,22 +14561,22 @@ fn wire__crate__sdk_api__ClientHandle_learn_set_announcement_favorite_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::learn_set_announcement_favorite(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_announcement_id,
                                 api_favorited,
                             )
@@ -14512,21 +14623,21 @@ fn wire__crate__sdk_api__ClientHandle_library_cancel_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::library_cancel(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_reservation_reference_id,
                         )
                         .await?;
@@ -14571,21 +14682,21 @@ fn wire__crate__sdk_api__ClientHandle_library_directory_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
-                            crate::sdk_api::ClientHandle::library_directory(&mut *api_that_guard)
+                            crate::sdk_api::ClientHandle::library_directory(&*api_that_guard)
                                 .await?;
                         std::result::Result::Ok(output_ok)
                     })()
@@ -14629,22 +14740,22 @@ fn wire__crate__sdk_api__ClientHandle_library_directory_with_policy_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::library_directory_with_policy(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_policy,
                             )
                             .await?;
@@ -14690,21 +14801,21 @@ fn wire__crate__sdk_api__ClientHandle_library_floors_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::library_floors(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_library_reference_id,
                         )
                         .await?;
@@ -14749,23 +14860,22 @@ fn wire__crate__sdk_api__ClientHandle_library_reservations_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
-                        let output_ok = crate::sdk_api::ClientHandle::library_reservations(
-                            &mut *api_that_guard,
-                        )
-                        .await?;
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok =
+                            crate::sdk_api::ClientHandle::library_reservations(&*api_that_guard)
+                                .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -14809,21 +14919,21 @@ fn wire__crate__sdk_api__ClientHandle_library_reserve_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::library_reserve(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_window_reference_id,
                             api_seat_reference_id,
                         )
@@ -14869,21 +14979,21 @@ fn wire__crate__sdk_api__ClientHandle_library_room_account_info_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::library_room_account_info(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                         )
                         .await?;
                         std::result::Result::Ok(output_ok)
@@ -14930,21 +15040,21 @@ fn wire__crate__sdk_api__ClientHandle_library_room_availability_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::library_room_availability(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_date,
                             api_kind_id,
                             api_device_id,
@@ -15002,21 +15112,21 @@ fn wire__crate__sdk_api__ClientHandle_library_room_book_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::library_room_book(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_device_id,
                             api_applicant_acc_no,
                             api_member_acc_nos,
@@ -15073,22 +15183,22 @@ fn wire__crate__sdk_api__ClientHandle_library_room_cancel_reservation_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::library_room_cancel_reservation(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_uuid,
                                 api_resv_id,
                             )
@@ -15134,21 +15244,21 @@ fn wire__crate__sdk_api__ClientHandle_library_room_catalog_result_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::library_room_catalog_result(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                         )
                         .await?;
                         std::result::Result::Ok(output_ok)
@@ -15194,21 +15304,21 @@ fn wire__crate__sdk_api__ClientHandle_library_room_records_result_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::library_room_records_result(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_begin,
                             api_end,
                         )
@@ -15255,21 +15365,21 @@ fn wire__crate__sdk_api__ClientHandle_library_room_search_members_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::library_room_search_members(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_query,
                         )
                         .await?;
@@ -15316,21 +15426,21 @@ fn wire__crate__sdk_api__ClientHandle_library_room_update_contact_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::library_room_update_contact(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_email,
                             api_phone,
                         )
@@ -15377,21 +15487,21 @@ fn wire__crate__sdk_api__ClientHandle_library_seats_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::library_seats(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_window_reference_id,
                         )
                         .await?;
@@ -15438,21 +15548,21 @@ fn wire__crate__sdk_api__ClientHandle_library_sections_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::library_sections(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_floor_reference_id,
                             api_day,
                         )
@@ -15499,21 +15609,21 @@ fn wire__crate__sdk_api__ClientHandle_library_sockets_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::library_sockets(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_availability_reference_id,
                         )
                         .await?;
@@ -15559,21 +15669,21 @@ fn wire__crate__sdk_api__ClientHandle_library_time_windows_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::library_time_windows(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_section_reference_id,
                         )
                         .await?;
@@ -15618,21 +15728,21 @@ fn wire__crate__sdk_api__ClientHandle_library_traffic_inside_count_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::library_traffic_inside_count(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                         )
                         .await?;
                         std::result::Result::Ok(output_ok)
@@ -15676,22 +15786,22 @@ fn wire__crate__sdk_api__ClientHandle_library_traffic_seat_overview_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::library_traffic_seat_overview_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                             )
                             .await?;
                         std::result::Result::Ok(output_ok)
@@ -15735,22 +15845,22 @@ fn wire__crate__sdk_api__ClientHandle_library_traffic_snapshot_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::library_traffic_snapshot_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                             )
                             .await?;
                         std::result::Result::Ok(output_ok)
@@ -15774,15 +15884,15 @@ fn wire__crate__sdk_api__ClientHandle_library_traffic_snapshot_with_policy_json_
 let api_policy = <crate::sdk_api::ReadPolicyDto>::sse_decode(&mut deserializer);deserializer.end(); move |context| async move {
                     transform_result_sse::<_, crate::sdk_api::SdkErrorDto>((move || async move {
                         let mut api_that_guard = None;
-let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(&api_that, 0, true)]);
+let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(&api_that, 0, false)]);
         for i in decode_indices_ {
             match i {
-                0 => api_that_guard = Some(api_that.lockable_decode_async_ref_mut().await),
+                0 => api_that_guard = Some(api_that.lockable_decode_async_ref().await),
                 _ => unreachable!(),
             }
         }
-        let mut api_that_guard = api_that_guard.unwrap();
- let output_ok = crate::sdk_api::ClientHandle::library_traffic_snapshot_with_policy_json(&mut *api_that_guard, api_policy).await?;   std::result::Result::Ok(output_ok)
+        let api_that_guard = api_that_guard.unwrap();
+ let output_ok = crate::sdk_api::ClientHandle::library_traffic_snapshot_with_policy_json(&*api_that_guard, api_policy).await?;   std::result::Result::Ok(output_ok)
                     })().await)
                 } })
 }
@@ -15875,21 +15985,21 @@ fn wire__crate__sdk_api__ClientHandle_login_identity_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::login_identity(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_username,
                             api_password,
                             api_stage,
@@ -15937,17 +16047,17 @@ fn wire__crate__sdk_api__ClientHandle_logout_all_impl(
                     let decode_indices_ =
                         flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
                             flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                &api_that, 0, true,
+                                &api_that, 0, false,
                             ),
                         ]);
                     for i in decode_indices_ {
                         match i {
-                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref_mut()),
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
                             _ => unreachable!(),
                         }
                     }
-                    let mut api_that_guard = api_that_guard.unwrap();
-                    let output_ok = crate::sdk_api::ClientHandle::logout_all(&mut *api_that_guard)?;
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok = crate::sdk_api::ClientHandle::logout_all(&*api_that_guard)?;
                     std::result::Result::Ok(output_ok)
                 })())
             }
@@ -15986,18 +16096,18 @@ fn wire__crate__sdk_api__ClientHandle_logout_identity_impl(
                     let decode_indices_ =
                         flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
                             flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                &api_that, 0, true,
+                                &api_that, 0, false,
                             ),
                         ]);
                     for i in decode_indices_ {
                         match i {
-                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref_mut()),
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
                             _ => unreachable!(),
                         }
                     }
-                    let mut api_that_guard = api_that_guard.unwrap();
+                    let api_that_guard = api_that_guard.unwrap();
                     let output_ok =
-                        crate::sdk_api::ClientHandle::logout_identity(&mut *api_that_guard)?;
+                        crate::sdk_api::ClientHandle::logout_identity(&*api_that_guard)?;
                     std::result::Result::Ok(output_ok)
                 })())
             }
@@ -16036,18 +16146,18 @@ fn wire__crate__sdk_api__ClientHandle_logout_self_service_impl(
                     let decode_indices_ =
                         flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
                             flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                &api_that, 0, true,
+                                &api_that, 0, false,
                             ),
                         ]);
                     for i in decode_indices_ {
                         match i {
-                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref_mut()),
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
                             _ => unreachable!(),
                         }
                     }
-                    let mut api_that_guard = api_that_guard.unwrap();
+                    let api_that_guard = api_that_guard.unwrap();
                     let output_ok = Ok::<_, ()>(
-                        crate::sdk_api::ClientHandle::logout_self_service(&mut *api_that_guard),
+                        crate::sdk_api::ClientHandle::logout_self_service(&*api_that_guard),
                     )?;
                     std::result::Result::Ok(output_ok)
                 })())
@@ -16091,21 +16201,21 @@ fn wire__crate__sdk_api__ClientHandle_mail_delete_messages_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::mail_delete_messages_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_sid,
                             api_mids,
                             api_permanent,
@@ -16153,21 +16263,21 @@ fn wire__crate__sdk_api__ClientHandle_mail_folders_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::mail_folders_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_sid,
                         )
                         .await?;
@@ -16215,21 +16325,21 @@ fn wire__crate__sdk_api__ClientHandle_mail_mark_flagged_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::mail_mark_flagged_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_sid,
                             api_mids,
                             api_flagged,
@@ -16279,21 +16389,21 @@ fn wire__crate__sdk_api__ClientHandle_mail_mark_read_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::mail_mark_read_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_sid,
                             api_mids,
                             api_read,
@@ -16344,21 +16454,21 @@ fn wire__crate__sdk_api__ClientHandle_mail_messages_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::mail_messages_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_sid,
                             api_folder_id,
                             api_start,
@@ -16409,21 +16519,21 @@ fn wire__crate__sdk_api__ClientHandle_mail_move_messages_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::mail_move_messages_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_sid,
                             api_mids,
                             api_target_fid,
@@ -16473,21 +16583,21 @@ fn wire__crate__sdk_api__ClientHandle_mail_read_message_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::mail_read_message_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_sid,
                             api_message_id,
                             api_mark_read,
@@ -16543,21 +16653,21 @@ fn wire__crate__sdk_api__ClientHandle_mail_save_draft_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::mail_save_draft_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_sid,
                             api_account,
                             api_to,
@@ -16611,21 +16721,21 @@ fn wire__crate__sdk_api__ClientHandle_mail_user_attrs_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::mail_user_attrs_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_sid,
                         )
                         .await?;
@@ -16671,22 +16781,22 @@ fn wire__crate__sdk_api__ClientHandle_mark_info_portal_message_read_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::mark_info_portal_message_read(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_msg_id,
                             )
                             .await?;
@@ -16737,7 +16847,7 @@ fn wire__crate__sdk_api__ClientHandle_network_connect_portal_impl(
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![
                                     flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                        &api_that, 0, true,
+                                        &api_that, 0, false,
                                     ),
                                     flutter_rust_bridge::for_generated::LockableOrderInfo::new(
                                         &api_prepared,
@@ -16750,7 +16860,7 @@ fn wire__crate__sdk_api__ClientHandle_network_connect_portal_impl(
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 1 => {
                                     api_prepared_guard =
@@ -16759,10 +16869,10 @@ fn wire__crate__sdk_api__ClientHandle_network_connect_portal_impl(
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let api_prepared_guard = api_prepared_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::network_connect_portal(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             &*api_prepared_guard,
                             api_password,
                         )
@@ -16808,21 +16918,21 @@ fn wire__crate__sdk_api__ClientHandle_network_disconnect_portal_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::network_disconnect_portal(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                         )
                         .await?;
                         std::result::Result::Ok(output_ok)
@@ -16866,21 +16976,21 @@ fn wire__crate__sdk_api__ClientHandle_network_portal_observation_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::network_portal_observation(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                         )
                         .await?;
                         std::result::Result::Ok(output_ok)
@@ -16927,7 +17037,7 @@ fn wire__crate__sdk_api__ClientHandle_network_profile_password_for_fill_impl(
                     let decode_indices_ =
                         flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
                             flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                &api_that, 0, true,
+                                &api_that, 0, false,
                             ),
                             flutter_rust_bridge::for_generated::LockableOrderInfo::new(
                                 &api_prepared,
@@ -16937,16 +17047,16 @@ fn wire__crate__sdk_api__ClientHandle_network_profile_password_for_fill_impl(
                         ]);
                     for i in decode_indices_ {
                         match i {
-                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref_mut()),
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
                             1 => api_prepared_guard = Some(api_prepared.lockable_decode_sync_ref()),
                             _ => unreachable!(),
                         }
                     }
-                    let mut api_that_guard = api_that_guard.unwrap();
+                    let api_that_guard = api_that_guard.unwrap();
                     let api_prepared_guard = api_prepared_guard.unwrap();
                     let output_ok =
                         crate::sdk_api::ClientHandle::network_profile_password_for_fill(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             &*api_prepared_guard,
                         )?;
                     std::result::Result::Ok(output_ok)
@@ -16987,18 +17097,18 @@ fn wire__crate__sdk_api__ClientHandle_network_profiles_impl(
                     let decode_indices_ =
                         flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
                             flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                &api_that, 0, true,
+                                &api_that, 0, false,
                             ),
                         ]);
                     for i in decode_indices_ {
                         match i {
-                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref_mut()),
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
                             _ => unreachable!(),
                         }
                     }
-                    let mut api_that_guard = api_that_guard.unwrap();
+                    let api_that_guard = api_that_guard.unwrap();
                     let output_ok = Ok::<_, ()>(crate::sdk_api::ClientHandle::network_profiles(
-                        &mut *api_that_guard,
+                        &*api_that_guard,
                     ))?;
                     std::result::Result::Ok(output_ok)
                 })())
@@ -17089,21 +17199,21 @@ fn wire__crate__sdk_api__ClientHandle_news_add_favorite_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::news_add_favorite(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_reference_id,
                         )
                         .await?;
@@ -17151,21 +17261,21 @@ fn wire__crate__sdk_api__ClientHandle_news_add_subscription_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::news_add_subscription(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_channel_reference_id,
                             api_source_reference_id,
                             api_keyword,
@@ -17214,21 +17324,21 @@ fn wire__crate__sdk_api__ClientHandle_news_article_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::news_article(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_reference_id,
                             api_policy,
                         )
@@ -17279,21 +17389,21 @@ fn wire__crate__sdk_api__ClientHandle_news_articles_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::news_articles(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_page,
                             api_page_size,
                             api_source_reference_id,
@@ -17342,22 +17452,21 @@ fn wire__crate__sdk_api__ClientHandle_news_catalog_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
-                            crate::sdk_api::ClientHandle::news_catalog(&mut *api_that_guard)
-                                .await?;
+                            crate::sdk_api::ClientHandle::news_catalog(&*api_that_guard).await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -17399,22 +17508,21 @@ fn wire__crate__sdk_api__ClientHandle_news_favorites_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
-                            crate::sdk_api::ClientHandle::news_favorites(&mut *api_that_guard)
-                                .await?;
+                            crate::sdk_api::ClientHandle::news_favorites(&*api_that_guard).await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -17457,21 +17565,21 @@ fn wire__crate__sdk_api__ClientHandle_news_remove_favorite_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::news_remove_favorite(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_reference_id,
                         )
                         .await?;
@@ -17517,21 +17625,21 @@ fn wire__crate__sdk_api__ClientHandle_news_remove_subscription_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::news_remove_subscription(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_reference_id,
                         )
                         .await?;
@@ -17581,21 +17689,21 @@ fn wire__crate__sdk_api__ClientHandle_news_search_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::news_search(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_page,
                             api_keyword,
                             api_channel_reference_id,
@@ -17646,21 +17754,21 @@ fn wire__crate__sdk_api__ClientHandle_news_subscription_articles_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::news_subscription_articles(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_reference_id,
                             api_page,
                         )
@@ -17706,21 +17814,21 @@ fn wire__crate__sdk_api__ClientHandle_news_subscriptions_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
-                            crate::sdk_api::ClientHandle::news_subscriptions(&mut *api_that_guard)
+                            crate::sdk_api::ClientHandle::news_subscriptions(&*api_that_guard)
                                 .await?;
                         std::result::Result::Ok(output_ok)
                     })()
@@ -17765,21 +17873,21 @@ fn wire__crate__sdk_api__ClientHandle_overview_day_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::overview_day(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_date,
                             api_policy,
                         )
@@ -18070,23 +18178,22 @@ fn wire__crate__sdk_api__ClientHandle_physical_exam_result_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
-                        let output_ok = crate::sdk_api::ClientHandle::physical_exam_result(
-                            &mut *api_that_guard,
-                        )
-                        .await?;
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok =
+                            crate::sdk_api::ClientHandle::physical_exam_result(&*api_that_guard)
+                                .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -18128,18 +18235,18 @@ fn wire__crate__sdk_api__ClientHandle_prepare_network_profile_fill_impl(
                     let decode_indices_ =
                         flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
                             flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                &api_that, 0, true,
+                                &api_that, 0, false,
                             ),
                         ]);
                     for i in decode_indices_ {
                         match i {
-                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref_mut()),
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
                             _ => unreachable!(),
                         }
                     }
-                    let mut api_that_guard = api_that_guard.unwrap();
+                    let api_that_guard = api_that_guard.unwrap();
                     let output_ok = crate::sdk_api::ClientHandle::prepare_network_profile_fill(
-                        &mut *api_that_guard,
+                        &*api_that_guard,
                         api_id,
                     )?;
                     std::result::Result::Ok(output_ok)
@@ -18182,21 +18289,21 @@ fn wire__crate__sdk_api__ClientHandle_prepare_webview_session_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::prepare_webview_session_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_target_url,
                         )
                         .await?;
@@ -18241,21 +18348,21 @@ fn wire__crate__sdk_api__ClientHandle_program_completion_result_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::program_completion_result(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                         )
                         .await?;
                         std::result::Result::Ok(output_ok)
@@ -18299,21 +18406,21 @@ fn wire__crate__sdk_api__ClientHandle_refresh_self_service_captcha_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::refresh_self_service_captcha(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                         )
                         .await?;
                         std::result::Result::Ok(output_ok)
@@ -18360,21 +18467,21 @@ fn wire__crate__sdk_api__ClientHandle_registrar_exam_course_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::registrar_exam_course(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_course_code,
                             api_course_sequence,
                             api_term,
@@ -18421,22 +18528,21 @@ fn wire__crate__sdk_api__ClientHandle_registrar_exams_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
-                            crate::sdk_api::ClientHandle::registrar_exams(&mut *api_that_guard)
-                                .await?;
+                            crate::sdk_api::ClientHandle::registrar_exams(&*api_that_guard).await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -18479,21 +18585,21 @@ fn wire__crate__sdk_api__ClientHandle_registrar_exams_with_policy_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::registrar_exams_with_policy(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_policy,
                         )
                         .await?;
@@ -18538,21 +18644,21 @@ fn wire__crate__sdk_api__ClientHandle_registrar_grades_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
-                            crate::sdk_api::ClientHandle::registrar_grades(&mut *api_that_guard)
+                            crate::sdk_api::ClientHandle::registrar_grades(&*api_that_guard)
                                 .await?;
                         std::result::Result::Ok(output_ok)
                     })()
@@ -18596,21 +18702,21 @@ fn wire__crate__sdk_api__ClientHandle_registrar_grades_by_source_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::registrar_grades_by_source(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_source,
                         )
                         .await?;
@@ -18657,22 +18763,22 @@ fn wire__crate__sdk_api__ClientHandle_registrar_grades_by_source_with_policy_imp
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::registrar_grades_by_source_with_policy(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_source,
                                 api_policy,
                             )
@@ -18719,21 +18825,21 @@ fn wire__crate__sdk_api__ClientHandle_registrar_grades_with_policy_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::registrar_grades_with_policy(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_policy,
                         )
                         .await?;
@@ -18778,21 +18884,21 @@ fn wire__crate__sdk_api__ClientHandle_registrar_semester_schedule_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::registrar_semester_schedule(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                         )
                         .await?;
                         std::result::Result::Ok(output_ok)
@@ -18837,22 +18943,22 @@ fn wire__crate__sdk_api__ClientHandle_registrar_semester_schedule_with_policy_im
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::registrar_semester_schedule_with_policy(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_policy,
                             )
                             .await?;
@@ -18898,21 +19004,21 @@ fn wire__crate__sdk_api__ClientHandle_reserves_detail_result_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::reserves_detail_result(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_reference_id,
                         )
                         .await?;
@@ -18959,21 +19065,21 @@ fn wire__crate__sdk_api__ClientHandle_reserves_search_result_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::reserves_search_result(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_book_name,
                             api_page,
                         )
@@ -19020,22 +19126,22 @@ fn wire__crate__sdk_api__ClientHandle_resolve_info_app_redirect_url_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::resolve_info_app_redirect_url(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_yyfw_id_or_roaming_url,
                             )
                             .await?;
@@ -19080,22 +19186,22 @@ fn wire__crate__sdk_api__ClientHandle_resolve_student_identity_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::resolve_student_identity_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                             )
                             .await?;
                         std::result::Result::Ok(output_ok)
@@ -19197,18 +19303,18 @@ fn wire__crate__sdk_api__ClientHandle_save_network_profile_impl(
                     let decode_indices_ =
                         flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
                             flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                &api_that, 0, true,
+                                &api_that, 0, false,
                             ),
                         ]);
                     for i in decode_indices_ {
                         match i {
-                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref_mut()),
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
                             _ => unreachable!(),
                         }
                     }
-                    let mut api_that_guard = api_that_guard.unwrap();
+                    let api_that_guard = api_that_guard.unwrap();
                     let output_ok = crate::sdk_api::ClientHandle::save_network_profile(
-                        &mut *api_that_guard,
+                        &*api_that_guard,
                         api_label,
                         api_username,
                         api_method,
@@ -19255,18 +19361,18 @@ fn wire__crate__sdk_api__ClientHandle_schedule_change_event_json_impl(
                     let decode_indices_ =
                         flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
                             flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                &api_that, 0, true,
+                                &api_that, 0, false,
                             ),
                         ]);
                     for i in decode_indices_ {
                         match i {
-                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref_mut()),
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
                             _ => unreachable!(),
                         }
                     }
-                    let mut api_that_guard = api_that_guard.unwrap();
+                    let api_that_guard = api_that_guard.unwrap();
                     let output_ok = crate::sdk_api::ClientHandle::schedule_change_event_json(
-                        &mut *api_that_guard,
+                        &*api_that_guard,
                         api_event_id,
                         api_scope,
                         api_action,
@@ -19312,18 +19418,18 @@ fn wire__crate__sdk_api__ClientHandle_schedule_link_course_json_impl(
                     let decode_indices_ =
                         flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
                             flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                &api_that, 0, true,
+                                &api_that, 0, false,
                             ),
                         ]);
                     for i in decode_indices_ {
                         match i {
-                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref_mut()),
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
                             _ => unreachable!(),
                         }
                     }
-                    let mut api_that_guard = api_that_guard.unwrap();
+                    let api_that_guard = api_that_guard.unwrap();
                     let output_ok = crate::sdk_api::ClientHandle::schedule_link_course_json(
-                        &mut *api_that_guard,
+                        &*api_that_guard,
                         api_event_id,
                         api_course_id,
                         api_automatic,
@@ -19367,18 +19473,18 @@ fn wire__crate__sdk_api__ClientHandle_schedule_save_event_json_impl(
                     let decode_indices_ =
                         flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
                             flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                &api_that, 0, true,
+                                &api_that, 0, false,
                             ),
                         ]);
                     for i in decode_indices_ {
                         match i {
-                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref_mut()),
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
                             _ => unreachable!(),
                         }
                     }
-                    let mut api_that_guard = api_that_guard.unwrap();
+                    let api_that_guard = api_that_guard.unwrap();
                     let output_ok = crate::sdk_api::ClientHandle::schedule_save_event_json(
-                        &mut *api_that_guard,
+                        &*api_that_guard,
                         api_edit_json,
                     )?;
                     std::result::Result::Ok(output_ok)
@@ -19420,23 +19526,22 @@ fn wire__crate__sdk_api__ClientHandle_schedule_workspace_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
-                        let output_ok = crate::sdk_api::ClientHandle::schedule_workspace_json(
-                            &mut *api_that_guard,
-                        )
-                        .await?;
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok =
+                            crate::sdk_api::ClientHandle::schedule_workspace_json(&*api_that_guard)
+                                .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -19479,22 +19584,22 @@ fn wire__crate__sdk_api__ClientHandle_schedule_workspace_with_policy_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::schedule_workspace_with_policy_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_policy,
                             )
                             .await?;
@@ -19519,15 +19624,15 @@ fn wire__crate__sdk_api__ClientHandle_search_info_department_service_items_json_
 let api_keyword = <String>::sse_decode(&mut deserializer);deserializer.end(); move |context| async move {
                     transform_result_sse::<_, crate::sdk_api::SdkErrorDto>((move || async move {
                         let mut api_that_guard = None;
-let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(&api_that, 0, true)]);
+let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(&api_that, 0, false)]);
         for i in decode_indices_ {
             match i {
-                0 => api_that_guard = Some(api_that.lockable_decode_async_ref_mut().await),
+                0 => api_that_guard = Some(api_that.lockable_decode_async_ref().await),
                 _ => unreachable!(),
             }
         }
-        let mut api_that_guard = api_that_guard.unwrap();
- let output_ok = crate::sdk_api::ClientHandle::search_info_department_service_items_json(&mut *api_that_guard, api_keyword).await?;   std::result::Result::Ok(output_ok)
+        let api_that_guard = api_that_guard.unwrap();
+ let output_ok = crate::sdk_api::ClientHandle::search_info_department_service_items_json(&*api_that_guard, api_keyword).await?;   std::result::Result::Ok(output_ok)
                     })().await)
                 } })
 }
@@ -19572,21 +19677,21 @@ fn wire__crate__sdk_api__ClientHandle_search_thos_services_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::search_thos_services(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_keyword,
                             api_category_ids,
                             api_unit_id,
@@ -19638,23 +19743,22 @@ fn wire__crate__sdk_api__ClientHandle_self_service_account_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
-                        let output_ok = crate::sdk_api::ClientHandle::self_service_account(
-                            &mut *api_that_guard,
-                        )
-                        .await?;
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok =
+                            crate::sdk_api::ClientHandle::self_service_account(&*api_that_guard)
+                                .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -19695,20 +19799,19 @@ fn wire__crate__sdk_api__ClientHandle_self_service_login_phase_impl(
                     let decode_indices_ =
                         flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
                             flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                &api_that, 0, true,
+                                &api_that, 0, false,
                             ),
                         ]);
                     for i in decode_indices_ {
                         match i {
-                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref_mut()),
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
                             _ => unreachable!(),
                         }
                     }
-                    let mut api_that_guard = api_that_guard.unwrap();
-                    let output_ok =
-                        Ok::<_, ()>(crate::sdk_api::ClientHandle::self_service_login_phase(
-                            &mut *api_that_guard,
-                        ))?;
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok = Ok::<_, ()>(
+                        crate::sdk_api::ClientHandle::self_service_login_phase(&*api_that_guard),
+                    )?;
                     std::result::Result::Ok(output_ok)
                 })())
             }
@@ -19748,21 +19851,21 @@ fn wire__crate__sdk_api__ClientHandle_self_service_online_devices_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::self_service_online_devices(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                         )
                         .await?;
                         std::result::Result::Ok(output_ok)
@@ -19806,21 +19909,21 @@ fn wire__crate__sdk_api__ClientHandle_self_service_usage_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
-                            crate::sdk_api::ClientHandle::self_service_usage(&mut *api_that_guard)
+                            crate::sdk_api::ClientHandle::self_service_usage(&*api_that_guard)
                                 .await?;
                         std::result::Result::Ok(output_ok)
                     })()
@@ -19864,21 +19967,21 @@ fn wire__crate__sdk_api__ClientHandle_send_identity_code_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::send_identity_code(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_method,
                         )
                         .await?;
@@ -19924,22 +20027,22 @@ fn wire__crate__sdk_api__ClientHandle_send_service_second_factor_code_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::send_service_second_factor_code(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_method,
                             )
                             .await?;
@@ -19985,21 +20088,21 @@ fn wire__crate__sdk_api__ClientHandle_service_hall_abort_task_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::service_hall_abort_task(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_proc_inst_id,
                         )
                         .await?;
@@ -20044,22 +20147,22 @@ fn wire__crate__sdk_api__ClientHandle_service_hall_collected_services_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::service_hall_collected_services_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                             )
                             .await?;
                         std::result::Result::Ok(output_ok)
@@ -20104,21 +20207,21 @@ fn wire__crate__sdk_api__ClientHandle_service_hall_delete_draft_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::service_hall_delete_draft(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_proc_inst_id,
                         )
                         .await?;
@@ -20163,22 +20266,22 @@ fn wire__crate__sdk_api__ClientHandle_service_hall_filter_metadata_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::service_hall_filter_metadata_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                             )
                             .await?;
                         std::result::Result::Ok(output_ok)
@@ -20222,22 +20325,22 @@ fn wire__crate__sdk_api__ClientHandle_service_hall_mark_all_unread_read_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::service_hall_mark_all_unread_read(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                             )
                             .await?;
                         std::result::Result::Ok(output_ok)
@@ -20283,22 +20386,22 @@ fn wire__crate__sdk_api__ClientHandle_service_hall_mark_unread_read_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::service_hall_mark_unread_read(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_proc_inst_id,
                                 api_workitem_id,
                             )
@@ -20346,21 +20449,21 @@ fn wire__crate__sdk_api__ClientHandle_service_hall_pending_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::service_hall_pending(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_policy,
                         )
                         .await?;
@@ -20408,21 +20511,21 @@ fn wire__crate__sdk_api__ClientHandle_service_hall_phase_details_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::service_hall_phase_details(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_reference_id,
                             api_policy,
                         )
@@ -20469,22 +20572,22 @@ fn wire__crate__sdk_api__ClientHandle_service_hall_service_reminder_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::service_hall_service_reminder_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_service_id,
                             )
                             .await?;
@@ -20531,21 +20634,21 @@ fn wire__crate__sdk_api__ClientHandle_service_hall_services_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::service_hall_services(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_policy,
                         )
                         .await?;
@@ -20592,22 +20695,22 @@ fn wire__crate__sdk_api__ClientHandle_service_hall_set_service_collected_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::service_hall_set_service_collected(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_service_id,
                                 api_collected,
                             )
@@ -20657,22 +20760,22 @@ fn wire__crate__sdk_api__ClientHandle_service_hall_submit_service_comment_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::service_hall_submit_service_comment(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_service_id,
                                 api_proc_inst_id,
                                 api_score,
@@ -20721,22 +20824,22 @@ fn wire__crate__sdk_api__ClientHandle_service_hall_task_history_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::service_hall_task_history_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_proc_inst_id,
                             )
                             .await?;
@@ -20784,21 +20887,21 @@ fn wire__crate__sdk_api__ClientHandle_service_hall_tasks_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::service_hall_tasks(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_view,
                             api_policy,
                         )
@@ -20845,21 +20948,21 @@ fn wire__crate__sdk_api__ClientHandle_set_academic_stage_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::set_academic_stage(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_stage,
                         )
                         .await?;
@@ -20904,19 +21007,19 @@ fn wire__crate__sdk_api__ClientHandle_set_cache_ttl_config_impl(
                     let decode_indices_ =
                         flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
                             flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                &api_that, 0, true,
+                                &api_that, 0, false,
                             ),
                         ]);
                     for i in decode_indices_ {
                         match i {
-                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref_mut()),
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
                             _ => unreachable!(),
                         }
                     }
-                    let mut api_that_guard = api_that_guard.unwrap();
+                    let api_that_guard = api_that_guard.unwrap();
                     let output_ok =
                         Ok::<_, ()>(crate::sdk_api::ClientHandle::set_cache_ttl_config(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_config,
                         ))?;
                     std::result::Result::Ok(output_ok)
@@ -20960,21 +21063,21 @@ fn wire__crate__sdk_api__ClientHandle_set_info_event_favorite_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::set_info_event_favorite(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_event_id,
                             api_favorited,
                         )
@@ -21022,21 +21125,21 @@ fn wire__crate__sdk_api__ClientHandle_set_info_event_like_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::set_info_event_like(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_event_id,
                             api_liked,
                         )
@@ -21084,21 +21187,21 @@ fn wire__crate__sdk_api__ClientHandle_set_info_news_like_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::set_info_news_like(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_xxid,
                             api_liked,
                         )
@@ -21146,21 +21249,21 @@ fn wire__crate__sdk_api__ClientHandle_set_info_portal_app_favorite_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::set_info_portal_app_favorite(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_yyfw_id,
                             api_favorited,
                         )
@@ -21207,21 +21310,21 @@ fn wire__crate__sdk_api__ClientHandle_set_semester_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::set_semester(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_semester,
                         )
                         .await?;
@@ -21267,21 +21370,21 @@ fn wire__crate__sdk_api__ClientHandle_sports_cancel_reservation_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::sports_cancel_reservation(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_reservation_reference_id,
                         )
                         .await?;
@@ -21328,21 +21431,21 @@ fn wire__crate__sdk_api__ClientHandle_sports_make_order_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::sports_make_order(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_slot_reference_id,
                             api_captcha,
                         )
@@ -21388,23 +21491,22 @@ fn wire__crate__sdk_api__ClientHandle_sports_records_result_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
-                        let output_ok = crate::sdk_api::ClientHandle::sports_records_result(
-                            &mut *api_that_guard,
-                        )
-                        .await?;
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok =
+                            crate::sdk_api::ClientHandle::sports_records_result(&*api_that_guard)
+                                .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -21449,21 +21551,21 @@ fn wire__crate__sdk_api__ClientHandle_sports_resources_result_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::sports_resources_result(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_gym_id,
                             api_item_id,
                             api_date,
@@ -21523,21 +21625,21 @@ fn wire__crate__sdk_api__ClientHandle_sports_venue_add_reserve_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::sports_venue_add_reserve(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_scene_uuid,
                             api_scene_use_type,
                             api_site_uuid,
@@ -21594,21 +21696,21 @@ fn wire__crate__sdk_api__ClientHandle_sports_venue_cancel_reserve_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::sports_venue_cancel_reserve(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_resv_uuid,
                         )
                         .await?;
@@ -21658,22 +21760,22 @@ fn wire__crate__sdk_api__ClientHandle_sports_venue_history_records_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::sports_venue_history_records_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_year,
                                 api_start_date,
                                 api_end_date,
@@ -21729,22 +21831,22 @@ fn wire__crate__sdk_api__ClientHandle_sports_venue_period_availability_json_impl
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::sports_venue_period_availability_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_scene_uuid,
                                 api_site_uuid,
                                 api_site_type,
@@ -21796,22 +21898,22 @@ fn wire__crate__sdk_api__ClientHandle_sports_venue_scene_samples_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::sports_venue_scene_samples_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_date,
                             )
                             .await?;
@@ -21858,22 +21960,22 @@ fn wire__crate__sdk_api__ClientHandle_sports_venue_user_credit_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::sports_venue_user_credit_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_page_num,
                                 api_page_size,
                             )
@@ -21920,22 +22022,22 @@ fn wire__crate__sdk_api__ClientHandle_start_saved_self_service_login_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::start_saved_self_service_login(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_username,
                             )
                             .await?;
@@ -21983,21 +22085,21 @@ fn wire__crate__sdk_api__ClientHandle_start_self_service_login_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::start_self_service_login(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_username,
                             api_password,
                             api_remember_credentials,
@@ -22097,21 +22199,21 @@ fn wire__crate__sdk_api__ClientHandle_student_news_channels_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::student_news_channels_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                         )
                         .await?;
                         std::result::Result::Ok(output_ok)
@@ -22157,21 +22259,21 @@ fn wire__crate__sdk_api__ClientHandle_submit_identity_code_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::submit_identity_code(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_method,
                             api_code,
                         )
@@ -22219,21 +22321,21 @@ fn wire__crate__sdk_api__ClientHandle_submit_self_service_captcha_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::submit_self_service_captcha(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_answer,
                             api_sms_code,
                         )
@@ -22287,22 +22389,22 @@ fn wire__crate__sdk_api__ClientHandle_teaching_study_room_add_reserve_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::teaching_study_room_add_reserve_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_scene_uuid,
                                 api_site_uuid,
                                 api_reserve_date,
@@ -22358,22 +22460,22 @@ fn wire__crate__sdk_api__ClientHandle_teaching_study_room_availability_json_impl
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::teaching_study_room_availability_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_scene_uuid,
                                 api_date,
                                 api_page_num,
@@ -22423,22 +22525,22 @@ fn wire__crate__sdk_api__ClientHandle_teaching_study_room_cancel_reserve_json_im
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::teaching_study_room_cancel_reserve_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_reserve_uuid,
                                 api_reason,
                             )
@@ -22485,22 +22587,22 @@ fn wire__crate__sdk_api__ClientHandle_teaching_study_room_choose_sites_json_impl
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::teaching_study_room_choose_sites_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_scene_uuid,
                             )
                             .await?;
@@ -22529,15 +22631,15 @@ let api_page_num = <u32>::sse_decode(&mut deserializer);
 let api_page_size = <u32>::sse_decode(&mut deserializer);deserializer.end(); move |context| async move {
                     transform_result_sse::<_, crate::sdk_api::SdkErrorDto>((move || async move {
                         let mut api_that_guard = None;
-let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(&api_that, 0, true)]);
+let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(&api_that, 0, false)]);
         for i in decode_indices_ {
             match i {
-                0 => api_that_guard = Some(api_that.lockable_decode_async_ref_mut().await),
+                0 => api_that_guard = Some(api_that.lockable_decode_async_ref().await),
                 _ => unreachable!(),
             }
         }
-        let mut api_that_guard = api_that_guard.unwrap();
- let output_ok = crate::sdk_api::ClientHandle::teaching_study_room_history_reservations_json(&mut *api_that_guard, api_year, api_start_date, api_end_date, api_page_num, api_page_size).await?;   std::result::Result::Ok(output_ok)
+        let api_that_guard = api_that_guard.unwrap();
+ let output_ok = crate::sdk_api::ClientHandle::teaching_study_room_history_reservations_json(&*api_that_guard, api_year, api_start_date, api_end_date, api_page_num, api_page_size).await?;   std::result::Result::Ok(output_ok)
                     })().await)
                 } })
 }
@@ -22576,22 +22678,22 @@ fn wire__crate__sdk_api__ClientHandle_teaching_study_room_my_reservations_json_i
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::teaching_study_room_my_reservations_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_page_num,
                                 api_page_size,
                             )
@@ -22637,22 +22739,22 @@ fn wire__crate__sdk_api__ClientHandle_teaching_study_room_scenes_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::teaching_study_room_scenes_json(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                             )
                             .await?;
                         std::result::Result::Ok(output_ok)
@@ -22697,22 +22799,22 @@ fn wire__crate__sdk_api__ClientHandle_update_info_workbench_favorite_sort_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok =
                             crate::sdk_api::ClientHandle::update_info_workbench_favorite_sort(
-                                &mut *api_that_guard,
+                                &*api_that_guard,
                                 api_scids,
                             )
                             .await?;
@@ -22762,18 +22864,18 @@ fn wire__crate__sdk_api__ClientHandle_update_network_profile_impl(
                     let decode_indices_ =
                         flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
                             flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                &api_that, 0, true,
+                                &api_that, 0, false,
                             ),
                         ]);
                     for i in decode_indices_ {
                         match i {
-                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref_mut()),
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
                             _ => unreachable!(),
                         }
                     }
-                    let mut api_that_guard = api_that_guard.unwrap();
+                    let api_that_guard = api_that_guard.unwrap();
                     let output_ok = crate::sdk_api::ClientHandle::update_network_profile(
-                        &mut *api_that_guard,
+                        &*api_that_guard,
                         api_id,
                         api_label,
                         api_username,
@@ -22871,21 +22973,21 @@ fn wire__crate__sdk_api__ClientHandle_water_user_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::water_user(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_delivery_id,
                         )
                         .await?;
@@ -22932,21 +23034,21 @@ fn wire__crate__sdk_api__ClientHandle_yuketang_card_detail_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::yuketang_card_detail_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_classroom_id,
                             api_card_id,
                         )
@@ -22992,21 +23094,21 @@ fn wire__crate__sdk_api__ClientHandle_yuketang_check_login_status_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::yuketang_check_login_status(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                         )
                         .await?;
                         std::result::Result::Ok(output_ok)
@@ -23050,23 +23152,22 @@ fn wire__crate__sdk_api__ClientHandle_yuketang_courses_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
-                        let output_ok = crate::sdk_api::ClientHandle::yuketang_courses_json(
-                            &mut *api_that_guard,
-                        )
-                        .await?;
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok =
+                            crate::sdk_api::ClientHandle::yuketang_courses_json(&*api_that_guard)
+                                .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -23111,21 +23212,21 @@ fn wire__crate__sdk_api__ClientHandle_yuketang_learn_logs_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::yuketang_learn_logs_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_classroom_id,
                             api_page,
                             api_offset,
@@ -23174,21 +23275,21 @@ fn wire__crate__sdk_api__ClientHandle_yuketang_poll_qr_login_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::yuketang_poll_qr_login(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_token,
                             api_timeout_secs,
                         )
@@ -23235,21 +23336,21 @@ fn wire__crate__sdk_api__ClientHandle_yuketang_presentation_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::yuketang_presentation_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_presentation_id,
                         )
                         .await?;
@@ -23295,21 +23396,21 @@ fn wire__crate__sdk_api__ClientHandle_yuketang_replay_info_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
+                        let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::sdk_api::ClientHandle::yuketang_replay_info_json(
-                            &mut *api_that_guard,
+                            &*api_that_guard,
                             api_lesson_id,
                         )
                         .await?;
@@ -23354,23 +23455,22 @@ fn wire__crate__sdk_api__ClientHandle_yuketang_start_qr_login_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
-                        let output_ok = crate::sdk_api::ClientHandle::yuketang_start_qr_login(
-                            &mut *api_that_guard,
-                        )
-                        .await?;
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok =
+                            crate::sdk_api::ClientHandle::yuketang_start_qr_login(&*api_that_guard)
+                                .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -23412,23 +23512,22 @@ fn wire__crate__sdk_api__ClientHandle_yuketang_user_info_json_impl(
                         let decode_indices_ =
                             flutter_rust_bridge::for_generated::lockable_compute_decode_order(
                                 vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, true,
+                                    &api_that, 0, false,
                                 )],
                             );
                         for i in decode_indices_ {
                             match i {
                                 0 => {
                                     api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref_mut().await)
+                                        Some(api_that.lockable_decode_async_ref().await)
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        let mut api_that_guard = api_that_guard.unwrap();
-                        let output_ok = crate::sdk_api::ClientHandle::yuketang_user_info_json(
-                            &mut *api_that_guard,
-                        )
-                        .await?;
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok =
+                            crate::sdk_api::ClientHandle::yuketang_user_info_json(&*api_that_guard)
+                                .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -29161,185 +29260,187 @@ fn pde_ffi_dispatcher_primary_impl(
 225 => wire__crate__sdk_api__ClientHandle_invoice_list_result_impl(port, ptr, rust_vec_len, data_len),
 226 => wire__crate__sdk_api__ClientHandle_is_current_network_profile_fill_impl(port, ptr, rust_vec_len, data_len),
 227 => wire__crate__sdk_api__ClientHandle_laundry_buildings_impl(port, ptr, rust_vec_len, data_len),
-228 => wire__crate__sdk_api__ClientHandle_laundry_rooms_impl(port, ptr, rust_vec_len, data_len),
-229 => wire__crate__sdk_api__ClientHandle_learn_announcement_detail_json_impl(port, ptr, rust_vec_len, data_len),
-230 => wire__crate__sdk_api__ClientHandle_learn_announcements_impl(port, ptr, rust_vec_len, data_len),
-231 => wire__crate__sdk_api__ClientHandle_learn_build_ics_calendar_impl(port, ptr, rust_vec_len, data_len),
-232 => wire__crate__sdk_api__ClientHandle_learn_courses_impl(port, ptr, rust_vec_len, data_len),
-233 => wire__crate__sdk_api__ClientHandle_learn_courses_with_policy_impl(port, ptr, rust_vec_len, data_len),
-234 => wire__crate__sdk_api__ClientHandle_learn_discussion_detail_impl(port, ptr, rust_vec_len, data_len),
-235 => wire__crate__sdk_api__ClientHandle_learn_discussions_impl(port, ptr, rust_vec_len, data_len),
-236 => wire__crate__sdk_api__ClientHandle_learn_download_announcement_attachment_impl(port, ptr, rust_vec_len, data_len),
-237 => wire__crate__sdk_api__ClientHandle_learn_file_categories_impl(port, ptr, rust_vec_len, data_len),
-238 => wire__crate__sdk_api__ClientHandle_learn_files_impl(port, ptr, rust_vec_len, data_len),
-239 => wire__crate__sdk_api__ClientHandle_learn_homework_impl(port, ptr, rust_vec_len, data_len),
-240 => wire__crate__sdk_api__ClientHandle_learn_homework_detail_impl(port, ptr, rust_vec_len, data_len),
-241 => wire__crate__sdk_api__ClientHandle_learn_homework_grades_impl(port, ptr, rust_vec_len, data_len),
-242 => wire__crate__sdk_api__ClientHandle_learn_mark_announcement_read_impl(port, ptr, rust_vec_len, data_len),
-243 => wire__crate__sdk_api__ClientHandle_learn_save_file_impl(port, ptr, rust_vec_len, data_len),
-244 => wire__crate__sdk_api__ClientHandle_learn_set_announcement_favorite_impl(port, ptr, rust_vec_len, data_len),
-245 => wire__crate__sdk_api__ClientHandle_library_cancel_impl(port, ptr, rust_vec_len, data_len),
-246 => wire__crate__sdk_api__ClientHandle_library_directory_impl(port, ptr, rust_vec_len, data_len),
-247 => wire__crate__sdk_api__ClientHandle_library_directory_with_policy_impl(port, ptr, rust_vec_len, data_len),
-248 => wire__crate__sdk_api__ClientHandle_library_floors_impl(port, ptr, rust_vec_len, data_len),
-249 => wire__crate__sdk_api__ClientHandle_library_reservations_impl(port, ptr, rust_vec_len, data_len),
-250 => wire__crate__sdk_api__ClientHandle_library_reserve_impl(port, ptr, rust_vec_len, data_len),
-251 => wire__crate__sdk_api__ClientHandle_library_room_account_info_impl(port, ptr, rust_vec_len, data_len),
-252 => wire__crate__sdk_api__ClientHandle_library_room_availability_impl(port, ptr, rust_vec_len, data_len),
-253 => wire__crate__sdk_api__ClientHandle_library_room_book_impl(port, ptr, rust_vec_len, data_len),
-254 => wire__crate__sdk_api__ClientHandle_library_room_cancel_reservation_impl(port, ptr, rust_vec_len, data_len),
-255 => wire__crate__sdk_api__ClientHandle_library_room_catalog_result_impl(port, ptr, rust_vec_len, data_len),
-256 => wire__crate__sdk_api__ClientHandle_library_room_records_result_impl(port, ptr, rust_vec_len, data_len),
-257 => wire__crate__sdk_api__ClientHandle_library_room_search_members_impl(port, ptr, rust_vec_len, data_len),
-258 => wire__crate__sdk_api__ClientHandle_library_room_update_contact_impl(port, ptr, rust_vec_len, data_len),
-259 => wire__crate__sdk_api__ClientHandle_library_seats_impl(port, ptr, rust_vec_len, data_len),
-260 => wire__crate__sdk_api__ClientHandle_library_sections_impl(port, ptr, rust_vec_len, data_len),
-261 => wire__crate__sdk_api__ClientHandle_library_sockets_impl(port, ptr, rust_vec_len, data_len),
-262 => wire__crate__sdk_api__ClientHandle_library_time_windows_impl(port, ptr, rust_vec_len, data_len),
-263 => wire__crate__sdk_api__ClientHandle_library_traffic_inside_count_impl(port, ptr, rust_vec_len, data_len),
-264 => wire__crate__sdk_api__ClientHandle_library_traffic_seat_overview_json_impl(port, ptr, rust_vec_len, data_len),
-265 => wire__crate__sdk_api__ClientHandle_library_traffic_snapshot_json_impl(port, ptr, rust_vec_len, data_len),
-266 => wire__crate__sdk_api__ClientHandle_library_traffic_snapshot_with_policy_json_impl(port, ptr, rust_vec_len, data_len),
-267 => wire__crate__sdk_api__ClientHandle_load_experience_preferences_impl(port, ptr, rust_vec_len, data_len),
-268 => wire__crate__sdk_api__ClientHandle_login_identity_impl(port, ptr, rust_vec_len, data_len),
-269 => wire__crate__sdk_api__ClientHandle_logout_all_impl(port, ptr, rust_vec_len, data_len),
-270 => wire__crate__sdk_api__ClientHandle_logout_identity_impl(port, ptr, rust_vec_len, data_len),
-271 => wire__crate__sdk_api__ClientHandle_logout_self_service_impl(port, ptr, rust_vec_len, data_len),
-272 => wire__crate__sdk_api__ClientHandle_mail_delete_messages_json_impl(port, ptr, rust_vec_len, data_len),
-273 => wire__crate__sdk_api__ClientHandle_mail_folders_json_impl(port, ptr, rust_vec_len, data_len),
-274 => wire__crate__sdk_api__ClientHandle_mail_mark_flagged_json_impl(port, ptr, rust_vec_len, data_len),
-275 => wire__crate__sdk_api__ClientHandle_mail_mark_read_json_impl(port, ptr, rust_vec_len, data_len),
-276 => wire__crate__sdk_api__ClientHandle_mail_messages_json_impl(port, ptr, rust_vec_len, data_len),
-277 => wire__crate__sdk_api__ClientHandle_mail_move_messages_json_impl(port, ptr, rust_vec_len, data_len),
-278 => wire__crate__sdk_api__ClientHandle_mail_read_message_json_impl(port, ptr, rust_vec_len, data_len),
-279 => wire__crate__sdk_api__ClientHandle_mail_save_draft_json_impl(port, ptr, rust_vec_len, data_len),
-280 => wire__crate__sdk_api__ClientHandle_mail_user_attrs_json_impl(port, ptr, rust_vec_len, data_len),
-281 => wire__crate__sdk_api__ClientHandle_mark_info_portal_message_read_impl(port, ptr, rust_vec_len, data_len),
-282 => wire__crate__sdk_api__ClientHandle_network_connect_portal_impl(port, ptr, rust_vec_len, data_len),
-283 => wire__crate__sdk_api__ClientHandle_network_disconnect_portal_impl(port, ptr, rust_vec_len, data_len),
-284 => wire__crate__sdk_api__ClientHandle_network_portal_observation_impl(port, ptr, rust_vec_len, data_len),
-285 => wire__crate__sdk_api__ClientHandle_network_profile_password_for_fill_impl(port, ptr, rust_vec_len, data_len),
-286 => wire__crate__sdk_api__ClientHandle_network_profiles_impl(port, ptr, rust_vec_len, data_len),
-287 => wire__crate__sdk_api__ClientHandle_new_impl(port, ptr, rust_vec_len, data_len),
-288 => wire__crate__sdk_api__ClientHandle_news_add_favorite_impl(port, ptr, rust_vec_len, data_len),
-289 => wire__crate__sdk_api__ClientHandle_news_add_subscription_impl(port, ptr, rust_vec_len, data_len),
-290 => wire__crate__sdk_api__ClientHandle_news_article_impl(port, ptr, rust_vec_len, data_len),
-291 => wire__crate__sdk_api__ClientHandle_news_articles_impl(port, ptr, rust_vec_len, data_len),
-292 => wire__crate__sdk_api__ClientHandle_news_catalog_impl(port, ptr, rust_vec_len, data_len),
-293 => wire__crate__sdk_api__ClientHandle_news_favorites_impl(port, ptr, rust_vec_len, data_len),
-294 => wire__crate__sdk_api__ClientHandle_news_remove_favorite_impl(port, ptr, rust_vec_len, data_len),
-295 => wire__crate__sdk_api__ClientHandle_news_remove_subscription_impl(port, ptr, rust_vec_len, data_len),
-296 => wire__crate__sdk_api__ClientHandle_news_search_impl(port, ptr, rust_vec_len, data_len),
-297 => wire__crate__sdk_api__ClientHandle_news_subscription_articles_impl(port, ptr, rust_vec_len, data_len),
-298 => wire__crate__sdk_api__ClientHandle_news_subscriptions_impl(port, ptr, rust_vec_len, data_len),
-299 => wire__crate__sdk_api__ClientHandle_overview_day_impl(port, ptr, rust_vec_len, data_len),
-300 => wire__crate__sdk_api__ClientHandle_phonebook_list_by_unit_json_impl(port, ptr, rust_vec_len, data_len),
-301 => wire__crate__sdk_api__ClientHandle_phonebook_search_by_alias_json_impl(port, ptr, rust_vec_len, data_len),
-302 => wire__crate__sdk_api__ClientHandle_phonebook_sub_units_json_impl(port, ptr, rust_vec_len, data_len),
-303 => wire__crate__sdk_api__ClientHandle_phonebook_top_units_json_impl(port, ptr, rust_vec_len, data_len),
-304 => wire__crate__sdk_api__ClientHandle_physical_exam_result_impl(port, ptr, rust_vec_len, data_len),
-305 => wire__crate__sdk_api__ClientHandle_prepare_network_profile_fill_impl(port, ptr, rust_vec_len, data_len),
-306 => wire__crate__sdk_api__ClientHandle_prepare_webview_session_json_impl(port, ptr, rust_vec_len, data_len),
-307 => wire__crate__sdk_api__ClientHandle_program_completion_result_impl(port, ptr, rust_vec_len, data_len),
-308 => wire__crate__sdk_api__ClientHandle_refresh_self_service_captcha_impl(port, ptr, rust_vec_len, data_len),
-309 => wire__crate__sdk_api__ClientHandle_registrar_exam_course_impl(port, ptr, rust_vec_len, data_len),
-310 => wire__crate__sdk_api__ClientHandle_registrar_exams_impl(port, ptr, rust_vec_len, data_len),
-311 => wire__crate__sdk_api__ClientHandle_registrar_exams_with_policy_impl(port, ptr, rust_vec_len, data_len),
-312 => wire__crate__sdk_api__ClientHandle_registrar_grades_impl(port, ptr, rust_vec_len, data_len),
-313 => wire__crate__sdk_api__ClientHandle_registrar_grades_by_source_impl(port, ptr, rust_vec_len, data_len),
-314 => wire__crate__sdk_api__ClientHandle_registrar_grades_by_source_with_policy_impl(port, ptr, rust_vec_len, data_len),
-315 => wire__crate__sdk_api__ClientHandle_registrar_grades_with_policy_impl(port, ptr, rust_vec_len, data_len),
-316 => wire__crate__sdk_api__ClientHandle_registrar_semester_schedule_impl(port, ptr, rust_vec_len, data_len),
-317 => wire__crate__sdk_api__ClientHandle_registrar_semester_schedule_with_policy_impl(port, ptr, rust_vec_len, data_len),
-318 => wire__crate__sdk_api__ClientHandle_reserves_detail_result_impl(port, ptr, rust_vec_len, data_len),
-319 => wire__crate__sdk_api__ClientHandle_reserves_search_result_impl(port, ptr, rust_vec_len, data_len),
-320 => wire__crate__sdk_api__ClientHandle_resolve_info_app_redirect_url_impl(port, ptr, rust_vec_len, data_len),
-321 => wire__crate__sdk_api__ClientHandle_resolve_student_identity_json_impl(port, ptr, rust_vec_len, data_len),
-322 => wire__crate__sdk_api__ClientHandle_save_experience_preferences_impl(port, ptr, rust_vec_len, data_len),
-323 => wire__crate__sdk_api__ClientHandle_save_network_profile_impl(port, ptr, rust_vec_len, data_len),
-324 => wire__crate__sdk_api__ClientHandle_schedule_change_event_json_impl(port, ptr, rust_vec_len, data_len),
-325 => wire__crate__sdk_api__ClientHandle_schedule_link_course_json_impl(port, ptr, rust_vec_len, data_len),
-326 => wire__crate__sdk_api__ClientHandle_schedule_save_event_json_impl(port, ptr, rust_vec_len, data_len),
-327 => wire__crate__sdk_api__ClientHandle_schedule_workspace_json_impl(port, ptr, rust_vec_len, data_len),
-328 => wire__crate__sdk_api__ClientHandle_schedule_workspace_with_policy_json_impl(port, ptr, rust_vec_len, data_len),
-329 => wire__crate__sdk_api__ClientHandle_search_info_department_service_items_json_impl(port, ptr, rust_vec_len, data_len),
-330 => wire__crate__sdk_api__ClientHandle_search_thos_services_impl(port, ptr, rust_vec_len, data_len),
-331 => wire__crate__sdk_api__ClientHandle_self_service_account_impl(port, ptr, rust_vec_len, data_len),
-332 => wire__crate__sdk_api__ClientHandle_self_service_login_phase_impl(port, ptr, rust_vec_len, data_len),
-333 => wire__crate__sdk_api__ClientHandle_self_service_online_devices_impl(port, ptr, rust_vec_len, data_len),
-334 => wire__crate__sdk_api__ClientHandle_self_service_usage_impl(port, ptr, rust_vec_len, data_len),
-335 => wire__crate__sdk_api__ClientHandle_send_identity_code_impl(port, ptr, rust_vec_len, data_len),
-336 => wire__crate__sdk_api__ClientHandle_send_service_second_factor_code_impl(port, ptr, rust_vec_len, data_len),
-337 => wire__crate__sdk_api__ClientHandle_service_hall_abort_task_impl(port, ptr, rust_vec_len, data_len),
-338 => wire__crate__sdk_api__ClientHandle_service_hall_collected_services_json_impl(port, ptr, rust_vec_len, data_len),
-339 => wire__crate__sdk_api__ClientHandle_service_hall_delete_draft_impl(port, ptr, rust_vec_len, data_len),
-340 => wire__crate__sdk_api__ClientHandle_service_hall_filter_metadata_json_impl(port, ptr, rust_vec_len, data_len),
-341 => wire__crate__sdk_api__ClientHandle_service_hall_mark_all_unread_read_impl(port, ptr, rust_vec_len, data_len),
-342 => wire__crate__sdk_api__ClientHandle_service_hall_mark_unread_read_impl(port, ptr, rust_vec_len, data_len),
-343 => wire__crate__sdk_api__ClientHandle_service_hall_pending_impl(port, ptr, rust_vec_len, data_len),
-344 => wire__crate__sdk_api__ClientHandle_service_hall_phase_details_impl(port, ptr, rust_vec_len, data_len),
-345 => wire__crate__sdk_api__ClientHandle_service_hall_service_reminder_json_impl(port, ptr, rust_vec_len, data_len),
-346 => wire__crate__sdk_api__ClientHandle_service_hall_services_impl(port, ptr, rust_vec_len, data_len),
-347 => wire__crate__sdk_api__ClientHandle_service_hall_set_service_collected_impl(port, ptr, rust_vec_len, data_len),
-348 => wire__crate__sdk_api__ClientHandle_service_hall_submit_service_comment_impl(port, ptr, rust_vec_len, data_len),
-349 => wire__crate__sdk_api__ClientHandle_service_hall_task_history_json_impl(port, ptr, rust_vec_len, data_len),
-350 => wire__crate__sdk_api__ClientHandle_service_hall_tasks_impl(port, ptr, rust_vec_len, data_len),
-351 => wire__crate__sdk_api__ClientHandle_set_academic_stage_impl(port, ptr, rust_vec_len, data_len),
-352 => wire__crate__sdk_api__ClientHandle_set_cache_ttl_config_impl(port, ptr, rust_vec_len, data_len),
-353 => wire__crate__sdk_api__ClientHandle_set_info_event_favorite_impl(port, ptr, rust_vec_len, data_len),
-354 => wire__crate__sdk_api__ClientHandle_set_info_event_like_impl(port, ptr, rust_vec_len, data_len),
-355 => wire__crate__sdk_api__ClientHandle_set_info_news_like_impl(port, ptr, rust_vec_len, data_len),
-356 => wire__crate__sdk_api__ClientHandle_set_info_portal_app_favorite_impl(port, ptr, rust_vec_len, data_len),
-357 => wire__crate__sdk_api__ClientHandle_set_semester_impl(port, ptr, rust_vec_len, data_len),
-358 => wire__crate__sdk_api__ClientHandle_sports_cancel_reservation_impl(port, ptr, rust_vec_len, data_len),
-359 => wire__crate__sdk_api__ClientHandle_sports_make_order_impl(port, ptr, rust_vec_len, data_len),
-360 => wire__crate__sdk_api__ClientHandle_sports_records_result_impl(port, ptr, rust_vec_len, data_len),
-361 => wire__crate__sdk_api__ClientHandle_sports_resources_result_impl(port, ptr, rust_vec_len, data_len),
-362 => wire__crate__sdk_api__ClientHandle_sports_venue_add_reserve_impl(port, ptr, rust_vec_len, data_len),
-363 => wire__crate__sdk_api__ClientHandle_sports_venue_cancel_reserve_impl(port, ptr, rust_vec_len, data_len),
-364 => wire__crate__sdk_api__ClientHandle_sports_venue_history_records_json_impl(port, ptr, rust_vec_len, data_len),
-365 => wire__crate__sdk_api__ClientHandle_sports_venue_period_availability_json_impl(port, ptr, rust_vec_len, data_len),
-366 => wire__crate__sdk_api__ClientHandle_sports_venue_scene_samples_json_impl(port, ptr, rust_vec_len, data_len),
-367 => wire__crate__sdk_api__ClientHandle_sports_venue_user_credit_json_impl(port, ptr, rust_vec_len, data_len),
-368 => wire__crate__sdk_api__ClientHandle_start_saved_self_service_login_impl(port, ptr, rust_vec_len, data_len),
-369 => wire__crate__sdk_api__ClientHandle_start_self_service_login_impl(port, ptr, rust_vec_len, data_len),
-370 => wire__crate__sdk_api__ClientHandle_student_identity_snapshot_json_impl(port, ptr, rust_vec_len, data_len),
-371 => wire__crate__sdk_api__ClientHandle_student_news_channels_json_impl(port, ptr, rust_vec_len, data_len),
-372 => wire__crate__sdk_api__ClientHandle_submit_identity_code_impl(port, ptr, rust_vec_len, data_len),
-373 => wire__crate__sdk_api__ClientHandle_submit_self_service_captcha_impl(port, ptr, rust_vec_len, data_len),
-374 => wire__crate__sdk_api__ClientHandle_teaching_study_room_add_reserve_json_impl(port, ptr, rust_vec_len, data_len),
-375 => wire__crate__sdk_api__ClientHandle_teaching_study_room_availability_json_impl(port, ptr, rust_vec_len, data_len),
-376 => wire__crate__sdk_api__ClientHandle_teaching_study_room_cancel_reserve_json_impl(port, ptr, rust_vec_len, data_len),
-377 => wire__crate__sdk_api__ClientHandle_teaching_study_room_choose_sites_json_impl(port, ptr, rust_vec_len, data_len),
-378 => wire__crate__sdk_api__ClientHandle_teaching_study_room_history_reservations_json_impl(port, ptr, rust_vec_len, data_len),
-379 => wire__crate__sdk_api__ClientHandle_teaching_study_room_my_reservations_json_impl(port, ptr, rust_vec_len, data_len),
-380 => wire__crate__sdk_api__ClientHandle_teaching_study_room_scenes_json_impl(port, ptr, rust_vec_len, data_len),
-381 => wire__crate__sdk_api__ClientHandle_update_info_workbench_favorite_sort_impl(port, ptr, rust_vec_len, data_len),
-382 => wire__crate__sdk_api__ClientHandle_update_network_profile_impl(port, ptr, rust_vec_len, data_len),
-383 => wire__crate__sdk_api__ClientHandle_water_brand_labels_impl(port, ptr, rust_vec_len, data_len),
-384 => wire__crate__sdk_api__ClientHandle_water_user_impl(port, ptr, rust_vec_len, data_len),
-385 => wire__crate__sdk_api__ClientHandle_yuketang_card_detail_json_impl(port, ptr, rust_vec_len, data_len),
-386 => wire__crate__sdk_api__ClientHandle_yuketang_check_login_status_impl(port, ptr, rust_vec_len, data_len),
-387 => wire__crate__sdk_api__ClientHandle_yuketang_courses_json_impl(port, ptr, rust_vec_len, data_len),
-388 => wire__crate__sdk_api__ClientHandle_yuketang_learn_logs_json_impl(port, ptr, rust_vec_len, data_len),
-389 => wire__crate__sdk_api__ClientHandle_yuketang_poll_qr_login_impl(port, ptr, rust_vec_len, data_len),
-390 => wire__crate__sdk_api__ClientHandle_yuketang_presentation_json_impl(port, ptr, rust_vec_len, data_len),
-391 => wire__crate__sdk_api__ClientHandle_yuketang_replay_info_json_impl(port, ptr, rust_vec_len, data_len),
-392 => wire__crate__sdk_api__ClientHandle_yuketang_start_qr_login_impl(port, ptr, rust_vec_len, data_len),
-393 => wire__crate__sdk_api__ClientHandle_yuketang_user_info_json_impl(port, ptr, rust_vec_len, data_len),
-394 => wire__crate__sdk_api__NetworkProfilePasswordHandle_expose_for_form_impl(port, ptr, rust_vec_len, data_len),
-395 => wire__crate__sdk_api__PreparedNetworkProfile_form_fields_impl(port, ptr, rust_vec_len, data_len),
-396 => wire__crate__sdk_api__cache_ttl_config_dto_default_impl(port, ptr, rust_vec_len, data_len),
-397 => wire__crate__sdk_api__canonical_webview_entries_impl(port, ptr, rust_vec_len, data_len),
-398 => wire__crate__sdk_api__canonical_webview_url_impl(port, ptr, rust_vec_len, data_len),
-399 => wire__crate__sdk_api__info_service_hall_detail_url_impl(port, ptr, rust_vec_len, data_len),
-400 => wire__crate__sdk_api__init_rust_logging_impl(port, ptr, rust_vec_len, data_len),
-401 => wire__crate__sdk_api__laundry_providers_impl(port, ptr, rust_vec_len, data_len),
-402 => wire__crate__sdk_api__laundry_statuses_impl(port, ptr, rust_vec_len, data_len),
-403 => wire__crate__sdk_api__set_rust_log_level_impl(port, ptr, rust_vec_len, data_len),
-404 => wire__crate__sdk_api__suggest_identity_login_stage_impl(port, ptr, rust_vec_len, data_len),
-405 => wire__crate__sdk_api__thos_service_webview_url_impl(port, ptr, rust_vec_len, data_len),
-406 => wire__crate__sdk_api__water_brands_impl(port, ptr, rust_vec_len, data_len),
+228 => wire__crate__sdk_api__ClientHandle_laundry_buildings_with_policy_impl(port, ptr, rust_vec_len, data_len),
+229 => wire__crate__sdk_api__ClientHandle_laundry_rooms_impl(port, ptr, rust_vec_len, data_len),
+230 => wire__crate__sdk_api__ClientHandle_laundry_rooms_with_policy_impl(port, ptr, rust_vec_len, data_len),
+231 => wire__crate__sdk_api__ClientHandle_learn_announcement_detail_json_impl(port, ptr, rust_vec_len, data_len),
+232 => wire__crate__sdk_api__ClientHandle_learn_announcements_impl(port, ptr, rust_vec_len, data_len),
+233 => wire__crate__sdk_api__ClientHandle_learn_build_ics_calendar_impl(port, ptr, rust_vec_len, data_len),
+234 => wire__crate__sdk_api__ClientHandle_learn_courses_impl(port, ptr, rust_vec_len, data_len),
+235 => wire__crate__sdk_api__ClientHandle_learn_courses_with_policy_impl(port, ptr, rust_vec_len, data_len),
+236 => wire__crate__sdk_api__ClientHandle_learn_discussion_detail_impl(port, ptr, rust_vec_len, data_len),
+237 => wire__crate__sdk_api__ClientHandle_learn_discussions_impl(port, ptr, rust_vec_len, data_len),
+238 => wire__crate__sdk_api__ClientHandle_learn_download_announcement_attachment_impl(port, ptr, rust_vec_len, data_len),
+239 => wire__crate__sdk_api__ClientHandle_learn_file_categories_impl(port, ptr, rust_vec_len, data_len),
+240 => wire__crate__sdk_api__ClientHandle_learn_files_impl(port, ptr, rust_vec_len, data_len),
+241 => wire__crate__sdk_api__ClientHandle_learn_homework_impl(port, ptr, rust_vec_len, data_len),
+242 => wire__crate__sdk_api__ClientHandle_learn_homework_detail_impl(port, ptr, rust_vec_len, data_len),
+243 => wire__crate__sdk_api__ClientHandle_learn_homework_grades_impl(port, ptr, rust_vec_len, data_len),
+244 => wire__crate__sdk_api__ClientHandle_learn_mark_announcement_read_impl(port, ptr, rust_vec_len, data_len),
+245 => wire__crate__sdk_api__ClientHandle_learn_save_file_impl(port, ptr, rust_vec_len, data_len),
+246 => wire__crate__sdk_api__ClientHandle_learn_set_announcement_favorite_impl(port, ptr, rust_vec_len, data_len),
+247 => wire__crate__sdk_api__ClientHandle_library_cancel_impl(port, ptr, rust_vec_len, data_len),
+248 => wire__crate__sdk_api__ClientHandle_library_directory_impl(port, ptr, rust_vec_len, data_len),
+249 => wire__crate__sdk_api__ClientHandle_library_directory_with_policy_impl(port, ptr, rust_vec_len, data_len),
+250 => wire__crate__sdk_api__ClientHandle_library_floors_impl(port, ptr, rust_vec_len, data_len),
+251 => wire__crate__sdk_api__ClientHandle_library_reservations_impl(port, ptr, rust_vec_len, data_len),
+252 => wire__crate__sdk_api__ClientHandle_library_reserve_impl(port, ptr, rust_vec_len, data_len),
+253 => wire__crate__sdk_api__ClientHandle_library_room_account_info_impl(port, ptr, rust_vec_len, data_len),
+254 => wire__crate__sdk_api__ClientHandle_library_room_availability_impl(port, ptr, rust_vec_len, data_len),
+255 => wire__crate__sdk_api__ClientHandle_library_room_book_impl(port, ptr, rust_vec_len, data_len),
+256 => wire__crate__sdk_api__ClientHandle_library_room_cancel_reservation_impl(port, ptr, rust_vec_len, data_len),
+257 => wire__crate__sdk_api__ClientHandle_library_room_catalog_result_impl(port, ptr, rust_vec_len, data_len),
+258 => wire__crate__sdk_api__ClientHandle_library_room_records_result_impl(port, ptr, rust_vec_len, data_len),
+259 => wire__crate__sdk_api__ClientHandle_library_room_search_members_impl(port, ptr, rust_vec_len, data_len),
+260 => wire__crate__sdk_api__ClientHandle_library_room_update_contact_impl(port, ptr, rust_vec_len, data_len),
+261 => wire__crate__sdk_api__ClientHandle_library_seats_impl(port, ptr, rust_vec_len, data_len),
+262 => wire__crate__sdk_api__ClientHandle_library_sections_impl(port, ptr, rust_vec_len, data_len),
+263 => wire__crate__sdk_api__ClientHandle_library_sockets_impl(port, ptr, rust_vec_len, data_len),
+264 => wire__crate__sdk_api__ClientHandle_library_time_windows_impl(port, ptr, rust_vec_len, data_len),
+265 => wire__crate__sdk_api__ClientHandle_library_traffic_inside_count_impl(port, ptr, rust_vec_len, data_len),
+266 => wire__crate__sdk_api__ClientHandle_library_traffic_seat_overview_json_impl(port, ptr, rust_vec_len, data_len),
+267 => wire__crate__sdk_api__ClientHandle_library_traffic_snapshot_json_impl(port, ptr, rust_vec_len, data_len),
+268 => wire__crate__sdk_api__ClientHandle_library_traffic_snapshot_with_policy_json_impl(port, ptr, rust_vec_len, data_len),
+269 => wire__crate__sdk_api__ClientHandle_load_experience_preferences_impl(port, ptr, rust_vec_len, data_len),
+270 => wire__crate__sdk_api__ClientHandle_login_identity_impl(port, ptr, rust_vec_len, data_len),
+271 => wire__crate__sdk_api__ClientHandle_logout_all_impl(port, ptr, rust_vec_len, data_len),
+272 => wire__crate__sdk_api__ClientHandle_logout_identity_impl(port, ptr, rust_vec_len, data_len),
+273 => wire__crate__sdk_api__ClientHandle_logout_self_service_impl(port, ptr, rust_vec_len, data_len),
+274 => wire__crate__sdk_api__ClientHandle_mail_delete_messages_json_impl(port, ptr, rust_vec_len, data_len),
+275 => wire__crate__sdk_api__ClientHandle_mail_folders_json_impl(port, ptr, rust_vec_len, data_len),
+276 => wire__crate__sdk_api__ClientHandle_mail_mark_flagged_json_impl(port, ptr, rust_vec_len, data_len),
+277 => wire__crate__sdk_api__ClientHandle_mail_mark_read_json_impl(port, ptr, rust_vec_len, data_len),
+278 => wire__crate__sdk_api__ClientHandle_mail_messages_json_impl(port, ptr, rust_vec_len, data_len),
+279 => wire__crate__sdk_api__ClientHandle_mail_move_messages_json_impl(port, ptr, rust_vec_len, data_len),
+280 => wire__crate__sdk_api__ClientHandle_mail_read_message_json_impl(port, ptr, rust_vec_len, data_len),
+281 => wire__crate__sdk_api__ClientHandle_mail_save_draft_json_impl(port, ptr, rust_vec_len, data_len),
+282 => wire__crate__sdk_api__ClientHandle_mail_user_attrs_json_impl(port, ptr, rust_vec_len, data_len),
+283 => wire__crate__sdk_api__ClientHandle_mark_info_portal_message_read_impl(port, ptr, rust_vec_len, data_len),
+284 => wire__crate__sdk_api__ClientHandle_network_connect_portal_impl(port, ptr, rust_vec_len, data_len),
+285 => wire__crate__sdk_api__ClientHandle_network_disconnect_portal_impl(port, ptr, rust_vec_len, data_len),
+286 => wire__crate__sdk_api__ClientHandle_network_portal_observation_impl(port, ptr, rust_vec_len, data_len),
+287 => wire__crate__sdk_api__ClientHandle_network_profile_password_for_fill_impl(port, ptr, rust_vec_len, data_len),
+288 => wire__crate__sdk_api__ClientHandle_network_profiles_impl(port, ptr, rust_vec_len, data_len),
+289 => wire__crate__sdk_api__ClientHandle_new_impl(port, ptr, rust_vec_len, data_len),
+290 => wire__crate__sdk_api__ClientHandle_news_add_favorite_impl(port, ptr, rust_vec_len, data_len),
+291 => wire__crate__sdk_api__ClientHandle_news_add_subscription_impl(port, ptr, rust_vec_len, data_len),
+292 => wire__crate__sdk_api__ClientHandle_news_article_impl(port, ptr, rust_vec_len, data_len),
+293 => wire__crate__sdk_api__ClientHandle_news_articles_impl(port, ptr, rust_vec_len, data_len),
+294 => wire__crate__sdk_api__ClientHandle_news_catalog_impl(port, ptr, rust_vec_len, data_len),
+295 => wire__crate__sdk_api__ClientHandle_news_favorites_impl(port, ptr, rust_vec_len, data_len),
+296 => wire__crate__sdk_api__ClientHandle_news_remove_favorite_impl(port, ptr, rust_vec_len, data_len),
+297 => wire__crate__sdk_api__ClientHandle_news_remove_subscription_impl(port, ptr, rust_vec_len, data_len),
+298 => wire__crate__sdk_api__ClientHandle_news_search_impl(port, ptr, rust_vec_len, data_len),
+299 => wire__crate__sdk_api__ClientHandle_news_subscription_articles_impl(port, ptr, rust_vec_len, data_len),
+300 => wire__crate__sdk_api__ClientHandle_news_subscriptions_impl(port, ptr, rust_vec_len, data_len),
+301 => wire__crate__sdk_api__ClientHandle_overview_day_impl(port, ptr, rust_vec_len, data_len),
+302 => wire__crate__sdk_api__ClientHandle_phonebook_list_by_unit_json_impl(port, ptr, rust_vec_len, data_len),
+303 => wire__crate__sdk_api__ClientHandle_phonebook_search_by_alias_json_impl(port, ptr, rust_vec_len, data_len),
+304 => wire__crate__sdk_api__ClientHandle_phonebook_sub_units_json_impl(port, ptr, rust_vec_len, data_len),
+305 => wire__crate__sdk_api__ClientHandle_phonebook_top_units_json_impl(port, ptr, rust_vec_len, data_len),
+306 => wire__crate__sdk_api__ClientHandle_physical_exam_result_impl(port, ptr, rust_vec_len, data_len),
+307 => wire__crate__sdk_api__ClientHandle_prepare_network_profile_fill_impl(port, ptr, rust_vec_len, data_len),
+308 => wire__crate__sdk_api__ClientHandle_prepare_webview_session_json_impl(port, ptr, rust_vec_len, data_len),
+309 => wire__crate__sdk_api__ClientHandle_program_completion_result_impl(port, ptr, rust_vec_len, data_len),
+310 => wire__crate__sdk_api__ClientHandle_refresh_self_service_captcha_impl(port, ptr, rust_vec_len, data_len),
+311 => wire__crate__sdk_api__ClientHandle_registrar_exam_course_impl(port, ptr, rust_vec_len, data_len),
+312 => wire__crate__sdk_api__ClientHandle_registrar_exams_impl(port, ptr, rust_vec_len, data_len),
+313 => wire__crate__sdk_api__ClientHandle_registrar_exams_with_policy_impl(port, ptr, rust_vec_len, data_len),
+314 => wire__crate__sdk_api__ClientHandle_registrar_grades_impl(port, ptr, rust_vec_len, data_len),
+315 => wire__crate__sdk_api__ClientHandle_registrar_grades_by_source_impl(port, ptr, rust_vec_len, data_len),
+316 => wire__crate__sdk_api__ClientHandle_registrar_grades_by_source_with_policy_impl(port, ptr, rust_vec_len, data_len),
+317 => wire__crate__sdk_api__ClientHandle_registrar_grades_with_policy_impl(port, ptr, rust_vec_len, data_len),
+318 => wire__crate__sdk_api__ClientHandle_registrar_semester_schedule_impl(port, ptr, rust_vec_len, data_len),
+319 => wire__crate__sdk_api__ClientHandle_registrar_semester_schedule_with_policy_impl(port, ptr, rust_vec_len, data_len),
+320 => wire__crate__sdk_api__ClientHandle_reserves_detail_result_impl(port, ptr, rust_vec_len, data_len),
+321 => wire__crate__sdk_api__ClientHandle_reserves_search_result_impl(port, ptr, rust_vec_len, data_len),
+322 => wire__crate__sdk_api__ClientHandle_resolve_info_app_redirect_url_impl(port, ptr, rust_vec_len, data_len),
+323 => wire__crate__sdk_api__ClientHandle_resolve_student_identity_json_impl(port, ptr, rust_vec_len, data_len),
+324 => wire__crate__sdk_api__ClientHandle_save_experience_preferences_impl(port, ptr, rust_vec_len, data_len),
+325 => wire__crate__sdk_api__ClientHandle_save_network_profile_impl(port, ptr, rust_vec_len, data_len),
+326 => wire__crate__sdk_api__ClientHandle_schedule_change_event_json_impl(port, ptr, rust_vec_len, data_len),
+327 => wire__crate__sdk_api__ClientHandle_schedule_link_course_json_impl(port, ptr, rust_vec_len, data_len),
+328 => wire__crate__sdk_api__ClientHandle_schedule_save_event_json_impl(port, ptr, rust_vec_len, data_len),
+329 => wire__crate__sdk_api__ClientHandle_schedule_workspace_json_impl(port, ptr, rust_vec_len, data_len),
+330 => wire__crate__sdk_api__ClientHandle_schedule_workspace_with_policy_json_impl(port, ptr, rust_vec_len, data_len),
+331 => wire__crate__sdk_api__ClientHandle_search_info_department_service_items_json_impl(port, ptr, rust_vec_len, data_len),
+332 => wire__crate__sdk_api__ClientHandle_search_thos_services_impl(port, ptr, rust_vec_len, data_len),
+333 => wire__crate__sdk_api__ClientHandle_self_service_account_impl(port, ptr, rust_vec_len, data_len),
+334 => wire__crate__sdk_api__ClientHandle_self_service_login_phase_impl(port, ptr, rust_vec_len, data_len),
+335 => wire__crate__sdk_api__ClientHandle_self_service_online_devices_impl(port, ptr, rust_vec_len, data_len),
+336 => wire__crate__sdk_api__ClientHandle_self_service_usage_impl(port, ptr, rust_vec_len, data_len),
+337 => wire__crate__sdk_api__ClientHandle_send_identity_code_impl(port, ptr, rust_vec_len, data_len),
+338 => wire__crate__sdk_api__ClientHandle_send_service_second_factor_code_impl(port, ptr, rust_vec_len, data_len),
+339 => wire__crate__sdk_api__ClientHandle_service_hall_abort_task_impl(port, ptr, rust_vec_len, data_len),
+340 => wire__crate__sdk_api__ClientHandle_service_hall_collected_services_json_impl(port, ptr, rust_vec_len, data_len),
+341 => wire__crate__sdk_api__ClientHandle_service_hall_delete_draft_impl(port, ptr, rust_vec_len, data_len),
+342 => wire__crate__sdk_api__ClientHandle_service_hall_filter_metadata_json_impl(port, ptr, rust_vec_len, data_len),
+343 => wire__crate__sdk_api__ClientHandle_service_hall_mark_all_unread_read_impl(port, ptr, rust_vec_len, data_len),
+344 => wire__crate__sdk_api__ClientHandle_service_hall_mark_unread_read_impl(port, ptr, rust_vec_len, data_len),
+345 => wire__crate__sdk_api__ClientHandle_service_hall_pending_impl(port, ptr, rust_vec_len, data_len),
+346 => wire__crate__sdk_api__ClientHandle_service_hall_phase_details_impl(port, ptr, rust_vec_len, data_len),
+347 => wire__crate__sdk_api__ClientHandle_service_hall_service_reminder_json_impl(port, ptr, rust_vec_len, data_len),
+348 => wire__crate__sdk_api__ClientHandle_service_hall_services_impl(port, ptr, rust_vec_len, data_len),
+349 => wire__crate__sdk_api__ClientHandle_service_hall_set_service_collected_impl(port, ptr, rust_vec_len, data_len),
+350 => wire__crate__sdk_api__ClientHandle_service_hall_submit_service_comment_impl(port, ptr, rust_vec_len, data_len),
+351 => wire__crate__sdk_api__ClientHandle_service_hall_task_history_json_impl(port, ptr, rust_vec_len, data_len),
+352 => wire__crate__sdk_api__ClientHandle_service_hall_tasks_impl(port, ptr, rust_vec_len, data_len),
+353 => wire__crate__sdk_api__ClientHandle_set_academic_stage_impl(port, ptr, rust_vec_len, data_len),
+354 => wire__crate__sdk_api__ClientHandle_set_cache_ttl_config_impl(port, ptr, rust_vec_len, data_len),
+355 => wire__crate__sdk_api__ClientHandle_set_info_event_favorite_impl(port, ptr, rust_vec_len, data_len),
+356 => wire__crate__sdk_api__ClientHandle_set_info_event_like_impl(port, ptr, rust_vec_len, data_len),
+357 => wire__crate__sdk_api__ClientHandle_set_info_news_like_impl(port, ptr, rust_vec_len, data_len),
+358 => wire__crate__sdk_api__ClientHandle_set_info_portal_app_favorite_impl(port, ptr, rust_vec_len, data_len),
+359 => wire__crate__sdk_api__ClientHandle_set_semester_impl(port, ptr, rust_vec_len, data_len),
+360 => wire__crate__sdk_api__ClientHandle_sports_cancel_reservation_impl(port, ptr, rust_vec_len, data_len),
+361 => wire__crate__sdk_api__ClientHandle_sports_make_order_impl(port, ptr, rust_vec_len, data_len),
+362 => wire__crate__sdk_api__ClientHandle_sports_records_result_impl(port, ptr, rust_vec_len, data_len),
+363 => wire__crate__sdk_api__ClientHandle_sports_resources_result_impl(port, ptr, rust_vec_len, data_len),
+364 => wire__crate__sdk_api__ClientHandle_sports_venue_add_reserve_impl(port, ptr, rust_vec_len, data_len),
+365 => wire__crate__sdk_api__ClientHandle_sports_venue_cancel_reserve_impl(port, ptr, rust_vec_len, data_len),
+366 => wire__crate__sdk_api__ClientHandle_sports_venue_history_records_json_impl(port, ptr, rust_vec_len, data_len),
+367 => wire__crate__sdk_api__ClientHandle_sports_venue_period_availability_json_impl(port, ptr, rust_vec_len, data_len),
+368 => wire__crate__sdk_api__ClientHandle_sports_venue_scene_samples_json_impl(port, ptr, rust_vec_len, data_len),
+369 => wire__crate__sdk_api__ClientHandle_sports_venue_user_credit_json_impl(port, ptr, rust_vec_len, data_len),
+370 => wire__crate__sdk_api__ClientHandle_start_saved_self_service_login_impl(port, ptr, rust_vec_len, data_len),
+371 => wire__crate__sdk_api__ClientHandle_start_self_service_login_impl(port, ptr, rust_vec_len, data_len),
+372 => wire__crate__sdk_api__ClientHandle_student_identity_snapshot_json_impl(port, ptr, rust_vec_len, data_len),
+373 => wire__crate__sdk_api__ClientHandle_student_news_channels_json_impl(port, ptr, rust_vec_len, data_len),
+374 => wire__crate__sdk_api__ClientHandle_submit_identity_code_impl(port, ptr, rust_vec_len, data_len),
+375 => wire__crate__sdk_api__ClientHandle_submit_self_service_captcha_impl(port, ptr, rust_vec_len, data_len),
+376 => wire__crate__sdk_api__ClientHandle_teaching_study_room_add_reserve_json_impl(port, ptr, rust_vec_len, data_len),
+377 => wire__crate__sdk_api__ClientHandle_teaching_study_room_availability_json_impl(port, ptr, rust_vec_len, data_len),
+378 => wire__crate__sdk_api__ClientHandle_teaching_study_room_cancel_reserve_json_impl(port, ptr, rust_vec_len, data_len),
+379 => wire__crate__sdk_api__ClientHandle_teaching_study_room_choose_sites_json_impl(port, ptr, rust_vec_len, data_len),
+380 => wire__crate__sdk_api__ClientHandle_teaching_study_room_history_reservations_json_impl(port, ptr, rust_vec_len, data_len),
+381 => wire__crate__sdk_api__ClientHandle_teaching_study_room_my_reservations_json_impl(port, ptr, rust_vec_len, data_len),
+382 => wire__crate__sdk_api__ClientHandle_teaching_study_room_scenes_json_impl(port, ptr, rust_vec_len, data_len),
+383 => wire__crate__sdk_api__ClientHandle_update_info_workbench_favorite_sort_impl(port, ptr, rust_vec_len, data_len),
+384 => wire__crate__sdk_api__ClientHandle_update_network_profile_impl(port, ptr, rust_vec_len, data_len),
+385 => wire__crate__sdk_api__ClientHandle_water_brand_labels_impl(port, ptr, rust_vec_len, data_len),
+386 => wire__crate__sdk_api__ClientHandle_water_user_impl(port, ptr, rust_vec_len, data_len),
+387 => wire__crate__sdk_api__ClientHandle_yuketang_card_detail_json_impl(port, ptr, rust_vec_len, data_len),
+388 => wire__crate__sdk_api__ClientHandle_yuketang_check_login_status_impl(port, ptr, rust_vec_len, data_len),
+389 => wire__crate__sdk_api__ClientHandle_yuketang_courses_json_impl(port, ptr, rust_vec_len, data_len),
+390 => wire__crate__sdk_api__ClientHandle_yuketang_learn_logs_json_impl(port, ptr, rust_vec_len, data_len),
+391 => wire__crate__sdk_api__ClientHandle_yuketang_poll_qr_login_impl(port, ptr, rust_vec_len, data_len),
+392 => wire__crate__sdk_api__ClientHandle_yuketang_presentation_json_impl(port, ptr, rust_vec_len, data_len),
+393 => wire__crate__sdk_api__ClientHandle_yuketang_replay_info_json_impl(port, ptr, rust_vec_len, data_len),
+394 => wire__crate__sdk_api__ClientHandle_yuketang_start_qr_login_impl(port, ptr, rust_vec_len, data_len),
+395 => wire__crate__sdk_api__ClientHandle_yuketang_user_info_json_impl(port, ptr, rust_vec_len, data_len),
+396 => wire__crate__sdk_api__NetworkProfilePasswordHandle_expose_for_form_impl(port, ptr, rust_vec_len, data_len),
+397 => wire__crate__sdk_api__PreparedNetworkProfile_form_fields_impl(port, ptr, rust_vec_len, data_len),
+398 => wire__crate__sdk_api__cache_ttl_config_dto_default_impl(port, ptr, rust_vec_len, data_len),
+399 => wire__crate__sdk_api__canonical_webview_entries_impl(port, ptr, rust_vec_len, data_len),
+400 => wire__crate__sdk_api__canonical_webview_url_impl(port, ptr, rust_vec_len, data_len),
+401 => wire__crate__sdk_api__info_service_hall_detail_url_impl(port, ptr, rust_vec_len, data_len),
+402 => wire__crate__sdk_api__init_rust_logging_impl(port, ptr, rust_vec_len, data_len),
+403 => wire__crate__sdk_api__laundry_providers_impl(port, ptr, rust_vec_len, data_len),
+404 => wire__crate__sdk_api__laundry_statuses_impl(port, ptr, rust_vec_len, data_len),
+405 => wire__crate__sdk_api__set_rust_log_level_impl(port, ptr, rust_vec_len, data_len),
+406 => wire__crate__sdk_api__suggest_identity_login_stage_impl(port, ptr, rust_vec_len, data_len),
+407 => wire__crate__sdk_api__thos_service_webview_url_impl(port, ptr, rust_vec_len, data_len),
+408 => wire__crate__sdk_api__water_brands_impl(port, ptr, rust_vec_len, data_len),
                         _ => unreachable!(),
                     }
 }
