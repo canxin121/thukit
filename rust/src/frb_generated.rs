@@ -24435,10 +24435,16 @@ impl SseDecode for crate::sdk_api::AuthStatusDto {
         let mut var_identity = <crate::sdk_api::AccountStatusDto>::sse_decode(deserializer);
         let mut var_selfService = <crate::sdk_api::AccountStatusDto>::sse_decode(deserializer);
         let mut var_trustedDeviceStatus = <Option<String>>::sse_decode(deserializer);
+        let mut var_automaticRecoveryEnabled = <bool>::sse_decode(deserializer);
+        let mut var_loginRequired = <bool>::sse_decode(deserializer);
+        let mut var_recoveryRetryAfterSeconds = <Option<u32>>::sse_decode(deserializer);
         return crate::sdk_api::AuthStatusDto {
             identity: var_identity,
             self_service: var_selfService,
             trusted_device_status: var_trustedDeviceStatus,
+            automatic_recovery_enabled: var_automaticRecoveryEnabled,
+            login_required: var_loginRequired,
+            recovery_retry_after_seconds: var_recoveryRetryAfterSeconds,
         };
     }
 }
@@ -29920,6 +29926,11 @@ impl flutter_rust_bridge::IntoDart for crate::sdk_api::AuthStatusDto {
             self.identity.into_into_dart().into_dart(),
             self.self_service.into_into_dart().into_dart(),
             self.trusted_device_status.into_into_dart().into_dart(),
+            self.automatic_recovery_enabled.into_into_dart().into_dart(),
+            self.login_required.into_into_dart().into_dart(),
+            self.recovery_retry_after_seconds
+                .into_into_dart()
+                .into_dart(),
         ]
         .into_dart()
     }
@@ -35212,6 +35223,9 @@ impl SseEncode for crate::sdk_api::AuthStatusDto {
         <crate::sdk_api::AccountStatusDto>::sse_encode(self.identity, serializer);
         <crate::sdk_api::AccountStatusDto>::sse_encode(self.self_service, serializer);
         <Option<String>>::sse_encode(self.trusted_device_status, serializer);
+        <bool>::sse_encode(self.automatic_recovery_enabled, serializer);
+        <bool>::sse_encode(self.login_required, serializer);
+        <Option<u32>>::sse_encode(self.recovery_retry_after_seconds, serializer);
     }
 }
 

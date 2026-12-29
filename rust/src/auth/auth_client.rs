@@ -62,9 +62,9 @@ impl IdentityAuthClient<'_> {
         self.inner.identity_interaction()
     }
 
-    /// Explicitly revalidates a restored Identity cookie snapshot. This is a
-    /// no-op when no restorable session is present and does not submit any
-    /// saved password.
+    /// Explicitly revalidates a restored or recoverable expired Identity
+    /// session. This is a no-op when no recoverable session is present or when
+    /// Rust policy already determined interactive login is required.
     pub async fn revalidate_restored_session(&mut self) -> Result<AuthStatus, Error> {
         self.inner.revalidate_identity_session().await
     }

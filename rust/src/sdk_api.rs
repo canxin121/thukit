@@ -124,6 +124,9 @@ pub struct AuthStatusDto {
     pub identity: AccountStatusDto,
     pub self_service: AccountStatusDto,
     pub trusted_device_status: Option<String>,
+    pub automatic_recovery_enabled: bool,
+    pub login_required: bool,
+    pub recovery_retry_after_seconds: Option<u32>,
 }
 
 /// A stable, credential-free error crossing the Flutter bridge.
@@ -5821,10 +5824,7 @@ impl ClientHandle {
 
     pub fn auth_status(&self) -> AuthStatusDto {
         let mut inner = self.lock_inner_sync();
-        map_auth_status(
-            inner.auth().status(),
-            inner.runtime().status().trusted_device_status,
-        )
+        map_auth_status(inner.auth().status(), inner.runtime())
     }
 
     /// Reads a validated, account-bound campus day. CacheOnly performs no
@@ -5921,9 +5921,12 @@ impl ClientHandle {
         &self,
     ) -> Result<AuthStatusDto, SdkErrorDto> {
         let mut inner = self.inner.lock().await;
-        let was_restored =
-            inner.auth().status().identity().state() == AccountAuthState::RestoredUnverified;
-        if was_restored {
+        let state = inner.auth().status().identity().state();
+        let was_recoverable = matches!(
+            state,
+            AccountAuthState::RestoredUnverified | AccountAuthState::Expired
+        ) && !inner.runtime().session_recovery_requires_login();
+        if was_recoverable {
             self.invalidate_auth_bound_references();
         }
         let status = inner
@@ -5931,10 +5934,7 @@ impl ClientHandle {
             .identity()
             .revalidate_restored_session()
             .await?;
-        Ok(map_auth_status(
-            status,
-            inner.runtime().status().trusted_device_status,
-        ))
+        Ok(map_auth_status(status, inner.runtime()))
     }
 
     /// Reads online service-hall pending tasks through this Client's shared
@@ -7648,10 +7648,7 @@ impl ClientHandle {
         let mut inner = self.lock_inner_sync();
         self.invalidate_auth_bound_references();
         let status = inner.auth().identity().logout()?;
-        Ok(map_auth_status(
-            status,
-            inner.runtime().status().trusted_device_status,
-        ))
+        Ok(map_auth_status(status, inner.runtime()))
     }
 
     /// Starts the independent SelfService captcha flow.
@@ -7743,10 +7740,7 @@ impl ClientHandle {
             }
         );
         Ok(SelfServiceLoginResultDto {
-            status: map_auth_status(
-                inner.auth().status(),
-                inner.runtime().status().trusted_device_status,
-            ),
+            status: map_auth_status(inner.auth().status(), inner.runtime()),
             requires_interaction: matches!(outcome, SelfServiceLoginOutcome::NeedsInteraction),
             credentials_saved,
         })
@@ -7770,7 +7764,7 @@ impl ClientHandle {
         let mut inner = self.lock_inner_sync();
         self.invalidate_auth_bound_references();
         let status = inner.auth().self_service().logout();
-        map_auth_status(status, inner.runtime().status().trusted_device_status)
+        map_auth_status(status, inner.runtime())
     }
 
     /// Explicitly logs out both account domains. Local connection profiles
@@ -7779,10 +7773,7 @@ impl ClientHandle {
         let mut inner = self.lock_inner_sync();
         self.invalidate_auth_bound_references();
         let status = inner.auth().logout_all()?;
-        Ok(map_auth_status(
-            status,
-            inner.runtime().status().trusted_device_status,
-        ))
+        Ok(map_auth_status(status, inner.runtime()))
     }
 
     /// Lists this Client's local network profiles without revealing secrets.
@@ -12310,10 +12301,7 @@ impl ClientHandle {
             .send_service_second_factor_code(wire.to_owned())
             .await
             .map_err(|msg| runtime_string_error("identity", &msg))?;
-        Ok(map_auth_status(
-            inner.auth().status(),
-            inner.runtime().status().trusted_device_status,
-        ))
+        Ok(map_auth_status(inner.auth().status(), inner.runtime()))
     }
 
     /// Completes a pending service-level second-factor challenge with the
@@ -12331,10 +12319,7 @@ impl ClientHandle {
             .complete_service_second_factor_with_method(engine_method, verification_code)
             .await
             .map_err(|msg| runtime_string_error("identity", &msg))?;
-        Ok(map_auth_status(
-            inner.auth().status(),
-            inner.runtime().status().trusted_device_status,
-        ))
+        Ok(map_auth_status(inner.auth().status(), inner.runtime()))
     }
 
     /// Explicitly establishes or retries one named service session on this
@@ -12366,10 +12351,7 @@ impl ClientHandle {
             .identity()
             .establish_service_session(normalized)
             .await?;
-        Ok(map_auth_status(
-            status,
-            inner.runtime().status().trusted_device_status,
-        ))
+        Ok(map_auth_status(status, inner.runtime()))
     }
 
     /// Cancels a pending service-level second-factor challenge without
@@ -13080,12 +13062,16 @@ fn map_account_status(value: &AccountAuthStatus) -> AccountStatusDto {
 
 fn map_auth_status(
     value: AuthStatus,
-    trusted_device_status: Option<String>,
+    runtime: &crate::api::runtime::CampusRuntime,
 ) -> AuthStatusDto {
+    let runtime_status = runtime.status();
     AuthStatusDto {
         identity: map_account_status(value.identity()),
         self_service: map_account_status(value.self_service()),
-        trusted_device_status,
+        trusted_device_status: runtime_status.trusted_device_status,
+        automatic_recovery_enabled: runtime_status.automatic_recovery_enabled,
+        login_required: runtime.session_recovery_requires_login(),
+        recovery_retry_after_seconds: runtime.session_recovery_retry_seconds(),
     }
 }
 
@@ -13108,9 +13094,9 @@ fn map_identity_outcome(
         ),
         _ => (true, vec!["unknown".to_owned()], None),
     };
-    let trusted_device_status = client.runtime().status().trusted_device_status;
+    let status = client.auth().status();
     IdentityLoginResultDto {
-        status: map_auth_status(client.auth().status(), trusted_device_status),
+        status: map_auth_status(status, client.runtime()),
         requires_interaction,
         methods,
         masked_phone,
@@ -14191,6 +14177,140 @@ mod runtime_string_error_tests {
             "post-logout THOS CacheOnly must fail closed"
         );
         assert!(!handle.local_read_hub.has_learn_course_id("c1"));
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[tokio::test]
+    async fn cold_start_metadata_with_saved_credentials_reports_restored_unverified_and_recovers() {
+        let base = std::env::temp_dir().join(format!(
+            "thukit_auth_recovery_meta_{}_{}",
+            std::process::id(),
+            uuid::Uuid::new_v4()
+        ));
+        let session_dir = base.join("session");
+        let cred_dir = base.join("creds");
+        std::fs::create_dir_all(&session_dir).expect("session dir");
+        std::fs::create_dir_all(&cred_dir).expect("cred dir");
+
+        let seed = "test-device-seed-recovery".to_owned();
+        let fingerprint = {
+            let probe = ClientHandle::new(
+                None,
+                None,
+                None,
+                None,
+                None,
+                Some(session_dir.to_string_lossy().into_owned()),
+                None,
+                Some(seed.clone()),
+            )
+            .expect("probe handle");
+            let inner = probe.lock_inner_sync();
+            inner.runtime().fingerprint_for_test().to_owned()
+        };
+
+        // Persist account recovery metadata with credentials_saved = true and
+        // trust_device_requested = true, simulating a cold start after cookie
+        // snapshot expiry (no cookie file on disk).
+        let mut metadata = crate::session_persistence::ResumeAccountMetadata::new(
+            "demo-student",
+            None,
+            Some(&fingerprint),
+            true,
+        )
+        .expect("resume metadata");
+        metadata.trust_device_requested = true;
+        crate::session_persistence::save_account_metadata_at_root(&session_dir, &metadata)
+            .expect("save account metadata");
+
+        let handle = ClientHandle::new(
+            None,
+            Some(cred_dir.to_string_lossy().into_owned()),
+            Some("test.recovery".to_owned()),
+            None,
+            None,
+            Some(session_dir.to_string_lossy().into_owned()),
+            None,
+            Some(seed),
+        )
+        .expect("ClientHandle::new");
+
+        // Before revalidation: saved credentials mean automatic recovery is enabled,
+        // login is NOT required yet, and state is RestoredUnverified so cold-start
+        // triggers silent trusted-device recovery instead of showing Expired/Login.
+        let initial = handle.auth_status();
+        assert_eq!(initial.identity.state, AccountStateDto::RestoredUnverified);
+        assert_eq!(initial.identity.username.as_deref(), Some("demo-student"));
+        assert!(initial.automatic_recovery_enabled);
+        assert!(!initial.login_required);
+
+        // When the private vault record is absent, identity_revalidate_restored_session
+        // must actually execute resume_restored_session (not no-op!) and mark
+        // login_required = true so Flutter routes directly to LoginPage.
+        let after = handle
+            .identity_revalidate_restored_session()
+            .await
+            .expect("revalidate_restored_session");
+        assert_eq!(after.identity.state, AccountStateDto::Expired);
+        assert!(after.login_required);
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[tokio::test]
+    async fn cold_start_metadata_without_saved_credentials_requires_login_immediately() {
+        let base = std::env::temp_dir().join(format!(
+            "thukit_auth_recovery_no_creds_{}_{}",
+            std::process::id(),
+            uuid::Uuid::new_v4()
+        ));
+        let session_dir = base.join("session");
+        std::fs::create_dir_all(&session_dir).expect("session dir");
+
+        let seed = "test-device-seed-no-creds".to_owned();
+        let fingerprint = {
+            let probe = ClientHandle::new(
+                None,
+                None,
+                None,
+                None,
+                None,
+                Some(session_dir.to_string_lossy().into_owned()),
+                None,
+                Some(seed.clone()),
+            )
+            .expect("probe handle");
+            let inner = probe.lock_inner_sync();
+            inner.runtime().fingerprint_for_test().to_owned()
+        };
+
+        let metadata = crate::session_persistence::ResumeAccountMetadata::new(
+            "demo-student",
+            None,
+            Some(&fingerprint),
+            false,
+        )
+        .expect("resume metadata");
+        crate::session_persistence::save_account_metadata_at_root(&session_dir, &metadata)
+            .expect("save account metadata");
+
+        let handle = ClientHandle::new(
+            None,
+            None,
+            None,
+            None,
+            None,
+            Some(session_dir.to_string_lossy().into_owned()),
+            None,
+            Some(seed),
+        )
+        .expect("ClientHandle::new");
+
+        let initial = handle.auth_status();
+        assert_eq!(initial.identity.state, AccountStateDto::Expired);
+        assert!(!initial.automatic_recovery_enabled);
+        assert!(initial.login_required);
 
         let _ = std::fs::remove_dir_all(&base);
     }

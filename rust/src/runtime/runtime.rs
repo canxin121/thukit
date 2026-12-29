@@ -6149,6 +6149,17 @@ impl CampusRuntime {
             } else {
                 match snapshot.state {
                     ServiceSessionState::Anonymous
+                        if domain == AuthDomain::Identity
+                            && !self.recovery.login_required
+                            && self.resume_attempt != ResumeAttemptState::Consumed
+                            && self
+                                .resume_account_metadata
+                                .as_ref()
+                                .is_some_and(|metadata| metadata.credentials_saved) =>
+                    {
+                        AccountAuthState::RestoredUnverified
+                    }
+                    ServiceSessionState::Anonymous
                         if domain == AuthDomain::SelfService && self.usereg_resume_allowed =>
                     {
                         AccountAuthState::RestoredUnverified
@@ -6296,6 +6307,11 @@ impl CampusRuntime {
     /// network/parser failures return an authenticated status with a stable
     /// partial-recovery message so the caller can keep using any service that
     /// was independently proven and explicitly retry only that service later.
+    #[cfg(test)]
+    pub(crate) fn fingerprint_for_test(&self) -> &str {
+        &self.fingerprint
+    }
+
     pub fn session_recovery_retry_seconds(&self) -> Option<u32> {
         self.recovery_retry_delay()
     }
@@ -6303,6 +6319,14 @@ impl CampusRuntime {
     /// No retry deadline is not a request for a new password. In particular,
     /// parser failures and unconfirmed callbacks retain the account context.
     pub fn session_recovery_requires_login(&self) -> bool {
+        if self.persist_sessions
+            && !self
+                .recovery_lease
+                .as_ref()
+                .is_some_and(|lease| lease.is_current())
+        {
+            return true;
+        }
         let status = self.status();
         self.recovery.login_required
             || (status.state == "expired"
@@ -6426,12 +6450,16 @@ impl CampusRuntime {
                             }
                         }
                     }
-                    self.last_error = Some("本地会话已过期，请重新登录".to_owned());
+                    if self.resume_attempt != ResumeAttemptState::RetryableLocalFailure {
+                        self.require_identity_login("本地会话已过期，请重新登录");
+                    } else {
+                        self.last_error = Some("本地会话已过期，请重新登录".to_owned());
+                    }
                     return Ok(self.status());
                 }
             };
             if !self.service_session_is_proven(ServiceId::Identity) && !self.restored_session {
-                self.last_error = Some("本地会话已过期，请重新登录".to_owned());
+                self.require_identity_login("本地会话已过期，请重新登录");
                 return Ok(self.status());
             }
             self.apply_reference_academic_stage(&user);
@@ -6456,7 +6484,11 @@ impl CampusRuntime {
                     .await
                     {
                         Ok(Some(status)) => return Ok(status),
-                        Ok(None) => {}
+                        Ok(None) => {
+                            if self.resume_attempt != ResumeAttemptState::RetryableLocalFailure {
+                                self.require_identity_login("统一认证会话已过期，请重新登录");
+                            }
+                        }
                         Err(error) => {
                             self.last_error = Some(if error == reference_recovery::RETRY_NOTICE {
                                 error

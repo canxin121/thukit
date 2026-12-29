@@ -1268,10 +1268,25 @@ class AuthStatus {
     required this.identity,
     required this.selfService,
     this.trustedDeviceStatus,
+    this.automaticRecoveryEnabled = false,
+    this.loginRequired = false,
+    this.recoveryRetryAfterSeconds,
   });
   final AccountStatus identity;
   final AccountStatus selfService;
   final String? trustedDeviceStatus;
+
+  /// Non-sensitive opt-in indicator that a matching private-vault credential is
+  /// saved for trusted-device automatic recovery.
+  final bool automaticRecoveryEnabled;
+
+  /// Authoritative Rust decision indicating that interactive login is required
+  /// (for example, no saved trusted-device credentials or credentials rejected).
+  final bool loginRequired;
+
+  /// Optional Rust-scheduled backoff delay in seconds when automatic recovery
+  /// paused on a retryable transient failure.
+  final int? recoveryRetryAfterSeconds;
 }
 
 /// Result of an Identity login or one explicit second-factor step.
@@ -1367,6 +1382,9 @@ AuthStatus _authStatus(native.AuthStatusDto value) => AuthStatus(
         username: value.selfService.username,
       ),
       trustedDeviceStatus: value.trustedDeviceStatus,
+      automaticRecoveryEnabled: value.automaticRecoveryEnabled,
+      loginRequired: value.loginRequired,
+      recoveryRetryAfterSeconds: value.recoveryRetryAfterSeconds,
     );
 
 SelfServiceLoginPhase _selfServiceLoginPhase(

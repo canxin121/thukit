@@ -647,13 +647,17 @@ impl Client {
         Err(Error::new(Service::Local, code))
     }
 
-    /// Revalidates a restored Identity cookie snapshot after an explicit
-    /// caller request. This is a status-only no-op for clients without a
-    /// restored session and never submits a saved password.
+    /// Revalidates a restored or recoverable expired Identity session after an
+    /// explicit caller request. This is a status-only no-op when signed out or
+    /// when Rust policy already determined interactive login is required.
     pub async fn revalidate_identity_session(&mut self) -> Result<AuthStatus, Error> {
-        if self.runtime.auth_status().identity().state()
-            != crate::auth::AccountAuthState::RestoredUnverified
-        {
+        let state = self.runtime.auth_status().identity().state();
+        let can_recover = matches!(
+            state,
+            crate::auth::AccountAuthState::RestoredUnverified
+                | crate::auth::AccountAuthState::Expired
+        ) && !self.runtime.session_recovery_requires_login();
+        if !can_recover {
             return Ok(self.runtime.auth_status());
         }
         self.invalidate_learn_references();

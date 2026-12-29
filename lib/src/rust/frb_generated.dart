@@ -15028,12 +15028,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   AuthStatusDto dco_decode_auth_status_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 3)
-      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
     return AuthStatusDto(
       identity: dco_decode_account_status_dto(arr[0]),
       selfService: dco_decode_account_status_dto(arr[1]),
       trustedDeviceStatus: dco_decode_opt_String(arr[2]),
+      automaticRecoveryEnabled: dco_decode_bool(arr[3]),
+      loginRequired: dco_decode_bool(arr[4]),
+      recoveryRetryAfterSeconds: dco_decode_opt_box_autoadd_u_32(arr[5]),
     );
   }
 
@@ -19082,10 +19085,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_identity = sse_decode_account_status_dto(deserializer);
     var var_selfService = sse_decode_account_status_dto(deserializer);
     var var_trustedDeviceStatus = sse_decode_opt_String(deserializer);
+    var var_automaticRecoveryEnabled = sse_decode_bool(deserializer);
+    var var_loginRequired = sse_decode_bool(deserializer);
+    var var_recoveryRetryAfterSeconds =
+        sse_decode_opt_box_autoadd_u_32(deserializer);
     return AuthStatusDto(
         identity: var_identity,
         selfService: var_selfService,
-        trustedDeviceStatus: var_trustedDeviceStatus);
+        trustedDeviceStatus: var_trustedDeviceStatus,
+        automaticRecoveryEnabled: var_automaticRecoveryEnabled,
+        loginRequired: var_loginRequired,
+        recoveryRetryAfterSeconds: var_recoveryRetryAfterSeconds);
   }
 
   @protected
@@ -23522,6 +23532,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_account_status_dto(self.identity, serializer);
     sse_encode_account_status_dto(self.selfService, serializer);
     sse_encode_opt_String(self.trustedDeviceStatus, serializer);
+    sse_encode_bool(self.automaticRecoveryEnabled, serializer);
+    sse_encode_bool(self.loginRequired, serializer);
+    sse_encode_opt_box_autoadd_u_32(self.recoveryRetryAfterSeconds, serializer);
   }
 
   @protected

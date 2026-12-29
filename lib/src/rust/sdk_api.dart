@@ -2230,16 +2230,27 @@ class AuthStatusDto {
   final AccountStatusDto identity;
   final AccountStatusDto selfService;
   final String? trustedDeviceStatus;
+  final bool automaticRecoveryEnabled;
+  final bool loginRequired;
+  final int? recoveryRetryAfterSeconds;
 
   const AuthStatusDto({
     required this.identity,
     required this.selfService,
     this.trustedDeviceStatus,
+    required this.automaticRecoveryEnabled,
+    required this.loginRequired,
+    this.recoveryRetryAfterSeconds,
   });
 
   @override
   int get hashCode =>
-      identity.hashCode ^ selfService.hashCode ^ trustedDeviceStatus.hashCode;
+      identity.hashCode ^
+      selfService.hashCode ^
+      trustedDeviceStatus.hashCode ^
+      automaticRecoveryEnabled.hashCode ^
+      loginRequired.hashCode ^
+      recoveryRetryAfterSeconds.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -2248,7 +2259,10 @@ class AuthStatusDto {
           runtimeType == other.runtimeType &&
           identity == other.identity &&
           selfService == other.selfService &&
-          trustedDeviceStatus == other.trustedDeviceStatus;
+          trustedDeviceStatus == other.trustedDeviceStatus &&
+          automaticRecoveryEnabled == other.automaticRecoveryEnabled &&
+          loginRequired == other.loginRequired &&
+          recoveryRetryAfterSeconds == other.recoveryRetryAfterSeconds;
 }
 
 /// Which payroll ledger a read addresses.
