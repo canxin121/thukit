@@ -5579,6 +5579,54 @@ struct ClientHandleRefs {
     classroom_building_references: HashMap<String, BuildingRef>,
 }
 
+impl ClientHandleRefs {
+    fn clear_library_availability_descendants(&mut self) {
+        self.library_availability_references.clear();
+        self.library_seat_reference_ids.clear();
+    }
+
+    fn clear_library_window_descendants(&mut self) {
+        self.library_window_references.clear();
+        self.clear_library_availability_descendants();
+    }
+
+    fn clear_library_section_descendants(&mut self) {
+        self.library_section_references.clear();
+        self.clear_library_window_descendants();
+    }
+
+    fn clear_library_descendants(&mut self) {
+        self.library_floor_references.clear();
+        self.clear_library_section_descendants();
+    }
+
+    fn clear_learn_references(&mut self) {
+        self.learn_course_references.clear();
+        self.learn_homework_references.clear();
+        self.learn_course_file_references.clear();
+    }
+
+    fn invalidate_auth_bound_references(&mut self) {
+        self.service_hall_phase_references.clear();
+        self.service_hall_phase_reference_ids.clear();
+        self.self_service_device_references.clear();
+        self.news_source_references.clear();
+        self.news_channel_references.clear();
+        self.news_article_references.clear();
+        self.news_subscription_references.clear();
+        self.clear_learn_references();
+        self.library_references.clear();
+        self.clear_library_descendants();
+        self.library_reservation_references.clear();
+        self.invoice_references.clear();
+        self.reserves_references.clear();
+        self.assessment_references.clear();
+        self.sports_slot_references.clear();
+        self.sports_reservation_references.clear();
+        self.classroom_building_references.clear();
+    }
+}
+
 /// One Flutter-owned handle over the public SDK's single Rust Client.
 ///
 /// All methods take `&self` so Flutter Rust Bridge acquires only a shared read
@@ -5698,7 +5746,9 @@ impl ClientHandle {
         if let Ok(guard) = self.inner.try_lock() {
             return guard;
         }
-        if tokio::runtime::Handle::try_current().is_ok() {
+        if tokio::runtime::Handle::try_current()
+            .is_ok_and(|h| h.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread)
+        {
             tokio::task::block_in_place(|| self.inner.blocking_lock())
         } else {
             self.inner.blocking_lock()
@@ -5815,11 +5865,13 @@ impl ClientHandle {
         let mut inner = self.inner.lock().await;
         let view = TaskView::try_from(view)?;
         let result = inner.service_hall().tasks(view, policy.into()).await?;
+        let mut refs = self.refs.write().expect("refs");
+        let refs = &mut *refs;
         Ok(service_hall_task_list_result(
             result,
             policy,
-            &mut self.refs.write().expect("refs").service_hall_phase_references,
-            &mut self.refs.write().expect("refs").service_hall_phase_reference_ids,
+            &mut refs.service_hall_phase_references,
+            &mut refs.service_hall_phase_reference_ids,
         ))
     }
 
@@ -5960,10 +6012,12 @@ impl ClientHandle {
     pub async fn news_catalog(&self) -> Result<NewsCatalogResultDto, SdkErrorDto> {
         let mut inner = self.inner.lock().await;
         let result = inner.news().catalog().await?;
+        let mut refs = self.refs.write().expect("refs");
+        let refs = &mut *refs;
         Ok(news_catalog_result(
             result,
-            &mut self.refs.write().expect("refs").news_source_references,
-            &mut self.refs.write().expect("refs").news_channel_references,
+            &mut refs.news_source_references,
+            &mut refs.news_channel_references,
         ))
     }
 
@@ -6456,12 +6510,11 @@ impl ClientHandle {
     pub async fn library_directory(&self) -> Result<LibraryDirectoryResultDto, SdkErrorDto> {
         let mut inner = self.inner.lock().await;
         let result = inner.library().directory().await?;
-        self.refs.write().expect("refs").library_references.clear();
-        self.clear_library_descendants();
-        Ok(library_directory_result(
-            result,
-            &mut self.refs.write().expect("refs").library_references,
-        ))
+        let mut refs = self.refs.write().expect("refs");
+        let refs = &mut *refs;
+        refs.library_references.clear();
+        refs.clear_library_descendants();
+        Ok(library_directory_result(result, &mut refs.library_references))
     }
 
     /// Reads floors for a location from this Client's latest library directory.
@@ -6474,11 +6527,13 @@ impl ClientHandle {
             return Err(context_mismatch("library"));
         };
         let result = inner.library().floors(&library).await?;
-        self.refs.write().expect("refs").library_floor_references.clear();
-        self.clear_library_section_descendants();
+        let mut refs = self.refs.write().expect("refs");
+        let refs = &mut *refs;
+        refs.library_floor_references.clear();
+        refs.clear_library_section_descendants();
         Ok(library_floors_result(
             result,
-            &mut self.refs.write().expect("refs").library_floor_references,
+            &mut refs.library_floor_references,
         ))
     }
 
@@ -6501,11 +6556,13 @@ impl ClientHandle {
             return Err(context_mismatch("library"));
         };
         let result = inner.library().sections(&floor, day).await?;
-        self.refs.write().expect("refs").library_section_references.clear();
-        self.clear_library_window_descendants();
+        let mut refs = self.refs.write().expect("refs");
+        let refs = &mut *refs;
+        refs.library_section_references.clear();
+        refs.clear_library_window_descendants();
         Ok(library_sections_result(
             result,
-            &mut self.refs.write().expect("refs").library_section_references,
+            &mut refs.library_section_references,
         ))
     }
 
@@ -6522,11 +6579,13 @@ impl ClientHandle {
             return Err(context_mismatch("library"));
         };
         let result = inner.library().time_windows(&section).await?;
-        self.refs.write().expect("refs").library_window_references.clear();
-        self.clear_library_availability_descendants();
+        let mut refs = self.refs.write().expect("refs");
+        let refs = &mut *refs;
+        refs.library_window_references.clear();
+        refs.clear_library_availability_descendants();
         Ok(library_time_windows_result(
             result,
-            &mut self.refs.write().expect("refs").library_window_references,
+            &mut refs.library_window_references,
         ))
     }
 
@@ -6543,12 +6602,13 @@ impl ClientHandle {
             return Err(context_mismatch("library"));
         };
         let result = inner.library().seats(&window).await?;
-        self.refs.write().expect("refs").library_availability_references.clear();
-        self.refs.write().expect("refs").library_seat_reference_ids.clear();
+        let mut refs = self.refs.write().expect("refs");
+        let refs = &mut *refs;
+        refs.clear_library_availability_descendants();
         Ok(library_availability_result(
             result,
-            &mut self.refs.write().expect("refs").library_availability_references,
-            &mut self.refs.write().expect("refs").library_seat_reference_ids,
+            &mut refs.library_availability_references,
+            &mut refs.library_seat_reference_ids,
         ))
     }
 
@@ -7206,28 +7266,12 @@ impl ClientHandle {
         Ok(portal_connection_result(result))
     }
 
-    fn clear_library_availability_descendants(&self) {
-        let mut refs = self.refs.write().expect("client handle refs lock");
-        refs.library_availability_references.clear();
-        refs.library_seat_reference_ids.clear();
-    }
-
-    fn clear_library_window_descendants(&self) {
-        let mut refs = self.refs.write().expect("client handle refs lock");
-        refs.library_window_references.clear();
-        self.clear_library_availability_descendants();
-    }
-
-    fn clear_library_section_descendants(&self) {
-        let mut refs = self.refs.write().expect("client handle refs lock");
-        refs.library_section_references.clear();
-        self.clear_library_window_descendants();
-    }
-
+    #[cfg(test)]
     fn clear_library_descendants(&self) {
-        let mut refs = self.refs.write().expect("client handle refs lock");
-        refs.library_floor_references.clear();
-        self.clear_library_section_descendants();
+        self.refs
+            .write()
+            .expect("client handle refs lock")
+            .clear_library_descendants();
     }
 
     /// Reads the account profile belonging only to the SelfService account.
@@ -7306,25 +7350,10 @@ impl ClientHandle {
     }
 
     fn invalidate_auth_bound_references(&self) {
-        let mut refs = self.refs.write().expect("client handle refs lock");
-        refs.service_hall_phase_references.clear();
-        refs.service_hall_phase_reference_ids.clear();
-        refs.self_service_device_references.clear();
-        refs.news_source_references.clear();
-        refs.news_channel_references.clear();
-        refs.news_article_references.clear();
-        refs.news_subscription_references.clear();
-        refs.learn_course_references.clear();
-        refs.learn_homework_references.clear();
-        refs.learn_course_file_references.clear();
-        refs.library_references.clear();
-        self.clear_library_descendants();
-        refs.invoice_references.clear();
-        refs.reserves_references.clear();
-        refs.assessment_references.clear();
-        refs.sports_slot_references.clear();
-        refs.sports_reservation_references.clear();
-        refs.classroom_building_references.clear();
+        self.refs
+            .write()
+            .expect("client handle refs lock")
+            .invalidate_auth_bound_references();
     }
 
     /// Starts one Identity login attempt. The password is consumed by Rust
@@ -11194,12 +11223,11 @@ impl ClientHandle {
             .library()
             .directory_with_policy(policy.into())
             .await?;
-        self.refs.write().expect("refs").library_references.clear();
-        self.clear_library_descendants();
-        Ok(library_directory_result(
-            result,
-            &mut self.refs.write().expect("refs").library_references,
-        ))
+        let mut refs = self.refs.write().expect("refs");
+        let refs = &mut *refs;
+        refs.library_references.clear();
+        refs.clear_library_descendants();
+        Ok(library_directory_result(result, &mut refs.library_references))
     }
 
     pub async fn hall_schedule_with_policy_json(
@@ -11413,9 +11441,7 @@ impl ClientHandle {
             .set_semester(semester)
             .await
             .map_err(|msg| runtime_string_error("registrar", &msg))?;
-        self.refs.write().expect("refs").learn_course_references.clear();
-        self.refs.write().expect("refs").learn_homework_references.clear();
-        self.refs.write().expect("refs").learn_course_file_references.clear();
+        self.refs.write().expect("refs").clear_learn_references();
         Ok(normalized)
     }
 
@@ -11443,9 +11469,7 @@ impl ClientHandle {
             .set_academic_stage(engine_stage)
             .await
             .map_err(|msg| runtime_string_error("registrar", &msg))?;
-        self.refs.write().expect("refs").learn_course_references.clear();
-        self.refs.write().expect("refs").learn_homework_references.clear();
-        self.refs.write().expect("refs").learn_course_file_references.clear();
+        self.refs.write().expect("refs").clear_learn_references();
         Ok(match updated {
             crate::protocol::AcademicStage::Undergraduate => {
                 AcademicStageDto::Undergraduate
@@ -11467,7 +11491,10 @@ impl ClientHandle {
             .send_service_second_factor_code(wire.to_owned())
             .await
             .map_err(|msg| runtime_string_error("identity", &msg))?;
-        Ok(self.auth_status())
+        Ok(map_auth_status(
+            inner.auth().status(),
+            inner.runtime().status().trusted_device_status,
+        ))
     }
 
     /// Completes a pending service-level second-factor challenge with the
@@ -11485,7 +11512,10 @@ impl ClientHandle {
             .complete_service_second_factor_with_method(engine_method, verification_code)
             .await
             .map_err(|msg| runtime_string_error("identity", &msg))?;
-        Ok(self.auth_status())
+        Ok(map_auth_status(
+            inner.auth().status(),
+            inner.runtime().status().trusted_device_status,
+        ))
     }
 
     /// Explicitly establishes or retries one named service session on this
@@ -11499,18 +11529,13 @@ impl ClientHandle {
         let normalized = service.trim();
         match normalized {
             "learn" => {
-                self.refs.write().expect("refs").learn_course_references.clear();
-                self.refs.write().expect("refs").learn_homework_references.clear();
-                self.refs.write().expect("refs").learn_course_file_references.clear();
+                self.refs.write().expect("refs").clear_learn_references();
             }
             "library" => {
-                self.refs.write().expect("refs").library_references.clear();
-                self.refs.write().expect("refs").library_floor_references.clear();
-                self.refs.write().expect("refs").library_section_references.clear();
-                self.refs.write().expect("refs").library_window_references.clear();
-                self.refs.write().expect("refs").library_availability_references.clear();
-                self.refs.write().expect("refs").library_seat_reference_ids.clear();
-                self.refs.write().expect("refs").library_reservation_references.clear();
+                let mut refs = self.refs.write().expect("refs");
+                refs.library_references.clear();
+                refs.clear_library_descendants();
+                refs.library_reservation_references.clear();
             }
             "classroom" => {
                 self.refs.write().expect("refs").classroom_building_references.clear();
@@ -12624,5 +12649,68 @@ mod runtime_string_error_tests {
                 "https://learn.tsinghua.edu.cn/f/wlxt/kczy/zy/student/tijiao?wlkcid=2026-2027-1142006068005190&xszyid={runtime_selector}"
             )
         );
+    }
+
+    #[tokio::test]
+    async fn client_handle_auth_invalidation_and_library_clear_never_deadlock() {
+        let base = std::env::temp_dir()
+            .join(format!("thukit-client-handle-deadlock-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&base).unwrap();
+        let cache_dir = base.join("cache");
+        let handle = ClientHandle::new(
+            Some(cache_dir.to_string_lossy().into_owned()),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        )
+        .expect("offline ClientHandle::new");
+
+        // Exercise every previously re-entrant lock path under a strict timeout.
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            handle.invalidate_auth_bound_references();
+            handle.clear_library_descendants();
+
+            let status = handle.auth_status();
+            assert_eq!(status.identity.state, AccountStateDto::SignedOut);
+
+            let _ = handle.logout_identity().expect("logout_identity");
+            let _ = handle.logout_all().expect("logout_all");
+            let _ = handle
+                .identity_revalidate_restored_session()
+                .await
+                .expect("revalidate signed-out session");
+
+            // Empty username hits invalidate_auth_bound_references() then fails input validation offline.
+            let login_err = handle
+                .login_identity(
+                    String::new(),
+                    String::new(),
+                    LoginStageDto::Auto,
+                    true,
+                    false,
+                )
+                .await
+                .expect_err("empty username must fail validation without hanging");
+            assert_eq!(login_err.service, "identity");
+
+            // Service 2FA helpers must never re-lock inner via self.auth_status().
+            let _ = handle
+                .send_service_second_factor_code(SecondFactorMethodDto::Wechat)
+                .await;
+            let _ = handle
+                .complete_service_second_factor(
+                    SecondFactorMethodDto::Wechat,
+                    "123456".to_owned(),
+                )
+                .await;
+        })
+        .await
+        .expect("ClientHandle auth/refs operations must complete without deadlocking");
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
