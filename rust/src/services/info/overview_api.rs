@@ -199,17 +199,14 @@ impl OverviewClient<'_> {
                 .map_err(|_| overview_failure(self.runtime))?,
         };
         if result.status == "error" {
-            return Err(Error::new(
-                Service::Overview,
-                if matches!(policy, ReadPolicy::CacheOnly) {
-                    ErrorCode::CacheMiss
-                } else {
-                    ErrorCode::ServiceUnavailable
-                },
-            ));
+            return Err(if matches!(policy, ReadPolicy::CacheOnly) {
+                Error::new(Service::Overview, ErrorCode::CacheMiss)
+            } else {
+                overview_failure(self.runtime)
+            });
         }
         if matches!(policy, ReadPolicy::Refresh) && result.source != "live" {
-            return Err(Error::new(Service::Overview, ErrorCode::ServiceUnavailable));
+            return Err(overview_failure(self.runtime));
         }
         map_overview(result, date, self.cache_source, policy)
     }

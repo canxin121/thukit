@@ -7970,6 +7970,15 @@ impl CampusRuntime {
                     .await;
                 registrar = self.service_session_is_proven(ServiceId::Registrar);
             }
+            if !learn && self.service_session_is_proven(ServiceId::Registrar) {
+                // Mirror the Registrar recovery above: if Learn became unproven
+                // independently while Registrar remained proven, establish Learn
+                // once without discarding the already-proven Registrar section.
+                let _ = self
+                    .establish_service_session(String::from("learn"))
+                    .await;
+                learn = self.service_session_is_proven(ServiceId::Learn);
+            }
 
             if !learn && !registrar {
                 if let Some(stale) = stale_cache.as_ref().cloned() {
@@ -17668,6 +17677,108 @@ impl CampusRuntime {
                     Ok(()) => return Ok(()),
                     Err(current) => current,
                 },
+                Err(ref current) if current == "portal_navigation_target_rejected" => {
+                    tracing::warn!(
+                        target: "thukit::auth",
+                        event = "portal_navigation_failure",
+                        service = "webvpn",
+                        reason = "portal_navigation_target_rejected"
+                    );
+                    // Earlier allowlisted hops in `recover_boundary` can already set
+                    // valid WebVPN/INFO cookies before WebVPN or INFO redirects to an
+                    // unallowlisted sibling landing page (e.g. `webvpn_other_mapping`
+                    // such as `info2021`). Verify strictly via cookie-only account-bound
+                    // proof without ever following the rejected redirect.
+                    match self
+                        .probe_existing_portal_with_adapter_and_config(
+                            user,
+                            false,
+                            adapter,
+                            portal_config,
+                        )
+                        .await
+                    {
+                        Ok(()) => return Ok(()),
+                        Err(probe_err)
+                            if boundary == Some(crate::portal_resume::RecoveryBoundary::WebVpn)
+                                && probe_err == "portal_resume_csrf_missing" =>
+                        {
+                            // `/wengine-vpn/cookie` returns empty both when WebVPN is
+                            // still unauthenticated and when WebVPN was renewed but
+                            // INFO's resource has not seeded CSRF yet. Probe the
+                            // mapped INFO resource once (`initialize_resource = true`)
+                            // to distinguish the two strictly without assuming renewal.
+                            match self
+                                .probe_existing_portal_with_adapter_and_config(
+                                    user,
+                                    true,
+                                    adapter,
+                                    portal_config,
+                                )
+                                .await
+                            {
+                                Ok(()) => return Ok(()),
+                                Err(init_err)
+                                    if crate::portal_resume::recovery_boundary(&init_err)
+                                        == Some(crate::portal_resume::RecoveryBoundary::Info) =>
+                                {
+                                    // Crossing past `/login` to an INFO-only boundary
+                                    // proves the WebVPN wrapper cookie was renewed and
+                                    // only INFO needs one bounded cookie-only handoff.
+                                    let info_recovery = crate::portal_resume::recover_boundary(
+                                        self.identity.identity(),
+                                        &self.fingerprint,
+                                        portal_config,
+                                        INFO_TARGET_PREFIX,
+                                        crate::portal_resume::RecoveryBoundary::Info,
+                                    )
+                                    .await
+                                    .map_err(str::to_owned);
+                                    match info_recovery {
+                                        Ok(()) => match self
+                                            .probe_existing_portal_with_adapter_and_config(
+                                                user,
+                                                false,
+                                                adapter,
+                                                portal_config,
+                                            )
+                                            .await
+                                        {
+                                            Ok(()) => return Ok(()),
+                                            Err(after_info) => after_info,
+                                        },
+                                        Err(ref info_err)
+                                            if info_err == "portal_navigation_target_rejected" =>
+                                        {
+                                            tracing::warn!(
+                                                target: "thukit::auth",
+                                                event = "portal_navigation_failure",
+                                                service = "webvpn",
+                                                reason = "portal_navigation_target_rejected"
+                                            );
+                                            if self
+                                                .probe_existing_portal_with_adapter_and_config(
+                                                    user,
+                                                    false,
+                                                    adapter,
+                                                    portal_config,
+                                                )
+                                                .await
+                                                .is_ok()
+                                            {
+                                                return Ok(());
+                                            }
+                                            "portal_navigation_target_rejected".to_owned()
+                                        }
+                                        Err(info_err) => info_err,
+                                    }
+                                }
+                                Err(_) => "portal_navigation_target_rejected".to_owned(),
+                            }
+                        }
+                        Err(_) => "portal_navigation_target_rejected".to_owned(),
+                    }
+                }
                 Err(current) => current,
             };
             if current_reason == "portal_resume_second_factor_required" {
@@ -18000,7 +18111,7 @@ impl CampusRuntime {
             .await;
         let result = match initial {
             Err(InfoSessionError::PortalResourceContinuation(handoff)) => {
-                crate::portal_resume::navigate_handoff(
+                let rejected_after_hops = match crate::portal_resume::navigate_handoff(
                     self.identity.identity(),
                     &self.fingerprint,
                     portal_config,
@@ -18008,9 +18119,25 @@ impl CampusRuntime {
                     &handoff,
                 )
                 .await
-                .map_err(str::to_owned)?;
+                {
+                    Ok(()) => false,
+                    Err("portal_navigation_target_rejected") => {
+                        tracing::warn!(
+                            target: "thukit::auth",
+                            event = "portal_navigation_failure",
+                            service = "webvpn",
+                            reason = "portal_navigation_target_rejected"
+                        );
+                        true
+                    }
+                    Err(reason) => return Err(reason.to_owned()),
+                };
                 // The exact server continuation has now been consumed. Never
                 // replay it or return to the resource initializer in this batch.
+                // If earlier allowlisted hops already set valid WebVPN/INFO
+                // cookies before INFO redirected to an unallowlisted landing
+                // page, verify strictly via cookie-only account-bound proof
+                // without following the rejected redirect.
                 match adapter
                     .probe_portal_account_with_handoff_profile(
                         user,
@@ -18019,6 +18146,10 @@ impl CampusRuntime {
                     )
                     .await
                 {
+                    Ok(proved) => Ok(proved),
+                    Err(_) if rejected_after_hops => {
+                        return Err("portal_navigation_target_rejected".to_owned());
+                    }
                     Err(InfoSessionError::MissingCookieCsrf) => {
                         return Err("portal_after_handoff_csrf_missing".to_owned());
                     }
@@ -35153,6 +35284,554 @@ Connection: close
         );
 
         vpn_server.abort();
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[tokio::test]
+    async fn portal_recovery_accepts_cookie_proof_after_rejected_landing_redirect() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let base = std::env::temp_dir()
+            .join(format!("thukit-portal-rejected-ok-{}", Uuid::new_v4()));
+        let mut runtime = make_test_runtime(
+            &base,
+            "2023010201",
+            "2026-2027-1",
+            AcademicStage::Undergraduate,
+        );
+        prove_test_identity(&mut runtime, "2023010201");
+        runtime.primary_password = None;
+        runtime.portal_bootstrapped = false;
+        runtime.portal_csrf = None;
+
+        let vpn_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let oauth_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let id_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let vpn_addr = vpn_listener.local_addr().unwrap();
+        let oauth_addr = oauth_listener.local_addr().unwrap();
+        let id_addr = id_listener.local_addr().unwrap();
+
+        let vpn_valid = Arc::new(AtomicBool::new(false));
+        let info_valid = Arc::new(AtomicBool::new(false));
+        let other_mapping_hits = Arc::new(AtomicUsize::new(0));
+
+        let vpn_valid_s = vpn_valid.clone();
+        let info_valid_s = info_valid.clone();
+        let other_hits_s = other_mapping_hits.clone();
+        let vpn_server = tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = vpn_listener.accept().await else {
+                    break;
+                };
+                let mut buf = [0u8; 8192];
+                let n = socket.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let path = req
+                    .lines()
+                    .next()
+                    .and_then(|l| l.split_whitespace().nth(1))
+                    .unwrap_or_default();
+                let resp = if path.starts_with("/https/other_info2021_mapping") {
+                    other_hits_s.fetch_add(1, Ordering::SeqCst);
+                    "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nwrong"
+                        .to_owned()
+                } else if path == "/login" || path.starts_with("/login?oauth_login") {
+                    format!(
+                        "HTTP/1.1 302 Found\r\nLocation: http://{id_addr}/do/off/ui/auth/login/form/abcdef0123456789abcdef0123456789/0\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    )
+                } else if path.starts_with("/login?ticket=vpn-ok") {
+                    vpn_valid_s.store(true, Ordering::SeqCst);
+                    "HTTP/1.1 302 Found\r\nLocation: /\r\nSet-Cookie: wengine_vpn_ticket=fresh-vpn; Path=/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        .to_owned()
+                } else if path == "/" {
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 19\r\nConnection: close\r\n\r\n<html>webvpn</html>"
+                        .to_owned()
+                } else if path.contains("roam?ticket=info-ok") {
+                    info_valid_s.store(true, Ordering::SeqCst);
+                    // Sets INFO session cookie then redirects to unallowlisted info2021 sibling mapping.
+                    "HTTP/1.1 302 Found\r\nLocation: /https/other_info2021_mapping/home\r\nSet-Cookie: INFO_SID=fresh-info; Path=/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        .to_owned()
+                } else if path.starts_with("/wengine-vpn/cookie") {
+                    if vpn_valid_s.load(Ordering::SeqCst) && info_valid_s.load(Ordering::SeqCst) {
+                        let body = "XSRF-TOKEN=recovered-csrf-token";
+                        format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                            body.len(),
+                            body
+                        )
+                    } else {
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                            .to_owned()
+                    }
+                } else if path.contains("/b/info/gxfw_fg/common/grjbxx") {
+                    let body = r#"{"result":"success","object":{"ryh":"2023010201","xm":"Test"}}"#;
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    )
+                } else if path.starts_with(INFO_TARGET_PREFIX) {
+                    if !vpn_valid_s.load(Ordering::SeqCst) {
+                        "HTTP/1.1 302 Found\r\nLocation: /login\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                            .to_owned()
+                    } else {
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 17\r\nConnection: close\r\n\r\n<html>info</html>"
+                            .to_owned()
+                    }
+                } else {
+                    "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        .to_owned()
+                };
+                let _ = socket.write_all(resp.as_bytes()).await;
+                let _ = socket.shutdown().await;
+            }
+        });
+
+        let oauth_server = tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = oauth_listener.accept().await else {
+                    break;
+                };
+                let mut buf = [0u8; 8192];
+                let n = socket.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let path = req
+                    .lines()
+                    .next()
+                    .and_then(|l| l.split_whitespace().nth(1))
+                    .unwrap_or_default();
+                let resp = if path.starts_with("/lb-auth/lbredirect") {
+                    format!(
+                        "HTTP/1.1 302 Found\r\nLocation: http://{vpn_addr}{INFO_TARGET_PREFIX}roam?ticket=info-ok\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    )
+                } else {
+                    "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        .to_owned()
+                };
+                let _ = socket.write_all(resp.as_bytes()).await;
+                let _ = socket.shutdown().await;
+            }
+        });
+
+        let id_server = tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = id_listener.accept().await else {
+                    break;
+                };
+                let mut buf = [0u8; 8192];
+                let n = socket.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let path = req
+                    .lines()
+                    .next()
+                    .and_then(|l| l.split_whitespace().nth(1))
+                    .unwrap_or_default();
+                let resp = if path.contains(PORTAL_ID_APP_ID) {
+                    let body = r#"<html><body>登录成功 <a href="https://info.tsinghua.edu.cn/f/info/portal_fg/roam?ticket=info-ok">go</a></body></html>"#;
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    )
+                } else {
+                    let body = format!(
+                        r#"<html><body>登录成功 <a href="http://{vpn_addr}/login?ticket=vpn-ok">go</a></body></html>"#
+                    );
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    )
+                };
+                let _ = socket.write_all(resp.as_bytes()).await;
+                let _ = socket.shutdown().await;
+            }
+        });
+
+        let portal_config = WebVpnIdentityConfig::new(
+            format!("http://{vpn_addr}/"),
+            format!("http://{oauth_addr}/"),
+            format!("http://{id_addr}/"),
+        )
+        .unwrap();
+        let info_config = InfoWebVpnConfig::new(format!("http://{vpn_addr}/"), INFO_TARGET_PREFIX)
+            .unwrap()
+            .with_identity_origin(format!("http://{id_addr}/"))
+            .unwrap();
+        let adapter =
+            InfoSessionAdapter::new(info_config, runtime.identity.transport().clone()).unwrap();
+        let user = UserIdentity {
+            username: "2023010201".to_owned(),
+            display_name: None,
+        };
+
+        runtime
+            .ensure_portal_bootstrap_inner_with_adapter_and_config(&user, &adapter, &portal_config)
+            .await
+            .expect("portal recovery should succeed via cookie proof after rejected landing redirect");
+
+        assert!(runtime.portal_bootstrapped);
+        assert_eq!(
+            runtime.portal_csrf.as_ref().map(|c| c.as_str()),
+            Some("recovered-csrf-token")
+        );
+        assert_eq!(
+            other_mapping_hits.load(Ordering::SeqCst),
+            0,
+            "rejected sibling WebVPN mapping must never be fetched"
+        );
+
+        vpn_server.abort();
+        oauth_server.abort();
+        id_server.abort();
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[tokio::test]
+    async fn portal_recovery_bridges_webvpn_to_info_and_fails_closed_when_cookies_unrenewed() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let base = std::env::temp_dir()
+            .join(format!("thukit-portal-rejected-bridge-{}", Uuid::new_v4()));
+        let mut runtime = make_test_runtime(
+            &base,
+            "2023010202",
+            "2026-2027-1",
+            AcademicStage::Undergraduate,
+        );
+        prove_test_identity(&mut runtime, "2023010202");
+        runtime.primary_password = None;
+
+        let vpn_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let oauth_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let id_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let vpn_addr = vpn_listener.local_addr().unwrap();
+        let oauth_addr = oauth_listener.local_addr().unwrap();
+        let id_addr = id_listener.local_addr().unwrap();
+
+        let renew_vpn_cookie = Arc::new(AtomicBool::new(false));
+        let vpn_valid = Arc::new(AtomicBool::new(false));
+        let info_valid = Arc::new(AtomicBool::new(false));
+        let other_mapping_hits = Arc::new(AtomicUsize::new(0));
+
+        let renew_vpn_s = renew_vpn_cookie.clone();
+        let vpn_valid_s = vpn_valid.clone();
+        let info_valid_s = info_valid.clone();
+        let other_hits_s = other_mapping_hits.clone();
+        let vpn_server = tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = vpn_listener.accept().await else {
+                    break;
+                };
+                let mut buf = [0u8; 8192];
+                let n = socket.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let path = req
+                    .lines()
+                    .next()
+                    .and_then(|l| l.split_whitespace().nth(1))
+                    .unwrap_or_default();
+                let resp = if path.starts_with("/https/other_landing") {
+                    other_hits_s.fetch_add(1, Ordering::SeqCst);
+                    "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nwrong"
+                        .to_owned()
+                } else if path == "/login" || path.starts_with("/login?oauth_login") {
+                    if renew_vpn_s.load(Ordering::SeqCst) {
+                        vpn_valid_s.store(true, Ordering::SeqCst);
+                    }
+                    // Redirects straight to an unallowlisted sibling landing mapping.
+                    "HTTP/1.1 302 Found\r\nLocation: /https/other_landing/home\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        .to_owned()
+                } else if path.contains("roam?ticket=info-ok") {
+                    info_valid_s.store(true, Ordering::SeqCst);
+                    "HTTP/1.1 302 Found\r\nLocation: /https/other_landing/info2021\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        .to_owned()
+                } else if path.starts_with("/wengine-vpn/cookie") {
+                    if vpn_valid_s.load(Ordering::SeqCst) && info_valid_s.load(Ordering::SeqCst) {
+                        let body = "XSRF-TOKEN=bridged-csrf-token";
+                        format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                            body.len(),
+                            body
+                        )
+                    } else {
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                            .to_owned()
+                    }
+                } else if path.contains("/b/info/gxfw_fg/common/grjbxx") {
+                    let body = r#"{"result":"success","object":{"ryh":"2023010202","xm":"Test"}}"#;
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    )
+                } else if path.starts_with(INFO_TARGET_PREFIX) {
+                    if !vpn_valid_s.load(Ordering::SeqCst) {
+                        "HTTP/1.1 302 Found\r\nLocation: /login\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                            .to_owned()
+                    } else {
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 17\r\nConnection: close\r\n\r\n<html>info</html>"
+                            .to_owned()
+                    }
+                } else {
+                    "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        .to_owned()
+                };
+                let _ = socket.write_all(resp.as_bytes()).await;
+                let _ = socket.shutdown().await;
+            }
+        });
+
+        let oauth_server = tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = oauth_listener.accept().await else {
+                    break;
+                };
+                let mut buf = [0u8; 8192];
+                let n = socket.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let path = req
+                    .lines()
+                    .next()
+                    .and_then(|l| l.split_whitespace().nth(1))
+                    .unwrap_or_default();
+                let resp = if path.starts_with("/lb-auth/lbredirect") {
+                    format!(
+                        "HTTP/1.1 302 Found\r\nLocation: http://{vpn_addr}{INFO_TARGET_PREFIX}roam?ticket=info-ok\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    )
+                } else {
+                    "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        .to_owned()
+                };
+                let _ = socket.write_all(resp.as_bytes()).await;
+                let _ = socket.shutdown().await;
+            }
+        });
+
+        let id_server = tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = id_listener.accept().await else {
+                    break;
+                };
+                let mut buf = [0u8; 8192];
+                let n = socket.read(&mut buf).await.unwrap_or(0);
+                let _ = &buf[..n];
+                let body = r#"<html><body>登录成功 <a href="https://info.tsinghua.edu.cn/f/info/portal_fg/roam?ticket=info-ok">go</a></body></html>"#;
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = socket.write_all(resp.as_bytes()).await;
+                let _ = socket.shutdown().await;
+            }
+        });
+
+        let portal_config = WebVpnIdentityConfig::new(
+            format!("http://{vpn_addr}/"),
+            format!("http://{oauth_addr}/"),
+            format!("http://{id_addr}/"),
+        )
+        .unwrap();
+        let info_config = InfoWebVpnConfig::new(format!("http://{vpn_addr}/"), INFO_TARGET_PREFIX)
+            .unwrap()
+            .with_identity_origin(format!("http://{id_addr}/"))
+            .unwrap();
+        let adapter =
+            InfoSessionAdapter::new(info_config, runtime.identity.transport().clone()).unwrap();
+        let user = UserIdentity {
+            username: "2023010202".to_owned(),
+            display_name: None,
+        };
+
+        // Case A: rejected redirect did NOT renew WebVPN cookie -> must fail closed and
+        // never escalate to password authentication.
+        let err = runtime
+            .ensure_portal_bootstrap_inner_with_adapter_and_config(&user, &adapter, &portal_config)
+            .await
+            .expect_err("unrenewed rejected redirect must fail closed");
+        assert_eq!(err, "portal_navigation_target_rejected");
+        assert!(!runtime.portal_bootstrapped);
+        assert!(!runtime.portal_password_required);
+        assert_eq!(other_mapping_hits.load(Ordering::SeqCst), 0);
+
+        // Case B: rejected redirect DID renew WebVPN cookie, probe crosses to Info
+        // boundary (`portal_resume_csrf_missing`) -> bridges once to RecoveryBoundary::Info
+        // and succeeds via strict cookie proof even when INFO also redirects to info2021.
+        renew_vpn_cookie.store(true, Ordering::SeqCst);
+        runtime
+            .ensure_portal_bootstrap_inner_with_adapter_and_config(&user, &adapter, &portal_config)
+            .await
+            .expect("renewed WebVPN cookie should bridge to Info recovery and prove portal");
+        assert!(runtime.portal_bootstrapped);
+        assert_eq!(
+            runtime.portal_csrf.as_ref().map(|c| c.as_str()),
+            Some("bridged-csrf-token")
+        );
+        assert_eq!(other_mapping_hits.load(Ordering::SeqCst), 0);
+
+        vpn_server.abort();
+        oauth_server.abort();
+        id_server.abort();
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[tokio::test]
+    async fn portal_handoff_probe_accepts_cookie_proof_after_rejected_landing_redirect() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let base = std::env::temp_dir()
+            .join(format!("thukit-portal-handoff-rejected-{}", Uuid::new_v4()));
+        let mut runtime = make_test_runtime(
+            &base,
+            "2023010203",
+            "2026-2027-1",
+            AcademicStage::Undergraduate,
+        );
+        prove_test_identity(&mut runtime, "2023010203");
+        runtime.primary_password = None;
+
+        let vpn_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let oauth_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let id_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let vpn_addr = vpn_listener.local_addr().unwrap();
+        let oauth_addr = oauth_listener.local_addr().unwrap();
+        let id_addr = id_listener.local_addr().unwrap();
+
+        let info_valid = Arc::new(AtomicBool::new(false));
+        let other_mapping_hits = Arc::new(AtomicUsize::new(0));
+
+        let info_valid_s = info_valid.clone();
+        let other_hits_s = other_mapping_hits.clone();
+        let vpn_server = tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = vpn_listener.accept().await else {
+                    break;
+                };
+                let mut buf = [0u8; 8192];
+                let n = socket.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let path = req
+                    .lines()
+                    .next()
+                    .and_then(|l| l.split_whitespace().nth(1))
+                    .unwrap_or_default();
+                let resp = if path.starts_with("/https/other_info2021_mapping") {
+                    other_hits_s.fetch_add(1, Ordering::SeqCst);
+                    "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nwrong"
+                        .to_owned()
+                } else if path.contains("roam?ticket=handoff-ok") {
+                    info_valid_s.store(true, Ordering::SeqCst);
+                    "HTTP/1.1 302 Found\r\nLocation: /https/other_info2021_mapping/home\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        .to_owned()
+                } else if path.starts_with("/wengine-vpn/cookie") {
+                    if info_valid_s.load(Ordering::SeqCst) {
+                        let body = "XSRF-TOKEN=handoff-csrf-token";
+                        format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                            body.len(),
+                            body
+                        )
+                    } else {
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                            .to_owned()
+                    }
+                } else if path.contains("/b/info/gxfw_fg/common/grjbxx") {
+                    let body = r#"{"result":"success","object":{"ryh":"2023010203","xm":"Test"}}"#;
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    )
+                } else if path.starts_with(INFO_TARGET_PREFIX) {
+                    // Initial resource probe returns server-selected Identity handoff continuation.
+                    format!(
+                        "HTTP/1.1 302 Found\r\nLocation: http://{id_addr}/do/off/ui/auth/login/form/{PORTAL_ID_APP_ID}/0\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    )
+                } else {
+                    "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        .to_owned()
+                };
+                let _ = socket.write_all(resp.as_bytes()).await;
+                let _ = socket.shutdown().await;
+            }
+        });
+
+        let oauth_server = tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = oauth_listener.accept().await else {
+                    break;
+                };
+                let mut buf = [0u8; 8192];
+                let n = socket.read(&mut buf).await.unwrap_or(0);
+                let _ = &buf[..n];
+                let resp = format!(
+                    "HTTP/1.1 302 Found\r\nLocation: http://{vpn_addr}{INFO_TARGET_PREFIX}roam?ticket=handoff-ok\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                );
+                let _ = socket.write_all(resp.as_bytes()).await;
+                let _ = socket.shutdown().await;
+            }
+        });
+
+        let id_server = tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = id_listener.accept().await else {
+                    break;
+                };
+                let mut buf = [0u8; 8192];
+                let n = socket.read(&mut buf).await.unwrap_or(0);
+                let _ = &buf[..n];
+                let body = r#"<html><body>登录成功 <a href="https://info.tsinghua.edu.cn/f/info/portal_fg/roam?ticket=handoff-ok">go</a></body></html>"#;
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = socket.write_all(resp.as_bytes()).await;
+                let _ = socket.shutdown().await;
+            }
+        });
+
+        let portal_config = WebVpnIdentityConfig::new(
+            format!("http://{vpn_addr}/"),
+            format!("http://{oauth_addr}/"),
+            format!("http://{id_addr}/"),
+        )
+        .unwrap();
+        let info_config = InfoWebVpnConfig::new(format!("http://{vpn_addr}/"), INFO_TARGET_PREFIX)
+            .unwrap()
+            .with_identity_origin(format!("http://{id_addr}/"))
+            .unwrap();
+        let adapter =
+            InfoSessionAdapter::new(info_config, runtime.identity.transport().clone()).unwrap();
+        let user = UserIdentity {
+            username: "2023010203".to_owned(),
+            display_name: None,
+        };
+
+        runtime
+            .probe_existing_portal_with_adapter_and_config(&user, true, &adapter, &portal_config)
+            .await
+            .expect("navigate_handoff should succeed via cookie proof after rejected landing redirect");
+        assert!(runtime.portal_bootstrapped);
+        assert_eq!(
+            runtime.portal_csrf.as_ref().map(|c| c.as_str()),
+            Some("handoff-csrf-token")
+        );
+        assert_eq!(other_mapping_hits.load(Ordering::SeqCst), 0);
+
+        vpn_server.abort();
+        oauth_server.abort();
+        id_server.abort();
         let _ = fs::remove_dir_all(&base);
     }
 
