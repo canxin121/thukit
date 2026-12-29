@@ -7002,11 +7002,13 @@ impl ClientHandle {
         end_date: String,
         transaction_type: CampusCardTransactionTypeDto,
     ) -> Result<CampusCardTransactionsResultDto, SdkErrorDto> {
-        let mut inner = self.inner.lock().await;
-        let transaction_type = transaction_type.try_into()?;
-        let range = CampusCardTransactionRange::new(&start_date, &end_date, transaction_type)?;
-        let result = inner.campus_card().transactions(range).await?;
-        Ok(campus_card_transactions_result(result))
+        self.campus_card_transactions_with_policy(
+            start_date,
+            end_date,
+            transaction_type,
+            ReadPolicyDto::PreferFreshCache,
+        )
+        .await
     }
 
     /// Submits the target-specific campus-card password requested by the
@@ -7041,9 +7043,8 @@ impl ClientHandle {
     pub async fn electricity_payment_history(
         &self,
     ) -> Result<ElectricityPaymentHistoryResultDto, SdkErrorDto> {
-        let mut inner = self.inner.lock().await;
-        let result = inner.electricity().payment_history().await?;
-        Ok(electricity_payment_history_result(result))
+        self.electricity_payment_history_with_policy(ReadPolicyDto::PreferFreshCache)
+            .await
     }
 
     /// Reads the validated physical-education test report.  The service's own
@@ -11715,6 +11716,124 @@ impl ClientHandle {
         Ok(electricity_remainder_result(result))
     }
 
+    pub async fn electricity_payment_history_with_policy(
+        &self,
+        policy: ReadPolicyDto,
+    ) -> Result<ElectricityPaymentHistoryResultDto, SdkErrorDto> {
+        if matches!(policy, ReadPolicyDto::CacheOnly | ReadPolicyDto::PreferFreshCache) {
+            let require_fresh = matches!(policy, ReadPolicyDto::PreferFreshCache);
+            match self.local_read_hub.read_electricity_payment_history(require_fresh) {
+                Ok(Some((dto, cache_source))) => {
+                    let metadata = crate::client::cached_read_metadata(
+                        crate::error::Service::Electricity,
+                        &dto.generated_at,
+                        &dto.source,
+                        &dto.status,
+                        dto.error.is_some(),
+                        cache_source,
+                    )?;
+                    let value = ElectricityPaymentHistory::from_runtime(
+                        crate::api::runtime::ElectricityPaymentHistoryDto {
+                            records: dto.records,
+                            empty: dto.empty,
+                        },
+                    )?;
+                    return Ok(electricity_payment_history_result(ReadResult::new(
+                        value, metadata,
+                    )));
+                }
+                Ok(None) if matches!(policy, ReadPolicyDto::CacheOnly) => {
+                    return Err(crate::error::Error::new(
+                        crate::error::Service::Electricity,
+                        crate::error::ErrorCode::CacheMiss,
+                    )
+                    .into());
+                }
+                Err(failure) if matches!(policy, ReadPolicyDto::CacheOnly) => {
+                    return Err(failure
+                        .into_sdk_error(crate::error::Service::Electricity)
+                        .into());
+                }
+                Err(crate::api::runtime::local_read::LocalReadFailure::SessionRevoked) => {
+                    return Err(crate::error::Error::new(
+                        crate::error::Service::Auth(crate::auth::AuthDomain::Identity),
+                        crate::error::ErrorCode::SessionExpired,
+                    )
+                    .into());
+                }
+                Ok(None) | Err(_) => {}
+            }
+        }
+        let mut inner = self.inner.lock().await;
+        let result = inner
+            .electricity()
+            .payment_history_with_policy(policy.into())
+            .await?;
+        Ok(electricity_payment_history_result(result))
+    }
+
+    pub async fn campus_card_transactions_with_policy(
+        &self,
+        start_date: String,
+        end_date: String,
+        transaction_type: CampusCardTransactionTypeDto,
+        policy: ReadPolicyDto,
+    ) -> Result<CampusCardTransactionsResultDto, SdkErrorDto> {
+        let parsed_type = transaction_type.try_into()?;
+        let range = CampusCardTransactionRange::new(&start_date, &end_date, parsed_type)?;
+        if matches!(policy, ReadPolicyDto::CacheOnly | ReadPolicyDto::PreferFreshCache) {
+            let require_fresh = matches!(policy, ReadPolicyDto::PreferFreshCache);
+            match self.local_read_hub.read_campus_card_transactions(
+                range.start_date(),
+                range.end_date(),
+                range.transaction_type().wire_value(),
+                require_fresh,
+            ) {
+                Ok(Some((dto, cache_source))) => {
+                    let metadata = crate::client::cached_read_metadata(
+                        crate::error::Service::CampusCard,
+                        &dto.generated_at,
+                        &dto.source,
+                        &dto.status,
+                        dto.error.is_some(),
+                        cache_source,
+                    )?;
+                    let transactions = CampusCardTransactions::from_runtime(dto, range)?;
+                    return Ok(campus_card_transactions_result(ReadResult::new(
+                        transactions,
+                        metadata,
+                    )));
+                }
+                Ok(None) if matches!(policy, ReadPolicyDto::CacheOnly) => {
+                    return Err(crate::error::Error::new(
+                        crate::error::Service::CampusCard,
+                        crate::error::ErrorCode::CacheMiss,
+                    )
+                    .into());
+                }
+                Err(failure) if matches!(policy, ReadPolicyDto::CacheOnly) => {
+                    return Err(failure
+                        .into_sdk_error(crate::error::Service::CampusCard)
+                        .into());
+                }
+                Err(crate::api::runtime::local_read::LocalReadFailure::SessionRevoked) => {
+                    return Err(crate::error::Error::new(
+                        crate::error::Service::Auth(crate::auth::AuthDomain::Identity),
+                        crate::error::ErrorCode::SessionExpired,
+                    )
+                    .into());
+                }
+                Ok(None) | Err(_) => {}
+            }
+        }
+        let mut inner = self.inner.lock().await;
+        let result = inner
+            .campus_card()
+            .transactions_with_policy(range, policy.into())
+            .await?;
+        Ok(campus_card_transactions_result(result))
+    }
+
     pub async fn classroom_buildings_with_policy(
         &self,
         policy: ReadPolicyDto,
@@ -13691,6 +13810,130 @@ mod runtime_string_error_tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
+    #[tokio::test]
+    async fn client_handle_refresh_policy_bypasses_local_read_hub() {
+        let base = std::env::temp_dir().join(format!(
+            "thukit-refresh-policy-bypass-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&base).unwrap();
+        let cache_dir = base.join("cache");
+        let handle = ClientHandle::new(
+            Some(cache_dir.to_string_lossy().into_owned()),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        )
+        .expect("offline ClientHandle::new");
+
+        let test_user = "2026010099".to_owned();
+        let now = chrono::Utc::now();
+        handle.local_read_hub.sync_context(|ctx| {
+            ctx.username = Some(test_user.clone());
+            ctx.stage = crate::protocol::AcademicStage::Graduate;
+            ctx.stage_context_available = true;
+            ctx.semester = "2026-2027-1".to_owned();
+            ctx.semester_config = "2026-2027-1".to_owned();
+        });
+        handle.local_read_hub.record_thos_services(
+            &test_user,
+            crate::api::thos::ThosServicesDto {
+                items: Vec::new(),
+                reported_total: 0,
+                complete: true,
+                generated_at: now.to_rfc3339(),
+                source: "live".to_owned(),
+                status: "ready".to_owned(),
+                error: None,
+            },
+        );
+
+        // Hold ClientHandle.inner exclusively: Refresh MUST block waiting for the live
+        // runtime lock rather than returning a 0ms cache hit from LocalReadHub.
+        let _in_flight = handle.inner.lock().await;
+        let wait = std::time::Duration::from_millis(40);
+        assert!(
+            tokio::time::timeout(wait, handle.service_hall_services(ServiceHallReadPolicyDto::Refresh))
+                .await
+                .is_err(),
+            "THOS Refresh must bypass LocalReadHub"
+        );
+        assert!(
+            tokio::time::timeout(wait, handle.electricity_remainder_with_policy(ReadPolicyDto::Refresh))
+                .await
+                .is_err(),
+            "Electricity remainder Refresh must bypass LocalReadHub"
+        );
+        assert!(
+            tokio::time::timeout(wait, handle.electricity_payment_history_with_policy(ReadPolicyDto::Refresh))
+                .await
+                .is_err(),
+            "Electricity history Refresh must bypass LocalReadHub"
+        );
+        assert!(
+            tokio::time::timeout(wait, handle.campus_card_account_with_policy(ReadPolicyDto::Refresh))
+                .await
+                .is_err(),
+            "Campus card account Refresh must bypass LocalReadHub"
+        );
+        assert!(
+            tokio::time::timeout(
+                wait,
+                handle.campus_card_transactions_with_policy(
+                    "2026-12-01".to_owned(),
+                    "2026-12-29".to_owned(),
+                    CampusCardTransactionTypeDto::Any,
+                    ReadPolicyDto::Refresh,
+                ),
+            )
+            .await
+            .is_err(),
+            "Campus card transactions Refresh must bypass LocalReadHub"
+        );
+        assert!(
+            tokio::time::timeout(wait, handle.learn_courses_with_policy(ReadPolicyDto::Refresh))
+                .await
+                .is_err(),
+            "Learn courses Refresh must bypass LocalReadHub"
+        );
+        assert!(
+            tokio::time::timeout(wait, handle.classroom_buildings_with_policy(ReadPolicyDto::Refresh))
+                .await
+                .is_err(),
+            "Classroom buildings Refresh must bypass LocalReadHub"
+        );
+        assert!(
+            tokio::time::timeout(wait, handle.library_directory_with_policy(ReadPolicyDto::Refresh))
+                .await
+                .is_err(),
+            "Library directory Refresh must bypass LocalReadHub"
+        );
+        assert!(
+            tokio::time::timeout(wait, handle.registrar_grades_with_policy(ReadPolicyDto::Refresh))
+                .await
+                .is_err(),
+            "Registrar grades Refresh must bypass LocalReadHub"
+        );
+        assert!(
+            tokio::time::timeout(wait, handle.registrar_exams_with_policy(ReadPolicyDto::Refresh))
+                .await
+                .is_err(),
+            "Registrar exams Refresh must bypass LocalReadHub"
+        );
+        assert!(
+            tokio::time::timeout(wait, handle.registrar_semester_schedule_with_policy(ReadPolicyDto::Refresh))
+                .await
+                .is_err(),
+            "Registrar schedule Refresh must bypass LocalReadHub"
+        );
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
     #[test]
     fn client_handle_source_guardrail_policy_methods_bypass_inner_lock_first() {
         let source = include_str!("sdk_api.rs");
@@ -13717,6 +13960,8 @@ mod runtime_string_error_tests {
             "pub async fn learn_courses_with_policy(",
             "pub async fn campus_card_account_with_policy(",
             "pub async fn electricity_remainder_with_policy(",
+            "pub async fn electricity_payment_history_with_policy(",
+            "pub async fn campus_card_transactions_with_policy(",
             "pub async fn classroom_buildings_with_policy(",
             "pub async fn library_directory_with_policy(",
             "pub async fn hall_schedule_with_policy_json(",
@@ -13767,6 +14012,8 @@ mod runtime_string_error_tests {
             "pub async fn classroom_buildings(",
             "pub async fn campus_card_account(",
             "pub async fn electricity_remainder(",
+            "pub async fn electricity_payment_history(",
+            "pub async fn campus_card_transactions(",
             "pub async fn campus_bus_live_info_json(",
             "pub async fn campus_bus_live_or_fallback_json(",
             "pub async fn campus_bus_live_or_fallback_with_policy_json(",

@@ -105,13 +105,21 @@ class CampusCardClient {
     required String startDate,
     required String endDate,
     CampusCardTransactionType type = CampusCardTransactionType.any,
+    ReadPolicy? policy,
   }) =>
       _sdkCall(() async => _campusCardTransactionsResult(
-            await _handle.campusCardTransactions(
-              startDate: startDate,
-              endDate: endDate,
-              transactionType: _campusCardTransactionType(type),
-            ),
+            policy == null
+                ? await _handle.campusCardTransactions(
+                    startDate: startDate,
+                    endDate: endDate,
+                    transactionType: _campusCardTransactionType(type),
+                  )
+                : await _handle.campusCardTransactionsWithPolicy(
+                    startDate: startDate,
+                    endDate: endDate,
+                    transactionType: _campusCardTransactionType(type),
+                    policy: _readPolicyDto(policy),
+                  ),
           ));
 
   /// Returns a service-password prompt requested by a preceding card read.

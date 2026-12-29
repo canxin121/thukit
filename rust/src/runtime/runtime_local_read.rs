@@ -180,6 +180,22 @@ impl ValidatedLocalContext {
             .map(Duration::from_secs)
             .unwrap_or(CAMPUS_CARD_ACCOUNT_CACHE_MAX_AGE)
     }
+
+    pub(crate) fn electricity_history_cache_max_age(&self) -> Duration {
+        self.cache_ttl_config
+            .electricity_history_secs
+            .or(self.cache_ttl_config.transactions_secs)
+            .map(Duration::from_secs)
+            .unwrap_or(ELECTRICITY_HISTORY_CACHE_MAX_AGE)
+    }
+
+    pub(crate) fn campus_card_transactions_cache_max_age(&self) -> Duration {
+        self.cache_ttl_config
+            .campus_card_transactions_secs
+            .or(self.cache_ttl_config.transactions_secs)
+            .map(Duration::from_secs)
+            .unwrap_or(CAMPUS_CARD_TRANSACTION_CACHE_MAX_AGE)
+    }
 }
 
 /// Shared opaque-reference generations and cache-derived directory tables shared
@@ -889,6 +905,103 @@ impl LocalReadHub {
             return Ok(None);
         }
         let dto = map_electricity_remainder_cache_payload(
+            &envelope.payload,
+            "cache",
+            if fresh { "ready" } else { "stale" },
+            None,
+        );
+        Ok(Some((dto, ctx.cache_source)))
+    }
+
+    pub(crate) fn read_electricity_payment_history(
+        &self,
+        require_fresh: bool,
+    ) -> Result<Option<(ElectricityPaymentHistoryResultDto, ReadSource)>, LocalReadFailure> {
+        let ctx = self.validated_context()?;
+        let cache = JsonFileCache::<ElectricityPaymentHistoryCachePayload>::new(
+            electricity_history_cache_path(&ctx.cache_path, &ctx.username),
+            ELECTRICITY_HISTORY_CACHE_SCHEMA_VERSION,
+            ELECTRICITY_HISTORY_CACHE_SERVICE,
+        );
+        let Ok(Some(envelope)) = cache.read() else {
+            return Ok(None);
+        };
+        if !electricity_history_cache_payload_is_valid(&envelope.payload, &ctx.username)
+            || !electricity_history_cache_is_usable(&envelope.payload.generated_at)
+        {
+            return Ok(None);
+        }
+        let fresh = cache_is_fresh(
+            &envelope.payload.generated_at,
+            ctx.electricity_history_cache_max_age(),
+        );
+        if require_fresh && !fresh {
+            return Ok(None);
+        }
+        let dto = map_electricity_history_cache_payload(
+            &envelope.payload,
+            "cache",
+            if fresh { "ready" } else { "stale" },
+            None,
+        );
+        Ok(Some((dto, ctx.cache_source)))
+    }
+
+    pub(crate) fn read_campus_card_transactions(
+        &self,
+        start_date: &str,
+        end_date: &str,
+        transaction_type_wire: &str,
+        require_fresh: bool,
+    ) -> Result<Option<(CampusCardTransactionsResultDto, ReadSource)>, LocalReadFailure> {
+        let ctx = self.validated_context()?;
+        let Ok(transaction_type) = parse_campus_card_transaction_type(transaction_type_wire) else {
+            return Ok(None);
+        };
+        let Ok(initial_query) = CampusCardTransactionQuery::new(
+            start_date,
+            end_date,
+            transaction_type,
+            50,
+            0,
+        ) else {
+            return Ok(None);
+        };
+        let normalized_start = initial_query.start_date().as_str();
+        let normalized_end = initial_query.end_date().as_str();
+        let normalized_type = campus_card_transaction_type_name(transaction_type);
+        let cache = JsonFileCache::<CampusCardTransactionCachePayload>::new(
+            campus_card_transaction_cache_path(
+                &ctx.cache_path,
+                &ctx.username,
+                normalized_start,
+                normalized_end,
+                normalized_type,
+            ),
+            CAMPUS_CARD_TRANSACTION_CACHE_SCHEMA_VERSION,
+            CAMPUS_CARD_TRANSACTION_CACHE_SERVICE,
+        );
+        let Ok(Some(envelope)) = cache.read() else {
+            return Ok(None);
+        };
+        if !campus_card_transaction_cache_payload_is_valid(
+            &envelope.payload,
+            &ctx.username,
+            normalized_start,
+            normalized_end,
+            transaction_type,
+        ) || !campus_card_transaction_cache_is_usable(&envelope.payload.generated_at)
+        {
+            return Ok(None);
+        }
+        let fresh = cache_is_fresh(
+            &envelope.payload.generated_at,
+            ctx.campus_card_transactions_cache_max_age(),
+        );
+        if require_fresh && !fresh {
+            return Ok(None);
+        }
+        let dto = map_campus_card_transactions_cache_payload(
             &envelope.payload,
             "cache",
             if fresh { "ready" } else { "stale" },

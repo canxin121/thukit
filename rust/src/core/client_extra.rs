@@ -1905,7 +1905,7 @@ impl<'client> CampusBusClient<'client> {
                 &crate::service_cache::CacheScope::Public,
                 "campus_bus:info",
                 crate::client_cached::cache_tiers::CAMPUS_BUS,
-                crate::read::ReadPolicy::PreferFreshCache,
+                crate::read::ReadPolicy::Refresh,
                 || async move {
                     adapter
                         .fetch_live_info()

@@ -56,9 +56,15 @@ class ElectricityClient {
       );
 
   /// Reads the complete validated payment-history table.
-  Future<ReadResult<ElectricityPaymentHistory>> paymentHistory() => _sdkCall(
+  Future<ReadResult<ElectricityPaymentHistory>> paymentHistory({
+    ReadPolicy? policy,
+  }) => _sdkCall(
         () async => _electricityPaymentHistoryResult(
-          await _handle.electricityPaymentHistory(),
+          policy == null
+              ? await _handle.electricityPaymentHistory()
+              : await _handle.electricityPaymentHistoryWithPolicy(
+                  policy: _readPolicyDto(policy),
+                ),
         ),
       );
 

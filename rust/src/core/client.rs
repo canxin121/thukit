@@ -2717,15 +2717,31 @@ impl CampusCardClient<'_> {
         &mut self,
         range: CampusCardTransactionRange,
     ) -> Result<ReadResult<CampusCardTransactions>, Error> {
+        self.transactions_with_policy(range, ReadPolicy::PreferFreshCache)
+            .await
+    }
+
+    pub async fn transactions_with_policy(
+        &mut self,
+        range: CampusCardTransactionRange,
+        policy: ReadPolicy,
+    ) -> Result<ReadResult<CampusCardTransactions>, Error> {
         let dto = self
             .runtime
-            .load_campus_card_transactions_result(
+            .load_campus_card_transactions_result_with_policy(
                 range.start_date().to_owned(),
                 range.end_date().to_owned(),
                 range.transaction_type().wire_value().to_owned(),
+                to_runtime_read_policy(policy),
             )
             .await
-            .map_err(|_| campus_card_failure(self.runtime))?;
+            .map_err(|_| {
+                if matches!(policy, ReadPolicy::CacheOnly) {
+                    Error::new(Service::CampusCard, ErrorCode::CacheMiss)
+                } else {
+                    campus_card_failure(self.runtime)
+                }
+            })?;
         let metadata = cached_read_metadata(
             Service::CampusCard,
             &dto.generated_at,
@@ -2857,11 +2873,25 @@ impl ElectricityClient<'_> {
     pub async fn payment_history(
         &mut self,
     ) -> Result<ReadResult<ElectricityPaymentHistory>, Error> {
+        self.payment_history_with_policy(ReadPolicy::PreferFreshCache)
+            .await
+    }
+
+    pub async fn payment_history_with_policy(
+        &mut self,
+        policy: ReadPolicy,
+    ) -> Result<ReadResult<ElectricityPaymentHistory>, Error> {
         let dto: ElectricityPaymentHistoryResultDto = self
             .runtime
-            .load_electricity_payment_history_result()
+            .load_electricity_payment_history_result_with_policy(to_runtime_read_policy(policy))
             .await
-            .map_err(|_| electricity_failure(self.runtime))?;
+            .map_err(|_| {
+                if matches!(policy, ReadPolicy::CacheOnly) {
+                    Error::new(Service::Electricity, ErrorCode::CacheMiss)
+                } else {
+                    electricity_failure(self.runtime)
+                }
+            })?;
         let metadata = cached_read_metadata(
             Service::Electricity,
             &dto.generated_at,
