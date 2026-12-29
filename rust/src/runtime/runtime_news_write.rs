@@ -140,6 +140,7 @@ async fn dispatch(
                     .map(|user| user.username)
                     .unwrap_or_default();
                 runtime.info_news_favorite_write_epoch = Some((owner, Utc::now()));
+                runtime.sync_fast_cache_context();
             }
             runtime.clear_info_failure_code();
             runtime.last_error = None;

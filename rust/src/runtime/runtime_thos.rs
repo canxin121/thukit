@@ -227,6 +227,7 @@ pub(super) async fn read(
     }
     // A failed refresh must not leave a previously live-looking memory result.
     runtime.thos.invalidate_snapshot();
+    runtime.local_read_hub.invalidate_thos_snapshots();
     if force_refresh {
         runtime.thos.reset_handoff_gate();
     }
@@ -263,6 +264,7 @@ pub(super) async fn read(
     );
     if pending.is_complete() {
         runtime.thos.snapshot = Some((std::time::Instant::now(), result.clone()));
+        runtime.local_read_hub.record_thos_pending(&user.username, result.clone());
     }
     runtime.persist_resume_state_after_live_read(&user, "info");
     Ok(result)
@@ -410,6 +412,7 @@ pub(super) async fn read_services(
         }
     }
     runtime.thos.services_snapshot = None;
+    runtime.local_read_hub.invalidate_thos_snapshots();
     if force_refresh {
         runtime.thos.reset_handoff_gate();
     }
@@ -436,6 +439,7 @@ pub(super) async fn read_services(
     runtime.allow_live_operation()?;
     if result.complete {
         runtime.thos.services_snapshot = Some((std::time::Instant::now(), result.clone()));
+        runtime.local_read_hub.record_thos_services(&user.username, result.clone());
     }
     runtime.persist_resume_state_after_live_read(&user, "info");
     Ok(result)
@@ -876,6 +880,7 @@ where
     };
     if invalidate_on_success {
         runtime.thos.invalidate_snapshot();
+        runtime.local_read_hub.invalidate_thos_snapshots();
     }
     runtime.persist_resume_state_after_live_read(&user, "info");
     Ok(result)

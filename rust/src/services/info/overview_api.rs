@@ -306,7 +306,7 @@ fn section_failures(value: Option<CampusOverviewSectionErrorsDto>) -> OverviewSe
     }
 }
 
-fn map_overview(
+pub(crate) fn map_overview(
     value: CampusOverviewFacadeDto,
     requested: NaiveDate,
     cache_source: ReadSource,

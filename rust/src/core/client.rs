@@ -290,18 +290,6 @@ pub struct Client {
     cache_root: PathBuf,
     remove_cache_on_drop: bool,
     instance_id: uuid::Uuid,
-    news_filter_generation: u64,
-    news_subscription_generation: u64,
-    learn_course_generation: u64,
-    learn_course_catalog_signature: Option<(String, Vec<String>)>,
-    learn_homework_generation: u64,
-    learn_file_generation: u64,
-    service_hall_phase_generation: u64,
-    library_directory_generation: u64,
-    library_floor_generation: u64,
-    library_section_generation: u64,
-    library_reservation_generation: u64,
-    classroom_generation: u64,
     network_profiles: NetworkProfileStore,
     pub(crate) service_cache: crate::service_cache::ServiceCache,
 }
@@ -498,25 +486,22 @@ impl ClientBuilder {
             crate::runtime::extra_services::bind_extra_cache(cache.clone());
             cache
         };
+        let instance_id = uuid::Uuid::new_v4();
+        let cache_source = if remove_cache_on_drop {
+            ReadSource::ClientCache
+        } else {
+            ReadSource::PersistentCache
+        };
+        runtime
+            .local_read_hub()
+            .bind_client_metadata(instance_id, cache_source);
         Ok(Client {
             runtime,
             credential_storage_enabled,
             service_cache,
             cache_root,
             remove_cache_on_drop,
-            instance_id: uuid::Uuid::new_v4(),
-            news_filter_generation: 0,
-            news_subscription_generation: 0,
-            learn_course_generation: 0,
-            learn_course_catalog_signature: None,
-            learn_homework_generation: 0,
-            learn_file_generation: 0,
-            service_hall_phase_generation: 0,
-            library_directory_generation: 0,
-            library_floor_generation: 0,
-            library_section_generation: 0,
-            library_reservation_generation: 0,
-            classroom_generation: 0,
+            instance_id,
             network_profiles,
         })
     }
@@ -1043,11 +1028,9 @@ impl Client {
     /// Borrows the read-only online service-hall API.
     pub fn service_hall(&mut self) -> ServiceHallClient<'_> {
         let owner = self.instance_id;
-        let phase_generation = &mut self.service_hall_phase_generation;
         ServiceHallClient {
             runtime: &mut self.runtime,
             owner,
-            phase_generation,
         }
     }
 
@@ -1081,6 +1064,12 @@ impl Client {
         &mut self.runtime
     }
 
+    pub(crate) fn local_read_hub(
+        &self,
+    ) -> std::sync::Arc<crate::api::runtime::local_read::LocalReadHub> {
+        self.runtime.local_read_hub()
+    }
+
     /// Borrows authentication state and account-specific login flows.
     pub fn auth(&mut self) -> crate::auth_client::AuthClient<'_> {
         crate::auth_client::AuthClient::new(self)
@@ -1108,10 +1097,6 @@ impl Client {
             } else {
                 ReadSource::PersistentCache
             },
-            directory_generation: &mut self.library_directory_generation,
-            floor_generation: &mut self.library_floor_generation,
-            section_generation: &mut self.library_section_generation,
-            reservation_generation: &mut self.library_reservation_generation,
         }
     }
 
@@ -1125,7 +1110,6 @@ impl Client {
             } else {
                 ReadSource::PersistentCache
             },
-            generation: &mut self.classroom_generation,
         }
     }
 
@@ -1236,8 +1220,6 @@ impl Client {
             } else {
                 ReadSource::PersistentCache
             },
-            filter_generation: &mut self.news_filter_generation,
-            subscription_generation: &mut self.news_subscription_generation,
         }
     }
 
@@ -1268,10 +1250,6 @@ impl Client {
             } else {
                 ReadSource::PersistentCache
             },
-            course_generation: &mut self.learn_course_generation,
-            course_catalog_signature: &mut self.learn_course_catalog_signature,
-            homework_generation: &mut self.learn_homework_generation,
-            file_generation: &mut self.learn_file_generation,
         }
     }
 
@@ -1297,28 +1275,19 @@ impl Client {
     }
 
     fn invalidate_learn_references(&mut self) {
-        self.learn_course_generation = self.learn_course_generation.wrapping_add(1);
-        self.learn_course_catalog_signature = None;
-        self.learn_homework_generation = self.learn_homework_generation.wrapping_add(1);
-        self.learn_file_generation = self.learn_file_generation.wrapping_add(1);
+        self.runtime.local_read_hub.invalidate_learn_generations();
     }
 
     fn invalidate_service_hall_references(&mut self) {
-        self.service_hall_phase_generation = self.service_hall_phase_generation.wrapping_add(1);
+        self.runtime.local_read_hub.bump_service_hall_phase_generation();
     }
 
     fn invalidate_library_references(&mut self) {
-        self.library_directory_generation = self.library_directory_generation.wrapping_add(1);
-        self.library_floor_generation = self.library_floor_generation.wrapping_add(1);
-        self.library_section_generation = self.library_section_generation.wrapping_add(1);
-        // A reservation selector is scoped to the reservation read that minted
-        // it, and a session change is exactly when that read stops describing
-        // the account in front of this client.
-        self.library_reservation_generation = self.library_reservation_generation.wrapping_add(1);
+        self.runtime.local_read_hub.invalidate_library_generations();
     }
 
     fn invalidate_classroom_references(&mut self) {
-        self.classroom_generation = self.classroom_generation.wrapping_add(1);
+        self.runtime.local_read_hub.invalidate_classroom_generations();
     }
 }
 
@@ -1334,7 +1303,6 @@ impl Drop for Client {
 pub struct ServiceHallClient<'client> {
     runtime: &'client mut CampusRuntime,
     owner: uuid::Uuid,
-    phase_generation: &'client mut u64,
 }
 
 impl ServiceHallClient<'_> {
@@ -1399,7 +1367,7 @@ impl ServiceHallClient<'_> {
             if matches!(policy, ServiceHallReadPolicy::Refresh)
                 || (matches!(policy, ServiceHallReadPolicy::PreferFreshCache) && !fresh_cache)
             {
-                *self.phase_generation = self.phase_generation.wrapping_add(1);
+                let _ = self.runtime.local_read_hub.bump_service_hall_phase_generation();
             }
         }
         let dto = match policy {
@@ -1417,7 +1385,8 @@ impl ServiceHallClient<'_> {
                 .await
                 .map_err(|_| service_hall_failure(self.runtime))?,
         };
-        map_service_hall_tasks(dto, view, self.owner, *self.phase_generation)
+        let phase_gen = self.runtime.local_read_hub.service_hall_phase_generation();
+        map_service_hall_tasks(dto, view, self.owner, phase_gen)
     }
 
     /// Reads detailed stages for a workflow selected from this Client's
@@ -1427,7 +1396,10 @@ impl ServiceHallClient<'_> {
         reference: &WorkflowTaskRef,
         policy: ServiceHallReadPolicy,
     ) -> Result<ReadResult<PhaseDetails>, Error> {
-        if !reference.belongs_to(self.owner, *self.phase_generation) {
+        if !reference.belongs_to(
+            self.owner,
+            self.runtime.local_read_hub.service_hall_phase_generation(),
+        ) {
             return Err(Error::new(Service::ServiceHall, ErrorCode::ContextMismatch));
         }
         if self.runtime.auth_status().identity().state() != AccountAuthState::Authenticated {
@@ -1573,7 +1545,6 @@ pub struct ClassroomsClient<'client> {
     runtime: &'client mut CampusRuntime,
     owner: uuid::Uuid,
     cache_source: ReadSource,
-    generation: &'client mut u64,
 }
 
 impl ClassroomsClient<'_> {
@@ -1586,8 +1557,6 @@ impl ClassroomsClient<'_> {
         &mut self,
         policy: ReadPolicy,
     ) -> Result<ReadResult<ClassroomBuildings>, Error> {
-        *self.generation = self.generation.wrapping_add(1);
-        let generation = *self.generation;
         let dto = self
             .runtime
             .load_classroom_buildings_result_with_policy(to_runtime_read_policy(policy))
@@ -1607,6 +1576,15 @@ impl ClassroomsClient<'_> {
             dto.error.is_some(),
             self.cache_source,
         )?;
+        let signature: Vec<(String, u32)> = dto
+            .buildings
+            .iter()
+            .map(|b| (b.name.clone(), b.week_number))
+            .collect();
+        let generation = self
+            .runtime
+            .local_read_hub
+            .record_classroom_generation(signature);
         let buildings = map_classroom_building_records(dto.buildings, self.owner, generation)?;
         Ok(ReadResult::new(
             ClassroomBuildings::new(buildings),
@@ -1620,7 +1598,10 @@ impl ClassroomsClient<'_> {
         building: &BuildingRef,
         week: ClassroomWeekSelection,
     ) -> Result<ReadResult<ClassroomAvailability>, Error> {
-        if !building.belongs_to(self.owner, *self.generation) {
+        if !building.belongs_to(
+            self.owner,
+            self.runtime.local_read_hub.classroom_generation(),
+        ) {
             return Err(Error::new(Service::Classrooms, ErrorCode::ContextMismatch));
         }
         let requested_week = match week {
@@ -3157,7 +3138,7 @@ fn classrooms_failure(runtime: &CampusRuntime) -> Error {
     Error::new(Service::Classrooms, code)
 }
 
-fn map_classroom_building_records(
+pub(crate) fn map_classroom_building_records(
     records: Vec<crate::api::runtime::ClassroomBuildingDto>,
     owner: uuid::Uuid,
     generation: u64,
@@ -3302,10 +3283,6 @@ pub struct LibraryClient<'client> {
     runtime: &'client mut CampusRuntime,
     owner: uuid::Uuid,
     cache_source: ReadSource,
-    directory_generation: &'client mut u64,
-    floor_generation: &'client mut u64,
-    section_generation: &'client mut u64,
-    reservation_generation: &'client mut u64,
 }
 
 impl LibraryClient<'_> {
@@ -3318,10 +3295,6 @@ impl LibraryClient<'_> {
         &mut self,
         policy: ReadPolicy,
     ) -> Result<ReadResult<LibraryDirectory>, Error> {
-        *self.directory_generation = self.directory_generation.wrapping_add(1);
-        *self.floor_generation = self.floor_generation.wrapping_add(1);
-        *self.section_generation = self.section_generation.wrapping_add(1);
-        let generation = *self.directory_generation;
         let dto = self
             .runtime
             .load_library_area_tree_result_with_policy(to_runtime_read_policy(policy))
@@ -3333,6 +3306,10 @@ impl LibraryClient<'_> {
                     library_failure(self.runtime)
                 }
             })?;
+        let generation = self
+            .runtime
+            .local_read_hub
+            .library_directory_generation();
         let metadata = cached_read_metadata(
             Service::Library,
             &dto.generated_at,
@@ -3368,12 +3345,16 @@ impl LibraryClient<'_> {
         &mut self,
         library: &LibraryRef,
     ) -> Result<ReadResult<LibraryFloors>, Error> {
-        if !library.belongs_to(self.owner, *self.directory_generation) {
+        if !library.belongs_to(
+            self.owner,
+            self.runtime.local_read_hub.library_directory_generation(),
+        ) {
             return Err(Error::new(Service::Library, ErrorCode::ContextMismatch));
         }
-        *self.floor_generation = self.floor_generation.wrapping_add(1);
-        *self.section_generation = self.section_generation.wrapping_add(1);
-        let generation = *self.floor_generation;
+        let generation = self
+            .runtime
+            .local_read_hub
+            .bump_library_floor_and_section_generations();
         let dto = self
             .runtime
             .load_library_floors(library.id)
@@ -3411,16 +3392,18 @@ impl LibraryClient<'_> {
     ) -> Result<ReadResult<LibrarySections>, Error> {
         if !floor.belongs_to(
             self.owner,
-            *self.directory_generation,
-            *self.floor_generation,
+            self.runtime.local_read_hub.library_directory_generation(),
+            self.runtime.local_read_hub.library_floor_generation(),
         ) {
             return Err(Error::new(Service::Library, ErrorCode::ContextMismatch));
         }
         let Some(selected_day) = day.date_at(Utc::now()) else {
             return Err(Error::new(Service::Library, ErrorCode::InvalidInput));
         };
-        *self.section_generation = self.section_generation.wrapping_add(1);
-        let generation = *self.section_generation;
+        let generation = self
+            .runtime
+            .local_read_hub
+            .bump_library_section_generation();
         let dto = self
             .runtime
             .load_library_sections_for_campus_date(
@@ -3586,8 +3569,10 @@ impl LibraryClient<'_> {
             .load_library_reservations()
             .await
             .map_err(|_| library_failure(self.runtime))?;
-        *self.reservation_generation = self.reservation_generation.wrapping_add(1);
-        let generation = *self.reservation_generation;
+        let generation = self
+            .runtime
+            .local_read_hub
+            .bump_library_reservation_generation();
         let owner = self.owner;
         let reservations = dto
             .reservations
@@ -3643,7 +3628,10 @@ impl LibraryClient<'_> {
     /// and an unconfirmed outcome is never replayed, exactly as
     /// [`Self::reserve`] is not.
     pub async fn cancel(&mut self, reference: &LibraryReservationRef) -> Result<(), Error> {
-        if !reference.belongs_to(self.owner, *self.reservation_generation) {
+        if !reference.belongs_to(
+            self.owner,
+            self.runtime.local_read_hub.library_reservation_generation(),
+        ) {
             return Err(Error::new(Service::Library, ErrorCode::ContextMismatch));
         }
         let selector = reference.selector().to_owned();
@@ -3658,9 +3646,9 @@ impl LibraryClient<'_> {
     fn section_is_current(&self, section: &SectionRef) -> bool {
         section.belongs_to(
             self.owner,
-            *self.directory_generation,
-            *self.floor_generation,
-            *self.section_generation,
+            self.runtime.local_read_hub.library_directory_generation(),
+            self.runtime.local_read_hub.library_floor_generation(),
+            self.runtime.local_read_hub.library_section_generation(),
         )
     }
 }
@@ -3774,7 +3762,7 @@ fn to_runtime_read_policy(policy: ReadPolicy) -> crate::api::runtime::RuntimeRea
     }
 }
 
-fn cached_read_metadata(
+pub(crate) fn cached_read_metadata(
     service: Service,
     generated_at: &str,
     source: &str,
@@ -3833,7 +3821,7 @@ fn invalid_service_hall_response() -> Error {
     Error::new(Service::ServiceHall, ErrorCode::InvalidResponse)
 }
 
-fn map_service_hall_directory(dto: ThosServicesDto) -> Result<ReadResult<ServiceDirectory>, Error> {
+pub(crate) fn map_service_hall_directory(dto: ThosServicesDto) -> Result<ReadResult<ServiceDirectory>, Error> {
     let metadata =
         service_hall_metadata(&dto.generated_at, &dto.source, &dto.status, dto.complete)?;
     if dto.complete != dto.error.is_none()
@@ -4220,7 +4208,7 @@ fn registrar_metadata(
     )
 }
 
-fn registrar_optional_metadata(
+pub(crate) fn registrar_optional_metadata(
     generated_at: Option<&str>,
     source: Option<&str>,
     status: Option<&str>,
@@ -4259,7 +4247,7 @@ fn academic_stage(value: &str) -> Result<AcademicStage, Error> {
     }
 }
 
-fn map_semester_schedule(dto: CampusSemesterScheduleDto) -> Result<SemesterSchedule, Error> {
+pub(crate) fn map_semester_schedule(dto: CampusSemesterScheduleDto) -> Result<SemesterSchedule, Error> {
     let stage = academic_stage(&dto.stage)?;
     let first_day = parse_campus_date(&dto.first_day)?;
     let last_day = parse_campus_date(&dto.last_day)?;
@@ -4287,7 +4275,7 @@ fn map_semester_schedule(dto: CampusSemesterScheduleDto) -> Result<SemesterSched
     ))
 }
 
-fn map_grade_report(dto: CampusGradeReportDto) -> Result<GradeReport, Error> {
+pub(crate) fn map_grade_report(dto: CampusGradeReportDto) -> Result<GradeReport, Error> {
     let stage = academic_stage(&dto.stage)?;
     let kind = match dto.report_kind.as_deref() {
         Some("first_degree") => Some(GradeReportKind::FirstDegree),
@@ -4371,7 +4359,7 @@ fn map_schedule_event(dto: CampusScheduleDto) -> Result<ScheduleEvent, Error> {
     ))
 }
 
-fn map_exam(dto: CampusExamDto) -> Result<Exam, Error> {
+pub(crate) fn map_exam(dto: CampusExamDto) -> Result<Exam, Error> {
     let weekday = match dto.exam_weekday.as_str() {
         "monday" => ExamWeekday::Monday,
         "tuesday" => ExamWeekday::Tuesday,
@@ -4579,8 +4567,6 @@ pub struct NewsClient<'client> {
     runtime: &'client mut CampusRuntime,
     client_id: uuid::Uuid,
     cache_source: ReadSource,
-    filter_generation: &'client mut u64,
-    subscription_generation: &'client mut u64,
 }
 
 impl NewsClient<'_> {
@@ -4606,8 +4592,7 @@ impl NewsClient<'_> {
             .map(|value| value.with_timezone(&Utc))
             .map_err(|_| Error::new(Service::News, ErrorCode::InvalidResponse))?;
 
-        *self.filter_generation = self.filter_generation.wrapping_add(1);
-        let generation = *self.filter_generation;
+        let generation = self.runtime.local_read_hub.bump_news_filter_generation();
         let sources = dto
             .sources
             .into_iter()
@@ -4669,8 +4654,10 @@ impl NewsClient<'_> {
             None,
             self.cache_source,
         )?;
-        *self.subscription_generation = self.subscription_generation.wrapping_add(1);
-        let generation = *self.subscription_generation;
+        let generation = self
+            .runtime
+            .local_read_hub
+            .bump_news_subscription_generation();
         let rules = dto
             .rules
             .into_iter()
@@ -4699,7 +4686,7 @@ impl NewsClient<'_> {
         if !(1..=100).contains(&page) {
             return Err(Error::new(Service::News, ErrorCode::InvalidInput));
         }
-        if !reference.belongs_to(self.client_id, *self.subscription_generation)
+        if !reference.belongs_to(self.client_id, self.runtime.local_read_hub.news_subscription_generation())
             || !self
                 .runtime
                 .info_news_subscription_reference_is_current(reference.selector())
@@ -4757,7 +4744,7 @@ impl NewsClient<'_> {
         query: NewsQuery,
         policy: crate::read::ReadPolicy,
     ) -> Result<ReadResult<NewsPage>, Error> {
-        let generation = *self.filter_generation;
+        let generation = self.runtime.local_read_hub.news_filter_generation();
         let valid_filter_refs = match query.kind() {
             NewsQueryKind::List {
                 source, channel, ..
@@ -4963,7 +4950,7 @@ impl NewsClient<'_> {
         source: Option<&NewsSourceRef>,
         keyword: Option<&str>,
     ) -> Result<(), Error> {
-        let generation = *self.filter_generation;
+        let generation = self.runtime.local_read_hub.news_filter_generation();
         let channel_id = match channel {
             Some(reference) if reference.belongs_to(self.client_id, generation) => {
                 Some(reference.id().to_owned())
@@ -4999,7 +4986,7 @@ impl NewsClient<'_> {
         &mut self,
         reference: &NewsSubscriptionRef,
     ) -> Result<(), Error> {
-        if !reference.belongs_to(self.client_id, *self.subscription_generation)
+        if !reference.belongs_to(self.client_id, self.runtime.local_read_hub.news_subscription_generation())
             || !self
                 .runtime
                 .info_news_subscription_reference_is_current(reference.selector())
@@ -5178,10 +5165,6 @@ pub struct LearnClient<'client> {
     runtime: &'client mut CampusRuntime,
     client_id: uuid::Uuid,
     cache_source: ReadSource,
-    course_generation: &'client mut u64,
-    course_catalog_signature: &'client mut Option<(String, Vec<String>)>,
-    homework_generation: &'client mut u64,
-    file_generation: &'client mut u64,
 }
 
 impl LearnClient<'_> {
@@ -5219,14 +5202,10 @@ impl LearnClient<'_> {
             }
             course_ids.push(course.course_id.clone());
         }
-        let signature = (dto.semester.clone(), course_ids);
-        let catalog_changed = *self.course_generation == 0
-            || self.course_catalog_signature.as_ref() != Some(&signature);
-        let generation = if catalog_changed {
-            self.course_generation.wrapping_add(1)
-        } else {
-            *self.course_generation
-        };
+        let generation = self
+            .runtime
+            .local_read_hub
+            .record_learn_catalog(dto.semester.clone(), course_ids);
         let courses = dto
             .courses
             .into_iter()
@@ -5240,12 +5219,6 @@ impl LearnClient<'_> {
                 )
             })
             .collect();
-        if catalog_changed {
-            *self.course_generation = generation;
-            *self.course_catalog_signature = Some(signature);
-            *self.homework_generation = self.homework_generation.wrapping_add(1);
-            *self.file_generation = self.file_generation.wrapping_add(1);
-        }
         Ok(ReadResult::new(
             CourseCatalog::new(dto.semester, courses),
             metadata,
@@ -5259,7 +5232,7 @@ impl LearnClient<'_> {
         &mut self,
         course: &CourseRef,
     ) -> Result<ReadResult<CourseAnnouncements>, Error> {
-        if !course.belongs_to(self.client_id, *self.course_generation) {
+        if !course.belongs_to(self.client_id, self.runtime.local_read_hub.learn_course_generation()) {
             return Err(Error::new(Service::Learn, ErrorCode::ContextMismatch));
         }
         let dto = self
@@ -5292,13 +5265,13 @@ impl LearnClient<'_> {
         &mut self,
         course: &CourseRef,
     ) -> Result<ReadResult<HomeworkList>, Error> {
-        if !course.belongs_to(self.client_id, *self.course_generation) {
+        if !course.belongs_to(self.client_id, self.runtime.local_read_hub.learn_course_generation()) {
             return Err(Error::new(Service::Learn, ErrorCode::ContextMismatch));
         }
-        if *self.homework_generation == 0 {
-            *self.homework_generation = 1;
-        }
-        let generation = *self.homework_generation;
+        let generation = self
+            .runtime
+            .local_read_hub
+            .ensure_learn_homework_generation();
         let selected_at = Instant::now();
         let dto = self
             .runtime
@@ -5328,7 +5301,7 @@ impl LearnClient<'_> {
                 Ok(Homework::new(
                     HomeworkRef::new_at(
                         self.client_id,
-                        *self.course_generation,
+                        self.runtime.local_read_hub.learn_course_generation(),
                         generation,
                         course.course_id().to_owned(),
                         item.selector,
@@ -5363,8 +5336,8 @@ impl LearnClient<'_> {
     ) -> Result<ReadResult<HomeworkDetail>, Error> {
         if !reference.belongs_to(
             self.client_id,
-            *self.course_generation,
-            *self.homework_generation,
+            self.runtime.local_read_hub.learn_course_generation(),
+            self.runtime.local_read_hub.learn_homework_generation(),
         ) {
             return Err(Error::new(Service::Learn, ErrorCode::ContextMismatch));
         }
@@ -5415,13 +5388,13 @@ impl LearnClient<'_> {
     /// client's latest course directory. A list capped by the service is
     /// returned with partial coverage rather than represented as complete.
     pub async fn files(&mut self, course: &CourseRef) -> Result<ReadResult<CourseFiles>, Error> {
-        if !course.belongs_to(self.client_id, *self.course_generation) {
+        if !course.belongs_to(self.client_id, self.runtime.local_read_hub.learn_course_generation()) {
             return Err(Error::new(Service::Learn, ErrorCode::ContextMismatch));
         }
-        if *self.file_generation == 0 {
-            *self.file_generation = 1;
-        }
-        let generation = *self.file_generation;
+        let generation = self
+            .runtime
+            .local_read_hub
+            .ensure_learn_file_generation();
         let dto = self
             .runtime
             .load_learn_files(course.course_id().to_owned())
@@ -5431,7 +5404,7 @@ impl LearnClient<'_> {
             dto,
             course,
             self.client_id,
-            *self.course_generation,
+            self.runtime.local_read_hub.learn_course_generation(),
             generation,
         )
     }
@@ -5443,7 +5416,7 @@ impl LearnClient<'_> {
         &mut self,
         course: &CourseRef,
     ) -> Result<ReadResult<CourseFileCategories>, Error> {
-        if !course.belongs_to(self.client_id, *self.course_generation) {
+        if !course.belongs_to(self.client_id, self.runtime.local_read_hub.learn_course_generation()) {
             return Err(Error::new(Service::Learn, ErrorCode::ContextMismatch));
         }
         let dto = self
@@ -5461,7 +5434,7 @@ impl LearnClient<'_> {
         &mut self,
         course: &CourseRef,
     ) -> Result<ReadResult<CourseDiscussions>, Error> {
-        if !course.belongs_to(self.client_id, *self.course_generation) {
+        if !course.belongs_to(self.client_id, self.runtime.local_read_hub.learn_course_generation()) {
             return Err(Error::new(Service::Learn, ErrorCode::ContextMismatch));
         }
         let dto = self
@@ -5524,8 +5497,8 @@ impl LearnClient<'_> {
     ) -> Result<SavedCourseFile, Error> {
         if !reference.belongs_to(
             self.client_id,
-            *self.course_generation,
-            *self.file_generation,
+            self.runtime.local_read_hub.learn_course_generation(),
+            self.runtime.local_read_hub.learn_file_generation(),
         ) {
             return Err(Error::new(Service::Learn, ErrorCode::ContextMismatch));
         }
@@ -5623,7 +5596,7 @@ impl LearnClient<'_> {
     }
 }
 
-fn course_metadata(
+pub(crate) fn course_metadata(
     dto: &LearnCourseListDto,
     cache_source: ReadSource,
 ) -> Result<ReadMetadata, Error> {
@@ -5734,7 +5707,7 @@ fn learn_failure(runtime: &CampusRuntime) -> Error {
     Error::new(Service::Learn, code)
 }
 
-fn news_metadata(
+pub(crate) fn news_metadata(
     runtime: &CampusRuntime,
     generated_at: Option<&str>,
     source: Option<&str>,

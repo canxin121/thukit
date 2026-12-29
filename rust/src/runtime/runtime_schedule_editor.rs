@@ -158,8 +158,22 @@ fn storage(
     report: &CampusSemesterScheduleDto,
 ) -> Result<(JsonFileCache<LocalSchedule>, LocalSchedule), String> {
     let user = runtime.cache_user_for_read()?.ok_or("登录后编辑个人课表")?;
-    let owner = cache_account_scope(&user.username);
-    let cache_file_path = if let Some(sync_dir) = &runtime.sync_dir {
+    storage_with_local_context(
+        &runtime.cache_path,
+        runtime.sync_dir.as_deref(),
+        &user.username,
+        report,
+    )
+}
+
+fn storage_with_local_context(
+    cache_path: &Path,
+    sync_dir: Option<&Path>,
+    username: &str,
+    report: &CampusSemesterScheduleDto,
+) -> Result<(JsonFileCache<LocalSchedule>, LocalSchedule), String> {
+    let owner = cache_account_scope(username);
+    let cache_file_path = if let Some(sync_dir) = sync_dir {
         sync_dir
             .join("campus")
             .join("accounts")
@@ -177,7 +191,7 @@ fn storage(
             &report.stage,
         ))
         .map_err(|_| "课表存储无法初始化")?;
-        account_cache_path(&runtime.cache_path, &key)
+        account_cache_path(cache_path, &key)
     };
     let cache = JsonFileCache::new(cache_file_path, 1, "personal-schedule");
     let state: LocalSchedule = cache
@@ -455,6 +469,116 @@ pub(super) fn workspace(
     let rows = all_records(&raw, &state);
     let courses = courses(runtime, &raw);
     let schedule = apply(runtime, raw)?;
+    let links = rows
+        .values()
+        .filter(|r| !r.removed)
+        .map(|row| {
+            let (course_id, method, candidate_ids) = matched(row, &state, &courses);
+            ScheduleCourseLinkDto {
+                event_id: row.event.id.clone(),
+                course_id,
+                method: method.into(),
+                candidate_ids,
+                locally_edited: state.records.contains_key(&row.event.id),
+                series_count: rows
+                    .values()
+                    .filter(|other| !other.removed && other.series == row.series)
+                    .count() as u32,
+            }
+        })
+        .collect();
+    let times: Vec<_> = schedule
+        .events
+        .iter()
+        .filter_map(|e| {
+            Some((
+                &e.id,
+                local_time(&e.starts_at).ok()?,
+                local_time(e.ends_at.as_deref()?).ok()?,
+            ))
+        })
+        .collect();
+    let mut conflict_ids = std::collections::BTreeSet::new();
+    for (i, (id, start, end)) in times.iter().enumerate() {
+        for (other_id, other_start, other_end) in times.iter().skip(i + 1) {
+            if start < other_end && other_start < end {
+                conflict_ids.insert((*id).clone());
+                conflict_ids.insert((*other_id).clone());
+            }
+        }
+    }
+    Ok(ScheduleWorkspaceDto {
+        schedule,
+        courses,
+        links,
+        removed_events: rows
+            .into_values()
+            .filter(|r| r.removed)
+            .map(|r| r.event)
+            .collect(),
+        conflict_ids: conflict_ids.into_iter().collect(),
+        course_error,
+    })
+}
+
+fn courses_from_disk(
+    cache_path: &Path,
+    username: &str,
+    stage: AcademicStage,
+    report: &CampusSemesterScheduleDto,
+) -> Vec<LearnCourseDto> {
+    let cache = JsonFileCache::<LearnCourseListCachePayload>::new(
+        learn_course_list_cache_path(cache_path, username, &report.semester, stage),
+        LEARN_CACHE_SCHEMA_VERSION,
+        LEARN_COURSE_LIST_CACHE_SERVICE,
+    );
+    match cache.read() {
+        Ok(Some(value))
+            if learn_course_list_cache_payload_is_valid(
+                &value.payload,
+                username,
+                &report.semester,
+                stage,
+            ) && learn_course_cache_is_usable(&value.payload.generated_at) =>
+        {
+            value.payload.courses
+        }
+        _ => Vec::new(),
+    }
+}
+
+pub(super) fn apply_with_local_context(
+    cache_path: &Path,
+    sync_dir: Option<&Path>,
+    username: &str,
+    stage: AcademicStage,
+    mut report: CampusSemesterScheduleDto,
+) -> Result<CampusSemesterScheduleDto, String> {
+    let (_, state) = storage_with_local_context(cache_path, sync_dir, username, &report)?;
+    let known_courses = courses_from_disk(cache_path, username, stage, &report);
+    report.events = all_records(&report, &state)
+        .into_values()
+        .filter(|r| !r.removed)
+        .map(|r| display_event(&r, &state, &known_courses))
+        .collect();
+    report
+        .events
+        .sort_by_key(|e| (local_time(&e.starts_at).ok(), e.id.clone()));
+    Ok(report)
+}
+
+pub(super) fn workspace_with_local_context(
+    cache_path: &Path,
+    sync_dir: Option<&Path>,
+    username: &str,
+    stage: AcademicStage,
+    raw: CampusSemesterScheduleDto,
+    course_error: Option<String>,
+) -> Result<ScheduleWorkspaceDto, String> {
+    let (_, state) = storage_with_local_context(cache_path, sync_dir, username, &raw)?;
+    let rows = all_records(&raw, &state);
+    let courses = courses_from_disk(cache_path, username, stage, &raw);
+    let schedule = apply_with_local_context(cache_path, sync_dir, username, stage, raw)?;
     let links = rows
         .values()
         .filter(|r| !r.removed)

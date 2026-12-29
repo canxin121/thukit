@@ -40,6 +40,7 @@ impl CampusRuntime {
                 self.finish_primary_recovery_cycle();
                 self.portal_failure = None;
                 self.persist_resume_state(&user)?;
+                self.sync_fast_cache_context();
                 self.last_error = None;
                 Ok(())
             }

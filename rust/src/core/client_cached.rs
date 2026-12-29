@@ -154,7 +154,7 @@ pub(crate) fn map_cache_err(service: Service, err: CacheReadError<Error>) -> Err
 
 /// Percent-encodes arbitrary string key segments so structured cache keys are
 /// collision-free and safe across memory and disk backends.
-fn encode_key_part(raw: &str) -> String {
+pub(crate) fn encode_key_part(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     for byte in raw.bytes() {
         if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.') {

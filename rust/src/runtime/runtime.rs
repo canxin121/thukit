@@ -259,6 +259,9 @@ use lifecycle::RecoveryLifecycle;
 #[path = "runtime_reference_recovery.rs"]
 mod reference_recovery;
 
+#[path = "runtime_local_read.rs"]
+pub(crate) mod local_read;
+
 /// The bridge uses this value to request a live semester lookup after Learn
 /// authentication. It is a mode, never a guessed production semester ID.
 pub(crate) const AUTO_SEMESTER: &str = "auto";
@@ -4448,6 +4451,7 @@ pub struct CampusRuntime {
     // credential recovery is tested through the same bootstrap path rather
     // than by installing an already-authenticated flag.
     webvpn_identity_config: WebVpnIdentityConfig,
+    pub(crate) local_read_hub: Arc<local_read::LocalReadHub>,
 }
 
 fn selected_info_subscription_rule<'a>(
@@ -5059,6 +5063,7 @@ impl CampusRuntime {
     /// normalized configuration.
     pub fn set_cache_ttl_config(&mut self, config: CacheTtlConfig) -> CacheTtlConfig {
         self.cache_ttl_config = config.normalized();
+        self.sync_fast_cache_context();
         self.cache_ttl_config.clone()
     }
 
@@ -5207,6 +5212,7 @@ impl CampusRuntime {
     /// authentication/session files and user preferences. Returns removed file count.
     pub(crate) fn clear_data_caches(&mut self) -> u64 {
         self.semester_schedule_snapshot = None;
+        self.local_read_hub.clear_cached_snapshots_only();
         let root = Path::new(&self.cache_path);
         let dir = if root.is_dir() {
             root
@@ -5695,6 +5701,7 @@ impl CampusRuntime {
             ereserves_token: None,
             yuketang_last_touched_at: None,
             webvpn_identity_config,
+            local_read_hub: Arc::new(local_read::LocalReadHub::new()),
         };
 
         if let Some(metadata) = runtime.resume_account_metadata.as_ref() {
@@ -5785,7 +5792,12 @@ impl CampusRuntime {
             }
         }
 
+        runtime.sync_fast_cache_context();
         Ok(runtime)
+    }
+
+    pub(crate) fn local_read_hub(&self) -> Arc<local_read::LocalReadHub> {
+        self.local_read_hub.clone()
     }
 
     pub(crate) fn resolved_academic_stage(&self) -> Option<AcademicStage> {
@@ -8273,6 +8285,7 @@ impl CampusRuntime {
                             error: None,
                         };
                         self.semester_schedule_snapshot = Some(snapshot.clone());
+                    self.local_read_hub.record_semester_schedule_snapshot(self.semester_schedule_snapshot.clone());
                         self.last_error = None;
                         return self.map_semester_schedule_snapshot(&snapshot);
                     }
@@ -8385,6 +8398,7 @@ impl CampusRuntime {
                         snapshot.error =
                             Some(String::from("实时课表暂时不可用，当前显示已验证缓存"));
                         self.semester_schedule_snapshot = Some(snapshot.clone());
+                    self.local_read_hub.record_semester_schedule_snapshot(self.semester_schedule_snapshot.clone());
                         self.last_error = None;
                         return self.map_semester_schedule_snapshot(&snapshot);
                     }
@@ -8472,6 +8486,7 @@ impl CampusRuntime {
                 error: None,
             };
             self.semester_schedule_snapshot = Some(snapshot.clone());
+                    self.local_read_hub.record_semester_schedule_snapshot(self.semester_schedule_snapshot.clone());
             self.last_error = None;
             self.persist_resume_state_after_live_read(&user, "registrar");
             self.map_semester_schedule_snapshot(&snapshot)
@@ -8490,30 +8505,7 @@ impl CampusRuntime {
         &self,
         snapshot: &SemesterScheduleSnapshot,
     ) -> Result<CampusSemesterScheduleDto, String> {
-        let (first_day, range) = schedule_cache_teaching_range(&snapshot.payload)
-            .ok_or_else(|| String::from("学期课表日期范围无效，请重新加载"))?;
-        let last_day = snapshot.payload.last_day;
-        let week_count = semester_week_count(first_day, last_day);
-        Ok(CampusSemesterScheduleDto {
-            semester: snapshot.payload.semester.clone(),
-            stage: academic_stage_name(snapshot.payload.stage).to_owned(),
-            first_day: first_day.to_string(),
-            last_day: last_day.to_string(),
-            week_count,
-            current_week: current_semester_week(first_day, week_count),
-            generated_at: snapshot.payload.generated_at.to_rfc3339(),
-            source: snapshot.source.to_owned(),
-            status: snapshot.status.to_owned(),
-            error: snapshot.error.clone(),
-            events: snapshot
-                .payload
-                .events
-                .iter()
-                .filter(|event| range.overlaps(event.starts_at, event.ends_at))
-                .cloned()
-                .map(CampusScheduleDto::from)
-                .collect(),
-        })
+        map_semester_schedule_snapshot_raw_free(snapshot)
     }
 
     fn cache_snapshot(payload: SemesterScheduleCachePayload) -> SemesterScheduleSnapshot {
@@ -8574,6 +8566,7 @@ impl CampusRuntime {
         self.semester = payload.semester.clone();
         self.semester_first_day = Some(payload.first_day);
         self.semester_last_day = Some(payload.last_day);
+        self.sync_fast_cache_context();
     }
 
     fn return_stale_schedule(
@@ -8585,6 +8578,7 @@ impl CampusRuntime {
         snapshot.error = Some(String::from("实时课表暂时不可用，当前显示已验证缓存"));
         self.adopt_schedule_cache_context(&snapshot.payload);
         self.semester_schedule_snapshot = Some(snapshot.clone());
+                    self.local_read_hub.record_semester_schedule_snapshot(self.semester_schedule_snapshot.clone());
         self.last_error = None;
         self.map_semester_schedule_snapshot(&snapshot)
     }
@@ -9431,7 +9425,9 @@ impl CampusRuntime {
         self.semester = payload.semester.clone();
         self.stage = payload.stage;
         self.stage_detected = true;
-        self.learn_course_ids = next_course_ids;
+        self.learn_course_ids = next_course_ids.clone();
+        self.local_read_hub.record_learn_course_ids(next_course_ids);
+        self.sync_fast_cache_context();
         self.learn_homework.clear();
         self.learn_announcements.clear();
         self.learn_course_records = None;
@@ -12117,10 +12113,9 @@ impl CampusRuntime {
             // link from a payload that proves all three values. Directly
             // supplied ids remain live-readable for compatibility, but cannot
             // create a durable cache without a proven link.
-            let mut bound_link = (self.info_news_link_owner.as_deref()
-                == Some(user.username.as_str()))
-            .then(|| self.info_news_links.get(&article_id).cloned())
-            .flatten();
+            let mut bound_link = self
+                .local_read_hub
+                .info_news_link_for(&user.username, &article_id);
             // A recovered link is remembered as recovered, not as a list
             // read: it proves this one (account, article, link) triple and
             // must not repopulate the account's list mapping.
@@ -12282,13 +12277,15 @@ impl CampusRuntime {
             // rejected for being absent from a map that a restart erased --
             // but it still never licenses a foreign owner.
             let binding_is_authorized = if bound_link_is_recovered {
-                self.info_news_link_owner
+                self.local_read_hub
+                    .info_news_link_owner()
                     .as_deref()
                     .is_none_or(|owner| owner == user.username.as_str())
             } else {
-                self.info_news_link_owner.as_deref() == Some(user.username.as_str())
-                    && self.info_news_links.get(&article_id).map(String::as_str)
-                        == bound_link.as_deref()
+                self.local_read_hub
+                    .info_news_link_for(&user.username, &article_id)
+                    .as_deref()
+                    == bound_link.as_deref()
             };
             if bound_link.is_some() && !binding_is_authorized {
                 self.invalidate_info_news_links();
@@ -12767,7 +12764,10 @@ impl CampusRuntime {
     ) -> Result<crate::library_read::LibraryAreaTreeDto, String> {
         crate::telemetry::observe("library", "load_library_floors", async {
             self.allow_live_operation()?;
-            if library_id == 0 || !self.library_root_ids.contains(&library_id) {
+            if library_id == 0
+                || (!self.library_root_ids.contains(&library_id)
+                    && !self.local_read_hub.has_library_root_id(library_id))
+            {
                 return self.fail("图书馆编号未在已验证目录中");
             }
             self.library_seat_hierarchy_active = true;
@@ -16713,6 +16713,7 @@ impl CampusRuntime {
             .map_err(|error| self.record_error(format!("统一认证会话续接失败: {error}")))?;
         self.restored_session = false;
         self.finish_primary_recovery_cycle();
+        self.sync_fast_cache_context();
         Ok(())
     }
 
@@ -16745,9 +16746,24 @@ impl CampusRuntime {
     /// account's cache in that situation could expose another user's data
     /// after a partial login/reset or a corrupted resume state.
     pub(super) fn sync_fast_cache_context(&self) {
+        let username = self.cache_user_for_read().ok().flatten().map(|u| u.username);
+        self.local_read_hub.sync_context(|ctx| {
+            ctx.cache_path = self.cache_path.clone();
+            ctx.sync_dir = self.sync_dir.clone();
+            ctx.username = username.clone();
+            ctx.stage = self.stage;
+            ctx.stage_auto_detection = self.stage_auto_detection;
+            ctx.stage_context_available = self.stage_context_available_for_cache();
+            ctx.semester = self.semester.clone();
+            ctx.semester_config = self.semester_config.clone();
+            ctx.cache_ttl_config = self.cache_ttl_config.clone();
+            ctx.persist_sessions = self.persist_sessions;
+            ctx.recovery_lease = self.recovery_lease.clone();
+            ctx.info_news_favorite_write_epoch = self.info_news_favorite_write_epoch.clone();
+        });
         if let Ok(mut guard) = fast_cache_context().write() {
             guard.cache_path = self.cache_path.clone();
-            guard.username = self.cache_user_for_read().ok().flatten().map(|u| u.username);
+            guard.username = username;
             guard.stage = self.stage;
             guard.semester = self.semester.clone();
             guard.semester_config = self.semester_config.clone();
@@ -22728,6 +22744,7 @@ impl CampusRuntime {
         self.library_floor_ids.clear();
         self.library_seat_section_ids.clear();
         visit(areas, &mut self.library_section_ids);
+        let _ = self.local_read_hub.record_library_directory(areas);
     }
 
     fn remember_info_news_link_pairs(
@@ -22735,55 +22752,30 @@ impl CampusRuntime {
         pairs: impl Iterator<Item = (String, String)>,
         user: Option<String>,
     ) -> Result<(), String> {
-        let mut links = HashMap::new();
-        for (id, link) in pairs {
-            if links
-                .insert(id, link.clone())
-                .is_some_and(|previous| previous != link)
-            {
-                self.invalidate_info_news_links();
-                return Err(self.record_business_failure(
-                    "info",
-                    "info_detail",
-                    "info_news_link_conflict",
-                ));
+        match self.local_read_hub.remember_info_news_link_pairs(pairs, user) {
+            Ok(generation) => {
+                self.info_news_link_generation = generation;
+                Ok(())
             }
+            Err(code) => Err(self.record_business_failure("info", "info_detail", code)),
         }
-        if links.len() > 512 {
-            self.invalidate_info_news_links();
-            return Err(self.record_business_failure(
-                "info",
-                "info_detail",
-                "info_news_link_limit",
-            ));
-        }
-        let owner_changed = self.info_news_link_owner != user;
-        let capacity_reached = self.info_news_links.len() + links.len() > 512;
-        let remapped = links
-            .iter()
-            .any(|(id, link)| self.info_news_links.get(id).is_some_and(|old| old != link));
-        if owner_changed || capacity_reached || remapped {
-            self.info_news_links.clear();
-            self.bump_info_news_link_generation();
-        }
-        self.info_news_link_owner = user;
-        self.info_news_links.extend(links);
-        Ok(())
     }
 
     fn bump_info_news_link_generation(&mut self) {
-        self.info_news_link_generation = self.info_news_link_generation.wrapping_add(1);
+        self.local_read_hub.invalidate_info_news_links();
+        self.info_news_link_generation = self.local_read_hub.info_news_link_generation();
     }
 
     fn invalidate_info_news_links(&mut self) {
         self.info_news_links.clear();
         self.info_news_link_owner = None;
-        self.bump_info_news_link_generation();
+        self.local_read_hub.invalidate_info_news_links();
+        self.info_news_link_generation = self.local_read_hub.info_news_link_generation();
     }
 
     #[cfg_attr(feature = "ffi-bridge", frb(ignore))]
     pub(crate) fn info_news_link_generation(&self) -> u64 {
-        self.info_news_link_generation
+        self.local_read_hub.info_news_link_generation()
     }
 
     #[cfg_attr(feature = "ffi-bridge", frb(ignore))]
@@ -22807,17 +22799,13 @@ impl CampusRuntime {
 
     #[cfg_attr(feature = "ffi-bridge", frb(ignore))]
     pub(crate) fn info_news_link_snapshot_is_current(&mut self, generation: u64) -> bool {
-        let owner_matches = self
+        let current_user = self
             .cache_user_for_read()
             .ok()
             .flatten()
-            .is_some_and(|user| self.info_news_link_owner.as_deref() == Some(&user.username));
-        if !owner_matches && self.info_news_link_owner.is_some() {
-            self.invalidate_info_news_links();
-        }
-        generation == self.info_news_link_generation
-            && owner_matches
-            && self.info_news_link_owner.is_some()
+            .map(|u| u.username);
+        self.local_read_hub
+            .info_news_link_snapshot_is_current(generation, current_user.as_deref())
     }
 
     #[cfg_attr(feature = "ffi-bridge", frb(ignore))]
@@ -22826,10 +22814,8 @@ impl CampusRuntime {
         generation: u64,
         article_id: &str,
     ) -> bool {
-        generation == self.info_news_link_generation
-            && !article_id.is_empty()
-            && self.info_news_link_owner.is_some()
-            && self.info_news_links.contains_key(article_id)
+        self.local_read_hub
+            .info_news_article_reference_is_current(generation, article_id)
     }
 
     fn invalidate_academic_sessions(&mut self) {
@@ -22957,7 +22943,16 @@ impl CampusRuntime {
     }
 
     fn ensure_classroom_directory_matches_cached(&mut self) -> Result<(), String> {
-        let Some(cached) = self.classroom_cached_directory.as_ref() else {
+        let hub_cached = if self.classroom_cached_directory.is_none() {
+            self.local_read_hub.classroom_cached_directory()
+        } else {
+            None
+        };
+        let Some(cached) = self
+            .classroom_cached_directory
+            .as_ref()
+            .or(hub_cached.as_ref())
+        else {
             return self.fail("请先刷新教室楼栋列表");
         };
         let Some(live) = self.classroom_buildings.as_ref() else {
@@ -24205,8 +24200,38 @@ impl CampusRuntime {
         self.service_second_factor = None;
         self.portal_csrf = None;
         self.resume_account_metadata = None;
+        self.local_read_hub.invalidate_auth_bound_state(true);
         self.sync_fast_cache_context();
     }
+}
+
+fn map_semester_schedule_snapshot_raw_free(
+    snapshot: &SemesterScheduleSnapshot,
+) -> Result<CampusSemesterScheduleDto, String> {
+    let (first_day, range) = schedule_cache_teaching_range(&snapshot.payload)
+        .ok_or_else(|| String::from("学期课表日期范围无效，请重新加载"))?;
+    let last_day = snapshot.payload.last_day;
+    let week_count = semester_week_count(first_day, last_day);
+    Ok(CampusSemesterScheduleDto {
+        semester: snapshot.payload.semester.clone(),
+        stage: academic_stage_name(snapshot.payload.stage).to_owned(),
+        first_day: first_day.to_string(),
+        last_day: last_day.to_string(),
+        week_count,
+        current_week: current_semester_week(first_day, week_count),
+        generated_at: snapshot.payload.generated_at.to_rfc3339(),
+        source: snapshot.source.to_owned(),
+        status: snapshot.status.to_owned(),
+        error: snapshot.error.clone(),
+        events: snapshot
+            .payload
+            .events
+            .iter()
+            .filter(|event| range.overlaps(event.starts_at, event.ends_at))
+            .cloned()
+            .map(CampusScheduleDto::from)
+            .collect(),
+    })
 }
 
 fn valid_library_area_ids(areas: &[crate::library_read::LibraryAreaDto]) -> HashSet<u64> {
@@ -28439,7 +28464,9 @@ impl CampusRuntime {
         if requested.is_empty() {
             return Some(None);
         }
-        if self.learn_course_ids.iter().any(|known| known == requested) {
+        if self.learn_course_ids.iter().any(|known| known == requested)
+            || self.local_read_hub.has_learn_course_id(requested)
+        {
             return Some(Some(requested.to_owned()));
         }
         if let Some(records) = self.learn_course_records.as_deref() {

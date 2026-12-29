@@ -5638,6 +5638,7 @@ impl ClientHandleRefs {
 pub struct ClientHandle {
     inner: std::sync::Arc<tokio::sync::Mutex<SdkClient>>,
     service_cache: crate::service_cache::ServiceCache,
+    local_read_hub: std::sync::Arc<crate::api::runtime::local_read::LocalReadHub>,
     refs: std::sync::Arc<std::sync::RwLock<ClientHandleRefs>>,
 }
 
@@ -5733,9 +5734,11 @@ impl ClientHandle {
         }
         let inner = builder.build()?;
         let service_cache = inner.service_cache().clone();
+        let local_read_hub = inner.local_read_hub();
         Ok(Self {
             inner: std::sync::Arc::new(tokio::sync::Mutex::new(inner)),
             service_cache,
+            local_read_hub,
             refs: std::sync::Arc::new(std::sync::RwLock::new(ClientHandleRefs::default())),
         })
     }
@@ -5754,6 +5757,37 @@ impl ClientHandle {
             self.inner.blocking_lock()
         }
     }
+    fn try_read_service_cache_lock_free<T>(
+        &self,
+        scope: &crate::service_cache::CacheScope,
+        key: &str,
+        tier: crate::service_cache::CacheTier,
+        service: crate::error::Service,
+        policy: ReadPolicyDto,
+    ) -> Result<Option<ReadResult<T>>, SdkErrorDto>
+    where
+        T: serde::de::DeserializeOwned + serde::Serialize + Clone,
+    {
+        match policy {
+            ReadPolicyDto::CacheOnly => {
+                if let Some(hit) = self.service_cache.read_cached::<T>(scope, key, tier) {
+                    Ok(Some(hit))
+                } else {
+                    Err(crate::error::Error::new(service, crate::error::ErrorCode::CacheMiss).into())
+                }
+            }
+            ReadPolicyDto::PreferFreshCache => {
+                if let Some(hit) = self.service_cache.read_cached::<T>(scope, key, tier) {
+                    if hit.metadata().freshness() == CacheFreshness::Fresh {
+                        return Ok(Some(hit));
+                    }
+                }
+                Ok(None)
+            }
+            ReadPolicyDto::Refresh | ReadPolicyDto::RefreshOrCached => Ok(None),
+        }
+    }
+
     pub fn auth_status(&self) -> AuthStatusDto {
         let mut inner = self.lock_inner_sync();
         map_auth_status(
@@ -5769,12 +5803,52 @@ impl ClientHandle {
         date: String,
         policy: ReadPolicyDto,
     ) -> Result<DailyOverviewResultDto, SdkErrorDto> {
-        let mut inner = self.inner.lock().await;
         let parsed = chrono::NaiveDate::parse_from_str(&date, "%Y-%m-%d")
             .map_err(|_| invalid_input("overview"))?;
         if parsed.to_string() != date {
             return Err(invalid_input("overview"));
         }
+        if matches!(policy, ReadPolicyDto::CacheOnly | ReadPolicyDto::PreferFreshCache) {
+            let require_fresh = matches!(policy, ReadPolicyDto::PreferFreshCache);
+            match self.local_read_hub.read_overview_day(parsed, require_fresh) {
+                Ok(Some((dto, cache_source))) => {
+                    if let Ok(mapped) = crate::overview_api::map_overview(
+                        dto,
+                        parsed,
+                        cache_source,
+                        policy.into(),
+                    ) {
+                        return Ok(daily_overview_result(mapped));
+                    }
+                    if matches!(policy, ReadPolicyDto::CacheOnly) {
+                        return Err(crate::error::Error::new(
+                            crate::error::Service::Overview,
+                            crate::error::ErrorCode::CacheMiss,
+                        )
+                        .into());
+                    }
+                }
+                Ok(None) if matches!(policy, ReadPolicyDto::CacheOnly) => {
+                    return Err(crate::error::Error::new(
+                        crate::error::Service::Overview,
+                        crate::error::ErrorCode::CacheMiss,
+                    )
+                    .into());
+                }
+                Err(failure) if matches!(policy, ReadPolicyDto::CacheOnly) => {
+                    return Err(failure.into_sdk_error(crate::error::Service::Overview).into());
+                }
+                Err(crate::api::runtime::local_read::LocalReadFailure::SessionRevoked) => {
+                    return Err(crate::error::Error::new(
+                        crate::error::Service::Auth(crate::auth::AuthDomain::Identity),
+                        crate::error::ErrorCode::SessionExpired,
+                    )
+                    .into());
+                }
+                Ok(None) | Err(_) => {}
+            }
+        }
+        let mut inner = self.inner.lock().await;
         let result = inner.overview().day(parsed, policy.into()).await?;
         Ok(daily_overview_result(result))
     }
@@ -5782,8 +5856,7 @@ impl ClientHandle {
     /// Loads account-scoped dashboard and location preferences. This is a
     /// local read and never contacts a campus service.
     pub fn load_experience_preferences(&self) -> Result<ExperiencePreferencesDto, SdkErrorDto> {
-        let mut inner = self.lock_inner_sync();
-        inner
+        self.local_read_hub
             .load_experience_preferences()
             .map(Into::into)
             .map_err(Into::into)
@@ -5839,6 +5912,34 @@ impl ClientHandle {
         &self,
         policy: ServiceHallReadPolicyDto,
     ) -> Result<ServiceHallPendingResultDto, SdkErrorDto> {
+        if matches!(
+            policy,
+            ServiceHallReadPolicyDto::CacheOnly | ServiceHallReadPolicyDto::PreferFreshCache
+        ) {
+            match self.local_read_hub.read_thos_pending() {
+                Ok(Some(hit)) => return Ok(service_hall_pending_result(hit)),
+                Ok(None) if matches!(policy, ServiceHallReadPolicyDto::CacheOnly) => {
+                    return Err(crate::error::Error::new(
+                        crate::error::Service::ServiceHall,
+                        crate::error::ErrorCode::CacheMiss,
+                    )
+                    .into());
+                }
+                Err(failure) if matches!(policy, ServiceHallReadPolicyDto::CacheOnly) => {
+                    return Err(failure
+                        .into_sdk_error(crate::error::Service::ServiceHall)
+                        .into());
+                }
+                Err(crate::api::runtime::local_read::LocalReadFailure::SessionRevoked) => {
+                    return Err(crate::error::Error::new(
+                        crate::error::Service::Auth(crate::auth::AuthDomain::Identity),
+                        crate::error::ErrorCode::SessionExpired,
+                    )
+                    .into());
+                }
+                Ok(None) | Err(_) => {}
+            }
+        }
         let mut inner = self.inner.lock().await;
         let result = inner.service_hall().pending(policy.into()).await?;
         Ok(service_hall_pending_result(result))
@@ -5850,6 +5951,37 @@ impl ClientHandle {
         &self,
         policy: ServiceHallReadPolicyDto,
     ) -> Result<ServiceHallDirectoryResultDto, SdkErrorDto> {
+        if matches!(
+            policy,
+            ServiceHallReadPolicyDto::CacheOnly | ServiceHallReadPolicyDto::PreferFreshCache
+        ) {
+            match self.local_read_hub.read_thos_services() {
+                Ok(Some(dto)) => {
+                    let mapped = crate::client::map_service_hall_directory(dto)?;
+                    return Ok(service_hall_directory_result(mapped));
+                }
+                Ok(None) if matches!(policy, ServiceHallReadPolicyDto::CacheOnly) => {
+                    return Err(crate::error::Error::new(
+                        crate::error::Service::ServiceHall,
+                        crate::error::ErrorCode::CacheMiss,
+                    )
+                    .into());
+                }
+                Err(failure) if matches!(policy, ServiceHallReadPolicyDto::CacheOnly) => {
+                    return Err(failure
+                        .into_sdk_error(crate::error::Service::ServiceHall)
+                        .into());
+                }
+                Err(crate::api::runtime::local_read::LocalReadFailure::SessionRevoked) => {
+                    return Err(crate::error::Error::new(
+                        crate::error::Service::Auth(crate::auth::AuthDomain::Identity),
+                        crate::error::ErrorCode::SessionExpired,
+                    )
+                    .into());
+                }
+                Ok(None) | Err(_) => {}
+            }
+        }
         let mut inner = self.inner.lock().await;
         let result = inner.service_hall().services(policy.into()).await?;
         Ok(service_hall_directory_result(result))
@@ -6030,10 +6162,12 @@ impl ClientHandle {
         channel_reference_id: Option<String>,
         policy: ReadPolicyDto,
     ) -> Result<NewsPageResultDto, SdkErrorDto> {
-        let mut inner = self.inner.lock().await;
         let source = source_reference_id
             .map(|id| {
-                self.refs.read().expect("refs").news_source_references
+                self.refs
+                    .read()
+                    .expect("refs")
+                    .news_source_references
                     .get(&id)
                     .cloned()
                     .ok_or_else(|| context_mismatch("news"))
@@ -6041,7 +6175,10 @@ impl ClientHandle {
             .transpose()?;
         let channel = channel_reference_id
             .map(|id| {
-                self.refs.read().expect("refs").news_channel_references
+                self.refs
+                    .read()
+                    .expect("refs")
+                    .news_channel_references
                     .get(&id)
                     .cloned()
                     .ok_or_else(|| context_mismatch("news"))
@@ -6054,8 +6191,100 @@ impl ClientHandle {
         if let Some(channel) = channel.as_ref() {
             query = query.with_channel(channel)?;
         }
+        if matches!(policy, ReadPolicyDto::CacheOnly | ReadPolicyDto::PreferFreshCache) {
+            let filter_gen = self.local_read_hub.news_filter_generation();
+            let client_id = self.local_read_hub.instance_id();
+            if !source
+                .as_ref()
+                .is_none_or(|r| r.belongs_to(client_id, filter_gen))
+                || !channel
+                    .as_ref()
+                    .is_none_or(|r| r.belongs_to(client_id, filter_gen))
+            {
+                return Err(context_mismatch("news"));
+            }
+            let require_fresh = matches!(policy, ReadPolicyDto::PreferFreshCache);
+            match self.local_read_hub.read_info_news(
+                page,
+                page_size,
+                source.as_ref().map(|r| r.id()),
+                channel.as_ref().map(|r| r.id()),
+                require_fresh,
+            ) {
+                Ok(Some((dto, cache_source, owner_id, link_gen))) => {
+                    let observed_at = dto
+                        .generated_at
+                        .as_deref()
+                        .and_then(|v| chrono::DateTime::parse_from_rfc3339(v).ok())
+                        .map(|v| v.with_timezone(&chrono::Utc));
+                    let freshness = match dto.status.as_deref() {
+                        Some("ready") => Some(CacheFreshness::Fresh),
+                        Some("stale") => Some(CacheFreshness::Stale),
+                        _ => None,
+                    };
+                    if let (Some(observed_at), Some(freshness)) = (observed_at, freshness) {
+                        let metadata = ReadMetadata::new(
+                            cache_source,
+                            freshness,
+                            observed_at,
+                            ReadCoverage::Complete,
+                            None,
+                        );
+                        let items: Vec<NewsArticle> = dto
+                            .items
+                            .into_iter()
+                            .map(|item| {
+                                NewsArticle::new(
+                                    ArticleRef::new(owner_id, link_gen, item.id),
+                                    item.title,
+                                    item.published_at,
+                                    item.source,
+                                    item.topped,
+                                    item.channel,
+                                    item.favorited,
+                                )
+                            })
+                            .collect();
+                        let result = ReadResult::new(NewsPage::new(query.page(), items), metadata);
+                        return Ok(news_page_result(
+                            result,
+                            &mut self.refs.write().expect("refs").news_article_references,
+                        ));
+                    }
+                    if matches!(policy, ReadPolicyDto::CacheOnly) {
+                        return Err(crate::error::Error::new(
+                            crate::error::Service::News,
+                            crate::error::ErrorCode::CacheMiss,
+                        )
+                        .into());
+                    }
+                }
+                Ok(None) if matches!(policy, ReadPolicyDto::CacheOnly) => {
+                    return Err(crate::error::Error::new(
+                        crate::error::Service::News,
+                        crate::error::ErrorCode::CacheMiss,
+                    )
+                    .into());
+                }
+                Err(failure) if matches!(policy, ReadPolicyDto::CacheOnly) => {
+                    return Err(failure.into_sdk_error(crate::error::Service::News).into());
+                }
+                Err(crate::api::runtime::local_read::LocalReadFailure::SessionRevoked) => {
+                    return Err(crate::error::Error::new(
+                        crate::error::Service::Auth(crate::auth::AuthDomain::Identity),
+                        crate::error::ErrorCode::SessionExpired,
+                    )
+                    .into());
+                }
+                Ok(None) | Err(_) => {}
+            }
+        }
+        let mut inner = self.inner.lock().await;
         let result = inner.news().articles(query, policy.into()).await?;
-        Ok(news_page_result(result, &mut self.refs.write().expect("refs").news_article_references))
+        Ok(news_page_result(
+            result,
+            &mut self.refs.write().expect("refs").news_article_references,
+        ))
     }
 
     /// Searches INFO news using a caller-provided term and optional channel
@@ -11080,6 +11309,30 @@ impl ClientHandle {
         &self,
         policy: ReadPolicyDto,
     ) -> Result<String, SdkErrorDto> {
+        if matches!(policy, ReadPolicyDto::CacheOnly | ReadPolicyDto::PreferFreshCache) {
+            let require_fresh = matches!(policy, ReadPolicyDto::PreferFreshCache);
+            match self.local_read_hub.read_schedule_workspace(require_fresh) {
+                Ok(Some(workspace)) => return serialize_sdk_json("registrar", &workspace),
+                Ok(None) if matches!(policy, ReadPolicyDto::CacheOnly) => {
+                    return Err(crate::error::Error::new(
+                        crate::error::Service::Registrar,
+                        crate::error::ErrorCode::CacheMiss,
+                    )
+                    .into());
+                }
+                Err(failure) if matches!(policy, ReadPolicyDto::CacheOnly) => {
+                    return Err(failure.into_sdk_error(crate::error::Service::Registrar).into());
+                }
+                Err(crate::api::runtime::local_read::LocalReadFailure::SessionRevoked) => {
+                    return Err(crate::error::Error::new(
+                        crate::error::Service::Auth(crate::auth::AuthDomain::Identity),
+                        crate::error::ErrorCode::SessionExpired,
+                    )
+                    .into());
+                }
+                Ok(None) | Err(_) => {}
+            }
+        }
         let mut inner = self.inner.lock().await;
         let rt_policy = match policy {
             ReadPolicyDto::CacheOnly => crate::api::runtime::RuntimeReadPolicy::CacheOnly,
@@ -11113,6 +11366,41 @@ impl ClientHandle {
         &self,
         policy: ReadPolicyDto,
     ) -> Result<SemesterScheduleResultDto, SdkErrorDto> {
+        if matches!(policy, ReadPolicyDto::CacheOnly | ReadPolicyDto::PreferFreshCache) {
+            let require_fresh = matches!(policy, ReadPolicyDto::PreferFreshCache);
+            match self.local_read_hub.read_semester_schedule(require_fresh) {
+                Ok(Some((dto, cache_source))) => {
+                    let metadata = crate::client::cached_read_metadata(
+                        crate::error::Service::Registrar,
+                        &dto.generated_at,
+                        &dto.source,
+                        &dto.status,
+                        dto.error.is_some(),
+                        cache_source,
+                    )?;
+                    let mapped = crate::client::map_semester_schedule(dto)?;
+                    return Ok(semester_schedule_result(ReadResult::new(mapped, metadata)));
+                }
+                Ok(None) if matches!(policy, ReadPolicyDto::CacheOnly) => {
+                    return Err(crate::error::Error::new(
+                        crate::error::Service::Registrar,
+                        crate::error::ErrorCode::CacheMiss,
+                    )
+                    .into());
+                }
+                Err(failure) if matches!(policy, ReadPolicyDto::CacheOnly) => {
+                    return Err(failure.into_sdk_error(crate::error::Service::Registrar).into());
+                }
+                Err(crate::api::runtime::local_read::LocalReadFailure::SessionRevoked) => {
+                    return Err(crate::error::Error::new(
+                        crate::error::Service::Auth(crate::auth::AuthDomain::Identity),
+                        crate::error::ErrorCode::SessionExpired,
+                    )
+                    .into());
+                }
+                Ok(None) | Err(_) => {}
+            }
+        }
         let mut inner = self.inner.lock().await;
         let result = inner
             .registrar()
@@ -11125,12 +11413,8 @@ impl ClientHandle {
         &self,
         policy: ReadPolicyDto,
     ) -> Result<GradeReportResultDto, SdkErrorDto> {
-        let mut inner = self.inner.lock().await;
-        let result = inner
-            .registrar()
-            .grades_with_policy(policy.into())
-            .await?;
-        Ok(grade_report_result(result))
+        self.registrar_grades_by_source_with_policy(GradeSourceDto::ChineseTranscript, policy)
+            .await
     }
 
     pub async fn registrar_grades_by_source_with_policy(
@@ -11138,6 +11422,44 @@ impl ClientHandle {
         source: GradeSourceDto,
         policy: ReadPolicyDto,
     ) -> Result<GradeReportResultDto, SdkErrorDto> {
+        if matches!(policy, ReadPolicyDto::CacheOnly | ReadPolicyDto::PreferFreshCache) {
+            let require_fresh = matches!(policy, ReadPolicyDto::PreferFreshCache);
+            let sdk_source: GradeSource = source.into();
+            match self
+                .local_read_hub
+                .read_grades(sdk_source.into(), require_fresh)
+            {
+                Ok(Some((dto, cache_source))) => {
+                    let metadata = crate::client::registrar_optional_metadata(
+                        dto.generated_at.as_deref(),
+                        dto.source.as_deref(),
+                        dto.status.as_deref(),
+                        dto.error.is_some(),
+                        cache_source,
+                    )?;
+                    let report = crate::client::map_grade_report(dto)?;
+                    return Ok(grade_report_result(ReadResult::new(report, metadata)));
+                }
+                Ok(None) if matches!(policy, ReadPolicyDto::CacheOnly) => {
+                    return Err(crate::error::Error::new(
+                        crate::error::Service::Registrar,
+                        crate::error::ErrorCode::CacheMiss,
+                    )
+                    .into());
+                }
+                Err(failure) if matches!(policy, ReadPolicyDto::CacheOnly) => {
+                    return Err(failure.into_sdk_error(crate::error::Service::Registrar).into());
+                }
+                Err(crate::api::runtime::local_read::LocalReadFailure::SessionRevoked) => {
+                    return Err(crate::error::Error::new(
+                        crate::error::Service::Auth(crate::auth::AuthDomain::Identity),
+                        crate::error::ErrorCode::SessionExpired,
+                    )
+                    .into());
+                }
+                Ok(None) | Err(_) => {}
+            }
+        }
         let mut inner = self.inner.lock().await;
         let result = inner
             .registrar()
@@ -11150,6 +11472,63 @@ impl ClientHandle {
         &self,
         policy: ReadPolicyDto,
     ) -> Result<ExamReportResultDto, SdkErrorDto> {
+        if matches!(policy, ReadPolicyDto::CacheOnly | ReadPolicyDto::PreferFreshCache) {
+            let require_fresh = matches!(policy, ReadPolicyDto::PreferFreshCache);
+            match self.local_read_hub.read_exams(require_fresh) {
+                Ok(Some((dto, cache_source))) => {
+                    let metadata = crate::client::registrar_optional_metadata(
+                        dto.generated_at.as_deref(),
+                        dto.source.as_deref(),
+                        dto.status.as_deref(),
+                        dto.error.is_some(),
+                        cache_source,
+                    )?;
+                    let stage = match dto.stage.as_str() {
+                        "undergraduate" => AcademicStage::Undergraduate,
+                        "graduate" => AcademicStage::Graduate,
+                        _ => {
+                            return Err(crate::error::Error::new(
+                                crate::error::Service::Registrar,
+                                crate::error::ErrorCode::InvalidResponse,
+                            )
+                            .into());
+                        }
+                    };
+                    if usize::try_from(dto.exam_count).ok() != Some(dto.exams.len()) {
+                        return Err(crate::error::Error::new(
+                            crate::error::Service::Registrar,
+                            crate::error::ErrorCode::InvalidResponse,
+                        )
+                        .into());
+                    }
+                    let exams = dto
+                        .exams
+                        .into_iter()
+                        .map(crate::client::map_exam)
+                        .collect::<Result<Vec<_>, _>>()?;
+                    let report = ExamReport::new(stage, exams);
+                    return Ok(exam_report_result(ReadResult::new(report, metadata)));
+                }
+                Ok(None) if matches!(policy, ReadPolicyDto::CacheOnly) => {
+                    return Err(crate::error::Error::new(
+                        crate::error::Service::Registrar,
+                        crate::error::ErrorCode::CacheMiss,
+                    )
+                    .into());
+                }
+                Err(failure) if matches!(policy, ReadPolicyDto::CacheOnly) => {
+                    return Err(failure.into_sdk_error(crate::error::Service::Registrar).into());
+                }
+                Err(crate::api::runtime::local_read::LocalReadFailure::SessionRevoked) => {
+                    return Err(crate::error::Error::new(
+                        crate::error::Service::Auth(crate::auth::AuthDomain::Identity),
+                        crate::error::ErrorCode::SessionExpired,
+                    )
+                    .into());
+                }
+                Ok(None) | Err(_) => {}
+            }
+        }
         let mut inner = self.inner.lock().await;
         let result = inner
             .registrar()
@@ -11162,6 +11541,75 @@ impl ClientHandle {
         &self,
         policy: ReadPolicyDto,
     ) -> Result<LearnCourseCatalogResultDto, SdkErrorDto> {
+        if matches!(policy, ReadPolicyDto::CacheOnly | ReadPolicyDto::PreferFreshCache) {
+            let require_fresh = matches!(policy, ReadPolicyDto::PreferFreshCache);
+            match self.local_read_hub.read_learn_courses(require_fresh) {
+                Ok(Some((dto, cache_source, client_id))) => {
+                    let metadata = crate::client::course_metadata(&dto, cache_source)?;
+                    let mut seen = std::collections::HashSet::new();
+                    let mut course_ids = Vec::with_capacity(dto.courses.len());
+                    for course in &dto.courses {
+                        if !crate::learn_api::valid_selector(&course.course_id)
+                            || course.title.trim().is_empty()
+                            || course.title.chars().any(char::is_control)
+                            || !seen.insert(course.course_id.clone())
+                        {
+                            return Err(crate::error::Error::new(
+                                crate::error::Service::Learn,
+                                crate::error::ErrorCode::InvalidResponse,
+                            )
+                            .into());
+                        }
+                        course_ids.push(course.course_id.clone());
+                    }
+                    let generation = self
+                        .local_read_hub
+                        .record_learn_catalog(dto.semester.clone(), course_ids);
+                    let courses = dto
+                        .courses
+                        .into_iter()
+                        .map(|course| {
+                            crate::learn_api::Course::new(
+                                CourseRef::new(client_id, generation, course.course_id),
+                                course.course_code,
+                                course.title,
+                                course.instructor,
+                                course.semester,
+                            )
+                        })
+                        .collect();
+                    let result = ReadResult::new(CourseCatalog::new(dto.semester, courses), metadata);
+                    let mut refs = self.refs.write().expect("refs");
+                    let refs = &mut *refs;
+                    let mapped =
+                        learn_course_catalog_result(result, &mut refs.learn_course_references);
+                    retain_valid_learn_sub_references(
+                        &refs.learn_course_references,
+                        &mut refs.learn_homework_references,
+                        &mut refs.learn_course_file_references,
+                    );
+                    return Ok(mapped);
+                }
+                Ok(None) if matches!(policy, ReadPolicyDto::CacheOnly) => {
+                    return Err(crate::error::Error::new(
+                        crate::error::Service::Learn,
+                        crate::error::ErrorCode::CacheMiss,
+                    )
+                    .into());
+                }
+                Err(failure) if matches!(policy, ReadPolicyDto::CacheOnly) => {
+                    return Err(failure.into_sdk_error(crate::error::Service::Learn).into());
+                }
+                Err(crate::api::runtime::local_read::LocalReadFailure::SessionRevoked) => {
+                    return Err(crate::error::Error::new(
+                        crate::error::Service::Auth(crate::auth::AuthDomain::Identity),
+                        crate::error::ErrorCode::SessionExpired,
+                    )
+                    .into());
+                }
+                Ok(None) | Err(_) => {}
+            }
+        }
         let mut inner = self.inner.lock().await;
         let result = inner.learn().courses_with_policy(policy.into()).await?;
         let mut refs = self.refs.write().expect("refs");
@@ -11179,6 +11627,43 @@ impl ClientHandle {
         &self,
         policy: ReadPolicyDto,
     ) -> Result<CampusCardAccountResultDto, SdkErrorDto> {
+        if matches!(policy, ReadPolicyDto::CacheOnly | ReadPolicyDto::PreferFreshCache) {
+            let require_fresh = matches!(policy, ReadPolicyDto::PreferFreshCache);
+            match self.local_read_hub.read_campus_card_account(require_fresh) {
+                Ok(Some((dto, cache_source))) => {
+                    let metadata = crate::client::cached_read_metadata(
+                        crate::error::Service::CampusCard,
+                        &dto.generated_at,
+                        &dto.source,
+                        &dto.status,
+                        dto.error.is_some(),
+                        cache_source,
+                    )?;
+                    let account = CampusCardAccount::from_runtime(dto.account)?;
+                    return Ok(campus_card_account_result(ReadResult::new(account, metadata)));
+                }
+                Ok(None) if matches!(policy, ReadPolicyDto::CacheOnly) => {
+                    return Err(crate::error::Error::new(
+                        crate::error::Service::CampusCard,
+                        crate::error::ErrorCode::CacheMiss,
+                    )
+                    .into());
+                }
+                Err(failure) if matches!(policy, ReadPolicyDto::CacheOnly) => {
+                    return Err(failure
+                        .into_sdk_error(crate::error::Service::CampusCard)
+                        .into());
+                }
+                Err(crate::api::runtime::local_read::LocalReadFailure::SessionRevoked) => {
+                    return Err(crate::error::Error::new(
+                        crate::error::Service::Auth(crate::auth::AuthDomain::Identity),
+                        crate::error::ErrorCode::SessionExpired,
+                    )
+                    .into());
+                }
+                Ok(None) | Err(_) => {}
+            }
+        }
         let mut inner = self.inner.lock().await;
         let result = inner
             .campus_card()
@@ -11191,6 +11676,48 @@ impl ClientHandle {
         &self,
         policy: ReadPolicyDto,
     ) -> Result<ElectricityRemainderResultDto, SdkErrorDto> {
+        if matches!(policy, ReadPolicyDto::CacheOnly | ReadPolicyDto::PreferFreshCache) {
+            let require_fresh = matches!(policy, ReadPolicyDto::PreferFreshCache);
+            match self.local_read_hub.read_electricity_remainder(require_fresh) {
+                Ok(Some((dto, cache_source))) => {
+                    let metadata = crate::client::cached_read_metadata(
+                        crate::error::Service::Electricity,
+                        &dto.generated_at,
+                        &dto.source,
+                        &dto.status,
+                        dto.error.is_some(),
+                        cache_source,
+                    )?;
+                    let value = ElectricityRemainder::from_runtime(
+                        crate::api::runtime::ElectricityRemainderDto {
+                            remainder: dto.remainder,
+                            update_time: dto.update_time,
+                        },
+                    )?;
+                    return Ok(electricity_remainder_result(ReadResult::new(value, metadata)));
+                }
+                Ok(None) if matches!(policy, ReadPolicyDto::CacheOnly) => {
+                    return Err(crate::error::Error::new(
+                        crate::error::Service::Electricity,
+                        crate::error::ErrorCode::CacheMiss,
+                    )
+                    .into());
+                }
+                Err(failure) if matches!(policy, ReadPolicyDto::CacheOnly) => {
+                    return Err(failure
+                        .into_sdk_error(crate::error::Service::Electricity)
+                        .into());
+                }
+                Err(crate::api::runtime::local_read::LocalReadFailure::SessionRevoked) => {
+                    return Err(crate::error::Error::new(
+                        crate::error::Service::Auth(crate::auth::AuthDomain::Identity),
+                        crate::error::ErrorCode::SessionExpired,
+                    )
+                    .into());
+                }
+                Ok(None) | Err(_) => {}
+            }
+        }
         let mut inner = self.inner.lock().await;
         let result = inner
             .electricity()
@@ -11203,6 +11730,51 @@ impl ClientHandle {
         &self,
         policy: ReadPolicyDto,
     ) -> Result<ClassroomBuildingsResultDto, SdkErrorDto> {
+        if matches!(policy, ReadPolicyDto::CacheOnly | ReadPolicyDto::PreferFreshCache) {
+            let require_fresh = matches!(policy, ReadPolicyDto::PreferFreshCache);
+            match self.local_read_hub.read_classroom_buildings(require_fresh) {
+                Ok(Some((dto, cache_source, owner_id, generation))) => {
+                    let metadata = crate::client::cached_read_metadata(
+                        crate::error::Service::Classrooms,
+                        &dto.generated_at,
+                        &dto.source,
+                        &dto.status,
+                        dto.error.is_some(),
+                        cache_source,
+                    )?;
+                    let buildings = crate::client::map_classroom_building_records(
+                        dto.buildings,
+                        owner_id,
+                        generation,
+                    )?;
+                    let result = ReadResult::new(ClassroomBuildings::new(buildings), metadata);
+                    return Ok(classroom_buildings_result(
+                        result,
+                        &mut self.refs.write().expect("refs").classroom_building_references,
+                    ));
+                }
+                Ok(None) if matches!(policy, ReadPolicyDto::CacheOnly) => {
+                    return Err(crate::error::Error::new(
+                        crate::error::Service::Classrooms,
+                        crate::error::ErrorCode::CacheMiss,
+                    )
+                    .into());
+                }
+                Err(failure) if matches!(policy, ReadPolicyDto::CacheOnly) => {
+                    return Err(failure
+                        .into_sdk_error(crate::error::Service::Classrooms)
+                        .into());
+                }
+                Err(crate::api::runtime::local_read::LocalReadFailure::SessionRevoked) => {
+                    return Err(crate::error::Error::new(
+                        crate::error::Service::Auth(crate::auth::AuthDomain::Identity),
+                        crate::error::ErrorCode::SessionExpired,
+                    )
+                    .into());
+                }
+                Ok(None) | Err(_) => {}
+            }
+        }
         let mut inner = self.inner.lock().await;
         let result = inner
             .classrooms()
@@ -11218,6 +11790,67 @@ impl ClientHandle {
         &self,
         policy: ReadPolicyDto,
     ) -> Result<LibraryDirectoryResultDto, SdkErrorDto> {
+        if matches!(policy, ReadPolicyDto::CacheOnly | ReadPolicyDto::PreferFreshCache) {
+            let require_fresh = matches!(policy, ReadPolicyDto::PreferFreshCache);
+            match self.local_read_hub.read_library_area_tree(require_fresh) {
+                Ok(Some((dto, cache_source, owner_id, generation))) => {
+                    let metadata = crate::client::cached_read_metadata(
+                        crate::error::Service::Library,
+                        &dto.generated_at,
+                        &dto.source,
+                        &dto.status,
+                        dto.error.is_some(),
+                        cache_source,
+                    )?;
+                    if !crate::library_api::validate_areas(&dto.areas) {
+                        return Err(crate::error::Error::new(
+                            crate::error::Service::Library,
+                            crate::error::ErrorCode::InvalidResponse,
+                        )
+                        .into());
+                    }
+                    let libraries = dto
+                        .areas
+                        .into_iter()
+                        .map(|area| {
+                            crate::library_api::LibraryPlace::new(
+                                (area.is_valid != Some(false))
+                                    .then(|| LibraryRef::new(owner_id, generation, area.id)),
+                                area.name,
+                                area.english_name,
+                                area.is_valid,
+                                area.total_count,
+                                area.available_count,
+                            )
+                        })
+                        .collect();
+                    let result = ReadResult::new(LibraryDirectory::new(libraries), metadata);
+                    let mut refs = self.refs.write().expect("refs");
+                    let refs = &mut *refs;
+                    refs.library_references.clear();
+                    refs.clear_library_descendants();
+                    return Ok(library_directory_result(result, &mut refs.library_references));
+                }
+                Ok(None) if matches!(policy, ReadPolicyDto::CacheOnly) => {
+                    return Err(crate::error::Error::new(
+                        crate::error::Service::Library,
+                        crate::error::ErrorCode::CacheMiss,
+                    )
+                    .into());
+                }
+                Err(failure) if matches!(policy, ReadPolicyDto::CacheOnly) => {
+                    return Err(failure.into_sdk_error(crate::error::Service::Library).into());
+                }
+                Err(crate::api::runtime::local_read::LocalReadFailure::SessionRevoked) => {
+                    return Err(crate::error::Error::new(
+                        crate::error::Service::Auth(crate::auth::AuthDomain::Identity),
+                        crate::error::ErrorCode::SessionExpired,
+                    )
+                    .into());
+                }
+                Ok(None) | Err(_) => {}
+            }
+        }
         let mut inner = self.inner.lock().await;
         let result = inner
             .library()
@@ -11235,6 +11868,20 @@ impl ClientHandle {
         page: u32,
         policy: ReadPolicyDto,
     ) -> Result<String, SdkErrorDto> {
+        let key = format!("hall:schedule:page={page}");
+        let tier = crate::client_cached::cache_tiers::dynamic_tier(
+            crate::client_cached::cache_tiers::HALL,
+            self.service_cache.ttl_config().hall_secs,
+        );
+        if let Some(hit) = self.try_read_service_cache_lock_free::<crate::hall_read::HallEventPage>(
+            &crate::service_cache::CacheScope::Public,
+            &key,
+            tier,
+            crate::error::Service::News,
+            policy,
+        )? {
+            return serialize_read_result_json("hall", hit);
+        }
         let mut inner = self.inner.lock().await;
         let result = inner
             .hall()
@@ -11248,6 +11895,25 @@ impl ClientHandle {
         date: String,
         policy: ReadPolicyDto,
     ) -> Result<String, SdkErrorDto> {
+        let key = format!(
+            "career:day_events:date={}",
+            crate::client_cached::encode_key_part(&date)
+        );
+        let tier = crate::client_cached::cache_tiers::dynamic_tier(
+            crate::client_cached::cache_tiers::CAREER,
+            self.service_cache.ttl_config().career_secs,
+        );
+        if let Some(hit) = self
+            .try_read_service_cache_lock_free::<Vec<crate::career_read::CareerTalk>>(
+                &crate::service_cache::CacheScope::Public,
+                &key,
+                tier,
+                crate::error::Service::News,
+                policy,
+            )?
+        {
+            return serialize_read_result_json("career", hit);
+        }
         let mut inner = self.inner.lock().await;
         let result = inner
             .career()
@@ -11260,6 +11926,21 @@ impl ClientHandle {
         &self,
         policy: ReadPolicyDto,
     ) -> Result<String, SdkErrorDto> {
+        let tier = crate::client_cached::cache_tiers::dynamic_tier(
+            crate::client_cached::cache_tiers::LIBRARY_TRAFFIC,
+            self.service_cache.ttl_config().library_traffic_secs,
+        );
+        if let Some(hit) = self
+            .try_read_service_cache_lock_free::<crate::library_traffic_read::LibraryOccupancySnapshot>(
+                &crate::service_cache::CacheScope::Public,
+                "library_traffic:snapshot",
+                tier,
+                crate::error::Service::Library,
+                policy,
+            )?
+        {
+            return serialize_read_result_json("library_traffic", hit);
+        }
         let mut inner = self.inner.lock().await;
         let result = inner
             .library_traffic()
@@ -11278,6 +11959,30 @@ impl ClientHandle {
         page_size: u32,
         policy: ReadPolicyDto,
     ) -> Result<String, SdkErrorDto> {
+        let key = format!(
+            "discover_lib:search:q={}:scope={}:sort={}:inc={}:offset={}:size={}",
+            crate::client_cached::encode_key_part(&keyword),
+            crate::client_cached::encode_key_part(&scope),
+            crate::client_cached::encode_key_part(&sort),
+            crate::client_cached::encode_key_part(&q_include),
+            offset,
+            page_size,
+        );
+        let tier = crate::client_cached::cache_tiers::dynamic_tier(
+            crate::client_cached::cache_tiers::DISCOVER_LIB_SEARCH,
+            self.service_cache.ttl_config().discover_lib_secs,
+        );
+        if let Some(hit) = self
+            .try_read_service_cache_lock_free::<crate::discover_lib_read::DiscoverSearchPage>(
+                &crate::service_cache::CacheScope::Public,
+                &key,
+                tier,
+                crate::error::Service::Library,
+                policy,
+            )?
+        {
+            return serialize_read_result_json("discover_lib", hit);
+        }
         let mut inner = self.inner.lock().await;
         let options = crate::sdk::discover_lib::DiscoverSearchOptions {
             scope,
@@ -11298,6 +12003,20 @@ impl ClientHandle {
         mms_id_or_url: String,
         policy: ReadPolicyDto,
     ) -> Result<String, SdkErrorDto> {
+        let key = format!("discover_lib:alma_holdings:{}", mms_id_or_url.trim());
+        let tier = crate::client_cached::cache_tiers::dynamic_tier(
+            crate::client_cached::cache_tiers::DISCOVER_LIB_SEARCH,
+            self.service_cache.ttl_config().discover_lib_secs,
+        );
+        if let Some(hit) = self.try_read_service_cache_lock_free::<crate::services::library::discover_lib_read::AlmaHoldingsReport>(
+            &crate::service_cache::CacheScope::Public,
+            &key,
+            tier,
+            crate::error::Service::Library,
+            policy,
+        )? {
+            return serialize_read_result_json("discover_lib", hit);
+        }
         let mut inner = self.inner.lock().await;
         let result = inner
             .discover_lib()
@@ -11312,6 +12031,36 @@ impl ClientHandle {
         bulk: u32,
         policy: ReadPolicyDto,
     ) -> Result<String, SdkErrorDto> {
+        if matches!(policy, ReadPolicyDto::CacheOnly | ReadPolicyDto::PreferFreshCache) {
+            match self.local_read_hub.validated_context() {
+                Ok(ctx) => {
+                    let scope = crate::service_cache::CacheScope::Account(ctx.username);
+                    let key = format!("discover_lib:loans:offset={offset}:bulk={bulk}");
+                    if let Some(hit) = self
+                        .try_read_service_cache_lock_free::<crate::discover_lib_read::LibraryLoanPage>(
+                            &scope,
+                            &key,
+                            crate::client_cached::cache_tiers::RESERVATIONS,
+                            crate::error::Service::Library,
+                            policy,
+                        )?
+                    {
+                        return serialize_read_result_json("discover_lib", hit);
+                    }
+                }
+                Err(failure) if matches!(policy, ReadPolicyDto::CacheOnly) => {
+                    return Err(failure.into_sdk_error(crate::error::Service::Library).into());
+                }
+                Err(crate::api::runtime::local_read::LocalReadFailure::SessionRevoked) => {
+                    return Err(crate::error::Error::new(
+                        crate::error::Service::Auth(crate::auth::AuthDomain::Identity),
+                        crate::error::ErrorCode::SessionExpired,
+                    )
+                    .into());
+                }
+                Err(_) => {}
+            }
+        }
         let mut inner = self.inner.lock().await;
         let result = inner
             .discover_lib()
@@ -11326,8 +12075,23 @@ impl ClientHandle {
         auth_token: Option<String>,
         policy: ReadPolicyDto,
     ) -> Result<String, SdkErrorDto> {
-        let mut inner = self.inner.lock().await;
         let auth = parse_cloud_auth(auth_mode.as_deref(), auth_token.as_deref())?;
+        let tier = crate::client_cached::cache_tiers::dynamic_tier(
+            crate::client_cached::cache_tiers::CLOUD,
+            self.service_cache.ttl_config().cloud_secs,
+        );
+        if let Some(hit) = self
+            .try_read_service_cache_lock_free::<crate::cloud_read::CloudServerInfo>(
+                &crate::service_cache::CacheScope::Public,
+                "cloud:server_info",
+                tier,
+                crate::error::Service::ServiceHall,
+                policy,
+            )?
+        {
+            return serialize_read_result_json("cloud", hit);
+        }
+        let mut inner = self.inner.lock().await;
         let result = inner
             .cloud()
             .with_auth(auth)
@@ -11340,6 +12104,17 @@ impl ClientHandle {
         &self,
         policy: ReadPolicyDto,
     ) -> Result<String, SdkErrorDto> {
+        if let Some(hit) = self
+            .try_read_service_cache_lock_free::<crate::services::campus::campus_bus_read::CampusBusSnapshot>(
+                &crate::service_cache::CacheScope::Public,
+                "campus_bus:live_or_fallback",
+                crate::client_cached::cache_tiers::CAMPUS_BUS,
+                crate::error::Service::News,
+                policy,
+            )?
+        {
+            return serialize_read_result_json("campus_bus", hit);
+        }
         let mut inner = self.inner.lock().await;
         let result = inner
             .campus_bus()
@@ -11400,8 +12175,7 @@ impl ClientHandle {
 
     /// Returns the active cache TTL configuration on the underlying runtime.
     pub fn get_cache_ttl_config(&self) -> CacheTtlConfigDto {
-        let mut inner = self.lock_inner_sync();
-        inner.cache_ttl_config().into()
+        self.local_read_hub.ttl_config().into()
     }
 
     /// Updates the cache TTL configuration on the underlying runtime without
@@ -12710,6 +13484,494 @@ mod runtime_string_error_tests {
         })
         .await
         .expect("ClientHandle auth/refs operations must complete without deadlocking");
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[tokio::test]
+    async fn client_handle_cache_only_and_local_reads_never_block_on_in_flight_inner_lock() {
+        let base = std::env::temp_dir().join(format!(
+            "thukit-lock-free-cache-test-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&base).unwrap();
+        let cache_dir = base.join("cache");
+        let handle = ClientHandle::new(
+            Some(cache_dir.to_string_lossy().into_owned()),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        )
+        .expect("offline ClientHandle::new");
+
+        // Bind a verified account context & seed fresh L1/L2 caches in ServiceCache + LocalReadHub.
+        let test_user = "2026010001".to_owned();
+        handle.local_read_hub.sync_context(|ctx| {
+            ctx.username = Some(test_user.clone());
+            ctx.stage = crate::protocol::AcademicStage::Graduate;
+            ctx.stage_context_available = true;
+            ctx.semester = "2026-2027-1".to_owned();
+            ctx.semester_config = "2026-2027-1".to_owned();
+        });
+
+        // Seed fresh public ServiceCache entries so PreferFreshCache MUST also bypass self.inner.
+        handle.service_cache.write_cached(
+            &crate::service_cache::CacheScope::Public,
+            "hall:schedule:page=1",
+            crate::client_cached::cache_tiers::HALL,
+            &crate::hall_read::HallEventPage {
+                page: 1,
+                total_pages: Some(1),
+                events: Vec::new(),
+            },
+        );
+        handle.service_cache.write_cached(
+            &crate::service_cache::CacheScope::Public,
+            "career:day_events:date=20261229",
+            crate::client_cached::cache_tiers::CAREER,
+            &Vec::<crate::career_read::CareerTalk>::new(),
+        );
+        handle.service_cache.write_cached(
+            &crate::service_cache::CacheScope::Public,
+            "library_traffic:snapshot",
+            crate::client_cached::cache_tiers::LIBRARY_TRAFFIC,
+            &crate::library_traffic_read::LibraryOccupancySnapshot {
+                in_library_count: 100,
+                used_seats: 100,
+                total_seats: 300,
+                available_seats: 200,
+                today_entry_count: Some(500),
+                buildings: Vec::new(),
+                fetched_at: chrono::Utc::now(),
+            },
+        );
+        handle.service_cache.write_cached(
+            &crate::service_cache::CacheScope::Public,
+            "cloud:server_info",
+            crate::client_cached::cache_tiers::CLOUD,
+            &crate::cloud_read::CloudServerInfo {
+                version: "11.0".to_owned(),
+                encrypted_library_version: Some(4),
+                features: Vec::new(),
+            },
+        );
+        handle.service_cache.write_cached(
+            &crate::service_cache::CacheScope::Public,
+            "campus_bus:live_or_fallback",
+            crate::client_cached::cache_tiers::CAMPUS_BUS,
+            &crate::services::campus::campus_bus_read::CampusBusSnapshot {
+                source_url: "https://www.tsinghua.edu.cn/".to_owned(),
+                operating_hours: None,
+                routes: Vec::new(),
+                notices: Vec::new(),
+                surrounding_transit: Vec::new(),
+                is_fallback: true,
+            },
+        );
+
+        // Hold ClientHandle.inner lock exclusively to simulate a long-running
+        // resume_restored_session / load_overview / network operation.
+        let in_flight_network = handle.inner.lock().await;
+
+        tokio::time::timeout(std::time::Duration::from_millis(500), async {
+            // Pure local reads must return immediately without touching inner.
+            let prefs = handle
+                .load_experience_preferences()
+                .expect("load_experience_preferences must succeed lock-free");
+            assert!(prefs.preload);
+            let _ttl = handle.get_cache_ttl_config();
+
+            // Runtime disk-cached services: CacheOnly returns CacheMiss immediately (never blocks).
+            let err = handle
+                .overview_day("2026-12-29".to_owned(), ReadPolicyDto::CacheOnly)
+                .await
+                .expect_err("overview_day CacheOnly miss");
+            assert_eq!(err.code, "cache_miss");
+
+            assert_eq!(
+                handle
+                    .schedule_workspace_with_policy_json(ReadPolicyDto::CacheOnly)
+                    .await
+                    .unwrap_err()
+                    .code,
+                "cache_miss"
+            );
+            assert_eq!(
+                handle
+                    .registrar_semester_schedule_with_policy(ReadPolicyDto::CacheOnly)
+                    .await
+                    .unwrap_err()
+                    .code,
+                "cache_miss"
+            );
+            assert_eq!(
+                handle
+                    .registrar_grades_with_policy(ReadPolicyDto::CacheOnly)
+                    .await
+                    .unwrap_err()
+                    .code,
+                "cache_miss"
+            );
+            assert_eq!(
+                handle
+                    .registrar_exams_with_policy(ReadPolicyDto::CacheOnly)
+                    .await
+                    .unwrap_err()
+                    .code,
+                "cache_miss"
+            );
+            assert_eq!(
+                handle
+                    .learn_courses_with_policy(ReadPolicyDto::CacheOnly)
+                    .await
+                    .unwrap_err()
+                    .code,
+                "cache_miss"
+            );
+            assert_eq!(
+                handle
+                    .campus_card_account_with_policy(ReadPolicyDto::CacheOnly)
+                    .await
+                    .unwrap_err()
+                    .code,
+                "cache_miss"
+            );
+            assert_eq!(
+                handle
+                    .electricity_remainder_with_policy(ReadPolicyDto::CacheOnly)
+                    .await
+                    .unwrap_err()
+                    .code,
+                "cache_miss"
+            );
+            assert_eq!(
+                handle
+                    .classroom_buildings_with_policy(ReadPolicyDto::CacheOnly)
+                    .await
+                    .unwrap_err()
+                    .code,
+                "cache_miss"
+            );
+            assert_eq!(
+                handle
+                    .library_directory_with_policy(ReadPolicyDto::CacheOnly)
+                    .await
+                    .unwrap_err()
+                    .code,
+                "cache_miss"
+            );
+            assert_eq!(
+                handle
+                    .news_articles(1, 20, None, None, ReadPolicyDto::CacheOnly)
+                    .await
+                    .unwrap_err()
+                    .code,
+                "cache_miss"
+            );
+            assert_eq!(
+                handle
+                    .service_hall_pending(ServiceHallReadPolicyDto::CacheOnly)
+                    .await
+                    .unwrap_err()
+                    .code,
+                "cache_miss"
+            );
+            assert_eq!(
+                handle
+                    .service_hall_services(ServiceHallReadPolicyDto::CacheOnly)
+                    .await
+                    .unwrap_err()
+                    .code,
+                "cache_miss"
+            );
+            assert_eq!(
+                handle
+                    .discover_lib_loans_with_policy_json(0, 10, ReadPolicyDto::CacheOnly)
+                    .await
+                    .unwrap_err()
+                    .code,
+                "cache_miss"
+            );
+            assert_eq!(
+                handle
+                    .discover_lib_search_with_policy_json(
+                        "rust".to_owned(),
+                        "all".to_owned(),
+                        "rank".to_owned(),
+                        String::new(),
+                        0,
+                        10,
+                        ReadPolicyDto::CacheOnly,
+                    )
+                    .await
+                    .unwrap_err()
+                    .code,
+                "cache_miss"
+            );
+            assert_eq!(
+                handle
+                    .discover_lib_alma_holdings_with_policy_json(
+                        "991000".to_owned(),
+                        ReadPolicyDto::CacheOnly,
+                    )
+                    .await
+                    .unwrap_err()
+                    .code,
+                "cache_miss"
+            );
+
+            // Seeded ServiceCache services: BOTH CacheOnly AND PreferFreshCache return Ok
+            // immediately while inner lock is held!
+            for policy in [ReadPolicyDto::CacheOnly, ReadPolicyDto::PreferFreshCache] {
+                assert!(handle.hall_schedule_with_policy_json(1, policy).await.is_ok());
+                assert!(
+                    handle
+                        .career_day_events_with_policy_json("20261229".to_owned(), policy)
+                        .await
+                        .is_ok()
+                );
+                assert!(handle.library_traffic_snapshot_with_policy_json(policy).await.is_ok());
+                assert!(
+                    handle
+                        .cloud_server_info_with_policy_json(None, None, policy)
+                        .await
+                        .is_ok()
+                );
+                assert!(
+                    handle
+                        .campus_bus_live_or_fallback_with_policy_json(policy)
+                        .await
+                        .is_ok()
+                );
+            }
+        })
+        .await
+        .expect("all CacheOnly, fresh PreferFreshCache, and local reads must bypass inner lock");
+
+        // Release inner, log out, re-acquire inner, and verify strict account isolation!
+        drop(in_flight_network);
+        let _ = handle.logout_identity().expect("logout_identity");
+        let _in_flight_after_logout = handle.inner.lock().await;
+
+        let prefs_err = handle
+            .load_experience_preferences()
+            .expect_err("logged-out handle must reject load_experience_preferences");
+        assert_eq!(prefs_err.code, "session_required");
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn client_handle_source_guardrail_policy_methods_bypass_inner_lock_first() {
+        let source = include_str!("sdk_api.rs");
+        let impl_start = source
+            .find("impl ClientHandle {")
+            .expect("impl ClientHandle must exist");
+        let impl_end = source[impl_start..]
+            .find("\n#[cfg(test)]")
+            .map(|o| impl_start + o)
+            .unwrap_or(source.len());
+        let impl_body = &source[impl_start..impl_end];
+        let required_lock_free = [
+            "pub async fn overview_day(",
+            "pub fn load_experience_preferences(",
+            "pub fn get_cache_ttl_config(",
+            "pub async fn service_hall_pending(",
+            "pub async fn service_hall_services(",
+            "pub async fn news_articles(",
+            "pub async fn schedule_workspace_with_policy_json(",
+            "pub async fn registrar_semester_schedule_with_policy(",
+            "pub async fn registrar_grades_with_policy(",
+            "pub async fn registrar_grades_by_source_with_policy(",
+            "pub async fn registrar_exams_with_policy(",
+            "pub async fn learn_courses_with_policy(",
+            "pub async fn campus_card_account_with_policy(",
+            "pub async fn electricity_remainder_with_policy(",
+            "pub async fn classroom_buildings_with_policy(",
+            "pub async fn library_directory_with_policy(",
+            "pub async fn hall_schedule_with_policy_json(",
+            "pub async fn career_day_events_with_policy_json(",
+            "pub async fn library_traffic_snapshot_with_policy_json(",
+            "pub async fn discover_lib_search_with_policy_json(",
+            "pub async fn discover_lib_alma_holdings_with_policy_json(",
+            "pub async fn discover_lib_loans_with_policy_json(",
+            "pub async fn cloud_server_info_with_policy_json(",
+            "pub async fn campus_bus_live_or_fallback_with_policy_json(",
+        ];
+
+        for sig in required_lock_free {
+            let start = impl_body
+                .find(sig)
+                .unwrap_or_else(|| panic!("missing method {sig}"));
+            let slice = &impl_body[start..];
+            // Inspect up to the next method definition in impl ClientHandle
+            let next_fn = slice[sig.len()..]
+                .find("\n    pub ")
+                .map(|off| sig.len() + off)
+                .unwrap_or(slice.len());
+            let body = &slice[..next_fn];
+            if let Some(lock_pos) = body.find("self.inner.lock()") {
+                let before_lock = &body[..lock_pos];
+                let has_fast_path = before_lock.contains("local_read_hub")
+                    || before_lock.contains("try_read_service_cache_lock_free")
+                    || before_lock.contains("self.service_cache");
+                assert!(
+                    has_fast_path,
+                    "REGRESSION: {sig} acquires self.inner.lock() BEFORE checking lock-free local/service cache!"
+                );
+            }
+            assert!(
+                !body.contains("self.lock_inner_sync()"),
+                "REGRESSION: {sig} must not call blocking self.lock_inner_sync()!"
+            );
+        }
+
+        // Also catch ANY newly added `*_with_policy*` method in ClientHandle that forgets a lock-free check!
+        let mut cursor = 0usize;
+        while let Some(rel) = impl_body[cursor..].find("pub async fn ") {
+            let fn_start = cursor + rel;
+            let line_end = impl_body[fn_start..]
+                .find('\n')
+                .map(|o| fn_start + o)
+                .unwrap_or(impl_body.len());
+            let header = &impl_body[fn_start..line_end];
+            if header.contains("_with_policy") {
+                let slice = &impl_body[fn_start..];
+                let next_fn = slice[13..]
+                    .find("\n    pub ")
+                    .map(|off| 13 + off)
+                    .unwrap_or(slice.len());
+                let body = &slice[..next_fn];
+                if let Some(lock_pos) = body.find("self.inner.lock()") {
+                    let before_lock = &body[..lock_pos];
+                    let has_fast_path = before_lock.contains("local_read_hub")
+                        || before_lock.contains("try_read_service_cache_lock_free")
+                        || before_lock.contains("self.service_cache");
+                    assert!(
+                        has_fast_path,
+                        "REGRESSION: newly added policy method `{header}` acquires self.inner.lock() before checking lock-free cache!"
+                    );
+                }
+            }
+            cursor = line_end;
+        }
+    }
+
+    #[tokio::test]
+    async fn client_handle_lock_free_disk_cache_hits_and_opaque_refs_stay_consistent() {
+        let base = std::env::temp_dir().join(format!(
+            "thukit-lock-free-disk-hit-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&base).unwrap();
+        let cache_dir = base.join("cache");
+        let handle = ClientHandle::new(
+            Some(cache_dir.to_string_lossy().into_owned()),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        )
+        .expect("offline ClientHandle::new");
+
+        let test_user = "2026010099".to_owned();
+        let now = chrono::Utc::now();
+        {
+            handle.local_read_hub.sync_context(|ctx| {
+                ctx.username = Some(test_user.clone());
+                ctx.stage = crate::protocol::AcademicStage::Graduate;
+                ctx.stage_context_available = true;
+                ctx.semester = "2026-2027-1".to_owned();
+                ctx.semester_config = "2026-2027-1".to_owned();
+            });
+            // Seed THOS services memory snapshot in LocalReadHub
+            let services_dto = crate::api::thos::ThosServicesDto {
+                items: Vec::new(),
+                reported_total: 0,
+                complete: true,
+                generated_at: now.to_rfc3339(),
+                source: "live".to_owned(),
+                status: "ready".to_owned(),
+                error: None,
+            };
+            handle
+                .local_read_hub
+                .record_thos_services(&test_user, services_dto);
+        }
+
+        // Hold ClientHandle.inner lock exclusively to simulate in-flight login/overview!
+        let _in_flight = handle.inner.lock().await;
+
+        tokio::time::timeout(std::time::Duration::from_millis(500), async {
+            let loaded_prefs = handle
+                .load_experience_preferences()
+                .expect("experience prefs must read lock-free while inner locked");
+            assert!(loaded_prefs.preload);
+
+            // Both CacheOnly and PreferFreshCache on THOS services return immediately lock-free!
+            let thos_cache = handle
+                .service_hall_services(ServiceHallReadPolicyDto::CacheOnly)
+                .await
+                .expect("THOS services CacheOnly hit while inner locked");
+            assert_eq!(thos_cache.data.reported_total, 0);
+
+            let thos_fresh = handle
+                .service_hall_services(ServiceHallReadPolicyDto::PreferFreshCache)
+                .await
+                .expect("THOS services PreferFreshCache hit while inner locked");
+            assert_eq!(thos_fresh.data.reported_total, 0);
+
+            // Record Learn catalog & Library/Classroom directories via LocalReadHub and verify
+            // generation stability on identical re-reads + bump on change.
+            let gen1 = handle
+                .local_read_hub
+                .record_learn_catalog("2026-2027-1".to_owned(), vec!["c1".to_owned()]);
+            let gen2 = handle
+                .local_read_hub
+                .record_learn_catalog("2026-2027-1".to_owned(), vec!["c1".to_owned()]);
+            assert_eq!(
+                gen1, gen2,
+                "identical catalog re-read must keep course generation stable"
+            );
+            assert!(handle.local_read_hub.has_learn_course_id("c1"));
+
+            let gen3 = handle.local_read_hub.record_learn_catalog(
+                "2026-2027-1".to_owned(),
+                vec!["c1".to_owned(), "c2".to_owned()],
+            );
+            assert_ne!(gen2, gen3, "changed catalog must advance course generation");
+
+            let cgen1 = handle
+                .local_read_hub
+                .record_classroom_generation(vec![("六教".to_owned(), 16)]);
+            let cgen2 = handle
+                .local_read_hub
+                .record_classroom_generation(vec![("六教".to_owned(), 16)]);
+            assert_eq!(
+                cgen1, cgen2,
+                "identical classroom directory re-read must keep classroom generation stable"
+            );
+        })
+        .await
+        .expect("lock-free disk/memory hits must never block on inner lock");
+
+        // Invalidate auth-bound state (simulating logout) and verify immediate isolation.
+        handle.local_read_hub.invalidate_auth_bound_state(true);
+        assert!(
+            handle
+                .service_hall_services(ServiceHallReadPolicyDto::CacheOnly)
+                .await
+                .is_err(),
+            "post-logout THOS CacheOnly must fail closed"
+        );
+        assert!(!handle.local_read_hub.has_learn_course_id("c1"));
 
         let _ = std::fs::remove_dir_all(&base);
     }
