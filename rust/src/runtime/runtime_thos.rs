@@ -5,14 +5,284 @@ use super::*;
 use crate::{
     api::thos::{
         ThosCollectedServicesDto, ThosCourseScoreDto, ThosFilterMetadataDto, ThosPhaseStepsDto,
-        ThosServiceReminderDto, ThosServicesDto, ThosTaskHistoryDto, ThosTaskListDto,
+        ThosServiceDto, ThosServiceReminderDto, ThosServicesDto, ThosTaskHistoryDto,
+        ThosTaskListDto,
     },
     auth::AccountAuthState,
     error::{Error, ErrorCode, Service},
-    read::{CacheFreshness, ReadMetadata, ReadResult, ReadSource},
-    service_hall::PendingTasks,
+    read::{CacheFreshness, ReadCoverage, ReadMetadata, ReadResult, ReadSource},
+    service_hall::{PendingTasks, Task as ServiceHallTask},
     thos::{ThosClient, ThosError, ThosListKind},
 };
+
+const THOS_CACHE_SCHEMA_VERSION: u32 = 1;
+const THOS_PENDING_CACHE_SERVICE: &str = "thos_pending";
+const THOS_SERVICES_CACHE_SERVICE: &str = "thos_services";
+pub(super) const THOS_CACHE_MAX_AGE: Duration = Duration::from_secs(60);
+pub(super) const THOS_CACHE_MAX_STALE_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct ThosPendingTaskCacheEntry {
+    protocol_id: String,
+    title: String,
+    status: String,
+    step: String,
+    application_time: String,
+    progress_percent: Option<u32>,
+    proc_inst_id: Option<String>,
+    service_id: Option<String>,
+    workitem_id: Option<String>,
+    star_rating: Option<u32>,
+    summary: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct ThosPendingCachePayload {
+    username: String,
+    generated_at: DateTime<Utc>,
+    reported_pending_count: u32,
+    tasks: Vec<ThosPendingTaskCacheEntry>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct ThosServiceCacheEntry {
+    id: String,
+    name: String,
+    department: String,
+    kind: Option<String>,
+    in_open_period: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct ThosServicesCachePayload {
+    username: String,
+    generated_at: DateTime<Utc>,
+    reported_total: u32,
+    items: Vec<ThosServiceCacheEntry>,
+}
+
+fn thos_pending_cache_path(base: &Path, username: &str) -> PathBuf {
+    let context = serde_json::to_string(&("thos-pending-v1", username.trim()))
+        .expect("cache scope contains only strings");
+    account_cache_path(base, &context)
+}
+
+fn thos_services_cache_path(base: &Path, username: &str) -> PathBuf {
+    let context = serde_json::to_string(&("thos-services-v1", username.trim()))
+        .expect("cache scope contains only strings");
+    account_cache_path(base, &context)
+}
+
+pub(super) fn write_pending_disk_cache(
+    cache_path: &Path,
+    username: &str,
+    result: &ReadResult<PendingTasks>,
+) {
+    if !result.data().is_complete() || cache_path.as_os_str().is_empty() || username.trim().is_empty() {
+        return;
+    }
+    let payload = ThosPendingCachePayload {
+        username: username.to_owned(),
+        generated_at: result.metadata().observed_at(),
+        reported_pending_count: result.data().reported_pending_count(),
+        tasks: result
+            .data()
+            .items()
+            .iter()
+            .map(|task| ThosPendingTaskCacheEntry {
+                protocol_id: task.reference().protocol_id().to_owned(),
+                title: task.title().to_owned(),
+                status: task.status().to_owned(),
+                step: task.step().to_owned(),
+                application_time: task.application_time().to_owned(),
+                progress_percent: task.progress_percent(),
+                proc_inst_id: task.proc_inst_id().map(ToOwned::to_owned),
+                service_id: task.service_id().map(ToOwned::to_owned),
+                workitem_id: task.workitem_id().map(ToOwned::to_owned),
+                star_rating: task.star_rating(),
+                summary: task.summary().map(ToOwned::to_owned),
+            })
+            .collect(),
+    };
+    let cache = JsonFileCache::<ThosPendingCachePayload>::new(
+        thos_pending_cache_path(cache_path, username),
+        THOS_CACHE_SCHEMA_VERSION,
+        THOS_PENDING_CACHE_SERVICE,
+    );
+    if let Err(error) = cache.write(&payload) {
+        tracing::warn!(
+            target: "thukit::storage",
+            event = "thos_pending_cache_write_failed",
+            error = %error,
+        );
+    }
+}
+
+pub(super) fn read_pending_disk_cache(
+    cache_path: &Path,
+    username: &str,
+    cache_source: ReadSource,
+    require_fresh: bool,
+) -> Option<ReadResult<PendingTasks>> {
+    if cache_path.as_os_str().is_empty() || username.trim().is_empty() {
+        return None;
+    }
+    let cache = JsonFileCache::<ThosPendingCachePayload>::new(
+        thos_pending_cache_path(cache_path, username),
+        THOS_CACHE_SCHEMA_VERSION,
+        THOS_PENDING_CACHE_SERVICE,
+    );
+    let Ok(Some(envelope)) = cache.read() else {
+        return None;
+    };
+    let payload = envelope.payload;
+    if payload.username != username
+        || payload.generated_at > Utc::now() + chrono::Duration::minutes(5)
+        || !cache_is_usable(&payload.generated_at, THOS_CACHE_MAX_STALE_AGE)
+    {
+        return None;
+    }
+    let fresh = cache_is_fresh(&payload.generated_at, THOS_CACHE_MAX_AGE);
+    if require_fresh && !fresh {
+        return None;
+    }
+    let mut tasks = Vec::with_capacity(payload.tasks.len());
+    for entry in payload.tasks {
+        if entry.protocol_id.trim().is_empty() || entry.title.trim().is_empty() {
+            return None;
+        }
+        tasks.push(
+            ServiceHallTask::from_verified(
+                entry.protocol_id,
+                entry.title,
+                entry.status,
+                entry.step,
+                entry.application_time,
+                entry.progress_percent,
+            )
+            .with_details(
+                entry.proc_inst_id,
+                entry.service_id,
+                entry.workitem_id,
+                entry.star_rating,
+                entry.summary,
+            ),
+        );
+    }
+    let pending = PendingTasks::from_verified(
+        tasks,
+        payload.reported_pending_count,
+        ReadCoverage::Complete,
+    );
+    Some(ReadResult::new(
+        pending,
+        ReadMetadata::new(
+            cache_source,
+            if fresh {
+                CacheFreshness::Fresh
+            } else {
+                CacheFreshness::Stale
+            },
+            payload.generated_at,
+            ReadCoverage::Complete,
+            None,
+        ),
+    ))
+}
+
+pub(super) fn write_services_disk_cache(
+    cache_path: &Path,
+    username: &str,
+    dto: &ThosServicesDto,
+) {
+    if !dto.complete || dto.error.is_some() || cache_path.as_os_str().is_empty() || username.trim().is_empty() {
+        return;
+    }
+    let generated_at = chrono::DateTime::parse_from_rfc3339(&dto.generated_at)
+        .map(|dt| dt.with_timezone(&Utc))
+        .unwrap_or_else(|_| Utc::now());
+    let payload = ThosServicesCachePayload {
+        username: username.to_owned(),
+        generated_at,
+        reported_total: dto.reported_total,
+        items: dto
+            .items
+            .iter()
+            .map(|item| ThosServiceCacheEntry {
+                id: item.id.clone(),
+                name: item.name.clone(),
+                department: item.department.clone(),
+                kind: item.kind.clone(),
+                in_open_period: item.in_open_period,
+            })
+            .collect(),
+    };
+    let cache = JsonFileCache::<ThosServicesCachePayload>::new(
+        thos_services_cache_path(cache_path, username),
+        THOS_CACHE_SCHEMA_VERSION,
+        THOS_SERVICES_CACHE_SERVICE,
+    );
+    if let Err(error) = cache.write(&payload) {
+        tracing::warn!(
+            target: "thukit::storage",
+            event = "thos_services_cache_write_failed",
+            error = %error,
+        );
+    }
+}
+
+pub(super) fn read_services_disk_cache(
+    cache_path: &Path,
+    username: &str,
+    require_fresh: bool,
+) -> Option<ThosServicesDto> {
+    if cache_path.as_os_str().is_empty() || username.trim().is_empty() {
+        return None;
+    }
+    let cache = JsonFileCache::<ThosServicesCachePayload>::new(
+        thos_services_cache_path(cache_path, username),
+        THOS_CACHE_SCHEMA_VERSION,
+        THOS_SERVICES_CACHE_SERVICE,
+    );
+    let Ok(Some(envelope)) = cache.read() else {
+        return None;
+    };
+    let payload = envelope.payload;
+    if payload.username != username
+        || payload.generated_at > Utc::now() + chrono::Duration::minutes(5)
+        || !cache_is_usable(&payload.generated_at, THOS_CACHE_MAX_STALE_AGE)
+        || usize::try_from(payload.reported_total).ok() != Some(payload.items.len())
+        || payload
+            .items
+            .iter()
+            .any(|item| item.id.trim().is_empty() || item.name.trim().is_empty())
+    {
+        return None;
+    }
+    let fresh = cache_is_fresh(&payload.generated_at, THOS_CACHE_MAX_AGE);
+    if require_fresh && !fresh {
+        return None;
+    }
+    Some(ThosServicesDto {
+        items: payload
+            .items
+            .into_iter()
+            .map(|item| ThosServiceDto {
+                id: item.id,
+                name: item.name,
+                department: item.department,
+                kind: item.kind,
+                in_open_period: item.in_open_period,
+            })
+            .collect(),
+        reported_total: payload.reported_total,
+        complete: true,
+        generated_at: payload.generated_at.to_rfc3339(),
+        source: "cache".to_owned(),
+        status: if fresh { "ready" } else { "stale" }.to_owned(),
+        error: None,
+    })
+}
 
 #[derive(Default)]
 #[cfg_attr(feature = "ffi-bridge", flutter_rust_bridge::frb(ignore))]
@@ -59,11 +329,38 @@ impl ThosRuntimeState {
 }
 
 pub(super) fn cached(runtime: &CampusRuntime) -> Option<ReadResult<PendingTasks>> {
-    if !cache_context_matches(runtime) {
-        return None;
+    if cache_context_matches(runtime) {
+        if let Some((at, value)) = runtime.thos.snapshot.as_ref() {
+            let fresh = at.elapsed() < THOS_CACHE_MAX_AGE;
+            if fresh || cache_is_usable(&value.metadata().observed_at(), THOS_CACHE_MAX_STALE_AGE) {
+                return Some(ReadResult::new(
+                    value.data().clone(),
+                    ReadMetadata::new(
+                        ReadSource::MemoryCache,
+                        if fresh {
+                            CacheFreshness::Fresh
+                        } else {
+                            CacheFreshness::Stale
+                        },
+                        value.metadata().observed_at(),
+                        value.metadata().coverage(),
+                        None,
+                    ),
+                ));
+            }
+        }
     }
-    let (at, value) = runtime.thos.snapshot.as_ref()?;
-    (at.elapsed() < Duration::from_secs(60)).then(|| value.clone())
+    let user = runtime
+        .coordinator
+        .registry()
+        .snapshot_for(ServiceId::Identity)
+        .user?;
+    read_pending_disk_cache(
+        &runtime.cache_path,
+        &user.username,
+        ReadSource::PersistentCache,
+        false,
+    )
 }
 
 fn cache_context_matches(runtime: &CampusRuntime) -> bool {
@@ -101,16 +398,29 @@ fn cache_context_matches(runtime: &CampusRuntime) -> bool {
 }
 
 pub(super) fn cached_services(runtime: &CampusRuntime) -> Option<ThosServicesDto> {
-    if !cache_context_matches(runtime) {
-        return None;
+    if cache_context_matches(runtime) {
+        if let Some((at, value)) = runtime.thos.services_snapshot.as_ref() {
+            if value.complete {
+                let fresh = at.elapsed() < THOS_CACHE_MAX_AGE;
+                let observed_ok = fresh
+                    || chrono::DateTime::parse_from_rfc3339(&value.generated_at)
+                        .map(|dt| dt.with_timezone(&Utc))
+                        .is_ok_and(|dt| cache_is_usable(&dt, THOS_CACHE_MAX_STALE_AGE));
+                if observed_ok {
+                    let mut value = value.clone();
+                    value.source = "cache".into();
+                    value.status = if fresh { "ready" } else { "stale" }.into();
+                    return Some(value);
+                }
+            }
+        }
     }
-    let (at, value) = runtime.thos.services_snapshot.as_ref()?;
-    if at.elapsed() >= Duration::from_secs(60) || !value.complete {
-        return None;
-    }
-    let mut value = value.clone();
-    value.source = "cache".into();
-    Some(value)
+    let user = runtime
+        .coordinator
+        .registry()
+        .snapshot_for(ServiceId::Identity)
+        .user?;
+    read_services_disk_cache(&runtime.cache_path, &user.username, false)
 }
 
 pub(super) fn cached_task_list(runtime: &CampusRuntime, kind: &str) -> Option<ThosTaskListDto> {
@@ -265,6 +575,7 @@ pub(super) async fn read(
     if pending.is_complete() {
         runtime.thos.snapshot = Some((std::time::Instant::now(), result.clone()));
         runtime.local_read_hub.record_thos_pending(&user.username, result.clone());
+        write_pending_disk_cache(&runtime.cache_path, &user.username, &result);
     }
     runtime.persist_resume_state_after_live_read(&user, "info");
     Ok(result)
@@ -440,6 +751,7 @@ pub(super) async fn read_services(
     if result.complete {
         runtime.thos.services_snapshot = Some((std::time::Instant::now(), result.clone()));
         runtime.local_read_hub.record_thos_services(&user.username, result.clone());
+        write_services_disk_cache(&runtime.cache_path, &user.username, &result);
     }
     runtime.persist_resume_state_after_live_read(&user, "info");
     Ok(result)

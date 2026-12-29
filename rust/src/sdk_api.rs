@@ -5947,7 +5947,8 @@ impl ClientHandle {
             policy,
             ServiceHallReadPolicyDto::CacheOnly | ServiceHallReadPolicyDto::PreferFreshCache
         ) {
-            match self.local_read_hub.read_thos_pending() {
+            let require_fresh = matches!(policy, ServiceHallReadPolicyDto::PreferFreshCache);
+            match self.local_read_hub.read_thos_pending(require_fresh) {
                 Ok(Some(hit)) => return Ok(service_hall_pending_result(hit)),
                 Ok(None) if matches!(policy, ServiceHallReadPolicyDto::CacheOnly) => {
                     return Err(crate::error::Error::new(
@@ -5986,9 +5987,11 @@ impl ClientHandle {
             policy,
             ServiceHallReadPolicyDto::CacheOnly | ServiceHallReadPolicyDto::PreferFreshCache
         ) {
-            match self.local_read_hub.read_thos_services() {
-                Ok(Some(dto)) => {
-                    let mapped = crate::client::map_service_hall_directory(dto)?;
+            let require_fresh = matches!(policy, ServiceHallReadPolicyDto::PreferFreshCache);
+            match self.local_read_hub.read_thos_services(require_fresh) {
+                Ok(Some((dto, cache_source))) => {
+                    let mapped =
+                        crate::client::map_service_hall_directory_with_source(dto, cache_source)?;
                     return Ok(service_hall_directory_result(mapped));
                 }
                 Ok(None) if matches!(policy, ServiceHallReadPolicyDto::CacheOnly) => {
@@ -14392,6 +14395,142 @@ mod runtime_string_error_tests {
         assert_eq!(card.metadata.source, ReadSourceDto::PersistentCache);
         assert_eq!(card.metadata.freshness, CacheFreshnessDto::Stale);
         assert_eq!(card.data.balance_cents, 12345);
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[tokio::test]
+    async fn thos_disk_cache_survives_restart_with_stale_cache_only_and_fails_closed_after_clear_or_logout() {
+        let base = std::env::temp_dir().join(format!(
+            "thukit_thos_disk_cache_{}_{}",
+            std::process::id(),
+            uuid::Uuid::new_v4()
+        ));
+        let cache_dir = base.join("cache");
+        let session_dir = base.join("session");
+        std::fs::create_dir_all(&cache_dir).expect("cache dir");
+        std::fs::create_dir_all(&session_dir).expect("session dir");
+
+        let seed = "test-device-seed-thos-disk-0001".to_owned();
+        let (fingerprint, runtime_cache_path) = {
+            let probe = ClientHandle::new(
+                Some(cache_dir.to_string_lossy().into_owned()),
+                None,
+                None,
+                None,
+                None,
+                Some(session_dir.to_string_lossy().into_owned()),
+                None,
+                Some(seed.clone()),
+            )
+            .expect("probe handle");
+            let inner = probe.lock_inner_sync();
+            let fp = inner.runtime().fingerprint_for_test().to_owned();
+            let cp = probe.local_read_hub.cache_path_for_test();
+            (fp, cp)
+        };
+        let username = "thos-stale-user";
+
+        let metadata = crate::session_persistence::ResumeAccountMetadata::new(
+            username,
+            None,
+            Some(&fingerprint),
+            false,
+        )
+        .expect("resume metadata");
+        crate::session_persistence::save_account_metadata_at_root(&session_dir, &metadata)
+            .expect("save account metadata");
+
+        // Write 2-day-old stale THOS disk caches (older than 60s fresh window,
+        // within the 7-day stale retention window).
+        let stale_time = chrono::Utc::now() - chrono::Duration::hours(48);
+        crate::api::runtime::write_stale_thos_caches_for_test(
+            &runtime_cache_path,
+            username,
+            stale_time,
+        );
+
+        let handle = ClientHandle::new(
+            Some(cache_dir.to_string_lossy().into_owned()),
+            None,
+            None,
+            None,
+            None,
+            Some(session_dir.to_string_lossy().into_owned()),
+            None,
+            Some(seed),
+        )
+        .expect("ClientHandle::new");
+
+        // Lock-free even while inner lock is held!
+        let in_flight = handle.inner.lock().await;
+        let pending = tokio::time::timeout(
+            std::time::Duration::from_millis(500),
+            handle.service_hall_pending(ServiceHallReadPolicyDto::CacheOnly),
+        )
+        .await
+        .expect("THOS pending CacheOnly must not block on inner lock")
+        .expect("stale THOS pending disk cache must hit on CacheOnly");
+        assert_eq!(pending.metadata.source, ReadSourceDto::PersistentCache);
+        assert_eq!(pending.metadata.freshness, CacheFreshnessDto::Stale);
+        assert_eq!(pending.data.reported_pending_count, 1);
+        assert_eq!(pending.data.tasks.len(), 1);
+        assert_eq!(pending.data.tasks[0].title, "学籍证明申请");
+
+        let services = tokio::time::timeout(
+            std::time::Duration::from_millis(500),
+            handle.service_hall_services(ServiceHallReadPolicyDto::CacheOnly),
+        )
+        .await
+        .expect("THOS services CacheOnly must not block on inner lock")
+        .expect("stale THOS services disk cache must hit on CacheOnly");
+        assert_eq!(services.metadata.source, ReadSourceDto::PersistentCache);
+        assert_eq!(services.metadata.freshness, CacheFreshnessDto::Stale);
+        assert_eq!(services.data.reported_total, 1);
+        assert_eq!(services.data.services[0].name, "在学证明");
+        drop(in_flight);
+
+        // clear_local_cache must wipe THOS disk & memory caches.
+        let removed = handle.clear_local_cache();
+        assert!(removed >= 2, "expected both THOS cache files removed, got {removed}");
+        assert_eq!(
+            handle
+                .service_hall_pending(ServiceHallReadPolicyDto::CacheOnly)
+                .await
+                .unwrap_err()
+                .code,
+            "cache_miss"
+        );
+        assert_eq!(
+            handle
+                .service_hall_services(ServiceHallReadPolicyDto::CacheOnly)
+                .await
+                .unwrap_err()
+                .code,
+            "cache_miss"
+        );
+
+        // Re-seed disk cache, then log out and verify fail-closed isolation!
+        crate::api::runtime::write_stale_thos_caches_for_test(
+            &runtime_cache_path,
+            username,
+            chrono::Utc::now(),
+        );
+        let _ = handle.logout_identity().expect("logout_identity");
+        assert!(
+            handle
+                .service_hall_pending(ServiceHallReadPolicyDto::CacheOnly)
+                .await
+                .is_err(),
+            "post-logout THOS pending CacheOnly must fail closed"
+        );
+        assert!(
+            handle
+                .service_hall_services(ServiceHallReadPolicyDto::CacheOnly)
+                .await
+                .is_err(),
+            "post-logout THOS services CacheOnly must fail closed"
+        );
 
         let _ = std::fs::remove_dir_all(&base);
     }

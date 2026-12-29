@@ -5212,6 +5212,7 @@ impl CampusRuntime {
     /// authentication/session files and user preferences. Returns removed file count.
     pub(crate) fn clear_data_caches(&mut self) -> u64 {
         self.semester_schedule_snapshot = None;
+        self.thos.invalidate_snapshot();
         self.local_read_hub.clear_cached_snapshots_only();
         let root = Path::new(&self.cache_path);
         let dir = if root.is_dir() {
@@ -25071,7 +25072,8 @@ fn campus_overview_cache_saved_at_is_usable(saved_at: &str, now: SystemTime) -> 
         return false;
     };
     let now_millis = now_millis.as_millis();
-    if saved_at_millis > now_millis {
+    let max_future_skew_millis = (CACHE_FUTURE_CLOCK_SKEW_SECS as u128) * 1000;
+    if saved_at_millis > now_millis.saturating_add(max_future_skew_millis) {
         return false;
     }
     let age_millis = now_millis.saturating_sub(saved_at_millis);
@@ -25554,17 +25556,11 @@ fn info_news_page_cache_is_still_current(
 }
 
 fn info_news_cache_is_usable(generated_at: &DateTime<Utc>) -> bool {
-    let age = Utc::now()
-        .signed_duration_since(*generated_at)
-        .num_seconds();
-    age >= 0 && age <= INFO_NEWS_CACHE_MAX_STALE_AGE.as_secs() as i64
+    cache_is_usable(generated_at, INFO_NEWS_CACHE_MAX_STALE_AGE)
 }
 
 fn info_news_detail_cache_is_usable(generated_at: &DateTime<Utc>) -> bool {
-    let age = Utc::now()
-        .signed_duration_since(*generated_at)
-        .num_seconds();
-    age >= 0 && age <= INFO_NEWS_DETAIL_CACHE_MAX_STALE_AGE.as_secs() as i64
+    cache_is_usable(generated_at, INFO_NEWS_DETAIL_CACHE_MAX_STALE_AGE)
 }
 
 fn cache_markup_is_safe(value: &str, allow_empty: bool) -> bool {
@@ -25725,17 +25721,11 @@ fn library_area_cache_is_fresh(generated_at: &DateTime<Utc>) -> bool {
 }
 
 fn library_area_cache_is_usable(generated_at: &DateTime<Utc>) -> bool {
-    let age = Utc::now()
-        .signed_duration_since(*generated_at)
-        .num_seconds();
-    age >= 0 && age <= LIBRARY_AREA_CACHE_MAX_STALE_AGE.as_secs() as i64
+    cache_is_usable(generated_at, LIBRARY_AREA_CACHE_MAX_STALE_AGE)
 }
 
 fn library_segment_cache_is_usable(generated_at: &DateTime<Utc>) -> bool {
-    let age = Utc::now()
-        .signed_duration_since(*generated_at)
-        .num_seconds();
-    age >= 0 && age <= LIBRARY_SEGMENT_CACHE_MAX_STALE_AGE.as_secs() as i64
+    cache_is_usable(generated_at, LIBRARY_SEGMENT_CACHE_MAX_STALE_AGE)
 }
 
 fn library_area_tree_cache_payload_is_valid(
@@ -25902,17 +25892,11 @@ fn classroom_building_cache_is_fresh(generated_at: &DateTime<Utc>) -> bool {
 }
 
 fn classroom_building_cache_is_usable(generated_at: &DateTime<Utc>) -> bool {
-    let age = Utc::now()
-        .signed_duration_since(*generated_at)
-        .num_seconds();
-    age >= 0 && age <= CLASSROOM_BUILDING_CACHE_MAX_STALE_AGE.as_secs() as i64
+    cache_is_usable(generated_at, CLASSROOM_BUILDING_CACHE_MAX_STALE_AGE)
 }
 
 fn electricity_history_cache_is_usable(generated_at: &DateTime<Utc>) -> bool {
-    let age = Utc::now()
-        .signed_duration_since(*generated_at)
-        .num_seconds();
-    age >= 0 && age <= ELECTRICITY_HISTORY_CACHE_MAX_STALE_AGE.as_secs() as i64
+    cache_is_usable(generated_at, ELECTRICITY_HISTORY_CACHE_MAX_STALE_AGE)
 }
 
 fn electricity_remainder_cache_is_fresh(generated_at: &DateTime<Utc>) -> bool {
@@ -25932,10 +25916,7 @@ fn campus_card_account_cache_is_usable(generated_at: &DateTime<Utc>) -> bool {
 }
 
 fn campus_card_transaction_cache_is_usable(generated_at: &DateTime<Utc>) -> bool {
-    let age = Utc::now()
-        .signed_duration_since(*generated_at)
-        .num_seconds();
-    age >= 0 && age <= CAMPUS_CARD_TRANSACTION_CACHE_MAX_STALE_AGE.as_secs() as i64
+    cache_is_usable(generated_at, CAMPUS_CARD_TRANSACTION_CACHE_MAX_STALE_AGE)
 }
 
 fn classroom_building_cache_payload_is_valid(
@@ -26062,18 +26043,23 @@ fn days_in_month(month: u8) -> u8 {
     }
 }
 
+/// Bounded future clock-skew tolerance (matching the 5-minute window allowed
+/// by all `*_payload_is_valid` and `cached_read_metadata` validators) so a
+/// small NTP backward clock adjustment never invalidates a valid disk cache.
+const CACHE_FUTURE_CLOCK_SKEW_SECS: i64 = 5 * 60;
+
 fn cache_is_fresh(generated_at: &DateTime<Utc>, max_age: Duration) -> bool {
     let age = Utc::now()
         .signed_duration_since(*generated_at)
         .num_seconds();
-    age >= 0 && age <= max_age.as_secs() as i64
+    age >= -CACHE_FUTURE_CLOCK_SKEW_SECS && age <= max_age.as_secs() as i64
 }
 
 fn cache_is_usable(generated_at: &DateTime<Utc>, max_stale_age: Duration) -> bool {
     let age = Utc::now()
         .signed_duration_since(*generated_at)
         .num_seconds();
-    age >= 0 && age <= max_stale_age.as_secs() as i64
+    age >= -CACHE_FUTURE_CLOCK_SKEW_SECS && age <= max_stale_age.as_secs() as i64
 }
 
 fn schedule_cache_is_usable(generated_at: &DateTime<Utc>) -> bool {
@@ -26173,10 +26159,7 @@ fn learn_course_cache_is_usable(generated_at: &DateTime<Utc>) -> bool {
 }
 
 fn learn_announcement_cache_is_usable(generated_at: &DateTime<Utc>) -> bool {
-    let age = Utc::now()
-        .signed_duration_since(*generated_at)
-        .num_seconds();
-    age >= 0 && age <= LEARN_ANNOUNCEMENT_CACHE_MAX_STALE_AGE.as_secs() as i64
+    cache_is_usable(generated_at, LEARN_ANNOUNCEMENT_CACHE_MAX_STALE_AGE)
 }
 
 fn learn_semester_cache_payload_is_valid(
@@ -35279,6 +35262,38 @@ Connection: close
         let _ = fs::remove_dir_all(&base);
     }
 
+    #[test]
+    fn cache_freshness_and_usability_tolerate_minor_ntp_skew_but_reject_far_future() {
+        let slight_future = Utc::now() + chrono::Duration::seconds(30);
+        assert!(cache_is_fresh(&slight_future, Duration::from_secs(60)));
+        assert!(cache_is_usable(&slight_future, Duration::from_secs(60)));
+        assert!(info_news_cache_is_usable(&slight_future));
+        assert!(library_area_cache_is_usable(&slight_future));
+        assert!(classroom_building_cache_is_usable(&slight_future));
+        assert!(electricity_history_cache_is_usable(&slight_future));
+        assert!(campus_card_transaction_cache_is_usable(&slight_future));
+        assert!(learn_announcement_cache_is_usable(&slight_future));
+
+        let far_future = Utc::now() + chrono::Duration::minutes(10);
+        assert!(!cache_is_fresh(&far_future, Duration::from_secs(60)));
+        assert!(!cache_is_usable(&far_future, Duration::from_secs(3600)));
+
+        let now = SystemTime::now();
+        let slight_future_ms = (now + Duration::from_secs(30))
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis()
+            .to_string();
+        assert!(campus_overview_cache_saved_at_is_usable(&slight_future_ms, now));
+
+        let far_future_ms = (now + Duration::from_secs(600))
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis()
+            .to_string();
+        assert!(!campus_overview_cache_saved_at_is_usable(&far_future_ms, now));
+    }
+
     #[tokio::test]
     async fn prepare_webview_session_keeps_hall_event_direct_even_with_webvpn_session() {
         let base =
@@ -36029,4 +36044,51 @@ pub(crate) fn write_stale_balance_caches_for_test(
             },
         })
         .expect("write campus card cache");
+}
+
+#[cfg(test)]
+pub(crate) fn write_stale_thos_caches_for_test(
+    cache_path: &Path,
+    username: &str,
+    generated_at: DateTime<Utc>,
+) {
+    use crate::read::{CacheFreshness, ReadCoverage, ReadMetadata, ReadResult, ReadSource};
+    use crate::service_hall::{PendingTasks, Task as ServiceHallTask};
+
+    let task = ServiceHallTask::from_verified(
+        "proc-stale-1".to_owned(),
+        "学籍证明申请".to_owned(),
+        "办理中".to_owned(),
+        "院系审核".to_owned(),
+        "2026-12-28 10:00".to_owned(),
+        Some(50),
+    );
+    let pending = ReadResult::new(
+        PendingTasks::from_verified(vec![task], 1, ReadCoverage::Complete),
+        ReadMetadata::new(
+            ReadSource::Live,
+            CacheFreshness::NotApplicable,
+            generated_at,
+            ReadCoverage::Complete,
+            None,
+        ),
+    );
+    thos_runtime::write_pending_disk_cache(cache_path, username, &pending);
+
+    let services = super::thos::ThosServicesDto {
+        items: vec![super::thos::ThosServiceDto {
+            id: "srv-1".to_owned(),
+            name: "在学证明".to_owned(),
+            department: "教务处".to_owned(),
+            kind: Some("online".to_owned()),
+            in_open_period: Some(true),
+        }],
+        reported_total: 1,
+        complete: true,
+        generated_at: generated_at.to_rfc3339(),
+        source: "live".to_owned(),
+        status: "ready".to_owned(),
+        error: None,
+    };
+    thos_runtime::write_services_disk_cache(cache_path, username, &services);
 }

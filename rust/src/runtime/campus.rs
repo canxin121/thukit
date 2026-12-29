@@ -379,7 +379,8 @@ impl CampusOverviewFacade {
                 );
             }
         };
-        if saved_at_millis > now_millis {
+        const MAX_OVERVIEW_FUTURE_SKEW_MILLIS: u128 = 5 * 60 * 1000;
+        if saved_at_millis > now_millis.saturating_add(MAX_OVERVIEW_FUTURE_SKEW_MILLIS) {
             return CampusOverviewFacadeDto::error(
                 requested_date,
                 CampusOverviewSource::Cache,
@@ -388,7 +389,8 @@ impl CampusOverviewFacade {
         }
 
         let age = Duration::from_millis(
-            (now_millis - saved_at_millis)
+            now_millis
+                .saturating_sub(saved_at_millis)
                 .min(u64::MAX as u128)
                 .try_into()
                 .expect("bounded cache age fits in u64"),

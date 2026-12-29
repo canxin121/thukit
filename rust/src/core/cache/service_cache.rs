@@ -21,6 +21,7 @@ use sha1::{Digest, Sha1};
 
 use crate::{
     cache::JsonFileCache,
+    error::ErrorCode,
     read::{CacheFreshness, ReadCoverage, ReadMetadata, ReadPolicy, ReadResult, ReadSource},
 };
 
@@ -453,11 +454,32 @@ impl ServiceCache {
                 let metadata = self.write_cached(scope, key, tier, &value);
                 Ok(ReadResult::new(value, metadata))
             }
-            ReadPolicy::Refresh | ReadPolicy::RefreshOrCached => {
+            ReadPolicy::Refresh => {
                 let value = fetch().await.map_err(CacheReadError::Live)?;
                 let metadata = self.write_cached(scope, key, tier, &value);
                 Ok(ReadResult::new(value, metadata))
             }
+            ReadPolicy::RefreshOrCached => match fetch().await {
+                Ok(value) => {
+                    let metadata = self.write_cached(scope, key, tier, &value);
+                    Ok(ReadResult::new(value, metadata))
+                }
+                Err(err) => {
+                    if let Some(cached) = self.read_cached::<T>(scope, key, tier) {
+                        let cached_meta = cached.metadata().clone();
+                        let fallback_meta = ReadMetadata::new(
+                            cached_meta.source(),
+                            CacheFreshness::Stale,
+                            cached_meta.observed_at(),
+                            cached_meta.coverage(),
+                            Some(ErrorCode::ServiceUnavailable),
+                        );
+                        Ok(ReadResult::new(cached.into_data(), fallback_meta))
+                    } else {
+                        Err(CacheReadError::Live(err))
+                    }
+                }
+            },
         }
     }
 
@@ -609,10 +631,19 @@ impl ServiceCache {
     }
 }
 
+const MAX_FUTURE_CLOCK_SKEW_SECS: i64 = 5 * 60;
+
 fn compute_freshness(saved_at: DateTime<Utc>, ttl: Duration) -> CacheFreshness {
     let elapsed = Utc::now().signed_duration_since(saved_at);
+    if elapsed < chrono::Duration::zero() {
+        return if elapsed >= chrono::Duration::seconds(-MAX_FUTURE_CLOCK_SKEW_SECS) {
+            CacheFreshness::Fresh
+        } else {
+            CacheFreshness::Stale
+        };
+    }
     let Ok(elapsed_std) = elapsed.to_std() else {
-        return CacheFreshness::Fresh;
+        return CacheFreshness::Stale;
     };
     if elapsed_std <= ttl {
         CacheFreshness::Fresh
@@ -1347,5 +1378,63 @@ mod tests {
             .expect("empty Vec must persist cleanly through L2");
         assert!(hit.data().is_empty());
         assert_eq!(hit.metadata().source(), ReadSource::PersistentCache);
+    }
+
+    #[tokio::test]
+    async fn refresh_or_cached_falls_back_to_stale_cache_when_live_fetch_fails() {
+        let dir = TempCacheDir::new("refresh_or_cached_fallback");
+        let cache = ServiceCache::with_directory(dir.path());
+        let scope = CacheScope::Account("student".into());
+        let tier = CacheTier::MediumPersistent(Duration::from_secs(300));
+        let seed = SamplePayload { title: "cached-v1".into(), count: 7 };
+
+        cache.write_cached(&scope, "feed", tier, &seed);
+
+        let result = cache
+            .read_with_policy(
+                &scope,
+                "feed",
+                tier,
+                ReadPolicy::RefreshOrCached,
+                || async { Err::<SamplePayload, &'static str>("upstream 503") },
+            )
+            .await
+            .expect("RefreshOrCached must fall back to cached entry on live failure");
+        assert_eq!(result.data(), &seed);
+        assert_eq!(result.metadata().source(), ReadSource::MemoryCache);
+        assert_eq!(result.metadata().freshness(), CacheFreshness::Stale);
+        assert_eq!(
+            result.metadata().refresh_failure(),
+            Some(ErrorCode::ServiceUnavailable)
+        );
+    }
+
+    #[tokio::test]
+    async fn refresh_or_cached_returns_live_error_when_cache_empty() {
+        let cache = ServiceCache::memory_only();
+        let scope = CacheScope::Account("student".into());
+        let tier = CacheTier::ShortMemory(Duration::from_secs(60));
+
+        let err = cache
+            .read_with_policy(
+                &scope,
+                "missing",
+                tier,
+                ReadPolicy::RefreshOrCached,
+                || async { Err::<SamplePayload, &'static str>("network down") },
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(err, CacheReadError::Live("network down"));
+    }
+
+    #[test]
+    fn compute_freshness_tolerates_minor_ntp_skew_but_marks_far_future_stale() {
+        let ttl = Duration::from_secs(60);
+        let slight_future = Utc::now() + chrono::Duration::seconds(30);
+        assert_eq!(compute_freshness(slight_future, ttl), CacheFreshness::Fresh);
+
+        let far_future = Utc::now() + chrono::Duration::minutes(10);
+        assert_eq!(compute_freshness(far_future, ttl), CacheFreshness::Stale);
     }
 }

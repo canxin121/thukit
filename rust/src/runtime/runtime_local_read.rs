@@ -1577,32 +1577,93 @@ impl LocalReadHub {
 
     pub(crate) fn read_thos_pending(
         &self,
+        require_fresh: bool,
     ) -> Result<Option<ReadResult<PendingTasks>>, LocalReadFailure> {
         let ctx = self.validated_context()?;
-        let guard = self.shared.read().unwrap_or_else(|e| e.into_inner());
-        let Some((owner, at, value)) = guard.thos_pending_snapshot.as_ref() else {
-            return Ok(None);
-        };
-        if owner != &ctx.username || at.elapsed() >= Duration::from_secs(60) {
-            return Ok(None);
+        {
+            let guard = self.shared.read().unwrap_or_else(|e| e.into_inner());
+            if let Some((owner, at, value)) = guard.thos_pending_snapshot.as_ref()
+                && owner == &ctx.username
+            {
+                let fresh = at.elapsed() < super::thos_runtime::THOS_CACHE_MAX_AGE;
+                if fresh {
+                    return Ok(Some(ReadResult::new(
+                        value.data().clone(),
+                        crate::read::ReadMetadata::new(
+                            ReadSource::MemoryCache,
+                            crate::read::CacheFreshness::Fresh,
+                            value.metadata().observed_at(),
+                            value.metadata().coverage(),
+                            None,
+                        ),
+                    )));
+                }
+                if !require_fresh
+                    && cache_is_usable(
+                        &value.metadata().observed_at(),
+                        super::thos_runtime::THOS_CACHE_MAX_STALE_AGE,
+                    )
+                {
+                    return Ok(Some(ReadResult::new(
+                        value.data().clone(),
+                        crate::read::ReadMetadata::new(
+                            ReadSource::MemoryCache,
+                            crate::read::CacheFreshness::Stale,
+                            value.metadata().observed_at(),
+                            value.metadata().coverage(),
+                            None,
+                        ),
+                    )));
+                }
+            }
         }
-        Ok(Some(value.clone()))
+        Ok(super::thos_runtime::read_pending_disk_cache(
+            &ctx.cache_path,
+            &ctx.username,
+            ctx.cache_source,
+            require_fresh,
+        ))
     }
 
-    pub(crate) fn read_thos_services(&self) -> Result<Option<ThosServicesDto>, LocalReadFailure> {
+    pub(crate) fn read_thos_services(
+        &self,
+        require_fresh: bool,
+    ) -> Result<Option<(ThosServicesDto, ReadSource)>, LocalReadFailure> {
         let ctx = self.validated_context()?;
-        let guard = self.shared.read().unwrap_or_else(|e| e.into_inner());
-        let Some((owner, at, value)) = guard.thos_services_snapshot.as_ref() else {
-            return Ok(None);
-        };
-        if owner != &ctx.username
-            || at.elapsed() >= Duration::from_secs(60)
-            || !value.complete
         {
-            return Ok(None);
+            let guard = self.shared.read().unwrap_or_else(|e| e.into_inner());
+            if let Some((owner, at, value)) = guard.thos_services_snapshot.as_ref()
+                && owner == &ctx.username
+                && value.complete
+            {
+                let fresh = at.elapsed() < super::thos_runtime::THOS_CACHE_MAX_AGE;
+                if fresh {
+                    let mut dto = value.clone();
+                    dto.source = "cache".to_owned();
+                    dto.status = "ready".to_owned();
+                    return Ok(Some((dto, ReadSource::MemoryCache)));
+                }
+                if !require_fresh
+                    && chrono::DateTime::parse_from_rfc3339(&value.generated_at)
+                        .map(|dt| dt.with_timezone(&Utc))
+                        .is_ok_and(|dt| {
+                            cache_is_usable(&dt, super::thos_runtime::THOS_CACHE_MAX_STALE_AGE)
+                        })
+                {
+                    let mut dto = value.clone();
+                    dto.source = "cache".to_owned();
+                    dto.status = "stale".to_owned();
+                    return Ok(Some((dto, ReadSource::MemoryCache)));
+                }
+            }
         }
-        let mut dto = value.clone();
-        dto.source = "cache".to_owned();
-        Ok(Some(dto))
+        Ok(
+            super::thos_runtime::read_services_disk_cache(
+                &ctx.cache_path,
+                &ctx.username,
+                require_fresh,
+            )
+            .map(|dto| (dto, ctx.cache_source)),
+        )
     }
 }

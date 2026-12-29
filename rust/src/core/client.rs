@@ -3860,8 +3860,20 @@ fn invalid_service_hall_response() -> Error {
 }
 
 pub(crate) fn map_service_hall_directory(dto: ThosServicesDto) -> Result<ReadResult<ServiceDirectory>, Error> {
-    let metadata =
-        service_hall_metadata(&dto.generated_at, &dto.source, &dto.status, dto.complete)?;
+    map_service_hall_directory_with_source(dto, ReadSource::MemoryCache)
+}
+
+pub(crate) fn map_service_hall_directory_with_source(
+    dto: ThosServicesDto,
+    cache_source: ReadSource,
+) -> Result<ReadResult<ServiceDirectory>, Error> {
+    let metadata = service_hall_metadata_with_source(
+        &dto.generated_at,
+        &dto.source,
+        &dto.status,
+        dto.complete,
+        cache_source,
+    )?;
     if dto.complete != dto.error.is_none()
         || (dto.complete && usize::try_from(dto.reported_total).ok() != Some(dto.items.len()))
         || usize::try_from(dto.reported_total).is_ok_and(|total| total < dto.items.len())
@@ -3982,18 +3994,52 @@ fn service_hall_metadata(
     status: &str,
     complete: bool,
 ) -> Result<ReadMetadata, Error> {
+    service_hall_metadata_with_source(
+        generated_at,
+        source,
+        status,
+        complete,
+        ReadSource::MemoryCache,
+    )
+}
+
+fn service_hall_metadata_with_source(
+    generated_at: &str,
+    source: &str,
+    status: &str,
+    complete: bool,
+    cache_source: ReadSource,
+) -> Result<ReadMetadata, Error> {
     let invalid = invalid_service_hall_response;
     let observed_at = chrono::DateTime::parse_from_rfc3339(generated_at)
         .map(|value| value.with_timezone(&Utc))
         .map_err(|_| invalid())?;
-    let (source, freshness) = match source {
-        "live" => (ReadSource::Live, CacheFreshness::NotApplicable),
-        "cache" => (ReadSource::MemoryCache, CacheFreshness::Fresh),
-        _ => return Err(invalid()),
-    };
-    let coverage = match (complete, status) {
-        (true, "ready") => ReadCoverage::Complete,
-        (false, "partial") => ReadCoverage::Partial(IncompleteReason::CompletionUnconfirmed),
+    let (source, freshness, coverage) = match (source, status, complete) {
+        ("live", "ready", true) => (
+            ReadSource::Live,
+            CacheFreshness::NotApplicable,
+            ReadCoverage::Complete,
+        ),
+        ("live", "partial", false) => (
+            ReadSource::Live,
+            CacheFreshness::NotApplicable,
+            ReadCoverage::Partial(IncompleteReason::CompletionUnconfirmed),
+        ),
+        ("cache", "ready", true) => (
+            cache_source,
+            CacheFreshness::Fresh,
+            ReadCoverage::Complete,
+        ),
+        ("cache", "stale", true) => (
+            cache_source,
+            CacheFreshness::Stale,
+            ReadCoverage::Complete,
+        ),
+        ("cache", "partial", false) => (
+            cache_source,
+            CacheFreshness::Fresh,
+            ReadCoverage::Partial(IncompleteReason::CompletionUnconfirmed),
+        ),
         _ => return Err(invalid()),
     };
     Ok(ReadMetadata::new(
