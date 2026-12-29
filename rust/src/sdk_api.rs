@@ -14314,4 +14314,85 @@ mod runtime_string_error_tests {
 
         let _ = std::fs::remove_dir_all(&base);
     }
+
+    #[tokio::test]
+    async fn stale_electricity_and_campus_card_cache_only_reads_succeed_after_ttl() {
+        let base = std::env::temp_dir().join(format!(
+            "thukit-stale-balance-cache-only-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let session_dir = base.join("session");
+        let cache_dir = base.join("cache");
+        std::fs::create_dir_all(&session_dir).expect("create session dir");
+        std::fs::create_dir_all(&cache_dir).expect("create cache dir");
+        let seed = "test-stale-balance-seed-0123456789abcdef".to_owned();
+
+        let (fingerprint, runtime_cache_path) = {
+            let probe = ClientHandle::new(
+                Some(cache_dir.to_string_lossy().into_owned()),
+                None,
+                None,
+                None,
+                None,
+                Some(session_dir.to_string_lossy().into_owned()),
+                None,
+                Some(seed.clone()),
+            )
+            .expect("probe handle");
+            let inner = probe.lock_inner_sync();
+            let fp = inner.runtime().fingerprint_for_test().to_owned();
+            let cp = probe.local_read_hub.cache_path_for_test();
+            (fp, cp)
+        };
+
+        let username = "demo-student";
+        let metadata = crate::session_persistence::ResumeAccountMetadata::new(
+            username,
+            None,
+            Some(&fingerprint),
+            false,
+        )
+        .expect("resume metadata");
+        crate::session_persistence::save_account_metadata_at_root(&session_dir, &metadata)
+            .expect("save account metadata");
+
+        // Write 2-day-old stale caches (older than 1h fresh TTL and older than old 24h cap,
+        // within the 7-day stale retention window).
+        let stale_time = chrono::Utc::now() - chrono::Duration::hours(48);
+        crate::api::runtime::write_stale_balance_caches_for_test(
+            &runtime_cache_path,
+            username,
+            stale_time,
+        );
+
+        let handle = ClientHandle::new(
+            Some(cache_dir.to_string_lossy().into_owned()),
+            None,
+            None,
+            None,
+            None,
+            Some(session_dir.to_string_lossy().into_owned()),
+            None,
+            Some(seed),
+        )
+        .expect("ClientHandle::new");
+
+        let elec = handle
+            .electricity_remainder_with_policy(ReadPolicyDto::CacheOnly)
+            .await
+            .expect("stale electricity CacheOnly must succeed instead of InvalidResponse/CacheMiss");
+        assert_eq!(elec.metadata.source, ReadSourceDto::PersistentCache);
+        assert_eq!(elec.metadata.freshness, CacheFreshnessDto::Stale);
+        assert!((elec.data.value - 88.5).abs() < 1e-6);
+
+        let card = handle
+            .campus_card_account_with_policy(ReadPolicyDto::CacheOnly)
+            .await
+            .expect("stale campus card CacheOnly must succeed instead of InvalidResponse/CacheMiss");
+        assert_eq!(card.metadata.source, ReadSourceDto::PersistentCache);
+        assert_eq!(card.metadata.freshness, CacheFreshnessDto::Stale);
+        assert_eq!(card.data.balance_cents, 12345);
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }

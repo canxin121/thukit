@@ -3818,10 +3818,10 @@ pub(crate) fn cached_read_metadata(
     let (source, freshness, refresh_failure) = match (source, status, has_refresh_error) {
         ("live", "ready", false) => (ReadSource::Live, CacheFreshness::NotApplicable, None),
         ("cache", "ready", false) => (cache_source, CacheFreshness::Fresh, None),
-        ("cache", "stale", true) => (
+        ("cache", "stale", has_err) => (
             cache_source,
             CacheFreshness::Stale,
-            Some(ErrorCode::ServiceUnavailable),
+            has_err.then_some(ErrorCode::ServiceUnavailable),
         ),
         _ => return Err(invalid()),
     };
@@ -5682,15 +5682,13 @@ fn learn_cache_metadata(
     cache_source: ReadSource,
 ) -> Result<ReadMetadata, Error> {
     let observed_at = parse_required_time(generated_at)?;
-    let (source, freshness, refresh_failure) = match (source, status) {
-        ("live", "ready") if !has_refresh_error => {
-            (ReadSource::Live, CacheFreshness::NotApplicable, None)
-        }
-        ("cache", "ready") if !has_refresh_error => (cache_source, CacheFreshness::Fresh, None),
-        ("cache", "stale") if has_refresh_error => (
+    let (source, freshness, refresh_failure) = match (source, status, has_refresh_error) {
+        ("live", "ready", false) => (ReadSource::Live, CacheFreshness::NotApplicable, None),
+        ("cache", "ready", false) => (cache_source, CacheFreshness::Fresh, None),
+        ("cache", "stale", has_err) => (
             cache_source,
             CacheFreshness::Stale,
-            Some(ErrorCode::ServiceUnavailable),
+            has_err.then_some(ErrorCode::ServiceUnavailable),
         ),
         _ => return Err(Error::new(Service::Learn, ErrorCode::InvalidResponse)),
     };
@@ -7997,4 +7995,81 @@ impl PublicCampusClient<'_> {
     }
 
 
+}
+
+#[cfg(test)]
+mod metadata_tests {
+    use super::*;
+
+    #[test]
+    fn cached_read_metadata_accepts_stale_cache_only_without_refresh_error() {
+        let observed = (Utc::now() - chrono::Duration::hours(2)).to_rfc3339();
+        let meta = cached_read_metadata(
+            Service::Electricity,
+            &observed,
+            "cache",
+            "stale",
+            false,
+            ReadSource::PersistentCache,
+        )
+        .expect("CacheOnly stale snapshot without refresh error must be valid");
+        assert_eq!(meta.source(), ReadSource::PersistentCache);
+        assert_eq!(meta.freshness(), CacheFreshness::Stale);
+        assert_eq!(meta.refresh_failure(), None);
+
+        let fallback = cached_read_metadata(
+            Service::CampusCard,
+            &observed,
+            "cache",
+            "stale",
+            true,
+            ReadSource::PersistentCache,
+        )
+        .expect("stale fallback with refresh error must carry ServiceUnavailable");
+        assert_eq!(fallback.freshness(), CacheFreshness::Stale);
+        assert_eq!(fallback.refresh_failure(), Some(ErrorCode::ServiceUnavailable));
+
+        assert_eq!(
+            cached_read_metadata(
+                Service::Electricity,
+                &observed,
+                "live",
+                "stale",
+                false,
+                ReadSource::PersistentCache,
+            )
+            .unwrap_err()
+            .code(),
+            ErrorCode::InvalidResponse
+        );
+        assert_eq!(
+            cached_read_metadata(
+                Service::Electricity,
+                &observed,
+                "cache",
+                "ready",
+                true,
+                ReadSource::PersistentCache,
+            )
+            .unwrap_err()
+            .code(),
+            ErrorCode::InvalidResponse
+        );
+    }
+
+    #[test]
+    fn learn_cache_metadata_accepts_stale_cache_only_without_refresh_error() {
+        let observed = (Utc::now() - chrono::Duration::hours(10)).to_rfc3339();
+        let meta = learn_cache_metadata(
+            &observed,
+            "cache",
+            "stale",
+            false,
+            ReadSource::PersistentCache,
+        )
+        .expect("Learn CacheOnly stale snapshot without refresh error must be valid");
+        assert_eq!(meta.source(), ReadSource::PersistentCache);
+        assert_eq!(meta.freshness(), CacheFreshness::Stale);
+        assert_eq!(meta.refresh_failure(), None);
+    }
 }

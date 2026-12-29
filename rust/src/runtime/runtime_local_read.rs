@@ -281,6 +281,15 @@ impl LocalReadHub {
             .instance_id
     }
 
+    #[cfg(test)]
+    pub(crate) fn cache_path_for_test(&self) -> PathBuf {
+        self.ctx
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .cache_path
+            .clone()
+    }
+
     pub(crate) fn cache_source(&self) -> ReadSource {
         self.ctx
             .read()

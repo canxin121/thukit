@@ -3711,15 +3711,15 @@ const ELECTRICITY_HISTORY_CACHE_MAX_STALE_AGE: Duration = Duration::from_secs(7 
 const ELECTRICITY_REMAINDER_CACHE_SCHEMA_VERSION: u32 = 1;
 const ELECTRICITY_REMAINDER_CACHE_SERVICE: &str = "electricity-remainder-v1";
 const ELECTRICITY_REMAINDER_CACHE_MAX_AGE: Duration = Duration::from_secs(60 * 60);
-const ELECTRICITY_REMAINDER_CACHE_MAX_STALE_AGE: Duration = Duration::from_secs(24 * 60 * 60);
+const ELECTRICITY_REMAINDER_CACHE_MAX_STALE_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 // The card account changes when a transaction posts or a card is replaced,
-// so prefer a live read fairly often. A bounded one-day fallback keeps the
-// last verified balance useful during a short card/portal outage without
-// allowing an indefinitely old balance to masquerade as current data.
+// so prefer a live read fairly often (1h fresh TTL). A bounded seven-day stale
+// retention window keeps the last verified balance immediately visible (clearly
+// marked stale) on cold startup and during outages while revalidating live.
 const CAMPUS_CARD_ACCOUNT_CACHE_SCHEMA_VERSION: u32 = 1;
 const CAMPUS_CARD_ACCOUNT_CACHE_SERVICE: &str = "campus-card-account-v1";
 const CAMPUS_CARD_ACCOUNT_CACHE_MAX_AGE: Duration = Duration::from_secs(60 * 60);
-const CAMPUS_CARD_ACCOUNT_CACHE_MAX_STALE_AGE: Duration = Duration::from_secs(24 * 60 * 60);
+const CAMPUS_CARD_ACCOUNT_CACHE_MAX_STALE_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 const CAMPUS_CARD_TRANSACTION_CACHE_SCHEMA_VERSION: u32 = 1;
 const CAMPUS_CARD_TRANSACTION_CACHE_SERVICE: &str = "campus-card-transactions-v1";
 const CAMPUS_CARD_TRANSACTION_CACHE_MAX_AGE: Duration = Duration::from_secs(2 * 60 * 60);
@@ -35981,4 +35981,52 @@ Connection: close
         let _ = fs::remove_dir_all(&base);
     }
 
+}
+
+#[cfg(test)]
+pub(crate) fn write_stale_balance_caches_for_test(
+    cache_path: &Path,
+    username: &str,
+    generated_at: DateTime<Utc>,
+) {
+    let elec_cache = JsonFileCache::<ElectricityRemainderCachePayload>::new(
+        electricity_remainder_cache_path(cache_path, username),
+        ELECTRICITY_REMAINDER_CACHE_SCHEMA_VERSION,
+        ELECTRICITY_REMAINDER_CACHE_SERVICE,
+    );
+    elec_cache
+        .write(&ElectricityRemainderCachePayload {
+            account_scope: cache_account_scope(username),
+            generated_at,
+            remainder: 88.5,
+            update_time: "2026-12-28 12:00:00".to_owned(),
+        })
+        .expect("write electricity cache");
+
+    let card_cache = JsonFileCache::<CampusCardAccountCachePayload>::new(
+        campus_card_account_cache_path(cache_path, username),
+        CAMPUS_CARD_ACCOUNT_CACHE_SCHEMA_VERSION,
+        CAMPUS_CARD_ACCOUNT_CACHE_SERVICE,
+    );
+    card_cache
+        .write(&CampusCardAccountCachePayload {
+            account_scope: cache_account_scope(username),
+            generated_at,
+            account: crate::campus_card_read::CampusCardAccountDto {
+                display_name: "测试同学".to_owned(),
+                display_name_latin: None,
+                department_name: "计算机系".to_owned(),
+                department_name_latin: None,
+                department_id: 11,
+                gender: None,
+                effective_at: "2026-09-01".to_owned(),
+                valid_until: "2027-09-01".to_owned(),
+                balance_cents: 12345,
+                card_status: "正常".to_owned(),
+                last_transaction_at: "2026-12-28 12:00:00".to_owned(),
+                daily_limit_cents: 20000,
+                one_time_limit_cents: 5000,
+            },
+        })
+        .expect("write campus card cache");
 }
