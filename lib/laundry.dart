@@ -17,4 +17,5 @@ export 'thukit.dart'
         LaundryRoom,
         LaundryRoomsReport,
         LaundryStatus,
+        ReadPolicy,
         ThuKitClient;

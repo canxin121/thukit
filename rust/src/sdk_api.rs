@@ -5637,6 +5637,7 @@ impl ClientHandleRefs {
 #[cfg_attr(feature = "ffi-bridge", flutter_rust_bridge::frb(opaque))]
 pub struct ClientHandle {
     inner: std::sync::Arc<tokio::sync::Mutex<SdkClient>>,
+    shared_transport: crate::CampusHttpTransport,
     service_cache: crate::service_cache::ServiceCache,
     local_read_hub: std::sync::Arc<crate::api::runtime::local_read::LocalReadHub>,
     refs: std::sync::Arc<std::sync::RwLock<ClientHandleRefs>>,
@@ -5733,10 +5734,12 @@ impl ClientHandle {
             builder = builder.device_identity_seed(seed);
         }
         let inner = builder.build()?;
+        let shared_transport = inner.shared_transport();
         let service_cache = inner.service_cache().clone();
         let local_read_hub = inner.local_read_hub();
         Ok(Self {
             inner: std::sync::Arc::new(tokio::sync::Mutex::new(inner)),
+            shared_transport,
             service_cache,
             local_read_hub,
             refs: std::sync::Arc::new(std::sync::RwLock::new(ClientHandleRefs::default())),
@@ -5756,6 +5759,34 @@ impl ClientHandle {
         } else {
             self.inner.blocking_lock()
         }
+    }
+
+    fn hall_lock_free(&self) -> crate::core::client_extra::HallClient<'_> {
+        crate::core::client_extra::HallClient::from_transport(
+            self.shared_transport.clone(),
+            &self.service_cache,
+        )
+    }
+
+    fn career_lock_free(&self) -> crate::core::client_extra::CareerClient<'_> {
+        crate::core::client_extra::CareerClient::from_transport(
+            self.shared_transport.clone(),
+            &self.service_cache,
+        )
+    }
+
+    fn library_traffic_lock_free(&self) -> crate::core::client_extra::LibraryTrafficClient<'_> {
+        crate::core::client_extra::LibraryTrafficClient::from_transport(
+            self.shared_transport.clone(),
+            &self.service_cache,
+        )
+    }
+
+    fn campus_bus_lock_free(&self) -> crate::core::client_extra::CampusBusClient<'_> {
+        crate::core::client_extra::CampusBusClient::from_transport(
+            self.shared_transport.clone(),
+            &self.service_cache,
+        )
     }
     fn try_read_service_cache_lock_free<T>(
         &self,
@@ -6466,16 +6497,14 @@ impl ClientHandle {
     pub async fn registrar_semester_schedule(
         &self,
     ) -> Result<SemesterScheduleResultDto, SdkErrorDto> {
-        let mut inner = self.inner.lock().await;
-        let result = inner.registrar().semester_schedule().await?;
-        Ok(semester_schedule_result(result))
+        self.registrar_semester_schedule_with_policy(ReadPolicyDto::PreferFreshCache)
+            .await
     }
 
     /// Reads the verified grade report for the authenticated academic stage.
     pub async fn registrar_grades(&self) -> Result<GradeReportResultDto, SdkErrorDto> {
-        let mut inner = self.inner.lock().await;
-        let result = inner.registrar().grades().await?;
-        Ok(grade_report_result(result))
+        self.registrar_grades_with_policy(ReadPolicyDto::PreferFreshCache)
+            .await
     }
 
     /// Reads the verified grade report for a chosen official Registrar source.
@@ -6483,19 +6512,14 @@ impl ClientHandle {
         &self,
         source: GradeSourceDto,
     ) -> Result<GradeReportResultDto, SdkErrorDto> {
-        let mut inner = self.inner.lock().await;
-        let result = inner
-            .registrar()
-            .grades_by_source(source.into())
-            .await?;
-        Ok(grade_report_result(result))
+        self.registrar_grades_by_source_with_policy(source, ReadPolicyDto::PreferFreshCache)
+            .await
     }
 
     /// Reads the complete examination report for the authenticated stage.
     pub async fn registrar_exams(&self) -> Result<ExamReportResultDto, SdkErrorDto> {
-        let mut inner = self.inner.lock().await;
-        let result = inner.registrar().exams().await?;
-        Ok(exam_report_result(result))
+        self.registrar_exams_with_policy(ReadPolicyDto::PreferFreshCache)
+            .await
     }
 
     /// Reads Learn's current and following academic terms through this Client.
@@ -6537,17 +6561,8 @@ impl ClientHandle {
     /// Reads the verified current Learn course catalog. A successful read
     /// replaces course references and invalidates dependent homework/file refs.
     pub async fn learn_courses(&self) -> Result<LearnCourseCatalogResultDto, SdkErrorDto> {
-        let mut inner = self.inner.lock().await;
-        let result = inner.learn().courses().await?;
-        let mut refs = self.refs.write().expect("refs");
-        let refs = &mut *refs;
-        let dto = learn_course_catalog_result(result, &mut refs.learn_course_references);
-        retain_valid_learn_sub_references(
-            &refs.learn_course_references,
-            &mut refs.learn_homework_references,
-            &mut refs.learn_course_file_references,
-        );
-        Ok(dto)
+        self.learn_courses_with_policy(ReadPolicyDto::PreferFreshCache)
+            .await
     }
 
     /// Reads announcements for a course returned by this Client's latest
@@ -6737,13 +6752,8 @@ impl ClientHandle {
 
     /// Reads library locations through this Client's shared Runtime.
     pub async fn library_directory(&self) -> Result<LibraryDirectoryResultDto, SdkErrorDto> {
-        let mut inner = self.inner.lock().await;
-        let result = inner.library().directory().await?;
-        let mut refs = self.refs.write().expect("refs");
-        let refs = &mut *refs;
-        refs.library_references.clear();
-        refs.clear_library_descendants();
-        Ok(library_directory_result(result, &mut refs.library_references))
+        self.library_directory_with_policy(ReadPolicyDto::PreferFreshCache)
+            .await
     }
 
     /// Reads floors for a location from this Client's latest library directory.
@@ -6939,12 +6949,8 @@ impl ClientHandle {
     pub async fn classroom_buildings(
         &self,
     ) -> Result<ClassroomBuildingsResultDto, SdkErrorDto> {
-        let mut inner = self.inner.lock().await;
-        let result = inner.classrooms().buildings().await?;
-        Ok(classroom_buildings_result(
-            result,
-            &mut self.refs.write().expect("refs").classroom_building_references,
-        ))
+        self.classroom_buildings_with_policy(ReadPolicyDto::PreferFreshCache)
+            .await
     }
 
     /// Reads one building's weekly room matrix. A missing week selects the
@@ -6985,9 +6991,8 @@ impl ClientHandle {
 
     /// Reads the current campus-card account through the shared Runtime.
     pub async fn campus_card_account(&self) -> Result<CampusCardAccountResultDto, SdkErrorDto> {
-        let mut inner = self.inner.lock().await;
-        let result = inner.campus_card().account().await?;
-        Ok(campus_card_account_result(result))
+        self.campus_card_account_with_policy(ReadPolicyDto::PreferFreshCache)
+            .await
     }
 
     /// Reads a complete transaction range of at most 31 campus days.
@@ -7028,9 +7033,8 @@ impl ClientHandle {
     pub async fn electricity_remainder(
         &self,
     ) -> Result<ElectricityRemainderResultDto, SdkErrorDto> {
-        let mut inner = self.inner.lock().await;
-        let result = inner.electricity().remainder().await?;
-        Ok(electricity_remainder_result(result))
+        self.electricity_remainder_with_policy(ReadPolicyDto::PreferFreshCache)
+            .await
     }
 
     /// Reads the complete validated dorm-electricity payment history.
@@ -10101,15 +10105,13 @@ impl ClientHandle {
 
     /// Loads live campus shuttle timetable info as JSON.
     pub async fn campus_bus_live_info_json(&self) -> Result<String, SdkErrorDto> {
-        let mut inner = self.inner.lock().await;
-        let value = inner.campus_bus().live_info().await?;
+        let value = self.campus_bus_lock_free().live_info().await?;
         serialize_sdk_json("campus_bus", &value)
     }
 
     /// Loads live campus shuttle info or falls back to the built-in snapshot as JSON.
     pub async fn campus_bus_live_or_fallback_json(&self) -> Result<String, SdkErrorDto> {
-        let mut inner = self.inner.lock().await;
-        let value = inner.campus_bus().live_or_fallback().await;
+        let value = self.campus_bus_lock_free().live_or_fallback().await;
         serialize_sdk_json("campus_bus", &value)
     }
 
@@ -10123,7 +10125,6 @@ impl ClientHandle {
         channel: String,
         top: u32,
     ) -> Result<String, SdkErrorDto> {
-        let mut inner = self.inner.lock().await;
         let ch = match channel.trim().to_ascii_lowercase().as_str() {
             "performance" | "190" => crate::sdk::hall::HallChannel::Performance,
             "movie" | "191" => crate::sdk::hall::HallChannel::Movie,
@@ -10134,42 +10135,37 @@ impl ClientHandle {
                 Err(_) => return Err(invalid_input("hall")),
             },
         };
-        let value = inner.hall().recent_events(ch, top as usize).await?;
+        let value = self.hall_lock_free().recent_events(ch, top as usize).await?;
         serialize_sdk_json("hall", &value)
     }
 
     /// Loads Tsinghua Hall monthly calendar events (`YYYY-MM`) as JSON.
     pub async fn hall_calendar_json(&self, year_month: String) -> Result<String, SdkErrorDto> {
-        let mut inner = self.inner.lock().await;
-        let value = inner.hall().calendar(&year_month).await?;
+        let value = self.hall_lock_free().calendar(&year_month).await?;
         serialize_sdk_json("hall", &value)
     }
 
     /// Loads paginated Tsinghua Hall schedule as JSON.
     pub async fn hall_schedule_json(&self, page: u32) -> Result<String, SdkErrorDto> {
-        let mut inner = self.inner.lock().await;
-        let value = inner.hall().schedule(page).await?;
+        let value = self.hall_lock_free().schedule(page).await?;
         serialize_sdk_json("hall", &value)
     }
 
     /// Loads one Tsinghua Hall event detail as JSON.
     pub async fn hall_event_detail_json(&self, event_id: u64) -> Result<String, SdkErrorDto> {
-        let mut inner = self.inner.lock().await;
-        let value = inner.hall().event_detail(event_id).await?;
+        let value = self.hall_lock_free().event_detail(event_id).await?;
         serialize_sdk_json("hall", &value)
     }
 
     /// Loads today's Tsinghua Career Center fairs/talks as JSON.
     pub async fn career_today_fairs_json(&self) -> Result<String, SdkErrorDto> {
-        let mut inner = self.inner.lock().await;
-        let value = inner.career().today_fairs().await?;
+        let value = self.career_lock_free().today_fairs().await?;
         serialize_sdk_json("career", &value)
     }
 
     /// Loads Tsinghua Career Center events for one date (`YYYY-MM-DD`) as JSON.
     pub async fn career_day_events_json(&self, date: String) -> Result<String, SdkErrorDto> {
-        let mut inner = self.inner.lock().await;
-        let value = inner.career().day_events(&date).await?;
+        let value = self.career_lock_free().day_events(&date).await?;
         serialize_sdk_json("career", &value)
     }
 
@@ -10183,7 +10179,6 @@ impl ClientHandle {
         degree: Option<String>,
         page: u32,
     ) -> Result<String, SdkErrorDto> {
-        let mut inner = self.inner.lock().await;
         let query = crate::sdk::career::CareerJobQuery {
             keyword,
             employer,
@@ -10192,14 +10187,13 @@ impl ClientHandle {
             degree,
             page,
         };
-        let value = inner.career().job_posts(&query).await?;
+        let value = self.career_lock_free().job_posts(&query).await?;
         serialize_sdk_json("career", &value)
     }
 
     /// Loads career job post category tabs as JSON.
     pub async fn career_job_post_tabs_json(&self) -> Result<String, SdkErrorDto> {
-        let mut inner = self.inner.lock().await;
-        let value = inner.career().job_post_tabs().await?;
+        let value = self.career_lock_free().job_post_tabs().await?;
         serialize_sdk_json("career", &value)
     }
 
@@ -10208,8 +10202,7 @@ impl ClientHandle {
         &self,
         zpxxid: String,
     ) -> Result<String, SdkErrorDto> {
-        let mut inner = self.inner.lock().await;
-        let value = inner.career().job_post_detail(&zpxxid).await?;
+        let value = self.career_lock_free().job_post_detail(&zpxxid).await?;
         serialize_sdk_json("career", &value)
     }
 
@@ -10260,23 +10253,19 @@ impl ClientHandle {
 
     /// Loads Tsinghua Library real-time occupancy snapshot as JSON.
     pub async fn library_traffic_snapshot_json(&self) -> Result<String, SdkErrorDto> {
-        let mut inner = self.inner.lock().await;
-        let value = inner.library_traffic().snapshot().await?;
+        let value = self.library_traffic_lock_free().snapshot().await?;
         serialize_sdk_json("library_traffic", &value)
     }
 
     /// Loads Tsinghua Library seat overview across buildings as JSON.
     pub async fn library_traffic_seat_overview_json(&self) -> Result<String, SdkErrorDto> {
-        let mut inner = self.inner.lock().await;
-        let value = inner.library_traffic().seat_overview().await?;
+        let value = self.library_traffic_lock_free().seat_overview().await?;
         serialize_sdk_json("library_traffic", &value)
     }
 
     /// Loads current Tsinghua Library inside headcount.
     pub async fn library_traffic_inside_count(&self) -> Result<u32, SdkErrorDto> {
-        let mut inner = self.inner.lock().await;
-        inner
-            .library_traffic()
+        self.library_traffic_lock_free()
             .inside_count()
             .await
             .map_err(Into::into)
@@ -11868,23 +11857,8 @@ impl ClientHandle {
         page: u32,
         policy: ReadPolicyDto,
     ) -> Result<String, SdkErrorDto> {
-        let key = format!("hall:schedule:page={page}");
-        let tier = crate::client_cached::cache_tiers::dynamic_tier(
-            crate::client_cached::cache_tiers::HALL,
-            self.service_cache.ttl_config().hall_secs,
-        );
-        if let Some(hit) = self.try_read_service_cache_lock_free::<crate::hall_read::HallEventPage>(
-            &crate::service_cache::CacheScope::Public,
-            &key,
-            tier,
-            crate::error::Service::News,
-            policy,
-        )? {
-            return serialize_read_result_json("hall", hit);
-        }
-        let mut inner = self.inner.lock().await;
-        let result = inner
-            .hall()
+        let result = self
+            .hall_lock_free()
             .schedule_with_policy(page, policy.into())
             .await?;
         serialize_read_result_json("hall", result)
@@ -11895,28 +11869,8 @@ impl ClientHandle {
         date: String,
         policy: ReadPolicyDto,
     ) -> Result<String, SdkErrorDto> {
-        let key = format!(
-            "career:day_events:date={}",
-            crate::client_cached::encode_key_part(&date)
-        );
-        let tier = crate::client_cached::cache_tiers::dynamic_tier(
-            crate::client_cached::cache_tiers::CAREER,
-            self.service_cache.ttl_config().career_secs,
-        );
-        if let Some(hit) = self
-            .try_read_service_cache_lock_free::<Vec<crate::career_read::CareerTalk>>(
-                &crate::service_cache::CacheScope::Public,
-                &key,
-                tier,
-                crate::error::Service::News,
-                policy,
-            )?
-        {
-            return serialize_read_result_json("career", hit);
-        }
-        let mut inner = self.inner.lock().await;
-        let result = inner
-            .career()
+        let result = self
+            .career_lock_free()
             .day_events_with_policy(&date, policy.into())
             .await?;
         serialize_read_result_json("career", result)
@@ -11926,24 +11880,8 @@ impl ClientHandle {
         &self,
         policy: ReadPolicyDto,
     ) -> Result<String, SdkErrorDto> {
-        let tier = crate::client_cached::cache_tiers::dynamic_tier(
-            crate::client_cached::cache_tiers::LIBRARY_TRAFFIC,
-            self.service_cache.ttl_config().library_traffic_secs,
-        );
-        if let Some(hit) = self
-            .try_read_service_cache_lock_free::<crate::library_traffic_read::LibraryOccupancySnapshot>(
-                &crate::service_cache::CacheScope::Public,
-                "library_traffic:snapshot",
-                tier,
-                crate::error::Service::Library,
-                policy,
-            )?
-        {
-            return serialize_read_result_json("library_traffic", hit);
-        }
-        let mut inner = self.inner.lock().await;
-        let result = inner
-            .library_traffic()
+        let result = self
+            .library_traffic_lock_free()
             .snapshot_with_policy(policy.into())
             .await?;
         serialize_read_result_json("library_traffic", result)
@@ -12104,20 +12042,8 @@ impl ClientHandle {
         &self,
         policy: ReadPolicyDto,
     ) -> Result<String, SdkErrorDto> {
-        if let Some(hit) = self
-            .try_read_service_cache_lock_free::<crate::services::campus::campus_bus_read::CampusBusSnapshot>(
-                &crate::service_cache::CacheScope::Public,
-                "campus_bus:live_or_fallback",
-                crate::client_cached::cache_tiers::CAMPUS_BUS,
-                crate::error::Service::News,
-                policy,
-            )?
-        {
-            return serialize_read_result_json("campus_bus", hit);
-        }
-        let mut inner = self.inner.lock().await;
-        let result = inner
-            .campus_bus()
+        let result = self
+            .campus_bus_lock_free()
             .live_or_fallback_with_policy(policy.into())
             .await?;
         serialize_read_result_json("campus_bus", result)
@@ -13827,6 +13753,52 @@ mod runtime_string_error_tests {
             assert!(
                 !body.contains("self.lock_inner_sync()"),
                 "REGRESSION: {sig} must not call blocking self.lock_inner_sync()!"
+            );
+        }
+
+        // Public campus services (zero auth) and non-policy delegated reads must NEVER acquire self.inner.lock().
+        let strictly_no_inner_lock = [
+            "pub async fn registrar_semester_schedule(",
+            "pub async fn registrar_grades(",
+            "pub async fn registrar_grades_by_source(",
+            "pub async fn registrar_exams(",
+            "pub async fn learn_courses(",
+            "pub async fn library_directory(",
+            "pub async fn classroom_buildings(",
+            "pub async fn campus_card_account(",
+            "pub async fn electricity_remainder(",
+            "pub async fn campus_bus_live_info_json(",
+            "pub async fn campus_bus_live_or_fallback_json(",
+            "pub async fn campus_bus_live_or_fallback_with_policy_json(",
+            "pub async fn hall_recent_events_json(",
+            "pub async fn hall_calendar_json(",
+            "pub async fn hall_schedule_json(",
+            "pub async fn hall_event_detail_json(",
+            "pub async fn hall_schedule_with_policy_json(",
+            "pub async fn career_today_fairs_json(",
+            "pub async fn career_day_events_json(",
+            "pub async fn career_job_posts_json(",
+            "pub async fn career_job_post_tabs_json(",
+            "pub async fn career_job_post_detail_json(",
+            "pub async fn career_day_events_with_policy_json(",
+            "pub async fn library_traffic_snapshot_json(",
+            "pub async fn library_traffic_seat_overview_json(",
+            "pub async fn library_traffic_inside_count(",
+            "pub async fn library_traffic_snapshot_with_policy_json(",
+        ];
+        for sig in strictly_no_inner_lock {
+            let start = impl_body
+                .find(sig)
+                .unwrap_or_else(|| panic!("missing method {sig}"));
+            let slice = &impl_body[start..];
+            let next_fn = slice[sig.len()..]
+                .find("\n    pub ")
+                .map(|off| sig.len() + off)
+                .unwrap_or(slice.len());
+            let body = &slice[..next_fn];
+            assert!(
+                !body.contains("self.inner.lock()") && !body.contains("self.lock_inner_sync()"),
+                "REGRESSION: {sig} must never acquire self.inner mutex!"
             );
         }
 

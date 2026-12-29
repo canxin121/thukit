@@ -1070,6 +1070,10 @@ impl Client {
         self.runtime.local_read_hub()
     }
 
+    pub(crate) fn shared_transport(&self) -> crate::CampusHttpTransport {
+        self.runtime.shared_transport()
+    }
+
     /// Borrows authentication state and account-specific login flows.
     pub fn auth(&mut self) -> crate::auth_client::AuthClient<'_> {
         crate::auth_client::AuthClient::new(self)

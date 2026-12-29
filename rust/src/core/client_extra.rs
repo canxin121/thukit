@@ -99,26 +99,17 @@ impl Client {
     /// Borrows the public Tsinghua Arts Education Center / New Tsinghua Xuetang
     /// event and schedule client.
     pub fn hall(&mut self) -> HallClient<'_> {
-        HallClient {
-            runtime: &mut self.runtime,
-            service_cache: &self.service_cache,
-        }
+        HallClient::from_transport(self.runtime.shared_transport(), &self.service_cache)
     }
 
     /// Borrows the public Tsinghua Student Career Development Center client.
     pub fn career(&mut self) -> CareerClient<'_> {
-        CareerClient {
-            runtime: &mut self.runtime,
-            service_cache: &self.service_cache,
-        }
+        CareerClient::from_transport(self.runtime.shared_transport(), &self.service_cache)
     }
 
     /// Borrows the real-time Tsinghua Library headcount and seat-occupancy client.
     pub fn library_traffic(&mut self) -> LibraryTrafficClient<'_> {
-        LibraryTrafficClient {
-            runtime: &mut self.runtime,
-            service_cache: &self.service_cache,
-        }
+        LibraryTrafficClient::from_transport(self.runtime.shared_transport(), &self.service_cache)
     }
 
     /// Borrows the Tsinghua Library ShuiMu Search / My Library (Primo) client.
@@ -215,10 +206,7 @@ impl Client {
 
     /// Borrows the campus shuttle timetable and surrounding transit client.
     pub fn campus_bus(&mut self) -> CampusBusClient<'_> {
-        CampusBusClient {
-            runtime: &mut self.runtime,
-            service_cache: &self.service_cache,
-        }
+        CampusBusClient::from_transport(self.runtime.shared_transport(), &self.service_cache)
     }
 
     /// Borrows the course selection and catalog reader client (`zhjwxk` / `yjsy`).
@@ -276,13 +264,23 @@ impl Client {
 
 /// Read-only client for Tsinghua Arts Education Center / New Tsinghua Xuetang.
 pub struct HallClient<'client> {
-    runtime: &'client mut CampusRuntime,
+    transport: crate::CampusHttpTransport,
     pub(crate) service_cache: &'client crate::service_cache::ServiceCache,
 }
 
-impl HallClient<'_> {
+impl<'client> HallClient<'client> {
+    pub(crate) fn from_transport(
+        transport: crate::CampusHttpTransport,
+        service_cache: &'client crate::service_cache::ServiceCache,
+    ) -> Self {
+        Self {
+            transport,
+            service_cache,
+        }
+    }
+
     fn adapter(&self) -> HallAdapter {
-        HallAdapter::new(self.runtime.shared_transport())
+        HallAdapter::new(self.transport.clone())
     }
 
     /// Fetches the top `top` recent events for `channel`.
@@ -328,13 +326,23 @@ impl HallClient<'_> {
 
 /// Read-only client for Tsinghua Student Career Development Center.
 pub struct CareerClient<'client> {
-    runtime: &'client mut CampusRuntime,
+    transport: crate::CampusHttpTransport,
     pub(crate) service_cache: &'client crate::service_cache::ServiceCache,
 }
 
-impl CareerClient<'_> {
+impl<'client> CareerClient<'client> {
+    pub(crate) fn from_transport(
+        transport: crate::CampusHttpTransport,
+        service_cache: &'client crate::service_cache::ServiceCache,
+    ) -> Self {
+        Self {
+            transport,
+            service_cache,
+        }
+    }
+
     fn adapter(&self) -> CareerAdapter {
-        CareerAdapter::new(self.runtime.shared_transport())
+        CareerAdapter::new(self.transport.clone())
     }
 
     /// Fetches the campus recruitment talk / job fair calendar index.
@@ -397,13 +405,23 @@ impl CareerClient<'_> {
 
 /// Read-only client for Tsinghua Library real-time headcount and seat occupancy.
 pub struct LibraryTrafficClient<'client> {
-    runtime: &'client mut CampusRuntime,
+    transport: crate::CampusHttpTransport,
     pub(crate) service_cache: &'client crate::service_cache::ServiceCache,
 }
 
-impl LibraryTrafficClient<'_> {
+impl<'client> LibraryTrafficClient<'client> {
+    pub(crate) fn from_transport(
+        transport: crate::CampusHttpTransport,
+        service_cache: &'client crate::service_cache::ServiceCache,
+    ) -> Self {
+        Self {
+            transport,
+            service_cache,
+        }
+    }
+
     fn adapter(&self) -> LibraryTrafficAdapter {
-        LibraryTrafficAdapter::new(self.runtime.shared_transport())
+        LibraryTrafficAdapter::new(self.transport.clone())
     }
 
     /// Fetches `(used_seats, total_seats)` from the library seat-summary endpoint.
@@ -1854,16 +1872,26 @@ impl SportsVenueClient<'_> {
 
 /// Client for campus shuttle timetables and surrounding public transit.
 pub struct CampusBusClient<'client> {
-    runtime: &'client mut CampusRuntime,
+    transport: crate::CampusHttpTransport,
     pub(crate) service_cache: &'client crate::service_cache::ServiceCache,
 }
 
-impl CampusBusClient<'_> {
+impl<'client> CampusBusClient<'client> {
+    pub(crate) fn from_transport(
+        transport: crate::CampusHttpTransport,
+        service_cache: &'client crate::service_cache::ServiceCache,
+    ) -> Self {
+        Self {
+            transport,
+            service_cache,
+        }
+    }
+
     fn adapter(&self) -> Result<CampusBusAdapter, Error> {
         CampusBusAdapter::with_transport(
             OFFICIAL_CAMPUS_BUS_URL,
             OFFICIAL_SURROUNDING_TRANSIT_URL,
-            self.runtime.shared_transport(),
+            self.transport.clone(),
         )
         .map_err(map_campus_bus_error)
     }
