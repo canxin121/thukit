@@ -490,14 +490,18 @@ impl ClientBuilder {
         };
         runtime.set_credential_store_root(credential_store_root);
         let network_profiles = NetworkProfileStore::open(self.network_profile_storage)?;
+        let service_cache = if remove_cache_on_drop {
+            crate::service_cache::ServiceCache::memory_only()
+        } else {
+            let cache =
+                crate::service_cache::ServiceCache::with_directory(cache_root.join("service_cache"));
+            crate::runtime::extra_services::bind_extra_cache(cache.clone());
+            cache
+        };
         Ok(Client {
             runtime,
             credential_storage_enabled,
-            service_cache: if remove_cache_on_drop {
-                crate::service_cache::ServiceCache::memory_only()
-            } else {
-                crate::service_cache::ServiceCache::with_directory(cache_root.join("service_cache"))
-            },
+            service_cache,
             cache_root,
             remove_cache_on_drop,
             instance_id: uuid::Uuid::new_v4(),

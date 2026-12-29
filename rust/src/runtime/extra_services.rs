@@ -25,6 +25,15 @@ fn extra_cache() -> ServiceCache {
     lock.read().expect("extra cache lock").clone()
 }
 
+/// Binds the extra-services cache to an existing [`ServiceCache`] instance so
+/// extra endpoints share the exact same L1 memory and L2 disk cache as `Client`.
+pub fn bind_extra_cache(cache: ServiceCache) {
+    let lock = EXTRA_CACHE.get_or_init(|| RwLock::new(ServiceCache::memory_only()));
+    if let Ok(mut guard) = lock.write() {
+        *guard = cache;
+    }
+}
+
 /// Configures a persistent directory for the Flutter extra-services cache so
 /// cached campus data survives app restarts.
 pub fn configure_extra_cache_dir(dir: String) {
@@ -32,11 +41,7 @@ pub fn configure_extra_cache_dir(dir: String) {
     if trimmed.is_empty() {
         return;
     }
-    let cache = ServiceCache::with_directory(PathBuf::from(trimmed));
-    let lock = EXTRA_CACHE.get_or_init(|| RwLock::new(ServiceCache::memory_only()));
-    if let Ok(mut guard) = lock.write() {
-        *guard = cache;
-    }
+    bind_extra_cache(ServiceCache::with_directory(PathBuf::from(trimmed)));
 }
 
 /// Clears all cached entries in the extra-services cache.

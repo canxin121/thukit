@@ -22,6 +22,9 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::client_cached::cache_tiers;
+use crate::read::{ReadPolicy, ReadResult};
+use crate::service_cache::{CacheReadError, CacheScope, ServiceCache};
 use crate::washer_read::{
     Washer, WasherAdapter, WasherBuilding, WasherBuildingGroup, WasherError, WasherProvider,
     WasherRoom, WasherRoomRead, WasherStatus,
@@ -70,6 +73,9 @@ pub enum LaundryError {
 
     #[error("laundry read failed")]
     Vendor(#[from] WasherError),
+
+    #[error("no cached laundry data available")]
+    CacheMiss,
 }
 
 impl LaundryError {
@@ -78,8 +84,70 @@ impl LaundryError {
         match self {
             Self::UnknownProvider => "laundry_provider",
             Self::Vendor(error) => error.diagnostic_code(),
+            Self::CacheMiss => "cache_miss",
         }
     }
+}
+
+/// Reads the building groups one laundry vendor offers, backed by the unified
+/// [`ServiceCache`] under [`CacheScope::Public`] (`LongPersistent` TTL).
+pub async fn read_laundry_buildings_with_policy(
+    cache: &ServiceCache,
+    provider: &str,
+    policy: ReadPolicy,
+) -> Result<ReadResult<Vec<LaundryBuildingGroup>>, LaundryError> {
+    let parsed = WasherProvider::parse(provider).ok_or(LaundryError::UnknownProvider)?;
+    let key = format!("laundry:buildings:{}", parsed.key());
+    cache
+        .read_with_policy(
+            &CacheScope::Public,
+            &key,
+            cache_tiers::LAUNDRY_BUILDINGS,
+            policy,
+            || async move {
+                let adapter = WasherAdapter::for_provider(parsed)?;
+                let groups = adapter.read_buildings().await?;
+                Ok::<Vec<LaundryBuildingGroup>, LaundryError>(
+                    groups.into_iter().map(group_dto).collect(),
+                )
+            },
+        )
+        .await
+        .map_err(|err| match err {
+            CacheReadError::CacheMiss => LaundryError::CacheMiss,
+            CacheReadError::Live(error) => error,
+        })
+}
+
+/// Reads one building's rooms and machines from one laundry vendor, backed by
+/// the unified [`ServiceCache`] under [`CacheScope::Public`] (short TTL so cold
+/// start renders immediately while explicit refresh always fetches live).
+pub async fn read_laundry_rooms_with_policy(
+    cache: &ServiceCache,
+    provider: &str,
+    building_id: &str,
+    policy: ReadPolicy,
+) -> Result<ReadResult<LaundryRoomsReport>, LaundryError> {
+    let parsed = WasherProvider::parse(provider).ok_or(LaundryError::UnknownProvider)?;
+    let key = format!("laundry:rooms:{}:{}", parsed.key(), building_id.trim());
+    let building_owned = building_id.to_owned();
+    cache
+        .read_with_policy(
+            &CacheScope::Public,
+            &key,
+            cache_tiers::LAUNDRY_ROOMS,
+            policy,
+            || async move {
+                let adapter = WasherAdapter::for_provider(parsed)?;
+                let read = adapter.read_rooms(&building_owned).await?;
+                Ok::<LaundryRoomsReport, LaundryError>(rooms_dto(parsed, read))
+            },
+        )
+        .await
+        .map_err(|err| match err {
+            CacheReadError::CacheMiss => LaundryError::CacheMiss,
+            CacheReadError::Live(error) => error,
+        })
 }
 
 /// Reads the building groups one laundry vendor offers.

@@ -15,7 +15,7 @@ pub(crate) mod money;
 pub mod protocol;
 pub mod read;
 pub(crate) mod request_gate;
-pub mod service_cache;
+pub use cache::service_cache;
 pub mod service_catalog;
 pub mod services;
 pub mod telemetry;

@@ -106,6 +106,9 @@ pub mod cache_tiers {
     pub const RESERVATIONS: CacheTier = CacheTier::MediumPersistent(Duration::from_secs(10 * 60));
     pub const SPORTS_RECORDS: CacheTier = CacheTier::MediumPersistent(Duration::from_secs(10 * 60));
     pub const MAIL: CacheTier = CacheTier::MediumPersistent(Duration::from_secs(5 * 60));
+    pub const LAUNDRY_BUILDINGS: CacheTier = CacheTier::LongPersistent(LONG_TTL);
+    pub const LAUNDRY_ROOMS: CacheTier = CacheTier::MediumPersistent(Duration::from_secs(2 * 60));
+    pub const WATER_USER: CacheTier = CacheTier::MediumPersistent(MEDIUM_TTL);
 
     pub fn dynamic_tier(base: CacheTier, override_secs: Option<u64>) -> CacheTier {
         match (base, override_secs) {
