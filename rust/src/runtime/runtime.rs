@@ -24062,6 +24062,10 @@ impl CampusRuntime {
             .flatten();
         let recovery_credentials_persisted = recovery_only && self.credentials_persisted;
         let recovery_lifecycle = recovery_only.then(|| self.recovery.clone());
+        let recovery_stage = self.stage;
+        let recovery_stage_detected = self.stage_detected;
+        let recovery_stage_selection_explicit = self.stage_selection_explicit;
+        let recovery_semester = self.semester.clone();
 
         if self.persist_sessions {
             // A login attempt is not yet a successful account boundary. Drop
@@ -24094,11 +24098,18 @@ impl CampusRuntime {
             self.automatic_refresh_results = recovery_refresh_results;
             self.recovery = recovery_lifecycle.unwrap_or_default();
             self.resume_account_metadata = recovery_resume_metadata;
+            self.stage = recovery_stage;
+            self.stage_detected = recovery_stage_detected;
+            self.stage_selection_explicit = recovery_stage_selection_explicit;
+            self.semester = recovery_semester;
             // The password came from an already explicit private-vault opt-in.
             // Keeping this boolean does not retain the password and lets a
             // recovery that pauses for 2FA preserve the existing safe
             // recovery metadata.
             self.credentials_persisted = recovery_credentials_persisted;
+            if self.resume_account_metadata.is_some() {
+                self.sync_fast_cache_context();
+            }
         } else {
             // A fresh explicit login starts a new account/credential boundary.
             // Do not let the previous account's opt-in state influence the
@@ -24231,9 +24242,17 @@ impl CampusRuntime {
         self.registrar_grade_handoff_failure = None;
         self.service_second_factor = None;
         self.portal_csrf = None;
-        self.resume_account_metadata = None;
-        self.local_read_hub.invalidate_auth_bound_state(true);
-        self.sync_fast_cache_context();
+        if !preserve_cookies {
+            self.resume_account_metadata = None;
+            self.local_read_hub.invalidate_auth_bound_state(true);
+            self.sync_fast_cache_context();
+        } else {
+            // Same-account silent recovery keeps local_read_hub's validated
+            // username and stage intact so concurrent lock-free readers
+            // (experience preferences, overview/schedule disk caches) never
+            // flash SessionRequired or CacheMiss while login I/O is in flight.
+            self.local_read_hub.invalidate_auth_bound_state(false);
+        }
     }
 }
 
@@ -34183,6 +34202,74 @@ mod semester_schedule_cache_sync_tests {
             "optional downstream target must not wipe portal_bootstrapped"
         );
         assert_eq!(runtime.portal_csrf.as_ref().map(crate::protocol::CsrfToken::as_str), Some("portal-csrf"));
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn recovery_only_reset_preserves_lock_free_experience_preferences_and_cache_context() {
+        let base = std::env::temp_dir().join(format!(
+            "thukit-recovery-reset-local-read-{}",
+            Uuid::new_v4()
+        ));
+        let data_dir = base.join("data");
+        let cache_dir = base.join("cache");
+        let cache_file = cache_dir.join("overview.json");
+        let mut runtime = create_sdk_runtime_with_identity_persistence(
+            &cache_file,
+            data_dir.clone(),
+            cache_dir.clone(),
+            Some("test-seed-recovery-local-read".to_owned()),
+        )
+        .expect("runtime");
+
+        let user = UserIdentity {
+            username: "2026010099".to_owned(),
+            display_name: None,
+        };
+        let metadata = crate::session_persistence::ResumeAccountMetadata::new(
+            &user.username,
+            Some(AcademicStage::Graduate),
+            Some(runtime.fingerprint_for_test()),
+            true,
+        )
+        .expect("metadata");
+        runtime.resume_account_metadata = Some(metadata);
+        runtime.stage = AcademicStage::Graduate;
+        runtime.stage_detected = true;
+        runtime.sync_fast_cache_context();
+
+        let prefs = crate::api::experience::ExperiencePreferencesDto {
+            compact: true,
+            auto_refresh: true,
+            preload: true,
+            ..Default::default()
+        };
+        runtime
+            .save_experience_preferences(prefs.clone())
+            .expect("save preferences");
+
+        // During same-account recovery_only reset, lock-free local_read_hub must
+        // keep reading experience preferences and validated cache context without
+        // ever returning SessionRequired.
+        let hub = runtime.local_read_hub();
+        runtime.reset_for_login(true);
+        let loaded = hub
+            .load_experience_preferences()
+            .expect("lock-free load_experience_preferences must succeed during recovery_only reset");
+        assert!(loaded.compact);
+        let ctx = hub
+            .validated_context()
+            .expect("validated_context must stay bound to the recovering account");
+        assert_eq!(ctx.username, user.username);
+        assert_eq!(ctx.stage, AcademicStage::Graduate);
+
+        // Explicit non-recovery login reset must still clear username (fail-closed isolation).
+        runtime.reset_for_login(false);
+        assert!(
+            hub.load_experience_preferences().is_err(),
+            "explicit non-recovery reset must fail closed for lock-free preference reads"
+        );
 
         let _ = fs::remove_dir_all(&base);
     }
