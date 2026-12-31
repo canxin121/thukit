@@ -1040,10 +1040,16 @@ impl CloudClient<'_> {
         local_sync_dir: impl AsRef<Path>,
         repo_id_override: Option<&str>,
     ) -> Result<CloudSyncDiffReport, Error> {
+        let local_sync_dir = local_sync_dir.as_ref();
         let read_adapter = self.read_adapter(false).await?;
-        inspect_cloud_sync_diff(&read_adapter, local_sync_dir.as_ref(), repo_id_override)
-            .await
-            .map_err(|_| Error::new(Service::ServiceHall, ErrorCode::InvalidResponse))
+        let mut res = inspect_cloud_sync_diff(&read_adapter, local_sync_dir, repo_id_override).await;
+        if matches!(self.auth, CloudAuth::SessionCookie)
+            && matches!(&res, Err(msg) if is_cloud_sync_unauthorized(msg))
+        {
+            let refreshed = self.read_adapter(true).await?;
+            res = inspect_cloud_sync_diff(&refreshed, local_sync_dir, repo_id_override).await;
+        }
+        res.map_err(|msg| map_cloud_sync_error(&msg))
     }
 
     /// Pushes selected (or all modified) local files from `local_sync_dir` to Cloud sync.
@@ -1053,17 +1059,32 @@ impl CloudClient<'_> {
         repo_id_override: Option<&str>,
         relative_paths: &[String],
     ) -> Result<CloudSyncTransferReport, Error> {
+        let local_sync_dir = local_sync_dir.as_ref();
         let read_adapter = self.read_adapter(false).await?;
         let write_adapter = self.write_adapter(false).await?;
-        push_cloud_sync(
+        let mut res = push_cloud_sync(
             &read_adapter,
             &write_adapter,
-            local_sync_dir.as_ref(),
+            local_sync_dir,
             repo_id_override,
             relative_paths,
         )
-        .await
-        .map_err(|_| Error::new(Service::ServiceHall, ErrorCode::InvalidResponse))
+        .await;
+        if matches!(self.auth, CloudAuth::SessionCookie)
+            && matches!(&res, Err(msg) if is_cloud_sync_unauthorized(msg))
+        {
+            let refreshed_read = self.read_adapter(true).await?;
+            let refreshed_write = self.write_adapter(true).await?;
+            res = push_cloud_sync(
+                &refreshed_read,
+                &refreshed_write,
+                local_sync_dir,
+                repo_id_override,
+                relative_paths,
+            )
+            .await;
+        }
+        res.map_err(|msg| map_cloud_sync_error(&msg))
     }
 
     /// Pulls selected (or all remote-newer) files from Cloud sync into `local_sync_dir`.
@@ -1073,15 +1094,16 @@ impl CloudClient<'_> {
         repo_id_override: Option<&str>,
         relative_paths: &[String],
     ) -> Result<CloudSyncTransferReport, Error> {
+        let local_sync_dir = local_sync_dir.as_ref();
         let read_adapter = self.read_adapter(false).await?;
-        pull_cloud_sync(
-            &read_adapter,
-            local_sync_dir.as_ref(),
-            repo_id_override,
-            relative_paths,
-        )
-        .await
-        .map_err(|_| Error::new(Service::ServiceHall, ErrorCode::InvalidResponse))
+        let mut res = pull_cloud_sync(&read_adapter, local_sync_dir, repo_id_override, relative_paths).await;
+        if matches!(self.auth, CloudAuth::SessionCookie)
+            && matches!(&res, Err(msg) if is_cloud_sync_unauthorized(msg))
+        {
+            let refreshed = self.read_adapter(true).await?;
+            res = pull_cloud_sync(&refreshed, local_sync_dir, repo_id_override, relative_paths).await;
+        }
+        res.map_err(|msg| map_cloud_sync_error(&msg))
     }
 }
 
@@ -2067,6 +2089,45 @@ fn map_discover_lib_error(error: DiscoverLibError) -> Error {
     Error::new(Service::Library, code)
 }
 
+fn is_cloud_sync_unauthorized(message: &str) -> bool {
+    message.contains("清华云盘会话未建立或已过期")
+        || message.contains("鉴权已失效")
+        || message.contains("登录已失效")
+}
+
+fn map_cloud_sync_error(message: &str) -> Error {
+    let lower = message.to_ascii_lowercase();
+    let code = if is_cloud_sync_unauthorized(message) {
+        ErrorCode::SessionExpired
+    } else if message.contains("未找到可写的清华云盘资料库")
+        || message.contains("未找到指定的清华云盘资料库")
+    {
+        ErrorCode::NotAvailable
+    } else if message.contains("本地同步路径不是有效目录")
+        || message.contains("相对路径")
+        || message.contains("非法")
+    {
+        ErrorCode::InvalidInput
+    } else if message.contains("写入临时文件")
+        || message.contains("创建本地目录")
+        || message.contains("读取本地同步目录")
+        || message.contains("遍历本地同步目录")
+    {
+        ErrorCode::StorageUnavailable
+    } else if message.contains("网络连接")
+        || message.contains("超时")
+        || message.contains("请求失败")
+        || lower.contains("timeout")
+        || lower.contains("timed out")
+        || lower.contains("transport")
+    {
+        ErrorCode::NetworkUnavailable
+    } else {
+        ErrorCode::InvalidResponse
+    };
+    Error::new(Service::ServiceHall, code)
+}
+
 fn map_cloud_error(error: CloudAdapterError) -> Error {
     let code = match error {
         CloudAdapterError::InvalidBaseUrl(_) => ErrorCode::Internal,
@@ -2592,5 +2653,38 @@ impl TeachingStudyRoomClient<'_> {
             .cancel_reserve(reserve_uuid, reason)
             .await
             .map_err(map_teaching_study_room_error)
+    }
+}
+
+#[cfg(test)]
+mod cloud_sync_error_tests {
+    use super::*;
+
+    #[test]
+    fn maps_cloud_sync_errors_to_accurate_codes() {
+        assert_eq!(
+            map_cloud_sync_error("清华云盘会话未建立或已过期，请先完成清华云盘登录后重试").code(),
+            ErrorCode::SessionExpired
+        );
+        assert_eq!(
+            map_cloud_sync_error("未找到可写的清华云盘资料库").code(),
+            ErrorCode::NotAvailable
+        );
+        assert_eq!(
+            map_cloud_sync_error("本地同步路径不是有效目录").code(),
+            ErrorCode::InvalidInput
+        );
+        assert_eq!(
+            map_cloud_sync_error("创建本地目录 /tmp/x 失败: permission denied").code(),
+            ErrorCode::StorageUnavailable
+        );
+        assert_eq!(
+            map_cloud_sync_error("清华云盘请求失败: transport error").code(),
+            ErrorCode::NetworkUnavailable
+        );
+        assert_eq!(
+            map_cloud_sync_error("unexpected json payload").code(),
+            ErrorCode::InvalidResponse
+        );
     }
 }
